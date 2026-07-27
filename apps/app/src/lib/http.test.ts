@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { TaskConflictError, TaskNotFoundError } from "@nunc/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assertSameOrigin, routeError, UnsafeRequestError } from "./http";
 import { RateLimitExceededError, RateLimitUnavailableError } from "./rate-limit";
@@ -77,6 +78,31 @@ describe("routeError rate limit mapping", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
       error: "Request safety checks are temporarily unavailable. Please try again later."
+    });
+  });
+});
+
+describe("routeError task mapping", () => {
+  it("returns a deliberate 404 without exposing the task identifier", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = routeError(
+      new TaskNotFoundError("0198-0000-7000-8000-sensitive-task-identifier")
+    );
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: "The task was not found."
+    });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("returns a deliberate 409 for serializable task placement conflicts", async () => {
+    const response = routeError(new TaskConflictError());
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "The task changed while it was being saved. Refresh and try again."
     });
   });
 });

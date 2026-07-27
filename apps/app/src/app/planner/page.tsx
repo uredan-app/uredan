@@ -17,9 +17,14 @@ export const metadata: Metadata = {
 export default async function PlannerPage({
   searchParams
 }: {
-  searchParams: Promise<{ start?: string | string[] }>;
+  searchParams: Promise<{
+    start?: string | string[];
+    readOnly?: string | string[];
+    failMutations?: string | string[];
+  }>;
 }) {
-  const rawStart = (await searchParams).start;
+  const resolvedSearchParams = await searchParams;
+  const rawStart = resolvedSearchParams.start;
   const candidate = Array.isArray(rawStart) ? rawStart[0] : rawStart;
   const parsedStart = dateOnlySchema.safeParse(candidate);
   const startDate = parsedStart.success ? parsedStart.data : undefined;
@@ -30,14 +35,34 @@ export default async function PlannerPage({
     }
     throw error;
   });
+  const rawReadOnly = resolvedSearchParams.readOnly;
+  const previewReadOnly =
+    payload.mode === "mock" && (Array.isArray(rawReadOnly) ? rawReadOnly[0] : rawReadOnly) === "1";
+  const rawFailMutations = resolvedSearchParams.failMutations;
+  const previewMutationFailures =
+    payload.mode === "mock" &&
+    (Array.isArray(rawFailMutations) ? rawFailMutations[0] : rawFailMutations) === "1";
+  // Explicit mock-only fixture: use the real HTTP mutation path, whose
+  // mock-auth guards reject writes, so browser tests can prove rollback.
+  const plannerMode = previewMutationFailures ? "live" : payload.mode;
 
   return (
     <PlannerClient
+      key={`${payload.user.id}:${payload.timezone}:${payload.today}`}
       initialTasks={payload.tasks}
       initialStartDate={payload.startDate}
-      mode={payload.mode}
+      initialToday={payload.today}
+      mode={plannerMode}
       billingMode={getBillingMode()}
-      entitlement={payload.entitlement}
+      entitlement={
+        previewReadOnly
+          ? {
+              ...payload.entitlement,
+              state: "read_only",
+              canWrite: false
+            }
+          : payload.entitlement
+      }
       user={{
         id: payload.user.id,
         name: payload.user.name,

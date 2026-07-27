@@ -28,14 +28,16 @@ const taskFields = {
   sortKey: z.number().finite()
 };
 
-export const createTaskInputSchema = z.object({
-  title: taskFields.title,
-  notes: taskFields.notes.optional().default(null),
-  plannedMinutes: taskFields.plannedMinutes.optional().default(null),
-  priority: taskFields.priority.optional().default("none"),
-  plannedDate: taskFields.plannedDate.optional().default(null),
-  sortKey: taskFields.sortKey.optional()
-});
+export const createTaskInputSchema = z
+  .object({
+    title: taskFields.title,
+    notes: taskFields.notes.optional().default(null),
+    plannedMinutes: taskFields.plannedMinutes.optional().default(null),
+    priority: taskFields.priority.optional().default("none"),
+    plannedDate: taskFields.plannedDate.optional().default(null),
+    sortKey: taskFields.sortKey.optional()
+  })
+  .strict();
 
 export const updateTaskInputSchema = z
   .object({
@@ -45,21 +47,65 @@ export const updateTaskInputSchema = z
     priority: taskFields.priority.optional(),
     plannedDate: taskFields.plannedDate.optional()
   })
+  .strict()
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one task field must be supplied."
   });
 
-export const moveTaskInputSchema = z.object({
-  plannedDate: taskFields.plannedDate,
-  sortKey: taskFields.sortKey.optional()
-});
+export const moveTaskInputSchema = z
+  .object({
+    plannedDate: taskFields.plannedDate,
+    sortKey: taskFields.sortKey.optional()
+  })
+  .strict();
 
 export const plannerRangeInputSchema = z.object({
   startDate: dateOnlySchema,
   days: z.number().int().min(1).max(31).default(7)
 });
 
+export const reorderTaskListSchema = z
+  .object({
+    plannedDate: taskFields.plannedDate,
+    taskIds: z.array(z.uuid()).max(10_000)
+  })
+  .strict();
+
+export const reorderTasksInputSchema = z
+  .object({
+    lists: z.array(reorderTaskListSchema).min(1).max(32)
+  })
+  .strict()
+  .superRefine(({ lists }, context) => {
+    const plannedDates = new Set<string | null>();
+    const taskIds = new Set<string>();
+
+    for (const [listIndex, list] of lists.entries()) {
+      if (plannedDates.has(list.plannedDate)) {
+        context.addIssue({
+          code: "custom",
+          message: "Each affected task list must appear exactly once.",
+          path: ["lists", listIndex, "plannedDate"]
+        });
+      }
+      plannedDates.add(list.plannedDate);
+
+      for (const [taskIndex, taskId] of list.taskIds.entries()) {
+        if (taskIds.has(taskId)) {
+          context.addIssue({
+            code: "custom",
+            message: "Each task ID must appear exactly once.",
+            path: ["lists", listIndex, "taskIds", taskIndex]
+          });
+        }
+        taskIds.add(taskId);
+      }
+    }
+  });
+
 export type CreateTaskInput = z.input<typeof createTaskInputSchema>;
 export type UpdateTaskInput = z.input<typeof updateTaskInputSchema>;
 export type MoveTaskInput = z.input<typeof moveTaskInputSchema>;
 export type PlannerRangeInput = z.input<typeof plannerRangeInputSchema>;
+export type ReorderTaskList = z.output<typeof reorderTaskListSchema>;
+export type ReorderTasksInput = z.input<typeof reorderTasksInputSchema>;

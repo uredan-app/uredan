@@ -39,10 +39,11 @@ jobs:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
       TURBO_TELEMETRY_DISABLED: "1"
+      TZ: UTC
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nunc_test
       DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_test
-      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
-      NEXT_PUBLIC_WEB_URL: http://127.0.0.1:3001
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_PUBLIC_WEB_URL: http://localhost:3001
       NEON_AUTH_BASE_URL: https://auth.invalid
       NEON_AUTH_COOKIE_SECRET: ci-only-cookie-secret-at-least-32-characters
       STRIPE_SECRET_KEY: sk_test_ci_placeholder
@@ -53,6 +54,7 @@ jobs:
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       NUNC_AUTH_MODE: mock
       NUNC_BILLING_MODE: mock
+      NUNC_RUN_DB_INTEGRATION: "1"
 
     steps:
       - name: Check out repository
@@ -74,8 +76,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install browser
-        run: pnpm --filter @nunc/app exec playwright install --with-deps chromium
+      - name: Install browser engines
+        run: pnpm --filter @nunc/app exec playwright install --with-deps chromium webkit
 
       - name: Check formatting
         run: pnpm format:check
@@ -115,6 +117,17 @@ jobs:
 
       - name: Run browser smoke tests
         run: pnpm test:e2e
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ github.run_id }}
+          path: |
+            apps/app/playwright-report
+            apps/app/test-results
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Storybook
         if: always()

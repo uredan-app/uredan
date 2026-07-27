@@ -1,0 +1,145 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+
+export const APP_URL = "http://localhost:3000";
+export const WEB_URL = "http://localhost:3001";
+export const PLANNER_PATH = "/planner?start=2026-07-27";
+
+const interactionProjects = new Set([
+  "chromium-mobile-375",
+  "webkit-mobile-375",
+  "chromium-desktop-1280",
+  "webkit-desktop-1280"
+]);
+
+const qualityReferenceProjects = new Set([
+  "chromium-mobile-375",
+  "webkit-mobile-375",
+  "chromium-desktop-1280",
+  "webkit-desktop-1280"
+]);
+
+export function runsInteractionChecks(testInfo: TestInfo): boolean {
+  return interactionProjects.has(testInfo.project.name);
+}
+
+export function runsQualityReferenceChecks(testInfo: TestInfo): boolean {
+  return qualityReferenceProjects.has(testInfo.project.name);
+}
+
+export function isCompactLayout(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 0) < 768;
+}
+
+export function plannerTask(page: Page, taskId: string, group?: string): Locator {
+  const scope = group ? page.locator(`[data-task-group="${group}"]`) : page;
+  return scope.locator(`[data-task-id="${taskId}"]:not([aria-hidden="true"])`);
+}
+
+export function plannerDragStatus(page: Page): Locator {
+  return page.locator('p[role="status"][aria-live="assertive"]');
+}
+
+export function plannerActionStatus(page: Page): Locator {
+  return page.locator('p[role="status"][aria-live="polite"]');
+}
+
+export async function gotoPlanner(
+  page: Page,
+  options: { failMutations?: boolean; readOnly?: boolean } = {}
+): Promise<void> {
+  const search = new URLSearchParams({ start: "2026-07-27" });
+  if (options.readOnly) search.set("readOnly", "1");
+  if (options.failMutations) search.set("failMutations", "1");
+  await page.goto(`${APP_URL}/planner?${search}`);
+  await expect(
+    plannerTask(page, "demo-focus").getByRole("button", {
+      name: /^Shape the day before it shapes you/
+    })
+  ).toBeVisible();
+}
+
+export async function gotoWebsite(page: Page): Promise<void> {
+  const response = await page.goto(WEB_URL, { waitUntil: "domcontentloaded" });
+  expect(response?.ok(), `Website readiness request failed with ${response?.status()}.`).toBe(true);
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Make today fit. Keep everything else close."
+    })
+  ).toBeVisible();
+}
+
+export async function openBraindumpOnCompactLayout(page: Page): Promise<void> {
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Mobile navigation" })
+      .getByRole("button", { name: "Braindump" })
+      .click();
+  }
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+}
+
+export async function expectNoDocumentOverflow(page: Page): Promise<void> {
+  await page.evaluate(async () => document.fonts.ready);
+  const measurements = await page.evaluate(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewportWidth: root.clientWidth,
+      documentWidth: Math.max(root.scrollWidth, body.scrollWidth)
+    };
+  });
+
+  expect(
+    measurements.documentWidth,
+    `Document width ${measurements.documentWidth}px exceeded the ${measurements.viewportWidth}px layout viewport.`
+  ).toBeLessThanOrEqual(measurements.viewportWidth + 1);
+}
+
+export async function expectReducedTransition(locator: Locator): Promise<void> {
+  const motion = await locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const animationNames = style.animationName.split(",").map((value) => value.trim());
+    const animationDurations = style.animationDuration
+      .split(",")
+      .map((value) => Number.parseFloat(value));
+    const transitionProperties = style.transitionProperty.split(",").map((value) => value.trim());
+    const transitionDurations = style.transitionDuration
+      .split(",")
+      .map((value) => Number.parseFloat(value));
+
+    return {
+      animationNames,
+      animationDurations,
+      transitionProperties,
+      transitionDurations,
+      hasActiveAnimation:
+        animationNames.some((name) => name !== "none") &&
+        animationDurations.some((duration) => duration > 0),
+      hasActiveTransition:
+        transitionProperties.some((property) => property !== "none") &&
+        transitionDurations.some((duration) => duration > 0)
+    };
+  });
+
+  expect(motion, JSON.stringify(motion, null, 2)).toMatchObject({
+    hasActiveAnimation: false,
+    hasActiveTransition: false
+  });
+}
+
+export async function expectNoAxeViolations(page: Page, include?: string): Promise<void> {
+  let scan = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
+  if (include) scan = scan.include(include);
+
+  const { violations } = await scan.analyze();
+  const summary = violations.map(({ id, impact, help, nodes }) => ({
+    id,
+    impact,
+    help,
+    targets: nodes.map(({ target }) => target)
+  }));
+
+  expect(summary, JSON.stringify(summary, null, 2)).toEqual([]);
+}

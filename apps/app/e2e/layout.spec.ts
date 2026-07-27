@@ -1,0 +1,126 @@
+import { expect, test } from "@playwright/test";
+
+import {
+  APP_URL,
+  PLANNER_PATH,
+  expectNoDocumentOverflow,
+  gotoPlanner,
+  gotoWebsite,
+  isCompactLayout,
+  runsQualityReferenceChecks
+} from "./helpers";
+
+const MOCK_STORAGE_KEY = "nunc:planner:v1:nunc-local-user";
+
+test("planner contains page-level overflow at every supported viewport", async ({
+  page
+}, testInfo) => {
+  await gotoPlanner(page);
+
+  if (isCompactLayout(page)) {
+    const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect(mobileNavigation).toBeVisible();
+    await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
+    await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  } else {
+    await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  }
+  await expectNoDocumentOverflow(page);
+
+  testInfo.annotations.push({
+    type: "viewport",
+    description: String(testInfo.project.metadata.viewport)
+  });
+});
+
+test("website contains page-level overflow at every supported viewport", async ({
+  page
+}, testInfo) => {
+  await gotoWebsite(page);
+  await expect(page.locator('nav[aria-label="Primary navigation"]')).toBeAttached();
+  await expectNoDocumentOverflow(page);
+
+  testInfo.annotations.push({
+    type: "viewport",
+    description: String(testInfo.project.metadata.viewport)
+  });
+});
+
+test("mobile planner opts into and clears the device safe area", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "Chromium exposes a deterministic safe-area override for the mobile reference."
+  );
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { top: 0, right: 0, bottom: 34, left: 0 }
+  });
+  await gotoPlanner(page);
+
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    "content",
+    /viewport-fit=cover/
+  );
+
+  const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  await expect(navigation).toBeVisible();
+  await expect(navigation).toHaveCSS("position", "fixed");
+  const metrics = await navigation.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      bottom: style.bottom,
+      paddingBottom: Number.parseFloat(style.paddingBottom),
+      height: Number.parseFloat(style.height)
+    };
+  });
+  expect(metrics).toEqual({
+    bottom: "0px",
+    paddingBottom: 34,
+    height: 102
+  });
+
+  const box = await navigation.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+    (page.viewportSize()?.height ?? 0) + 1
+  );
+});
+
+test("keeps long titles, dense days, and empty days usable without page overflow", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+
+  const longTitle =
+    "Prepare an intentionally long launch-readiness review title that must stay inside its task card at every supported width";
+  const tasks = Array.from({ length: 18 }, (_, index) => ({
+    id: `dense-${index}`,
+    title: index === 0 ? longTitle : `Dense planning task ${index + 1}`,
+    plannedMinutes: 15,
+    priority: index % 4 === 0 ? "high" : "none",
+    plannedDate: "2026-07-27",
+    completed: false,
+    rolloverCount: 0,
+    sortKey: (index + 1) * 1024
+  }));
+
+  await page.addInitScript(({ key, value }) => window.localStorage.setItem(key, value), {
+    key: MOCK_STORAGE_KEY,
+    value: JSON.stringify(tasks)
+  });
+  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  await expect(page.getByText(longTitle)).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-27"] [data-task-id]')).toHaveCount(18);
+  await expectNoDocumentOverflow(page);
+
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Tuesday, July 28, 2026" }).click();
+  }
+  const emptyDay = page.locator('[data-task-group="2026-07-28"]');
+  await expect(emptyDay.getByText("A clear day")).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});

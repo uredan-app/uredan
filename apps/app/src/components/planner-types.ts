@@ -24,6 +24,12 @@ export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "notes" | "plannedMi
   completed?: boolean;
 };
 
+export type ReorderList = {
+  plannedDate: string | null;
+  taskIds: string[];
+};
+
+/** @deprecated Use ReorderList. */
 export type ReorderedTask = Pick<PlannerTask, "id" | "plannedDate" | "sortKey">;
 
 type MaybePromise<T> = T | Promise<T>;
@@ -32,7 +38,8 @@ export type PlannerMutationCallbacks = {
   onCreateTask?: (input: CreateTaskInput) => MaybePromise<PlannerTask | void>;
   onUpdateTask?: (taskId: string, input: UpdateTaskInput) => MaybePromise<PlannerTask | void>;
   onToggleTask?: (taskId: string, completed: boolean) => MaybePromise<PlannerTask | void>;
-  onReorderTasks?: (tasks: ReorderedTask[]) => MaybePromise<PlannerTask[] | void>;
+  onReorderTasks?: (lists: ReorderList[]) => MaybePromise<PlannerTask[] | void>;
+  onDeleteTask?: (taskId: string) => MaybePromise<void>;
   onCheckout?: (plan: PricingPlanKey) => MaybePromise<string | void>;
   onOpenSettings?: () => void;
   onSignOut?: () => MaybePromise<void>;
@@ -41,6 +48,7 @@ export type PlannerMutationCallbacks = {
 export type PlannerClientProps = {
   initialTasks: PlannerTask[];
   initialStartDate: string;
+  initialToday: string;
   entitlement: EntitlementView;
   user: PlannerUser;
   /**

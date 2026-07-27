@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+
+import {
+  expectNoDocumentOverflow,
+  expectReducedTransition,
+  gotoPlanner,
+  gotoWebsite,
+  runsQualityReferenceChecks
+} from "./helpers";
+
+test("honors reduced-motion preferences on app overlays and website actions", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await gotoPlanner(page);
+
+  const accountTrigger = page.getByRole("button", { name: /Open account menu/ });
+  await accountTrigger.click();
+  await expectReducedTransition(page.locator('[data-slot="dropdown-menu-content"]'));
+  await page.keyboard.press("Escape");
+
+  await page
+    .locator('[data-task-id="demo-focus"]')
+    .getByRole("button", { name: /^Shape the day before it shapes you/ })
+    .click();
+  await expectReducedTransition(page.locator('[data-slot="dialog-content"]'));
+  await page.keyboard.press("Escape");
+
+  await gotoWebsite(page);
+  const primaryAction = page.getByRole("link", { name: /Start free for 3 days/ }).first();
+  await expectReducedTransition(primaryAction);
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior))
+    .toBe("auto");
+});
+
+test("retains reflow without page overflow at a 200% zoom-equivalent viewport", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The 1280px desktop reference is reduced to a 640 CSS-pixel layout viewport."
+  );
+
+  await page.setViewportSize({ width: 640, height: 400 });
+  await gotoPlanner(page);
+  await expectNoDocumentOverflow(page);
+
+  await gotoWebsite(page);
+  await expectNoDocumentOverflow(page);
+});
+
+test("keeps the public read-only promise discoverable and readable", async ({ page }, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+  await gotoWebsite(page);
+
+  const disclosure = page.getByText("What happens when the trial ends?");
+  await disclosure.click();
+  await expect(
+    page.getByText(
+      "Your tasks stay visible and safe. Nunc becomes read-only until you subscribe, so nothing is deleted or held hostage."
+    )
+  ).toBeVisible();
+});
+
+test("matches the approved planner, editor, and website visual baselines", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+
+  await gotoPlanner(page);
+  await page.evaluate(async () => document.fonts.ready);
+  await expect(page).toHaveScreenshot("planner.png");
+
+  await page
+    .locator('[data-task-id="demo-focus"]')
+    .getByRole("button", { name: /^Shape the day before it shapes you/ })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Edit task" })).toBeVisible();
+  await expect(page).toHaveScreenshot("task-editor.png");
+
+  await gotoWebsite(page);
+  await page.evaluate(async () => document.fonts.ready);
+  await expect(page).toHaveScreenshot("website.png");
+});

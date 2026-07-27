@@ -14,18 +14,24 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const taskMutationSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("update"),
-    values: updateTaskInputSchema
-  }),
-  z.object({
-    action: z.literal("move"),
-    values: moveTaskInputSchema
-  }),
-  z.object({
-    action: z.literal("complete"),
-    completed: z.boolean()
-  })
+  z
+    .object({
+      action: z.literal("update"),
+      values: updateTaskInputSchema
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("move"),
+      values: moveTaskInputSchema
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("complete"),
+      completed: z.boolean()
+    })
+    .strict()
 ]);
 
 type RouteContext = {
@@ -69,7 +75,12 @@ export async function PATCH(request: Request, routeContext: RouteContext): Promi
 export async function DELETE(request: Request, routeContext: RouteContext): Promise<Response> {
   try {
     assertSameOrigin(request);
-    if (isMockAuthMode()) return new Response(null, { status: 204 });
+    if (isMockAuthMode()) {
+      return Response.json(
+        { error: "Mock planner changes are saved in this browser." },
+        { status: 409 }
+      );
+    }
 
     const session = await getViewerSession(request.headers);
     if (!session) throw new PlannerAuthenticationError();

@@ -29,6 +29,28 @@ entitlements. Checkout redirects do not grant access. Past-due subscriptions
 have a 72-hour write grace period, and a daily reconciliation job repairs missed
 events.
 
+The following matrix is the executable contract for server tests and product
+copy. “Write” covers create, edit, completion, movement, reorder, and deletion.
+All rows retain read access.
+
+| Billing mode | Persisted subscription state         | App trial state          | Write access |
+| ------------ | ------------------------------------ | ------------------------ | ------------ |
+| `live`       | none or `none`                       | before expiry            | yes          |
+| `live`       | none or `none`                       | at or after expiry       | no           |
+| `live`       | `active` or provider `trialing`      | any                      | yes          |
+| `live`       | `active`, cancel at period end       | any                      | yes          |
+| `live`       | `past_due`, before grace expiry      | any                      | yes          |
+| `live`       | `past_due`, at or after grace expiry | any                      | no           |
+| `live`       | `canceled` or `unpaid`               | any                      | no           |
+| `disabled`   | any                                  | before app trial expiry  | yes          |
+| `disabled`   | any, including stale `active`        | at or after trial expiry | no           |
+
+The trial and past-due grace intervals use an exclusive end instant: access is
+available one millisecond before the recorded end, and unavailable exactly at
+the end. Checkout success/cancel query parameters, cookies, and client state do
+not alter any row in this matrix. Only persisted state produced by a verified
+provider event can grant paid access.
+
 Production can temporarily use `NUNC_BILLING_MODE=disabled` while Managed
 Payments is being provisioned. Disabled mode does not initialize Stripe,
 visibly disables subscription actions, returns an unavailable response from

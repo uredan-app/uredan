@@ -25,6 +25,11 @@
       ],
       "outputs": [".next/**", "!.next/cache/**"]
     },
+    "@nunc/app#test": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "env": ["DATABASE_URL", "NUNC_RUN_DB_INTEGRATION"]
+    },
     "clean": {
       "cache": false
     },

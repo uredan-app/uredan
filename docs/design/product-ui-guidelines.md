@@ -84,16 +84,47 @@ planned minutes. Braindump uses the same task anatomy without a date.
 
 Every pointer drag action has a keyboard and menu equivalent:
 
+- Move to Today or Tomorrow.
+- Choose any valid calendar date.
 - Move to day.
 - Send to Braindump.
 - Move before or after another item.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
-hold before touch dragging. Persist only on drop, update optimistically, and
-restore the previous order with an error toast if persistence fails.
+hold before touch dragging. Pointer, keyboard, and menu movement all use the
+same atomic command. Persist only on drop, update optimistically, and remove
+only the failed optimistic change if persistence fails; a late response must
+never overwrite a newer edit or move.
+
+Task planning dates are date-only values. The editor always offers Braindump
+and an explicit calendar-date input, even when the chosen date is outside the
+visible seven-day range. Changing task details and destination is one save
+operation, not two sequential mutations.
+
+Deleting a task requires a destructive confirmation that names the task.
+Confirmation restores focus to the invoking task when cancelled. A successful
+delete moves focus to the next task, previous task, or the list's add control,
+in that order. A failed delete restores the task at its exact position and
+announces the failure without undoing newer work.
 
 Controls have at least a 44 × 44 px effective touch target. Visible controls
 may be smaller when surrounding padding supplies the target.
+
+## Timezone and date ownership
+
+The saved IANA timezone in Settings defines Today, rollover, trial date labels,
+and the first day shown by the planner. Browser timezone detection may suggest
+a change but never silently changes the saved timezone.
+
+- Show the saved timezone with a human-readable current UTC offset.
+- When the browser and saved zones differ, present a quiet, explicit update
+  action and keep the existing zone until the user confirms.
+- Validate timezone identifiers before persistence and keep the previous value
+  on failure.
+- Daylight-saving transitions and travel must not turn date-only task values
+  into timestamps or shift their calendar date.
+- A timezone change refreshes planner context so Today and rollover are
+  recalculated from the authoritative saved zone.
 
 ## Color use
 
@@ -137,9 +168,12 @@ Do not replace application content with a spinner after initial load.
 - Use a 2 px Stone-900 focus ring with a 2 px white offset.
 - Preserve logical DOM order when columns scroll horizontally.
 - Announce drag pickup, destination, drop, and cancellation.
+- Announce the destination list and one-based position while moving.
 - Labels must remain available to assistive technology when visually hidden.
 - Dialogs and sheets trap focus, return focus to their trigger, close with
   Escape, and expose a labelled title.
+- Movement and destructive actions restore a predictable focus target after
+  success, cancellation, disappearance, and rollback.
 - Dates include weekday, month, day, and year in accessible names.
 
 Never remove outlines without supplying the shared focus treatment.
