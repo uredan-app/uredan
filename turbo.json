@@ -14,6 +14,17 @@
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**", "storybook-static/**"]
     },
+    "@nunc/app#build": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "env": [
+        "DATABASE_URL",
+        "DATABASE_URL_UNPOOLED",
+        "NEON_AUTH_BASE_URL",
+        "NEON_AUTH_COOKIE_SECRET"
+      ],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
     "clean": {
       "cache": false
     },

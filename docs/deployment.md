@@ -2,10 +2,11 @@
 
 ## Hosting requirement
 
-Nunc is a commercial SaaS: the website advertises subscriptions and the app is
-designed to accept payment. Vercel restricts Hobby to personal,
-non-commercial use. Use a Vercel Pro or Enterprise scope before creating any
-public Preview or Production deployment.
+Nunc is intended to become a commercial SaaS, but the current deployment is a
+non-commercial development environment with billing disabled. A personal
+Vercel Hobby scope may be used only during this phase. Transfer both projects
+to a Vercel Pro or Enterprise scope before accepting payments, inviting a
+public paid cohort, or otherwise launching commercially.
 
 - Vercel Hobby plan: <https://vercel.com/docs/plans/hobby>
 - Vercel fair-use guidance: <https://vercel.com/docs/limits/fair-use-guidelines>
