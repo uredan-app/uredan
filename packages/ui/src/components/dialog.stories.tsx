@@ -122,7 +122,7 @@ export const DestructiveConfirmation: Story = {
     const body = within(document.body);
     await expect(body.getByRole("dialog")).toHaveAttribute("data-open");
     await userEvent.keyboard("{Escape}");
-    await expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     await userEvent.click(trigger);
     await userEvent.click(body.getAllByRole("button", { name: "Delete task" }).at(-1)!);
