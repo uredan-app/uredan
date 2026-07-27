@@ -96,7 +96,7 @@ jobs:
         run: >-
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1
           -c 'create schema if not exists neon_auth'
-          -c 'create table if not exists neon_auth."user" (id text primary key)'
+          -c 'create table if not exists neon_auth."user" (id uuid primary key)'
 
       - name: Apply complete migration chain
         run: pnpm --filter @nunc/db db:migrate

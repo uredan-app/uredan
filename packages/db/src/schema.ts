@@ -24,7 +24,7 @@ export const billingEventState = pgEnum("billing_event_state", ["pending", "proc
 export const profiles = pgTable(
   "profiles",
   {
-    userId: text("user_id").primaryKey(),
+    userId: uuid("user_id").primaryKey(),
     timezone: text("timezone").notNull().default("UTC"),
     locale: text("locale").notNull().default("en"),
     trialStartedAt: timestamp("trial_started_at", {
@@ -61,7 +61,7 @@ export const tasks = pgTable(
   "tasks",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    ownerId: text("owner_id")
+    ownerId: uuid("owner_id")
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
     title: text("title").notNull(),
@@ -103,7 +103,7 @@ export const tasks = pgTable(
 export const subscriptions = pgTable(
   "subscriptions",
   {
-    ownerId: text("owner_id")
+    ownerId: uuid("owner_id")
       .primaryKey()
       .references(() => profiles.userId, { onDelete: "cascade" }),
     stripeCustomerId: text("stripe_customer_id"),

@@ -5,7 +5,7 @@ CREATE TYPE "public"."subscription_plan" AS ENUM ('weekly_eur', 'annual_eur');
 CREATE TYPE "public"."billing_event_state" AS ENUM ('pending', 'processed', 'failed');
 --> statement-breakpoint
 CREATE TABLE "profiles" (
-  "user_id" text PRIMARY KEY NOT NULL,
+  "user_id" uuid PRIMARY KEY NOT NULL,
   "timezone" text DEFAULT 'UTC' NOT NULL,
   "locale" text DEFAULT 'en' NOT NULL,
   "trial_started_at" timestamp with time zone,
@@ -28,7 +28,7 @@ ALTER TABLE "profiles"
 --> statement-breakpoint
 CREATE TABLE "tasks" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-  "owner_id" text NOT NULL,
+  "owner_id" uuid NOT NULL,
   "title" text NOT NULL,
   "notes" text,
   "planned_minutes" integer,
@@ -47,7 +47,7 @@ CREATE TABLE "tasks" (
 );
 --> statement-breakpoint
 CREATE TABLE "subscriptions" (
-  "owner_id" text PRIMARY KEY NOT NULL,
+  "owner_id" uuid PRIMARY KEY NOT NULL,
   "stripe_customer_id" text,
   "stripe_subscription_id" text,
   "plan" "subscription_plan",
