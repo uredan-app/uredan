@@ -354,10 +354,11 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   await page.mouse.down();
   await page.mouse.move(startX + 12, startY + 8, { steps: 3 });
   await page.mouse.move(
-    destinationBox!.x + destinationBox!.width / 2,
-    destinationBox!.y + Math.min(destinationBox!.height - 24, 220),
-    { steps: 12 }
+    destinationBox!.x + destinationBox!.width * 0.85,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 16 }
   );
+  await expect(destination).toHaveAttribute("data-drop-target", "true");
   await page.mouse.up();
 
   await expect(plannerActionStatus(page)).toHaveText(/Moved Shape the day.*Tuesday, July 28, 2026/);

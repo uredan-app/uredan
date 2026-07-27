@@ -91,5 +91,8 @@ test("matches the approved planner, editor, and website visual baselines", async
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);
-  await expect(page).toHaveScreenshot("website.png");
+  await expect(page).toHaveScreenshot("website.png", {
+    // Large display glyphs differ slightly between macOS and Linux rasterizers.
+    maxDiffPixelRatio: 0.012
+  });
 });
