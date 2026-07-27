@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds and caches
+.next/
+.turbo/
+coverage/
+dist/
+playwright-report/
+storybook-static/
+test-results/
+
+# environment and platform metadata
+.env
+.env.local
+.env.*.local
+.vercel/
+
+# editor and operating system
+.DS_Store
+*.tsbuildinfo
+
+# generated Drizzle metadata remains tracked; local databases do not
+*.db
+*.sqlite

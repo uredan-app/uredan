@@ -1,0 +1,33 @@
+{
+  "name": "@nunc/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "clean": "rm -rf .next",
+    "dev": "next dev --turbopack --port 3001",
+    "lint": "eslint src",
+    "start": "next start --port 3001",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^5.2.8",
+    "@nunc/brand": "workspace:*",
+    "@nunc/ui": "workspace:*",
+    "lucide-react": "^1.27.0",
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint-config-next": "^16.2.12",
+    "tailwindcss": "^4.3.3",
+    "typescript": "catalog:",
+    "vitest": "^4.1.10"
+  }
+}

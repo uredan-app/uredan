@@ -1,0 +1,61 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { DayColumn } from "./day-column";
+
+const tasks = [
+  {
+    id: "1",
+    title: "Prepare weekly review",
+    notes: "Bring the metrics",
+    plannedMinutes: 45,
+    priority: "high" as const,
+    completed: false,
+    rolloverCount: 1
+  },
+  {
+    id: "2",
+    title: "Reply to Maya",
+    plannedMinutes: 15,
+    priority: "none" as const,
+    completed: true,
+    rolloverCount: 0
+  }
+];
+
+const meta = {
+  title: "Product/DayColumn",
+  component: DayColumn,
+  decorators: [
+    (Story) => (
+      <div className="w-80">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    dateLabel: "Monday",
+    dateDescription: "July 27",
+    tasks,
+    isToday: true,
+    onAddTask: fn()
+  }
+} satisfies Meta<typeof DayColumn>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Today: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("textbox", { name: "Add task to Monday" }), "Call Ana");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Monday" }));
+    await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana");
+  }
+};
+
+export const Empty: Story = { args: { tasks: [] } };
+export const ReadOnly: Story = { args: { readOnly: true } };
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

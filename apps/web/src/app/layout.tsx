@@ -1,0 +1,123 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import "@fontsource-variable/figtree";
+import "@nunc/brand/tokens.css";
+import "@nunc/ui/styles.css";
+import "./globals.css";
+
+import { Logo } from "@nunc/brand";
+
+import { getAppUrl, getSiteUrl } from "@/lib/site-url";
+
+const description =
+  "A calm daily planner for choosing what belongs today and keeping everything else close.";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(getSiteUrl()),
+  title: {
+    default: "Nunc — Plan today, calmly",
+    template: "%s · Nunc"
+  },
+  description,
+  applicationName: "Nunc",
+  authors: [{ name: "Nunc" }],
+  category: "productivity",
+  keywords: [
+    "daily planner",
+    "day planner",
+    "todo list",
+    "task planner",
+    "weekly planning",
+    "braindump"
+  ],
+  alternates: {
+    canonical: "/"
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    siteName: "Nunc",
+    title: "Nunc — Plan today, calmly",
+    description,
+    url: "/"
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Nunc — Plan today, calmly",
+    description
+  }
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  const appUrl = getAppUrl();
+
+  return (
+    <html lang="en">
+      <body>
+        <a className="skip-link" href="#main-content">
+          Skip to content
+        </a>
+
+        <header className="site-header">
+          <div className="site-shell site-header__inner">
+            <Link aria-label="Nunc home" className="brand-link" href="/">
+              <Logo appearance="day" title="Nunc" variant="lockup" size={30} />
+            </Link>
+
+            <nav aria-label="Primary navigation" className="site-nav">
+              <Link href="/#how-it-works">How it works</Link>
+              <Link href="/#features">Features</Link>
+              <Link href="/#pricing">Pricing</Link>
+              <Link href="/#faq">FAQ</Link>
+            </nav>
+
+            <div className="header-actions">
+              <a className="text-link header-sign-in" href={appUrl}>
+                Sign in
+              </a>
+              <a className="button button--primary button--small" href={appUrl}>
+                Start free
+              </a>
+            </div>
+          </div>
+        </header>
+
+        {children}
+
+        <footer className="site-footer">
+          <div className="site-shell site-footer__grid">
+            <div className="site-footer__brand">
+              <Link aria-label="Nunc home" className="brand-link" href="/">
+                <Logo appearance="day" title="Nunc" variant="lockup" size={28} />
+              </Link>
+              <p>Make space for what matters now.</p>
+            </div>
+
+            <nav aria-label="Product links" className="footer-links">
+              <p>Product</p>
+              <Link href="/#how-it-works">How it works</Link>
+              <Link href="/#features">Features</Link>
+              <Link href="/#pricing">Pricing</Link>
+              <a href={appUrl}>Open Nunc</a>
+            </nav>
+
+            <nav aria-label="Legal links" className="footer-links">
+              <p>Legal</p>
+              <Link href="/terms">Terms</Link>
+              <Link href="/privacy">Privacy</Link>
+              <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
+              <Link href="/refunds">Refunds</Link>
+            </nav>
+          </div>
+
+          <div className="site-shell site-footer__bottom">
+            <p>© {new Date().getUTCFullYear()} Nunc. All rights reserved.</p>
+            <p>Designed for a calmer day.</p>
+          </div>
+        </footer>
+      </body>
+    </html>
+  );
+}

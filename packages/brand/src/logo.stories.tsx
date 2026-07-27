@@ -1,0 +1,84 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+
+import { Logo } from "./logo";
+import { logoPhases } from "./phase";
+
+const meta = {
+  title: "Brand/Logo",
+  component: Logo,
+  parameters: {
+    layout: "centered"
+  },
+  args: {
+    appearance: "day",
+    size: 64,
+    title: "Nunc",
+    variant: "mark"
+  },
+  argTypes: {
+    appearance: {
+      control: "select",
+      options: ["auto", "dawn", "day", "sunset", "night", "mono-black", "mono-white"]
+    },
+    variant: {
+      control: "inline-radio",
+      options: ["mark", "lockup"]
+    }
+  }
+} satisfies Meta<typeof Logo>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Playground: Story = {};
+
+export const PhaseGallery: Story = {
+  render: () => (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(4, minmax(112px, 1fr))",
+        gap: 24,
+        fontFamily: "Figtree, sans-serif",
+        textAlign: "center"
+      }}
+    >
+      {logoPhases.map((phase) => (
+        <figure key={phase} style={{ margin: 0 }}>
+          <Logo appearance={phase} size={72} title={`Nunc ${phase}`} />
+          <figcaption style={{ marginTop: 8, textTransform: "capitalize" }}>{phase}</figcaption>
+        </figure>
+      ))}
+    </div>
+  )
+};
+
+export const Lockup: Story = {
+  args: {
+    appearance: "sunset",
+    size: 64,
+    variant: "lockup"
+  }
+};
+
+export const Monochrome: Story = {
+  render: () => (
+    <div style={{ display: "flex", gap: 24 }}>
+      <div style={{ background: "#ffffff", padding: 24 }}>
+        <Logo appearance="mono-black" size={64} title="Nunc" />
+      </div>
+      <div style={{ background: "#0c0a09", padding: 24 }}>
+        <Logo appearance="mono-white" size={64} title="Nunc" />
+      </div>
+    </div>
+  )
+};
+
+export const AutomaticZagrebDawn: Story = {
+  args: {
+    appearance: "auto",
+    at: new Date("2026-07-27T03:00:00.000Z"),
+    timeZone: "Europe/Zagreb"
+  }
+};
