@@ -78,7 +78,7 @@ function DayColumn({
       data-slot="day-column"
       aria-label={`${dateLabel} tasks`}
       className={cn(
-        "flex min-h-[30rem] w-full min-w-72 flex-col rounded-xl border border-border bg-stone-50/70",
+        "flex min-h-[30rem] w-full min-w-0 flex-col rounded-xl border border-border bg-stone-50/70 sm:min-w-72",
         isToday && "border-stone-300 bg-background",
         className
       )}

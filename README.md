@@ -112,6 +112,10 @@ pnpm test:e2e
 The architecture gate rejects Radix imports or dependencies and verifies that
 every public shared UI source has a colocated Storybook story.
 
+The opt-in disposable-PostgreSQL route suite is documented in
+[`docs/testing.md`](./docs/testing.md). It stays skipped unless
+`NUNC_RUN_DB_INTEGRATION=1` is explicitly set.
+
 ## Deploy to Vercel
 
 Create two Vercel projects from this repository:

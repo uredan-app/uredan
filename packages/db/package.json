@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
-    "./task-inputs": "./src/task-inputs.ts"
+    "./task-inputs": "./src/task-inputs.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "db:check": "drizzle-kit check",

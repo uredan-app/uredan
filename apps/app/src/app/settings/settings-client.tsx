@@ -1,6 +1,7 @@
 "use client";
 
 import type { BillingMode } from "@/lib/billing-mode";
+import { errorMessage } from "@/lib/error-message";
 import { getAuthClient } from "@nunc/auth/client";
 import {
   Button,
@@ -12,15 +13,18 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  InlineError,
+  Input,
   PricingCard,
   type PricingPlan,
   type PricingPlanKey,
   buttonVariants,
   cn
 } from "@nunc/ui";
-import { ArrowLeftIcon, ExternalLinkIcon, LogOutIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon, Globe2Icon, LogOutIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useState, useSyncExternalStore } from "react";
 
 const plans: PricingPlan[] = [
   {
@@ -54,14 +58,69 @@ export type SettingsClientProps = {
     hasBillingAccount: boolean;
   };
   billingMode: BillingMode;
+  timezone: string;
 };
 
-export function SettingsClient({ user, subscription, billingMode }: SettingsClientProps) {
+function canonicalBrowserTimezone(timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: timezone }).resolvedOptions().timeZone;
+  } catch {
+    return timezone;
+  }
+}
+
+function timezoneOffsetLabel(timezone: string): string {
+  try {
+    const offset = new Intl.DateTimeFormat("en", {
+      timeZone: timezone,
+      timeZoneName: "shortOffset"
+    })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    return offset?.replace("GMT", "UTC") ?? "UTC offset unavailable";
+  } catch {
+    return "UTC offset unavailable";
+  }
+}
+
+function subscribeToBrowserTimezone(): () => void {
+  return () => undefined;
+}
+
+function getBrowserTimezone(): string | null {
+  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return detected ? canonicalBrowserTimezone(detected) : null;
+}
+
+function getServerTimezone(): null {
+  return null;
+}
+
+export function SettingsClient({ user, subscription, billingMode, timezone }: SettingsClientProps) {
+  const router = useRouter();
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedTimezone, setSavedTimezone] = useState(timezone);
+  const [timezoneInput, setTimezoneInput] = useState(timezone);
+  const [timezonePending, setTimezonePending] = useState(false);
+  const [timezoneError, setTimezoneError] = useState<string | null>(null);
+  const [timezoneMessage, setTimezoneMessage] = useState<string | null>(null);
+  const [mismatchDismissed, setMismatchDismissed] = useState(false);
+  const browserTimezone = useSyncExternalStore(
+    subscribeToBrowserTimezone,
+    getBrowserTimezone,
+    getServerTimezone
+  );
+  const savedTimezoneOffset = browserTimezone === null ? null : timezoneOffsetLabel(savedTimezone);
   const billingUnavailable = billingMode === "disabled";
+  const timezoneMismatch =
+    browserTimezone !== null &&
+    browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
+    !mismatchDismissed;
 
   async function openEndpoint(path: string, body?: object) {
     const response = await fetch(path, {
@@ -108,7 +167,7 @@ export function SettingsClient({ user, subscription, billingMode }: SettingsClie
 
   async function deleteAccount() {
     setDeleting(true);
-    setError(null);
+    setDeleteError(null);
     try {
       const response = await fetch("/api/account", { method: "DELETE" });
       if (!response.ok) {
@@ -116,10 +175,57 @@ export function SettingsClient({ user, subscription, billingMode }: SettingsClie
         throw new Error(payload.error ?? "Account deletion failed.");
       }
       window.location.assign("/sign-in?deleted=1");
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Account deletion failed.");
+    } catch (deleteFailure) {
+      setDeleteError(errorMessage(deleteFailure, "Account deletion failed."));
       setDeleting(false);
     }
+  }
+
+  function handleDeleteDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen && deleting) return;
+    setDeleteError(null);
+    setDeleteDialogOpen(nextOpen);
+  }
+
+  async function saveTimezone(nextTimezone = timezoneInput) {
+    const candidate = nextTimezone.trim();
+    if (!candidate || timezonePending) return;
+
+    setTimezonePending(true);
+    setTimezoneError(null);
+    setTimezoneMessage(null);
+    setTimezoneInput(candidate);
+
+    try {
+      const response = await fetch("/api/preferences", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ timezone: candidate })
+      });
+      const payload = (await response.json()) as { timezone?: string; error?: string };
+      if (!response.ok || !payload.timezone) {
+        throw new Error(payload.error ?? "The time zone could not be updated.");
+      }
+
+      setSavedTimezone(payload.timezone);
+      setTimezoneInput(payload.timezone);
+      setTimezoneMessage(`Time zone updated to ${payload.timezone}.`);
+      setMismatchDismissed(false);
+      router.refresh();
+    } catch (timezoneUpdateError) {
+      setTimezoneError(
+        timezoneUpdateError instanceof Error
+          ? timezoneUpdateError.message
+          : "The time zone could not be updated."
+      );
+    } finally {
+      setTimezonePending(false);
+    }
+  }
+
+  function submitTimezone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void saveTimezone();
   }
 
   return (
@@ -164,6 +270,104 @@ export function SettingsClient({ user, subscription, billingMode }: SettingsClie
               <dd className="mt-1 font-medium">{user.email}</dd>
             </div>
           </dl>
+          <div className="mt-5 border-t pt-5">
+            <form onSubmit={submitTimezone} className="max-w-xl">
+              <div className="flex items-center gap-2">
+                <Globe2Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <label htmlFor="profile-timezone" className="text-sm font-medium">
+                  Time zone
+                </label>
+              </div>
+              <p id="profile-timezone-description" className="mt-1 text-sm text-muted-foreground">
+                Controls planner dates, rollover, and the time-based logo. Use an IANA name such as
+                Europe/Zagreb.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Current: <span className="font-mono">{savedTimezone}</span>
+                {savedTimezoneOffset ? ` (${savedTimezoneOffset})` : null}
+              </p>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="profile-timezone"
+                  value={timezoneInput}
+                  onChange={(event) => {
+                    setTimezoneInput(event.currentTarget.value);
+                    setTimezoneError(null);
+                    setTimezoneMessage(null);
+                  }}
+                  aria-describedby={[
+                    "profile-timezone-description",
+                    timezoneError ? "profile-timezone-error" : null,
+                    timezoneMessage ? "profile-timezone-status" : null
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-invalid={Boolean(timezoneError)}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={100}
+                  disabled={timezonePending}
+                  className="font-mono"
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    timezonePending ||
+                    !timezoneInput.trim() ||
+                    timezoneInput.trim() === savedTimezone
+                  }
+                >
+                  {timezonePending ? "Saving…" : "Save time zone"}
+                </Button>
+              </div>
+              {timezoneError ? (
+                <p id="profile-timezone-error" className="mt-2 text-sm text-red-700" role="alert">
+                  {timezoneError}
+                </p>
+              ) : null}
+              {timezoneMessage ? (
+                <p
+                  id="profile-timezone-status"
+                  className="mt-2 text-sm text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {timezoneMessage}
+                </p>
+              ) : null}
+            </form>
+
+            {timezoneMismatch && browserTimezone ? (
+              <aside className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-medium">Your device time zone differs</p>
+                <p className="mt-1 leading-6">
+                  This device reports <span className="font-mono">{browserTimezone}</span>, while
+                  Nunc uses <span className="font-mono">{savedTimezone}</span>. Your saved setting
+                  stays in place unless you choose to update it.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={timezonePending}
+                    onClick={() => void saveTimezone(browserTimezone)}
+                  >
+                    Use device time zone
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={timezonePending}
+                    onClick={() => setMismatchDismissed(true)}
+                  >
+                    Keep saved time zone
+                  </Button>
+                </div>
+              </aside>
+            ) : null}
+          </div>
           <div className="mt-5 border-t pt-5">
             <Button type="button" variant="outline" onClick={() => void signOut()}>
               <LogOutIcon />
@@ -228,18 +432,23 @@ export function SettingsClient({ user, subscription, billingMode }: SettingsClie
             This permanently removes your planner data. An active Stripe subscription is canceled
             before your account is deleted.
           </p>
-          <Dialog>
+          <Dialog
+            open={deleteDialogOpen}
+            onOpenChange={handleDeleteDialogOpenChange}
+            dismissible={!deleting}
+          >
             <DialogTrigger className={cn(buttonVariants({ variant: "destructive" }), "mt-5")}>
               <Trash2Icon />
               Delete my account
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent closeButtonDisabled={deleting}>
               <DialogHeader>
                 <DialogTitle>Delete your Nunc account?</DialogTitle>
                 <DialogDescription>
                   Your tasks and profile will be permanently removed. This cannot be undone.
                 </DialogDescription>
               </DialogHeader>
+              {deleteError ? <InlineError>{deleteError}</InlineError> : null}
               <DialogFooter>
                 <DialogClose disabled={deleting} className={buttonVariants({ variant: "outline" })}>
                   Keep account

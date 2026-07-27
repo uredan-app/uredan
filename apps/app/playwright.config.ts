@@ -1,37 +1,105 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type Project } from "@playwright/test";
+
+const APP_URL = "http://localhost:3000";
+const WEB_URL = "http://localhost:3001";
+
+type BrowserEngine = "chromium" | "webkit";
+
+type ViewportProfile = {
+  name: string;
+  width: number;
+  height: number;
+  mobile: boolean;
+};
+
+const viewportProfiles: ViewportProfile[] = [
+  { name: "mobile-375", width: 375, height: 812, mobile: true },
+  { name: "tablet-768", width: 768, height: 1024, mobile: true },
+  { name: "desktop-1280", width: 1280, height: 800, mobile: false },
+  { name: "wide-1440", width: 1440, height: 900, mobile: false }
+];
+
+function browserProjects(engine: BrowserEngine): Project[] {
+  return viewportProfiles.map(({ name, width, height, mobile }) => ({
+    name: `${engine}-${name}`,
+    metadata: {
+      browserEngine: engine,
+      formFactor: mobile ? "touch" : "desktop",
+      viewport: `${width}x${height}`
+    },
+    use: {
+      ...(mobile
+        ? engine === "chromium"
+          ? devices["Pixel 5"]
+          : devices["iPhone 13"]
+        : engine === "chromium"
+          ? devices["Desktop Chrome"]
+          : devices["Desktop Safari"]),
+      browserName: engine,
+      viewport: { width, height },
+      screen: { width, height },
+      deviceScaleFactor: 1,
+      hasTouch: mobile,
+      isMobile: mobile
+    }
+  }));
+}
 
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: "./test-results",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
-  use: {
-    baseURL: "http://127.0.0.1:3000",
-    trace: "on-first-retry",
-    screenshot: "only-on-failure"
+  reporter: process.env.CI
+    ? [["github"], ["html", { open: "never", outputFolder: "playwright-report" }]]
+    : [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  expect: {
+    timeout: 10_000,
+    toHaveScreenshot: {
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixelRatio: 0.01,
+      pathTemplate: "{testDir}/__screenshots__/{projectName}/{arg}{ext}",
+      scale: "css",
+      threshold: 0.2
+    }
   },
-  projects: [
+  use: {
+    baseURL: APP_URL,
+    colorScheme: "light",
+    locale: "en-US",
+    timezoneId: "UTC",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure"
+  },
+  projects: [...browserProjects("chromium"), ...browserProjects("webkit")],
+  webServer: [
     {
-      name: "chromium",
-      use: { ...devices["Desktop Chrome"] }
+      command: "pnpm --filter @nunc/app start",
+      url: `${APP_URL}/planner?start=2026-07-27`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: {
+        NEXT_PUBLIC_APP_URL: APP_URL,
+        NEXT_PUBLIC_WEB_URL: WEB_URL,
+        NUNC_AUTH_MODE: "mock",
+        NUNC_BILLING_MODE: "mock",
+        TZ: "UTC"
+      }
     },
     {
-      name: "mobile-chromium",
-      use: { ...devices["Pixel 7"] }
+      command: "pnpm --filter @nunc/web start",
+      url: WEB_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      env: {
+        NEXT_PUBLIC_APP_URL: APP_URL,
+        NEXT_PUBLIC_WEB_URL: WEB_URL,
+        TZ: "UTC"
+      }
     }
-  ],
-  webServer: {
-    command: "pnpm start",
-    url: "http://127.0.0.1:3000/planner",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    env: {
-      NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
-      NEXT_PUBLIC_WEB_URL: "http://127.0.0.1:3001",
-      NUNC_AUTH_MODE: "mock",
-      NUNC_BILLING_MODE: "mock"
-    }
-  }
+  ]
 });

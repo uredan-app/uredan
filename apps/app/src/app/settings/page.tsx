@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
-import { getReadablePlannerContext } from "@/lib/planner-server";
+import { getReadablePlannerContext, requestedTimezone } from "@/lib/planner-server";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 import { SettingsClient } from "./settings-client";
@@ -18,6 +18,7 @@ export default async function SettingsPage() {
     return (
       <SettingsClient
         billingMode={billingMode}
+        timezone={requestedTimezone(requestHeaders) ?? "UTC"}
         user={{
           name: session.user.name ?? session.user.email,
           email: session.user.email
@@ -36,6 +37,7 @@ export default async function SettingsPage() {
   return (
     <SettingsClient
       billingMode={billingMode}
+      timezone={context.profile.timezone}
       user={{
         name: context.session.user.name ?? context.session.user.email,
         email: context.session.user.email

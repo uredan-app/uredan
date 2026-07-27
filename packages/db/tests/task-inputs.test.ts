@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { createTaskInputSchema, dateOnlySchema, updateTaskInputSchema } from "../src/task-inputs";
+import {
+  createTaskInputSchema,
+  dateOnlySchema,
+  reorderTasksInputSchema,
+  updateTaskInputSchema
+} from "../src/task-inputs";
+
+const firstTaskId = "11111111-1111-4111-8111-111111111111";
+const secondTaskId = "22222222-2222-4222-8222-222222222222";
 
 describe("task inputs", () => {
   it("normalizes a minimal task", () => {
@@ -16,10 +24,60 @@ describe("task inputs", () => {
   it("rejects invalid estimates and blank updates", () => {
     expect(() => createTaskInputSchema.parse({ title: "Task", plannedMinutes: 0 })).toThrow();
     expect(() => updateTaskInputSchema.parse({})).toThrow();
+    expect(createTaskInputSchema.safeParse({ title: "Task", ownerId: firstTaskId }).success).toBe(
+      false
+    );
+    expect(updateTaskInputSchema.safeParse({ title: "Task", completed: true }).success).toBe(false);
   });
 
   it("rejects impossible calendar dates", () => {
     expect(dateOnlySchema.safeParse("2026-02-29").success).toBe(false);
     expect(dateOnlySchema.safeParse("2028-02-29").success).toBe(true);
+  });
+
+  it("accepts strict final reorder lists, including an emptied source list", () => {
+    expect(
+      reorderTasksInputSchema.parse({
+        lists: [
+          { plannedDate: null, taskIds: [] },
+          {
+            plannedDate: "2026-07-28",
+            taskIds: [secondTaskId, firstTaskId]
+          }
+        ]
+      })
+    ).toEqual({
+      lists: [
+        { plannedDate: null, taskIds: [] },
+        {
+          plannedDate: "2026-07-28",
+          taskIds: [secondTaskId, firstTaskId]
+        }
+      ]
+    });
+  });
+
+  it("rejects duplicate reorder lists, duplicate task IDs, and unknown fields", () => {
+    expect(
+      reorderTasksInputSchema.safeParse({
+        lists: [
+          { plannedDate: null, taskIds: [firstTaskId] },
+          { plannedDate: null, taskIds: [secondTaskId] }
+        ]
+      }).success
+    ).toBe(false);
+    expect(
+      reorderTasksInputSchema.safeParse({
+        lists: [
+          { plannedDate: null, taskIds: [firstTaskId] },
+          { plannedDate: "2026-07-28", taskIds: [firstTaskId] }
+        ]
+      }).success
+    ).toBe(false);
+    expect(
+      reorderTasksInputSchema.safeParse({
+        lists: [{ plannedDate: null, taskIds: [], ignored: true }]
+      }).success
+    ).toBe(false);
   });
 });

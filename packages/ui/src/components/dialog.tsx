@@ -6,8 +6,38 @@ import * as React from "react";
 
 import { cn } from "../lib/utils";
 
-function Dialog(props: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+type DialogProps = DialogPrimitive.Root.Props & {
+  dismissible?: boolean;
+};
+
+const userDismissalReasons = new Set<DialogPrimitive.Root.ChangeEventReason>([
+  "close-press",
+  "escape-key",
+  "focus-out",
+  "outside-press",
+  "trigger-press"
+]);
+
+function Dialog({
+  dismissible = true,
+  disablePointerDismissal,
+  onOpenChange,
+  ...props
+}: DialogProps) {
+  return (
+    <DialogPrimitive.Root
+      data-slot="dialog"
+      disablePointerDismissal={Boolean(disablePointerDismissal) || !dismissible}
+      onOpenChange={(open, eventDetails) => {
+        if (!open && !dismissible && userDismissalReasons.has(eventDetails.reason)) {
+          eventDetails.cancel();
+          return;
+        }
+        onOpenChange?.(open, eventDetails);
+      }}
+      {...props}
+    />
+  );
 }
 
 function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
@@ -36,12 +66,14 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 }
 
 type DialogContentProps = DialogPrimitive.Popup.Props & {
+  closeButtonDisabled?: boolean;
   showCloseButton?: boolean;
 };
 
 function DialogContent({
   className,
   children,
+  closeButtonDisabled = false,
   showCloseButton = true,
   ...props
 }: DialogContentProps) {
@@ -60,7 +92,8 @@ function DialogContent({
         {showCloseButton ? (
           <DialogPrimitive.Close
             aria-label="Close"
-            className="absolute right-3 top-3 grid size-8 place-content-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            disabled={closeButtonDisabled}
+            className="absolute right-3 top-3 grid size-11 place-content-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:size-8"
           >
             <XIcon className="size-4" />
           </DialogPrimitive.Close>
@@ -122,4 +155,4 @@ export {
   DialogTitle,
   DialogTrigger
 };
-export type { DialogContentProps };
+export type { DialogContentProps, DialogProps };

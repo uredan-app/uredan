@@ -1,0 +1,347 @@
+import { describe, expect, it } from "vitest";
+
+import { BRAINDUMP_GROUP, groupTasks, type PlannerTask } from "./planner";
+import {
+  beginPlannerMutation,
+  confirmPlannerMutation,
+  createPlannerMutationQueue,
+  createPlannerMutationState,
+  failPlannerMutation,
+  materializePlannerMutations,
+  mergePlannerRange,
+  plannerListKey,
+  plannerTaskKey,
+  resolvePlannerTaskId,
+  resolvePlannerTaskReference
+} from "./planner-mutations";
+
+const dates = ["2026-07-27", "2026-07-28"];
+
+function task(id: string, plannedDate: string | null, title = id): PlannerTask {
+  return {
+    id,
+    title,
+    priority: "none",
+    plannedDate,
+    completed: false,
+    rolloverCount: 0,
+    sortKey: 1024
+  };
+}
+
+describe("planner optimistic mutation ledger", () => {
+  it("removes only a failed layer and reapplies newer work", () => {
+    let state = createPlannerMutationState([task("one", dates[0]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "older" } }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { completed: true } }
+    });
+
+    state = failPlannerMutation(state, 1);
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]?.[0]).toMatchObject({ title: "one", completed: true });
+  });
+
+  it("removes a failed create without undoing a newer edit", () => {
+    let state = createPlannerMutationState([task("existing", dates[0]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("temporary"), plannerListKey(null)],
+      change: { kind: "create", task: task("temporary", null) }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerTaskKey("existing")],
+      change: {
+        kind: "update",
+        taskId: "existing",
+        values: { title: "newer edit" }
+      }
+    });
+
+    state = failPlannerMutation(state, 1);
+    const visible = materializePlannerMutations(state);
+    expect(visible[BRAINDUMP_GROUP]).toEqual([]);
+    expect(visible[dates[0]!]?.[0]?.title).toBe("newer edit");
+  });
+
+  it("removes a failed completion without undoing a newer move", () => {
+    let state = createPlannerMutationState([task("one", dates[0]!), task("two", dates[1]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { completed: true } }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerListKey(dates[0]!), plannerListKey(dates[1]!)],
+      change: {
+        kind: "reorder",
+        lists: [
+          { plannedDate: dates[0]!, taskIds: [] },
+          { plannedDate: dates[1]!, taskIds: ["two", "one"] }
+        ]
+      }
+    });
+
+    state = failPlannerMutation(state, 1);
+    expect(materializePlannerMutations(state)[dates[1]!]).toEqual([
+      expect.objectContaining({ id: "two" }),
+      expect.objectContaining({ id: "one", completed: false })
+    ]);
+  });
+
+  it("removes a failed move without resurrecting a newer deletion", () => {
+    let state = createPlannerMutationState([task("one", dates[0]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one"), plannerListKey(dates[0]!), plannerListKey(dates[1]!)],
+      change: {
+        kind: "reorder",
+        lists: [
+          { plannedDate: dates[0]!, taskIds: [] },
+          { plannedDate: dates[1]!, taskIds: ["one"] }
+        ]
+      }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "delete", taskId: "one" }
+    });
+
+    state = failPlannerMutation(state, 1);
+    expect(Object.values(materializePlannerMutations(state)).flat()).toEqual([]);
+  });
+
+  it("ignores a stale response after its layer has already settled", () => {
+    const initial = createPlannerMutationState([task("one", dates[0]!)], dates);
+    const unchanged = confirmPlannerMutation(initial, 99, [
+      { ...task("one", dates[0]!), title: "stale" }
+    ]);
+    expect(unchanged).toBe(initial);
+  });
+
+  it("merges an authoritative response beneath a newer pending edit", () => {
+    let state = createPlannerMutationState([task("one", dates[0]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "saved" } }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "newest" } }
+    });
+    state = confirmPlannerMutation(state, 1, [
+      { ...task("one", dates[0]!), title: "server saved" }
+    ]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]?.title).toBe("newest");
+  });
+
+  it("keeps a confirmed details edit at its authoritative list position", () => {
+    let state = createPlannerMutationState(
+      [
+        task("one", dates[0]!),
+        { ...task("two", dates[0]!), sortKey: 2048 },
+        { ...task("three", dates[0]!), sortKey: 3072 }
+      ],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("two")],
+      change: { kind: "update", taskId: "two", values: { title: "Two edited" } }
+    });
+    state = confirmPlannerMutation(state, 1, [
+      { ...task("two", dates[0]!, "Two saved"), sortKey: 2048 }
+    ]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]!.map(({ id }) => id)).toEqual([
+      "one",
+      "two",
+      "three"
+    ]);
+  });
+
+  it("keeps in-flight mutations when a range response arrives", () => {
+    let state = createPlannerMutationState(
+      [task("one", dates[0]!), task("outside", "2026-08-10")],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "typing" } }
+    });
+    state = mergePlannerRange(
+      state,
+      [task("one", dates[0]!, "stale server"), task("inbox", null)],
+      dates
+    );
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]?.[0]?.title).toBe("typing");
+    expect(visible["2026-08-10"]?.[0]?.id).toBe("outside");
+    expect(visible[BRAINDUMP_GROUP]?.[0]?.id).toBe("inbox");
+  });
+
+  it("restores a failed delete without losing a newer reorder", () => {
+    let state = createPlannerMutationState(
+      [task("one", dates[0]!), task("two", dates[0]!), task("three", dates[0]!)],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("two"), plannerListKey(dates[0]!)],
+      change: { kind: "delete", taskId: "two" }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerListKey(dates[0]!)],
+      change: {
+        kind: "reorder",
+        lists: [{ plannedDate: dates[0]!, taskIds: ["three", "one"] }]
+      }
+    });
+    state = failPlannerMutation(state, 1);
+
+    expect(materializePlannerMutations(state)[dates[0]!]!.map(({ id }) => id)).toEqual([
+      "three",
+      "two",
+      "one"
+    ]);
+  });
+
+  it("keeps the final list order returned by a reorder", () => {
+    let state = createPlannerMutationState(
+      [task("one", dates[0]!), { ...task("two", dates[0]!), sortKey: 2048 }],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerListKey(dates[0]!)],
+      change: {
+        kind: "reorder",
+        lists: [{ plannedDate: dates[0]!, taskIds: ["two", "one"] }]
+      }
+    });
+    state = confirmPlannerMutation(state, 1, [
+      { ...task("two", dates[0]!), sortKey: 1024 },
+      { ...task("one", dates[0]!), sortKey: 2048 }
+    ]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]!.map(({ id }) => id)).toEqual([
+      "two",
+      "one"
+    ]);
+  });
+
+  it("reconciles a temporary create ID with the authoritative ID", () => {
+    let state = createPlannerMutationState([], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("temporary"), plannerListKey(null)],
+      change: { kind: "create", task: task("temporary", null) }
+    });
+    state = beginPlannerMutation(state, {
+      id: 2,
+      keys: [plannerTaskKey("temporary")],
+      change: { kind: "update", taskId: "temporary", values: { title: "edited while saving" } }
+    });
+    state = confirmPlannerMutation(state, 1, [task("persisted", null)]);
+
+    expect(materializePlannerMutations(state)[BRAINDUMP_GROUP]).toEqual([
+      expect.objectContaining({ id: "persisted", title: "edited while saving" })
+    ]);
+    expect(state.pending[0]).toMatchObject({
+      keys: ["task:persisted"],
+      change: { kind: "update", taskId: "persisted" }
+    });
+  });
+
+  it("canonicalizes a stale task reference before a later mutation begins", () => {
+    const aliases = new Map([["temporary", "persisted"]]);
+    const state = createPlannerMutationState([task("persisted", dates[0]!)], dates);
+    const staleTask = task("temporary", dates[0]!);
+    const currentTask = resolvePlannerTaskReference(
+      materializePlannerMutations(state),
+      staleTask,
+      aliases
+    );
+    const deleting = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey(currentTask.id)],
+      change: { kind: "delete", taskId: currentTask.id }
+    });
+
+    expect(currentTask.id).toBe("persisted");
+    expect(materializePlannerMutations(deleting)[dates[0]!]).toEqual([]);
+  });
+
+  it("follows task ID aliases without looping on malformed cycles", () => {
+    expect(
+      resolvePlannerTaskId(
+        "temporary",
+        new Map([
+          ["temporary", "intermediate"],
+          ["intermediate", "persisted"]
+        ])
+      )
+    ).toBe("persisted");
+    expect(
+      resolvePlannerTaskId(
+        "one",
+        new Map([
+          ["one", "two"],
+          ["two", "one"]
+        ])
+      )
+    ).toBe("one");
+  });
+});
+
+describe("planner mutation queue", () => {
+  it("serializes overlapping keys while allowing disjoint work", async () => {
+    const enqueue = createPlannerMutationQueue();
+    const events: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const first = enqueue(["task:one"], async () => {
+      events.push("first:start");
+      await firstGate;
+      events.push("first:end");
+    });
+    const second = enqueue(["task:one"], async () => {
+      events.push("second");
+    });
+    const disjoint = enqueue(["task:two"], async () => {
+      events.push("disjoint");
+    });
+
+    await disjoint;
+    expect(events).toEqual(["first:start", "disjoint"]);
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(events).toEqual(["first:start", "disjoint", "first:end", "second"]);
+  });
+
+  it("normalizes a supplied task group fixture", () => {
+    const state = {
+      authoritative: groupTasks([task("one", dates[0]!)], dates),
+      pending: []
+    };
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]?.sortKey).toBe(1024);
+  });
+});

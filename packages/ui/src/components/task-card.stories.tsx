@@ -12,6 +12,7 @@ const task = {
   completed: false,
   rolloverCount: 2
 };
+const startDrag = fn();
 
 const meta = {
   title: "Product/TaskCard",
@@ -27,7 +28,8 @@ const meta = {
     task,
     onToggle: fn(),
     onEdit: fn(),
-    onMove: fn()
+    onMove: fn(),
+    dragHandleProps: { onPointerDown: startDrag }
   }
 } satisfies Meta<typeof TaskCard>;
 
@@ -39,6 +41,8 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("checkbox"));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
+    await userEvent.click(canvas.getByRole("button", { name: `Move ${task.title}` }));
+    await expect(args.onMove).toHaveBeenCalledWith(task);
   }
 };
 
@@ -47,7 +51,13 @@ export const Completed: Story = {
 };
 
 export const ReadOnly: Story = {
-  args: { readOnly: true }
+  args: { readOnly: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: `Move ${task.title}` })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: `Reorder ${task.title}` })).toBeDisabled();
+  }
 };
 
 export const Minimal: Story = {
@@ -59,5 +69,43 @@ export const Minimal: Story = {
       completed: false,
       rolloverCount: 0
     }
+  }
+};
+
+export const NarrowLongTitle: Story = {
+  decorators: [
+    (Story) => (
+      <div className="w-[18rem]">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    task: {
+      ...task,
+      title: "Prepare the unusually detailed weekly review with every open question and decision",
+      notes: "This verifies truncation without page-level overflow."
+    }
+  }
+};
+
+export const WithoutHandlers: Story = {
+  args: {
+    onToggle: undefined,
+    onEdit: undefined,
+    onMove: undefined,
+    dragHandleProps: undefined
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: /Prepare weekly review/ })).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: `Move ${task.title}` })
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: `Reorder ${task.title}` })
+    ).not.toBeInTheDocument();
   }
 };

@@ -1,3 +1,5 @@
+import { TaskConflictError, TaskNotFoundError } from "@nunc/db";
+
 import { PlannerAuthenticationError, PlannerReadOnlyError } from "./planner-server";
 import { RateLimitExceededError, RateLimitUnavailableError } from "./rate-limit";
 
@@ -65,6 +67,12 @@ export function routeError(error: unknown): Response {
   if (error instanceof BillingUnavailableError) {
     return Response.json({ error: error.message }, { status: 503 });
   }
+  if (error instanceof TaskNotFoundError) {
+    return Response.json({ error: "The task was not found." }, { status: 404 });
+  }
+  if (error instanceof TaskConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
   if (error instanceof RateLimitExceededError) {
     return Response.json(
       { error: error.message },
@@ -92,7 +100,7 @@ export function routeError(error: unknown): Response {
   }
 
   console.error("Nunc request failed", {
-    error: error instanceof Error ? error.message : "Unknown error"
+    errorType: error instanceof Error ? error.name : "UnknownError"
   });
   return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
 }

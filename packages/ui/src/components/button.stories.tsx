@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ArrowRightIcon, PlusIcon } from "lucide-react";
+import { expect, within } from "storybook/test";
 
 import { Button } from "./button";
 
@@ -29,4 +30,28 @@ export const WithIcon: Story = {
 };
 export const IconOnly: Story = {
   args: { children: <PlusIcon />, size: "icon", "aria-label": "Add task" }
+};
+
+export const MobileIconTouchTarget: Story = {
+  args: { children: <PlusIcon />, size: "icon-sm", "aria-label": "Add task" },
+  globals: { viewport: { value: "mobile1", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", { name: "Add task" });
+    const bounds = button.getBoundingClientRect();
+
+    await expect(bounds.height).toBeGreaterThanOrEqual(44);
+    await expect(bounds.width).toBeGreaterThanOrEqual(44);
+  }
+};
+
+export const CompactDesktopIcon: Story = {
+  args: { children: <PlusIcon />, size: "icon-sm", "aria-label": "Add task" },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", { name: "Add task" });
+    const bounds = button.getBoundingClientRect();
+
+    await expect(bounds.height).toBeLessThan(44);
+    await expect(bounds.width).toBeLessThan(44);
+  }
 };

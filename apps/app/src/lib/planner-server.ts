@@ -8,8 +8,10 @@ import {
   type Task
 } from "@nunc/db";
 
+import { requestNow } from "./clock";
 import { createDemoTasks, type EntitlementView, type PlannerTask } from "./planner";
-import { getViewerSession, isMockAuthMode } from "./runtime";
+import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
+import { dateInTimeZone } from "./zoned-date";
 
 export type PlannerViewer = {
   id: string;
@@ -25,6 +27,7 @@ export type PlannerPayload = {
   entitlement: EntitlementView;
   timezone: string;
   startDate: string;
+  today: string;
 };
 
 export class PlannerAuthenticationError extends Error {
@@ -42,12 +45,7 @@ export class PlannerReadOnlyError extends Error {
 }
 
 function localDate(now: Date, timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(now);
+  return dateInTimeZone(now, timezone);
 }
 
 function requestedTimezone(requestHeaders: Headers): string | undefined {
@@ -104,7 +102,11 @@ function entitlementView(
   };
 }
 
-async function getLiveContext(requestHeaders: Headers, now = new Date()) {
+async function getLiveContext(
+  requestHeaders: Headers,
+  now = requestNow(requestHeaders),
+  rollover = true
+) {
   const session = await getViewerSession(requestHeaders);
   if (!session) throw new PlannerAuthenticationError();
 
@@ -116,12 +118,15 @@ async function getLiveContext(requestHeaders: Headers, now = new Date()) {
     now
   });
   const today = localDate(now, profile.timezone);
-  await profileRepository.rolloverIncompleteTasks(session.user.id, today, now);
+  if (rollover) {
+    await profileRepository.rolloverIncompleteTasks(session.user.id, today, now);
+  }
 
   const subscription = await subscriptionRepository.getForOwner(session.user.id);
+  const entitlementSubscription = getBillingMode() === "disabled" ? null : subscription;
   const entitlement = evaluateEntitlement({
     trialEndsAt: profile.trialEndsAt,
-    subscription,
+    subscription: entitlementSubscription,
     now
   });
 
@@ -131,6 +136,7 @@ async function getLiveContext(requestHeaders: Headers, now = new Date()) {
     subscription,
     entitlement,
     today,
+    profileRepository,
     taskRepository: createTaskRepository()
   };
 }
@@ -138,7 +144,7 @@ async function getLiveContext(requestHeaders: Headers, now = new Date()) {
 export async function loadPlanner(
   requestHeaders: Headers,
   requestedStartDate?: string,
-  now = new Date()
+  now = requestNow(requestHeaders)
 ): Promise<PlannerPayload> {
   if (isMockAuthMode()) {
     const session = await getViewerSession(requestHeaders);
@@ -147,7 +153,9 @@ export async function loadPlanner(
       requestedTimezone(requestHeaders) ??
       Intl.DateTimeFormat().resolvedOptions().timeZone ??
       "UTC";
-    const startDate = requestedStartDate ?? localDate(now, timezone);
+    const requestDate = localDate(now, timezone);
+    const startDate = requestedStartDate ?? requestDate;
+    const today = requestedStartDate ?? requestDate;
 
     return {
       mode: "mock",
@@ -164,11 +172,12 @@ export async function loadPlanner(
         trialEndsAt: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()
       },
       timezone,
-      startDate
+      startDate,
+      today
     };
   }
 
-  const context = await getLiveContext(requestHeaders, now);
+  const context = await getLiveContext(requestHeaders, now, true);
   const startDate = requestedStartDate ?? context.today;
   const tasks = await context.taskRepository.getPlannerRange(context.session.user.id, {
     startDate,
@@ -186,18 +195,30 @@ export async function loadPlanner(
     tasks: tasks.map(serializeTask),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
     timezone: context.profile.timezone,
-    startDate
+    startDate,
+    today: context.today
   };
 }
 
-export async function getWritablePlannerContext(requestHeaders: Headers) {
-  const context = await getLiveContext(requestHeaders);
+export async function getWritablePlannerContext(
+  requestHeaders: Headers,
+  now = requestNow(requestHeaders)
+) {
+  const context = await getLiveContext(requestHeaders, now, false);
   if (!context.entitlement.canWrite) throw new PlannerReadOnlyError();
+  await context.profileRepository.rolloverIncompleteTasks(
+    context.session.user.id,
+    context.today,
+    now
+  );
   return context;
 }
 
-export async function getReadablePlannerContext(requestHeaders: Headers) {
-  return getLiveContext(requestHeaders);
+export async function getReadablePlannerContext(
+  requestHeaders: Headers,
+  now = requestNow(requestHeaders)
+) {
+  return getLiveContext(requestHeaders, now, true);
 }
 
 export { localDate, requestedTimezone, serializeTask };

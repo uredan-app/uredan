@@ -108,7 +108,7 @@ function TrialBanner({
       data-slot="trial-banner"
       role={urgent ? "alert" : "status"}
       className={cn(
-        "flex items-center gap-3 rounded-lg border border-border bg-stone-50 text-foreground",
+        "flex w-full self-stretch items-center gap-3 rounded-lg border border-border bg-stone-50 text-foreground",
         compact ? "px-3 py-2.5" : "px-4 py-3",
         urgent && "border-amber-200 bg-amber-50/70",
         className

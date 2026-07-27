@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Database } from "../client";
 import { getDb } from "../client";
 import { profiles, type Profile } from "../schema";
+import { ianaTimezoneSchema } from "../timezone";
 import { createTrialWindow } from "../trial";
 
 export interface EnsureProfileInput {
@@ -34,18 +35,20 @@ export function createProfileRepository(database: Database = getDb()) {
     async ensureWithTrial(input: EnsureProfileInput): Promise<Profile> {
       const now = input.now ?? new Date();
       const trial = createTrialWindow(now);
+      const requestedTimezone =
+        input.timezone === undefined ? undefined : ianaTimezoneSchema.safeParse(input.timezone);
+      const timezone = requestedTimezone?.success ? requestedTimezone.data : "UTC";
       const updatedProfile = {
         trialStartedAt: sql`coalesce(${profiles.trialStartedAt}, excluded.trial_started_at)`,
         trialEndsAt: sql`coalesce(${profiles.trialEndsAt}, excluded.trial_ends_at)`,
         updatedAt: now,
-        ...(input.timezone ? { timezone: input.timezone } : {}),
         ...(input.locale ? { locale: input.locale } : {})
       };
       await database
         .insert(profiles)
         .values({
           userId: input.userId,
-          timezone: input.timezone ?? "UTC",
+          timezone,
           locale: input.locale ?? "en",
           trialStartedAt: trial.startedAt,
           trialEndsAt: trial.endsAt,
@@ -84,7 +87,11 @@ export function createProfileRepository(database: Database = getDb()) {
       userId: string,
       preferences: { timezone?: string; locale?: string }
     ): Promise<Profile> {
-      if (!preferences.timezone && !preferences.locale) {
+      const timezone =
+        preferences.timezone === undefined
+          ? undefined
+          : ianaTimezoneSchema.parse(preferences.timezone);
+      if (timezone === undefined && !preferences.locale) {
         const [current] = await database
           .select()
           .from(profiles)
@@ -98,7 +105,11 @@ export function createProfileRepository(database: Database = getDb()) {
 
       const [profile] = await database
         .update(profiles)
-        .set({ ...preferences, updatedAt: new Date() })
+        .set({
+          ...(timezone === undefined ? {} : { timezone }),
+          ...(preferences.locale ? { locale: preferences.locale } : {}),
+          updatedAt: new Date()
+        })
         .where(eq(profiles.userId, userId))
         .returning();
 

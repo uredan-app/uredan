@@ -68,6 +68,7 @@ function TaskCard({
   className
 }: TaskCardProps) {
   const { className: dragHandleClassName, ...handleProps } = dragHandleProps ?? {};
+  const hasDragHandle = dragHandleProps !== undefined;
 
   return (
     <article
@@ -78,14 +79,18 @@ function TaskCard({
         className
       )}
     >
-      <div className="flex h-9 items-center">
+      <div className="flex size-11 items-center justify-center sm:h-9 sm:w-6">
         <Checkbox
           checked={task.completed}
-          disabled={readOnly}
+          disabled={readOnly || !onToggle}
           aria-label={`${task.completed ? "Mark incomplete" : "Complete"}: ${task.title}`}
-          onCheckedChange={() => {
-            void onToggle?.(task);
-          }}
+          onCheckedChange={
+            onToggle
+              ? () => {
+                  void onToggle(task);
+                }
+              : undefined
+          }
         />
       </div>
 
@@ -93,7 +98,7 @@ function TaskCard({
         type="button"
         disabled={!onEdit}
         onClick={() => onEdit?.(task)}
-        className="min-w-0 flex-1 rounded-md px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+        className="min-h-11 min-w-0 flex-1 rounded-md px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-0"
       >
         <span
           className={cn(
@@ -149,21 +154,23 @@ function TaskCard({
         </Button>
       ) : null}
 
-      <Button
-        {...handleProps}
-        ref={dragHandleRef}
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={readOnly || handleProps.disabled}
-        aria-label={handleProps["aria-label"] ?? `Reorder ${task.title}`}
-        className={cn(
-          "mt-0.5 cursor-grab touch-none text-muted-foreground active:cursor-grabbing",
-          dragHandleClassName
-        )}
-      >
-        <GripVerticalIcon />
-      </Button>
+      {hasDragHandle ? (
+        <Button
+          {...handleProps}
+          ref={dragHandleRef}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={readOnly || handleProps.disabled}
+          aria-label={handleProps["aria-label"] ?? `Reorder ${task.title}`}
+          className={cn(
+            "mt-0.5 cursor-grab touch-none text-muted-foreground active:cursor-grabbing",
+            dragHandleClassName
+          )}
+        >
+          <GripVerticalIcon />
+        </Button>
+      ) : null}
     </article>
   );
 }

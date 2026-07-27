@@ -1,0 +1,329 @@
+import type * as DbModule from "@nunc/db";
+import type { Profile, Subscription, Task } from "@nunc/db";
+import { TRIAL_DURATION_MS } from "@nunc/db";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type * as RuntimeModule from "./runtime";
+
+const repositoryMocks = vi.hoisted(() => ({
+  ensureWithTrial: vi.fn(),
+  getPlannerRange: vi.fn(),
+  getSubscription: vi.fn(),
+  rolloverIncompleteTasks: vi.fn()
+}));
+
+const runtimeMocks = vi.hoisted(() => ({
+  getBillingMode: vi.fn(),
+  getViewerSession: vi.fn(),
+  isMockAuthMode: vi.fn()
+}));
+
+vi.mock("@nunc/db", async (importOriginal) => {
+  const original = await importOriginal<typeof DbModule>();
+  return {
+    ...original,
+    createProfileRepository: () => ({
+      ensureWithTrial: repositoryMocks.ensureWithTrial,
+      rolloverIncompleteTasks: repositoryMocks.rolloverIncompleteTasks
+    }),
+    createSubscriptionRepository: () => ({
+      getForOwner: repositoryMocks.getSubscription
+    }),
+    createTaskRepository: () => ({
+      getPlannerRange: repositoryMocks.getPlannerRange
+    })
+  };
+});
+
+vi.mock("./runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof RuntimeModule>();
+  return {
+    ...original,
+    getBillingMode: runtimeMocks.getBillingMode,
+    getViewerSession: runtimeMocks.getViewerSession,
+    isMockAuthMode: runtimeMocks.isMockAuthMode
+  };
+});
+
+import { TEST_NOW_HEADER } from "./clock";
+import {
+  getReadablePlannerContext,
+  getWritablePlannerContext,
+  loadPlanner,
+  localDate,
+  PlannerReadOnlyError
+} from "./planner-server";
+
+const ownerId = "01980000-0000-7000-8000-000000000001";
+const taskId = "01980000-0000-7000-8000-000000000101";
+const trialStartedAt = new Date("2026-07-27T12:00:00.000Z");
+const trialEndsAt = new Date(trialStartedAt.getTime() + TRIAL_DURATION_MS);
+
+let profile: Profile;
+let subscription: Subscription | null;
+
+function requestHeaders(now: Date, extra: HeadersInit = {}): Headers {
+  return new Headers({
+    [TEST_NOW_HEADER]: now.toISOString(),
+    ...Object.fromEntries(new Headers(extra))
+  });
+}
+
+function subscriptionRecord(
+  providerStatus: string,
+  overrides: Partial<Subscription> = {}
+): Subscription {
+  return {
+    ownerId,
+    stripeCustomerId: "cus_test",
+    stripeSubscriptionId: "sub_test",
+    plan: "weekly_eur",
+    providerStatus,
+    currentPeriodEnd: new Date("2026-08-27T12:00:00.000Z"),
+    cancelAtPeriodEnd: false,
+    pastDueSince: null,
+    createdAt: trialStartedAt,
+    updatedAt: trialStartedAt,
+    ...overrides
+  };
+}
+
+function setTrial(startedAt: Date | null, endsAt: Date | null): void {
+  profile = {
+    ...profile,
+    trialStartedAt: startedAt,
+    trialEndsAt: endsAt
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  profile = {
+    userId: ownerId,
+    timezone: "UTC",
+    locale: "en",
+    trialStartedAt: null,
+    trialEndsAt: null,
+    rolloverCheckpoint: null,
+    createdAt: trialStartedAt,
+    updatedAt: trialStartedAt
+  };
+  subscription = null;
+
+  runtimeMocks.getBillingMode.mockReturnValue("live");
+  runtimeMocks.isMockAuthMode.mockReturnValue(false);
+  runtimeMocks.getViewerSession.mockResolvedValue({
+    user: {
+      id: ownerId,
+      email: "planner@example.test",
+      name: "Test Planner",
+      image: null,
+      emailVerified: true
+    },
+    session: {
+      id: "session-1",
+      expiresAt: null
+    }
+  });
+  repositoryMocks.ensureWithTrial.mockImplementation(
+    async ({ now, timezone }: { now: Date; timezone?: string }) => {
+      if (!profile.trialStartedAt || !profile.trialEndsAt) {
+        profile = {
+          ...profile,
+          timezone: timezone ?? profile.timezone,
+          trialStartedAt: now,
+          trialEndsAt: new Date(now.getTime() + TRIAL_DURATION_MS),
+          updatedAt: now
+        };
+      }
+      return profile;
+    }
+  );
+  repositoryMocks.rolloverIncompleteTasks.mockResolvedValue(0);
+  repositoryMocks.getSubscription.mockImplementation(async () => subscription);
+  repositoryMocks.getPlannerRange.mockResolvedValue([
+    {
+      id: taskId,
+      ownerId,
+      title: "Test task",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      sortKey: 1024,
+      completedAt: null,
+      rolloverCount: 0,
+      createdAt: trialStartedAt,
+      updatedAt: trialStartedAt
+    } satisfies Task
+  ]);
+});
+
+describe("planner entitlement clock", () => {
+  it("creates one 72-hour trial and enforces the exact before/at/after boundary", async () => {
+    const initial = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
+    expect(initial.entitlement).toMatchObject({
+      state: "trialing",
+      canWrite: true,
+      trialEndsAt: trialEndsAt.toISOString()
+    });
+
+    await loadPlanner(
+      requestHeaders(new Date(trialStartedAt.getTime() + 24 * 60 * 60 * 1000)),
+      "2026-07-28"
+    );
+    expect(profile.trialStartedAt).toEqual(trialStartedAt);
+    expect(profile.trialEndsAt).toEqual(trialEndsAt);
+
+    await expect(
+      getWritablePlannerContext(requestHeaders(new Date(trialEndsAt.getTime() - 1)))
+    ).resolves.toMatchObject({ entitlement: { canWrite: true } });
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
+      PlannerReadOnlyError
+    );
+    await expect(
+      getWritablePlannerContext(requestHeaders(new Date(trialEndsAt.getTime() + 1)))
+    ).rejects.toBeInstanceOf(PlannerReadOnlyError);
+  });
+
+  it("keeps task reads available at and after expiry", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
+
+    await expect(getReadablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
+      entitlement: { canRead: true, canWrite: false }
+    });
+    const payload = await loadPlanner(
+      requestHeaders(new Date(trialEndsAt.getTime() + 1)),
+      "2026-07-30"
+    );
+    expect(payload.tasks).toHaveLength(1);
+    expect(payload.entitlement).toMatchObject({ state: "expired", canWrite: false });
+  });
+
+  it("does not roll tasks over as a side effect of a rejected mutation", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
+    repositoryMocks.rolloverIncompleteTasks.mockClear();
+
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
+      PlannerReadOnlyError
+    );
+    expect(repositoryMocks.rolloverIncompleteTasks).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["active", subscriptionRecord("active"), true],
+    ["provider trialing", subscriptionRecord("trialing"), true],
+    [
+      "past-due grace before its boundary",
+      subscriptionRecord("past_due", {
+        pastDueSince: new Date(trialEndsAt.getTime() - TRIAL_DURATION_MS + 1)
+      }),
+      true
+    ],
+    [
+      "past-due grace at its boundary",
+      subscriptionRecord("past_due", {
+        pastDueSince: new Date(trialEndsAt.getTime() - TRIAL_DURATION_MS)
+      }),
+      false
+    ],
+    ["canceled", subscriptionRecord("canceled"), false],
+    ["unpaid", subscriptionRecord("unpaid"), false]
+  ])("applies authoritative %s subscription state", async (_label, record, canWrite) => {
+    setTrial(trialStartedAt, trialEndsAt);
+    subscription = record;
+    const result = getWritablePlannerContext(requestHeaders(trialEndsAt));
+
+    if (canWrite) {
+      await expect(result).resolves.toMatchObject({ entitlement: { canWrite: true } });
+    } else {
+      await expect(result).rejects.toBeInstanceOf(PlannerReadOnlyError);
+    }
+  });
+
+  it.each(["canceled", "unpaid"])(
+    "does not fall back to remaining app trial time after a %s subscription",
+    async (providerStatus) => {
+      setTrial(trialStartedAt, new Date(trialEndsAt.getTime() + 1));
+      subscription = subscriptionRecord(providerStatus);
+
+      await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
+        PlannerReadOnlyError
+      );
+    }
+  );
+
+  it("ignores stale paid rows while billing is disabled but preserves an active app trial", async () => {
+    runtimeMocks.getBillingMode.mockReturnValue("disabled");
+    subscription = subscriptionRecord("active");
+    setTrial(trialStartedAt, trialEndsAt);
+
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
+      PlannerReadOnlyError
+    );
+
+    setTrial(trialStartedAt, new Date(trialEndsAt.getTime() + 1));
+    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
+      entitlement: {
+        canWrite: true,
+        reason: "trial"
+      }
+    });
+  });
+
+  it("does not treat checkout query or cookie state as subscription authority", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
+    subscription = null;
+    const headers = requestHeaders(trialEndsAt, {
+      cookie: "checkout=success",
+      referer: "https://app.nunc.example/planner?checkout=success"
+    });
+
+    await expect(getWritablePlannerContext(headers)).rejects.toBeInstanceOf(PlannerReadOnlyError);
+  });
+});
+
+describe("planner local calendar dates", () => {
+  it.each([
+    ["Europe/Zagreb before the DST jump", "2026-03-29T00:30:00.000Z", "2026-03-29"],
+    ["Europe/Zagreb after the DST jump", "2026-03-29T01:30:00.000Z", "2026-03-29"],
+    ["Pacific travel into the next day", "2026-07-27T12:30:00.000Z", "2026-07-28"],
+    ["American travel into the prior day", "2026-07-27T02:30:00.000Z", "2026-07-26"]
+  ])("%s remains date-only", (_label, instant, expected) => {
+    const timezone =
+      expected === "2026-07-28"
+        ? "Pacific/Kiritimati"
+        : expected === "2026-07-26"
+          ? "America/Los_Angeles"
+          : "Europe/Zagreb";
+
+    expect(localDate(new Date(instant), timezone)).toBe(expected);
+  });
+
+  it("keeps live Today authoritative when a different range is requested", async () => {
+    profile = { ...profile, timezone: "America/Los_Angeles" };
+    const payload = await loadPlanner(
+      requestHeaders(new Date("2026-07-27T02:30:00.000Z")),
+      "2026-08-20"
+    );
+
+    expect(payload).toMatchObject({
+      startDate: "2026-08-20",
+      today: "2026-07-26",
+      timezone: "America/Los_Angeles"
+    });
+  });
+
+  it("pins mock Today to an explicit fixture date", async () => {
+    runtimeMocks.isMockAuthMode.mockReturnValue(true);
+
+    const fixed = await loadPlanner(
+      requestHeaders(new Date("2030-01-15T12:00:00.000Z")),
+      "2026-07-27"
+    );
+    const current = await loadPlanner(requestHeaders(new Date("2030-01-15T12:00:00.000Z")));
+
+    expect(fixed).toMatchObject({ startDate: "2026-07-27", today: "2026-07-27" });
+    expect(current).toMatchObject({ startDate: "2030-01-15", today: "2030-01-15" });
+  });
+});
