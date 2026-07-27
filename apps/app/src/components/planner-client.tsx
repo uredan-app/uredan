@@ -1140,7 +1140,10 @@ export function PlannerClient({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="min-h-dvh bg-stone-50 text-foreground">
+      <div
+        className="min-h-dvh bg-stone-50 text-foreground"
+        data-planner-ready={storageReady ? "true" : "false"}
+      >
         <p id={instructionsId} className="sr-only">
           To move a task, focus its drag handle and press Space or Enter. Use the arrow keys to
           choose a position, then press Space or Enter again to drop. Press Escape to cancel.

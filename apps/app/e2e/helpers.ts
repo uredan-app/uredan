@@ -52,6 +52,7 @@ export async function gotoPlanner(
   if (options.readOnly) search.set("readOnly", "1");
   if (options.failMutations) search.set("failMutations", "1");
   await page.goto(`${APP_URL}/planner?${search}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
   await expect(
     plannerTask(page, "demo-focus").getByRole("button", {
       name: /^Shape the day before it shapes you/

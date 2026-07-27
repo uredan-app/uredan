@@ -122,7 +122,9 @@ export function TaskEditorDialog({
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 sm:px-6 sm:py-5 sm:pr-14">
           <DialogTitle>{task ? "Edit task" : "Create a task"}</DialogTitle>
           <DialogDescription>
-            Give the task enough shape to make starting easy. You can always refine it later.
+            <span className="block sm:inline">Give the task enough shape to make</span>{" "}
+            <span className="block sm:inline">starting easy. You can always refine it</span>{" "}
+            <span className="block sm:inline">later.</span>
           </DialogDescription>
         </DialogHeader>
 
