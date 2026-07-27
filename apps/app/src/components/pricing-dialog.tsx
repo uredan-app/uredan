@@ -43,6 +43,7 @@ const plans: PricingPlan[] = [
 type PricingDialogProps = {
   open: boolean;
   loadingPlan: PricingPlanKey | null;
+  billingAvailable: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectPlan: (plan: PricingPlanKey) => void | Promise<void>;
 };
@@ -50,6 +51,7 @@ type PricingDialogProps = {
 export function PricingDialog({
   open,
   loadingPlan,
+  billingAvailable,
   onOpenChange,
   onSelectPlan
 }: PricingDialogProps) {
@@ -57,10 +59,13 @@ export function PricingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader className="pr-8">
-          <DialogTitle>Keep planning with Nunc</DialogTitle>
+          <DialogTitle>
+            {billingAvailable ? "Keep planning with Nunc" : "Subscriptions are coming soon"}
+          </DialogTitle>
           <DialogDescription>
-            Your first 3 days are free with no card required. Subscribe whenever you are ready; your
-            tasks stay safe if access becomes read-only.
+            {billingAvailable
+              ? "Your first 3 days are free with no card required. Subscribe whenever you are ready; your tasks stay safe if access becomes read-only."
+              : "Billing is not available yet. Your tasks remain safe and readable while subscription checkout is being prepared."}
           </DialogDescription>
         </DialogHeader>
 
@@ -70,15 +75,16 @@ export function PricingDialog({
               key={plan.key}
               plan={plan}
               loading={loadingPlan === plan.key}
-              disabled={loadingPlan !== null && loadingPlan !== plan.key}
+              disabled={!billingAvailable || (loadingPlan !== null && loadingPlan !== plan.key)}
               onSelect={(key) => void onSelectPlan(key)}
             />
           ))}
         </div>
 
         <p className="text-center text-xs leading-5 text-muted-foreground">
-          Prices include applicable product access. Taxes are calculated during checkout.
-          Subscriptions renew until cancelled.
+          {billingAvailable
+            ? "Prices include applicable product access. Taxes are calculated during checkout. Subscriptions renew until cancelled."
+            : "No payment can be created while billing is unavailable."}
         </p>
       </DialogContent>
     </Dialog>

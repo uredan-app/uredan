@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "next build",
+    "build": "node ../../scripts/vercel-build-app.mjs",
     "clean": "rm -rf .next coverage playwright-report test-results",
     "dev": "next dev --turbopack --port 3000",
-    "lint": "eslint src e2e playwright.config.ts",
+    "lint": "eslint src e2e playwright.config.ts vitest.config.ts",
     "start": "next start --port 3000",
     "test": "vitest run src",
     "test:e2e": "playwright test",

@@ -37,7 +37,7 @@ architectural decisions live in [`docs/adr`](./docs/adr).
 
 ## Local development
 
-Requirements: Node.js 20.9 or newer and pnpm 11.9.
+Requirements: Node.js 22 and pnpm 10.34.5 through Corepack.
 
 ```sh
 pnpm install
@@ -49,6 +49,15 @@ The checked-in example defaults to deterministic mock auth and billing. In
 that mode the planner persists demo changes in the browser and Checkout does
 not create a payment. This makes the complete UI reviewable without production
 credentials.
+
+`NUNC_BILLING_MODE` accepts three explicit modes:
+
+- `mock` keeps local and CI checkout deterministic and is rejected in
+  production;
+- `disabled` makes subscription controls unavailable and returns HTTP 503 from
+  checkout, portal, and webhook endpoints without initializing Stripe;
+- `live` enables Stripe Checkout, portal, webhook, cancellation, and
+  reconciliation behavior.
 
 Useful focused commands:
 
@@ -118,14 +127,31 @@ project with branch-per-preview. Configure Google OAuth separately for
 production and nonproduction.
 
 Set the app project’s `CRON_SECRET`; `apps/app/vercel.json` invokes the daily
-subscription reconciliation route. Configure Stripe’s production webhook for
-`/api/billing/webhook`, and subscribe at minimum to Checkout completion,
-subscription lifecycle, and invoice payment events.
+subscription reconciliation route. Also set a high-entropy
+`RATE_LIMIT_SECRET` of at least 32 characters. Nunc uses it only to HMAC owner
+and request-source identifiers before storing rate-limit windows in Postgres;
+use different values for production and nonproduction.
+
+Apply the reviewed database migration chain before promoting an application
+version that uses a new table. If Stripe is being connected in a later rollout,
+set `NUNC_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI
+will remain visibly unavailable, reconciliation will no-op, and no Stripe
+client is created. This is a temporary deployment state and does not grant
+paid entitlement.
+
+When Stripe is ready, add the production-only keys and price IDs, configure its
+production webhook for `/api/billing/webhook`, subscribe at minimum to Checkout
+completion, subscription lifecycle, and invoice payment events, then change
+`NUNC_BILLING_MODE` to `live`.
 
 GitHub Actions validates formatting, architecture, types, tests, Storybook,
 migrations, application builds, and browser smoke tests. Vercel’s Git
 integration creates previews for each app; protect `main` before production
 promotion.
+
+The complete environment map, preview migration path, production migration
+gate, and promotion checklist live in
+[`docs/deployment.md`](./docs/deployment.md).
 
 See [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`AGENTS.md`](./AGENTS.md), and
 [`SECURITY.md`](./SECURITY.md) before making changes.

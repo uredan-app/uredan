@@ -280,6 +280,7 @@ export function PlannerClient({
   entitlement,
   user,
   mode = "mock",
+  billingMode = "mock",
   mutations,
   persistenceKey
 }: PlannerClientProps) {
@@ -624,6 +625,11 @@ export function PlannerClient({
   }
 
   async function selectPlan(plan: PricingPlanKey) {
+    if (billingMode === "disabled") {
+      setNotice("Subscriptions are not available yet. Please try again later.");
+      return;
+    }
+
     setLoadingPlan(plan);
     try {
       const redirectUrl = mutations?.onCheckout
@@ -1027,6 +1033,7 @@ export function PlannerClient({
         <PricingDialog
           open={pricingOpen}
           loadingPlan={loadingPlan}
+          billingAvailable={billingMode !== "disabled"}
           onOpenChange={setPricingOpen}
           onSelectPlan={selectPlan}
         />

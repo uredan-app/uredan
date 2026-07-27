@@ -1,6 +1,8 @@
 import { createMockAuthSession, type AuthSession } from "@nunc/auth";
 import { getAuthSession } from "@nunc/auth/server";
 
+import { resolveBillingMode, type BillingMode } from "./billing-mode";
+
 export function isMockAuthMode(): boolean {
   if (process.env.VERCEL_ENV === "production" && process.env.NUNC_AUTH_MODE === "mock") {
     throw new Error("NUNC_AUTH_MODE=mock is not allowed in production.");
@@ -13,14 +15,11 @@ export function isMockAuthMode(): boolean {
 }
 
 export function isMockBillingMode(): boolean {
-  if (process.env.VERCEL_ENV === "production" && process.env.NUNC_BILLING_MODE === "mock") {
-    throw new Error("NUNC_BILLING_MODE=mock is not allowed in production.");
-  }
+  return getBillingMode() === "mock";
+}
 
-  return (
-    process.env.NUNC_BILLING_MODE === "mock" ||
-    (!process.env.NUNC_BILLING_MODE && process.env.NODE_ENV !== "production")
-  );
+export function getBillingMode(): BillingMode {
+  return resolveBillingMode();
 }
 
 export function getApplicationUrl(): string {
@@ -41,3 +40,5 @@ export async function getViewerSession(requestHeaders: Headers): Promise<AuthSes
     allowDevelopmentFallback: false
   });
 }
+
+export type { BillingMode };

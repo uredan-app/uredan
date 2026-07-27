@@ -50,6 +50,7 @@ jobs:
       STRIPE_WEEKLY_PRICE_ID: price_ci_weekly
       STRIPE_ANNUAL_PRICE_ID: price_ci_annual
       CRON_SECRET: ci-only-cron-secret-at-least-32-characters
+      RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       NUNC_AUTH_MODE: mock
       NUNC_BILLING_MODE: mock
 
@@ -62,7 +63,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.9.0
+          version: 10.34.5
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

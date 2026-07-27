@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
 import { getReadablePlannerContext } from "@/lib/planner-server";
-import { getViewerSession, isMockAuthMode, isMockBillingMode } from "@/lib/runtime";
+import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 import { SettingsClient } from "./settings-client";
 
@@ -12,11 +12,12 @@ export default async function SettingsPage() {
   const requestHeaders = new Headers(await headers());
   const session = await getViewerSession(requestHeaders);
   if (!session) redirect("/sign-in?returnTo=/settings");
+  const billingMode = getBillingMode();
 
   if (isMockAuthMode()) {
     return (
       <SettingsClient
-        mock
+        billingMode={billingMode}
         user={{
           name: session.user.name ?? session.user.email,
           email: session.user.email
@@ -34,7 +35,7 @@ export default async function SettingsPage() {
   const context = await getReadablePlannerContext(requestHeaders);
   return (
     <SettingsClient
-      mock={isMockBillingMode()}
+      billingMode={billingMode}
       user={{
         name: context.session.user.name ?? context.session.user.email,
         email: context.session.user.email

@@ -1,5 +1,6 @@
 "use client";
 
+import type { BillingMode } from "@/lib/billing-mode";
 import { getAuthClient } from "@nunc/auth/client";
 import {
   Button,
@@ -52,14 +53,15 @@ export type SettingsClientProps = {
     periodEnd: string | null;
     hasBillingAccount: boolean;
   };
-  mock: boolean;
+  billingMode: BillingMode;
 };
 
-export function SettingsClient({ user, subscription, mock }: SettingsClientProps) {
+export function SettingsClient({ user, subscription, billingMode }: SettingsClientProps) {
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const billingUnavailable = billingMode === "disabled";
 
   async function openEndpoint(path: string, body?: object) {
     const response = await fetch(path, {
@@ -184,11 +186,15 @@ export function SettingsClient({ user, subscription, mock }: SettingsClientProps
               <Button
                 type="button"
                 variant="outline"
-                disabled={portalPending}
+                disabled={portalPending || billingUnavailable}
                 onClick={() => void openPortal()}
               >
                 <ExternalLinkIcon />
-                {portalPending ? "Opening…" : "Manage billing"}
+                {portalPending
+                  ? "Opening…"
+                  : billingUnavailable
+                    ? "Billing unavailable"
+                    : "Manage billing"}
               </Button>
             ) : null}
           </div>
@@ -200,15 +206,19 @@ export function SettingsClient({ user, subscription, mock }: SettingsClientProps
                 plan={plan}
                 selected={subscription.plan === plan.key}
                 loading={checkoutPlan === plan.key}
-                disabled={checkoutPlan !== null || subscription.plan === plan.key}
+                disabled={
+                  billingUnavailable || checkoutPlan !== null || subscription.plan === plan.key
+                }
                 onSelect={(key) => void startCheckout(key)}
               />
             ))}
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            {mock
+            {billingMode === "mock"
               ? "Demo billing is enabled; no payment will be created."
-              : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
+              : billingUnavailable
+                ? "Subscriptions are not available yet. No payment can be created."
+                : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
           </p>
         </section>
 

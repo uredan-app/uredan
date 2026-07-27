@@ -8,6 +8,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -168,6 +169,40 @@ export const billingEvents = pgTable(
   (table) => [index("billing_events_state_idx").on(table.state, table.createdAt)]
 );
 
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    scope: text("scope").notNull(),
+    keyHash: text("key_hash").notNull(),
+    windowStartedAt: timestamp("window_started_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    requestCount: integer("request_count").notNull().default(1),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.scope, table.keyHash],
+      name: "rate_limits_scope_key_hash_pk"
+    }),
+    index("rate_limits_expires_at_idx").on(table.expiresAt),
+    check("rate_limits_scope_not_blank", sql`char_length(btrim(${table.scope})) between 1 and 100`),
+    check("rate_limits_key_hash_valid", sql`char_length(${table.keyHash}) = 64`),
+    check("rate_limits_request_count_valid", sql`${table.requestCount} >= 1`),
+    check("rate_limits_window_valid", sql`${table.expiresAt} > ${table.windowStartedAt}`)
+  ]
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
 export type Task = typeof tasks.$inferSelect;
@@ -175,3 +210,4 @@ export type NewTask = typeof tasks.$inferInsert;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type NewSubscription = typeof subscriptions.$inferInsert;
 export type BillingEvent = typeof billingEvents.$inferSelect;
+export type RateLimit = typeof rateLimits.$inferSelect;

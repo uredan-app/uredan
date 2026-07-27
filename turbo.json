@@ -1,7 +1,14 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "globalDependencies": [".env", ".env.local", ".env.*.local"],
-  "globalEnv": ["CI", "NUNC_AUTH_MODE", "NUNC_BILLING_MODE"],
+  "globalEnv": [
+    "CI",
+    "NEXT_PUBLIC_APP_URL",
+    "NEXT_PUBLIC_WEB_URL",
+    "NUNC_AUTH_MODE",
+    "NUNC_BILLING_MODE",
+    "NUNC_PREVIEW_DATABASE_ISOLATED"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

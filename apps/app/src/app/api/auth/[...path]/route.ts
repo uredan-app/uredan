@@ -1,5 +1,7 @@
 import { getNeonAuth } from "@nunc/auth/server";
 
+import { routeError } from "@/lib/http";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { isMockAuthMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
@@ -35,13 +37,30 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
-function handle(
+function isAuthMutation(method: keyof typeof liveHandlers, path: string[]): boolean {
+  return method !== "GET" || path.some((segment) => segment === "callback");
+}
+
+async function handle(
   method: keyof typeof liveHandlers,
   request: Request,
   context: RouteContext
 ): Promise<Response> {
-  if (isMockAuthMode()) return mockHandler(request);
-  return liveHandlers[method](request, context);
+  try {
+    if (isMockAuthMode()) return mockHandler(request);
+
+    const { path } = await context.params;
+    if (isAuthMutation(method, path)) {
+      await enforceRateLimit({
+        request,
+        policy: rateLimitPolicies.authMutation
+      });
+    }
+
+    return liveHandlers[method](request, context);
+  } catch (error) {
+    return routeError(error);
+  }
 }
 
 export function GET(request: Request, context: RouteContext) {

@@ -1,4 +1,5 @@
 import type { EntitlementView, PlannerTask, TaskPriority } from "@/lib/planner";
+import type { BillingMode } from "@/lib/billing-mode";
 import type { PricingPlanKey } from "@nunc/ui";
 
 export type PlannerUser = {
@@ -47,6 +48,11 @@ export type PlannerClientProps = {
    * owner-scoped task API when an explicit callback is not supplied.
    */
   mode?: "mock" | "live";
+  /**
+   * Controls whether pricing actions use demo checkout, live Stripe, or remain
+   * visibly unavailable while the billing integration is deferred.
+   */
+  billingMode?: BillingMode;
   mutations?: PlannerMutationCallbacks;
   /**
    * A caller-stable namespace for preview persistence. Defaults to the user ID

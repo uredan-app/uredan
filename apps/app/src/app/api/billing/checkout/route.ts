@@ -1,8 +1,9 @@
 import { billingPlanKeySchema, createCheckoutSession } from "@nunc/billing/server";
 
-import { assertSameOrigin, routeError } from "@/lib/http";
+import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
-import { getApplicationUrl, getViewerSession, isMockBillingMode } from "@/lib/runtime";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { getApplicationUrl, getBillingMode, getViewerSession } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -10,17 +11,29 @@ export const runtime = "nodejs";
 export async function POST(request: Request): Promise<Response> {
   try {
     assertSameOrigin(request);
-    const { plan } = (await request.json()) as { plan?: unknown };
-    const planKey = billingPlanKeySchema.parse(plan);
     const applicationUrl = getApplicationUrl();
+    const billingMode = getBillingMode();
 
-    if (isMockBillingMode()) {
+    if (billingMode === "mock") {
+      const { plan } = (await request.json()) as { plan?: unknown };
+      const planKey = billingPlanKeySchema.parse(plan);
       if (!(await getViewerSession(request.headers))) throw new PlannerAuthenticationError();
       return Response.json({
         url: `${applicationUrl}/planner?checkout=mock&plan=${planKey}`
       });
     }
 
+    const session = await getViewerSession(request.headers);
+    if (!session) throw new PlannerAuthenticationError();
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.billingCheckout,
+      ownerId: session.user.id
+    });
+    if (billingMode === "disabled") throw new BillingUnavailableError();
+
+    const { plan } = (await request.json()) as { plan?: unknown };
+    const planKey = billingPlanKeySchema.parse(plan);
     const context = await getReadablePlannerContext(request.headers);
     const checkout = await createCheckoutSession({
       ownerId: context.session.user.id,

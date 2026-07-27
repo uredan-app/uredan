@@ -12,7 +12,8 @@
     "db:check": "drizzle-kit check",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "lint": "eslint src tests drizzle.config.ts",
+    "db:verify-auth": "node scripts/verify-neon-auth.mjs",
+    "lint": "eslint src tests scripts drizzle.config.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@types/node": "^24.1.0",
     "drizzle-kit": "^0.31.4",
+    "pg": "^8.16.3",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   }

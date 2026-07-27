@@ -1,5 +1,5 @@
 import { PlannerAuthenticationError, PlannerReadOnlyError } from "./planner-server";
-import { getApplicationUrl } from "./runtime";
+import { RateLimitExceededError, RateLimitUnavailableError } from "./rate-limit";
 
 export class UnsafeRequestError extends Error {
   constructor() {
@@ -8,11 +8,46 @@ export class UnsafeRequestError extends Error {
   }
 }
 
+export class BillingUnavailableError extends Error {
+  constructor(message = "Billing is not available yet. Please try again later.") {
+    super(message);
+    this.name = "BillingUnavailableError";
+  }
+}
+
+function firstForwardedValue(value: string | null): string | undefined {
+  return value?.split(",")[0]?.trim() || undefined;
+}
+
+function requestOrigin(request: Request): string {
+  const directOrigin = new URL(request.url).origin;
+  if (process.env.VERCEL !== "1") return directOrigin;
+
+  const forwardedHost = firstForwardedValue(request.headers.get("x-forwarded-host"));
+  const forwardedProto = firstForwardedValue(request.headers.get("x-forwarded-proto"));
+  if (!forwardedHost || (forwardedProto !== "http" && forwardedProto !== "https")) {
+    return directOrigin;
+  }
+
+  try {
+    return new URL(`${forwardedProto}://${forwardedHost}`).origin;
+  } catch {
+    return directOrigin;
+  }
+}
+
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
-  const expectedOrigin = new URL(getApplicationUrl()).origin;
+  const expectedOrigin = requestOrigin(request);
 
-  if (!origin || origin !== expectedOrigin) {
+  if (!origin || origin === "null") {
+    throw new UnsafeRequestError();
+  }
+
+  try {
+    if (new URL(origin).origin !== expectedOrigin) throw new UnsafeRequestError();
+  } catch (error) {
+    if (error instanceof UnsafeRequestError) throw error;
     throw new UnsafeRequestError();
   }
 }
@@ -26,6 +61,30 @@ export function routeError(error: unknown): Response {
   }
   if (error instanceof UnsafeRequestError) {
     return Response.json({ error: error.message }, { status: 403 });
+  }
+  if (error instanceof BillingUnavailableError) {
+    return Response.json({ error: error.message }, { status: 503 });
+  }
+  if (error instanceof RateLimitExceededError) {
+    return Response.json(
+      { error: error.message },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(error.retryAfterSeconds)
+        }
+      }
+    );
+  }
+  if (error instanceof RateLimitUnavailableError) {
+    return Response.json(
+      { error: error.message },
+      {
+        status: 503,
+        headers: { "Cache-Control": "no-store" }
+      }
+    );
   }
 
   if (error instanceof Error && error.name === "ZodError") {

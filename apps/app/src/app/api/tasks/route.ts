@@ -4,9 +4,11 @@ import { assertSameOrigin, routeError } from "@/lib/http";
 import {
   getReadablePlannerContext,
   getWritablePlannerContext,
+  PlannerAuthenticationError,
   serializeTask
 } from "@/lib/planner-server";
-import { isMockAuthMode } from "@/lib/runtime";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,8 +42,15 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const input = createTaskInputSchema.parse(await request.json());
+    const session = await getViewerSession(request.headers);
+    if (!session) throw new PlannerAuthenticationError();
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.taskMutation,
+      ownerId: session.user.id
+    });
     const context = await getWritablePlannerContext(request.headers);
+    const input = createTaskInputSchema.parse(await request.json());
     const task = await context.taskRepository.create(context.session.user.id, input);
     return Response.json({ task: serializeTask(task) }, { status: 201 });
   } catch (error) {

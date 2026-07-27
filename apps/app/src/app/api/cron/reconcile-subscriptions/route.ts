@@ -3,18 +3,25 @@ import { createSubscriptionRepository } from "@nunc/db";
 import type Stripe from "stripe";
 
 import { routeError } from "@/lib/http";
-import { isMockBillingMode } from "@/lib/runtime";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { getBillingMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(request: Request): Promise<Response> {
   try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.subscriptionCron
+    });
+
     if (!isAuthorizedCron(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401 });
     }
-    if (isMockBillingMode()) {
-      return Response.json({ reconciled: 0, mode: "mock" });
+    const billingMode = getBillingMode();
+    if (billingMode !== "live") {
+      return Response.json({ reconciled: 0, mode: billingMode });
     }
 
     const repository = createSubscriptionRepository();

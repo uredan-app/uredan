@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
+import { getBillingMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ export default async function PlannerPage({
       initialTasks={payload.tasks}
       initialStartDate={payload.startDate}
       mode={payload.mode}
+      billingMode={getBillingMode()}
       entitlement={payload.entitlement}
       user={{
         id: payload.user.id,

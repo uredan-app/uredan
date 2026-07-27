@@ -1,0 +1,207 @@
+import type * as BillingModule from "@nunc/billing";
+import type * as BillingServerModule from "@nunc/billing/server";
+import type * as PlannerServerModule from "@/lib/planner-server";
+import type * as RateLimitModule from "@/lib/rate-limit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const billingMocks = vi.hoisted(() => ({
+  cancelSubscriptionImmediately: vi.fn(),
+  constructStripeEvent: vi.fn(),
+  createCheckoutSession: vi.fn(),
+  createPortalSession: vi.fn(),
+  deleteCurrentAuthUser: vi.fn(),
+  enforceRateLimit: vi.fn(),
+  getAuthSession: vi.fn(),
+  getReadablePlannerContext: vi.fn(),
+  retrieveSubscription: vi.fn()
+}));
+
+vi.mock("@nunc/auth/server", () => ({
+  deleteCurrentAuthUser: billingMocks.deleteCurrentAuthUser,
+  getAuthSession: billingMocks.getAuthSession
+}));
+
+vi.mock("@nunc/billing/server", async (importOriginal) => {
+  const original = await importOriginal<typeof BillingServerModule>();
+  return {
+    ...original,
+    cancelSubscriptionImmediately: billingMocks.cancelSubscriptionImmediately,
+    createCheckoutSession: billingMocks.createCheckoutSession,
+    createPortalSession: billingMocks.createPortalSession
+  };
+});
+
+vi.mock("@nunc/billing", async (importOriginal) => {
+  const original = await importOriginal<typeof BillingModule>();
+  return {
+    ...original,
+    constructStripeEvent: billingMocks.constructStripeEvent,
+    retrieveSubscription: billingMocks.retrieveSubscription
+  };
+});
+
+vi.mock("@/lib/planner-server", async (importOriginal) => {
+  const original = await importOriginal<typeof PlannerServerModule>();
+  return {
+    ...original,
+    getReadablePlannerContext: billingMocks.getReadablePlannerContext
+  };
+});
+
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const original = await importOriginal<typeof RateLimitModule>();
+  return {
+    ...original,
+    enforceRateLimit: billingMocks.enforceRateLimit
+  };
+});
+
+import { DELETE as deleteAccount } from "../account/route";
+import { GET as reconcileSubscriptions } from "../cron/reconcile-subscriptions/route";
+import { POST as createCheckout } from "./checkout/route";
+import { POST as openPortal } from "./portal/route";
+import { POST as receiveWebhook } from "./webhook/route";
+
+const previousEnvironment = {
+  appUrl: process.env.NEXT_PUBLIC_APP_URL,
+  authMode: process.env.NUNC_AUTH_MODE,
+  billingMode: process.env.NUNC_BILLING_MODE,
+  cronSecret: process.env.CRON_SECRET,
+  vercelEnvironment: process.env.VERCEL_ENV
+};
+
+describe("disabled billing routes", () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_APP_URL = "https://app.nunc.example";
+    process.env.NUNC_AUTH_MODE = "live";
+    process.env.NUNC_BILLING_MODE = "disabled";
+    process.env.CRON_SECRET = "test-cron-secret";
+    process.env.VERCEL_ENV = "production";
+    billingMocks.enforceRateLimit.mockResolvedValue(undefined);
+    billingMocks.getAuthSession.mockResolvedValue({
+      user: {
+        id: "user-1",
+        email: "planner@example.com",
+        name: "Planner"
+      }
+    });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns unavailable from Checkout without calling Stripe", async () => {
+    const response = await createCheckout(
+      new Request("https://app.nunc.example/api/billing/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.nunc.example"
+        },
+        body: JSON.stringify({ plan: "weekly_eur" })
+      })
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "Billing is not available yet. Please try again later."
+    });
+    expect(billingMocks.createCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it("returns unavailable from the portal without calling Stripe", async () => {
+    const response = await openPortal(
+      new Request("https://app.nunc.example/api/billing/portal", {
+        method: "POST",
+        headers: { origin: "https://app.nunc.example" }
+      })
+    );
+
+    expect(response.status).toBe(503);
+    expect(billingMocks.createPortalSession).not.toHaveBeenCalled();
+  });
+
+  it("rejects webhooks before constructing a Stripe event", async () => {
+    const response = await receiveWebhook(
+      new Request("https://app.nunc.example/api/billing/webhook", {
+        method: "POST",
+        body: "{}"
+      })
+    );
+
+    expect(response.status).toBe(503);
+    expect(billingMocks.constructStripeEvent).not.toHaveBeenCalled();
+  });
+
+  it("makes reconciliation an explicit no-op without retrieving subscriptions", async () => {
+    const response = await reconcileSubscriptions(
+      new Request("https://app.nunc.example/api/cron/reconcile-subscriptions", {
+        headers: { authorization: "Bearer test-cron-secret" }
+      })
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      reconciled: 0,
+      mode: "disabled"
+    });
+    expect(billingMocks.retrieveSubscription).not.toHaveBeenCalled();
+  });
+
+  it("stops account deletion instead of skipping an existing subscription cancellation", async () => {
+    billingMocks.getReadablePlannerContext.mockResolvedValue({
+      session: { user: { id: "user-1" } },
+      subscription: { stripeSubscriptionId: "sub_existing" }
+    });
+
+    const response = await deleteAccount(
+      new Request("https://app.nunc.example/api/account", {
+        method: "DELETE",
+        headers: { origin: "https://app.nunc.example" }
+      })
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error:
+        "Account deletion is temporarily unavailable because the subscription cannot be canceled while billing is offline."
+    });
+    expect(billingMocks.cancelSubscriptionImmediately).not.toHaveBeenCalled();
+    expect(billingMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("still deletes an account that has no renewable subscription", async () => {
+    billingMocks.getReadablePlannerContext.mockResolvedValue({
+      session: { user: { id: "user-1" } },
+      subscription: null
+    });
+
+    const response = await deleteAccount(
+      new Request("https://app.nunc.example/api/account", {
+        method: "DELETE",
+        headers: { origin: "https://app.nunc.example" }
+      })
+    );
+
+    expect(response.status).toBe(204);
+    expect(billingMocks.cancelSubscriptionImmediately).not.toHaveBeenCalled();
+    expect(billingMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+  });
+});
+
+afterEach(() => {
+  setEnvironment("NEXT_PUBLIC_APP_URL", previousEnvironment.appUrl);
+  setEnvironment("NUNC_AUTH_MODE", previousEnvironment.authMode);
+  setEnvironment("NUNC_BILLING_MODE", previousEnvironment.billingMode);
+  setEnvironment("CRON_SECRET", previousEnvironment.cronSecret);
+  setEnvironment("VERCEL_ENV", previousEnvironment.vercelEnvironment);
+});
+
+function setEnvironment(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key];
+  } else {
+    process.env[key] = value;
+  }
+}

@@ -5,13 +5,24 @@ import {
   type Subscription
 } from "@nunc/db";
 
-import { routeError } from "@/lib/http";
+import { BillingUnavailableError, routeError } from "@/lib/http";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
+import { getBillingMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.billingWebhook
+    });
+
+    if (getBillingMode() === "disabled") {
+      throw new BillingUnavailableError();
+    }
+
     const signature = request.headers.get("stripe-signature");
     if (!signature) {
       return Response.json({ error: "Missing Stripe signature." }, { status: 400 });
