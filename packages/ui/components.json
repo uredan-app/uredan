@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "mira",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/globals.css",
+    "baseColor": "stone",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@nunc/ui/components",
+    "utils": "@nunc/ui/lib/utils",
+    "ui": "@nunc/ui/components",
+    "lib": "@nunc/ui/lib",
+    "hooks": "@nunc/ui/hooks"
+  },
+  "base": "base"
+}

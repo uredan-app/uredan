@@ -1,0 +1,29 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  core-js: false
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+catalog:
+  "@types/node": ^24.10.1
+  "@types/react": ^19.2.7
+  "@types/react-dom": ^19.2.3
+  "next": ^16.2.12
+  "react": ^19.2.8
+  "react-dom": ^19.2.8
+  "typescript": ^5.9.3
+  "zod": ^4.4.3
+
+minimumReleaseAgeExclude:
+  - "@storybook/addon-a11y@10.5.5"
+  - "@storybook/addon-vitest@10.5.5"
+  - "@storybook/builder-vite@10.5.5"
+  - "@storybook/csf-plugin@10.5.5"
+  - "@storybook/react-dom-shim@10.5.5"
+  - "@storybook/react-vite@10.5.5"
+  - "@storybook/react@10.5.5"
+  - storybook@10.5.5

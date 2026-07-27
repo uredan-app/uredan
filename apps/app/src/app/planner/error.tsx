@@ -1,0 +1,27 @@
+"use client";
+
+import { Button } from "@nunc/ui";
+
+export default function PlannerError({
+  reset
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-stone-50 px-5">
+      <section className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+          Planner unavailable
+        </p>
+        <h1 className="mt-3 text-xl font-semibold">We couldn’t load this moment.</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Your tasks are still safe. Try loading the planner again.
+        </p>
+        <Button className="mt-6" onClick={reset}>
+          Try again
+        </Button>
+      </section>
+    </main>
+  );
+}

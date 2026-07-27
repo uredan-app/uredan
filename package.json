@@ -1,0 +1,39 @@
+{
+  "name": "nunc",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:architecture",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "clean": "turbo run clean",
+    "db:check": "turbo run db:check --filter=@nunc/db",
+    "dev": "turbo run dev",
+    "dev:app": "turbo run dev --filter=@nunc/app",
+    "dev:web": "turbo run dev --filter=@nunc/web",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "turbo run lint",
+    "storybook": "turbo run dev --filter=@nunc/storybook",
+    "storybook:build": "turbo run build --filter=@nunc/storybook",
+    "storybook:test": "turbo run test --filter=@nunc/storybook",
+    "test": "turbo run test --filter=!@nunc/storybook",
+    "test:e2e": "turbo run test:e2e --filter=@nunc/app",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@types/node": "^24.10.1",
+    "eslint": "^9.39.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.9.0",
+    "turbo": "^2.10.7",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.1"
+  }
+}

@@ -1,0 +1,78 @@
+import type * as PlannerServerModule from "@/lib/planner-server";
+import type * as RateLimitModule from "@/lib/rate-limit";
+import type * as RuntimeModule from "@/lib/runtime";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const routeMocks = vi.hoisted(() => ({
+  enforceRateLimit: vi.fn(),
+  getViewerSession: vi.fn(),
+  getWritablePlannerContext: vi.fn()
+}));
+
+vi.mock("@/lib/planner-server", async (importOriginal) => {
+  const original = await importOriginal<typeof PlannerServerModule>();
+  return {
+    ...original,
+    getWritablePlannerContext: routeMocks.getWritablePlannerContext
+  };
+});
+
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const original = await importOriginal<typeof RateLimitModule>();
+  return {
+    ...original,
+    enforceRateLimit: routeMocks.enforceRateLimit
+  };
+});
+
+vi.mock("@/lib/runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof RuntimeModule>();
+  return {
+    ...original,
+    getViewerSession: routeMocks.getViewerSession,
+    isMockAuthMode: () => false
+  };
+});
+
+import { RateLimitExceededError } from "@/lib/rate-limit";
+
+import { POST } from "./route";
+
+describe("task mutation rate limiting", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    routeMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: "owner-1",
+        email: "owner@example.com",
+        name: "Owner",
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+  });
+
+  it("maps exhaustion before loading mutable planner state or reading the body", async () => {
+    routeMocks.enforceRateLimit.mockRejectedValue(new RateLimitExceededError(19));
+    const response = await POST(
+      new Request("https://app.nunc.example/api/tasks", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.nunc.example"
+        },
+        body: "{not-json"
+      })
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("19");
+    expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId: "owner-1",
+        policy: expect.objectContaining({ scope: "task-mutation" })
+      })
+    );
+    expect(routeMocks.getWritablePlannerContext).not.toHaveBeenCalled();
+  });
+});

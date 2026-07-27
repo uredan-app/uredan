@@ -1,0 +1,92 @@
+# Contributing to Nunc
+
+## Prerequisites
+
+- Node.js 22
+- pnpm 10 through Corepack
+- Docker or another local PostgreSQL 17 instance for database checks
+
+Copy `.env.example` to `.env.local` only for local development. Never commit
+real credentials. Local work and automated tests should use the mock auth and
+billing adapters unless the change specifically requires a stable test
+environment.
+
+## Development workflow
+
+1. Branch from an up-to-date `main` with `feat/`, `fix/`, or `chore/`.
+2. Install with `pnpm install --frozen-lockfile` when the lockfile is already
+   current. Run plain `pnpm install` only when intentionally changing
+   dependencies.
+3. Use `pnpm dev` for the workspace or a filtered Turbo task for one app.
+4. Keep changes within the architecture and dependency direction in
+   `ARCHITECTURE.md`.
+5. Add tests and documentation with the implementation.
+6. Run the relevant root validation commands before opening a pull request.
+
+Pull-request titles use Conventional Commit style, for example:
+`feat(planner): move tasks between days`.
+
+## Design-first changes
+
+Feature UI starts only after the corresponding brand and interface guidance
+exists. Use shadcn preset `bKZTObBI` with Base UI and the shared Nunc tokens.
+Do not add Radix.
+
+Move a component to `@nunc/ui` when it gains a second production consumer.
+Every `@nunc/ui` export has a colocated story, including meaningful variants,
+responsive behavior, interaction coverage, and accessibility validation.
+
+## Database changes
+
+Change the Drizzle schema and generate a migration as one reviewed unit:
+
+- inspect generated SQL before committing;
+- use additive, backward-compatible changes;
+- include forward-fix or rollback notes in the pull request;
+- validate the full migration sequence with `pnpm db:check`;
+- do not mutate shared Neon branches manually;
+- never mix production seed data with a schema migration.
+
+Destructive cleanup is a separate release after the old application version is
+no longer running.
+
+## Validation
+
+The complete CI contract is:
+
+```sh
+pnpm format:check
+pnpm check:architecture
+pnpm lint
+pnpm typecheck
+pnpm db:check
+pnpm test
+pnpm storybook:build
+pnpm storybook:test
+pnpm build
+pnpm test:e2e
+```
+
+During iteration, use Turbo filters to run only changed packages and their
+dependents. Before handoff, run every gate relevant to the touched behavior.
+
+For UI changes, include desktop and 375px mobile evidence. Test pointer, touch,
+keyboard, and action-menu alternatives when task movement is affected.
+
+For auth or billing changes, test failure and replay paths as well as success.
+A checkout redirect is not subscription evidence; assert the result of a
+signed webhook. Test the 72-hour trial boundary with a controlled clock.
+
+## Pull requests
+
+Complete the pull-request template. Keep a pull request focused enough to
+review safely. Vercel Git integration creates independent `app` and `web`
+previews; GitHub Actions validates the source but does not deploy it.
+
+Production promotion requires:
+
+- protected `main`;
+- all required checks passing;
+- approved schema migration, if present;
+- review of the relevant Vercel previews;
+- a documented rollback or forward-fix path for risky changes.

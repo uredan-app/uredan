@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate monorepo
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: nunc_test
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nunc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      TURBO_TELEMETRY_DISABLED: "1"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nunc_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_test
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_WEB_URL: http://127.0.0.1:3001
+      NEON_AUTH_BASE_URL: https://auth.invalid
+      NEON_AUTH_COOKIE_SECRET: ci-only-cookie-secret-at-least-32-characters
+      STRIPE_SECRET_KEY: sk_test_ci_placeholder
+      STRIPE_WEBHOOK_SECRET: whsec_ci_placeholder
+      STRIPE_WEEKLY_PRICE_ID: price_ci_weekly
+      STRIPE_ANNUAL_PRICE_ID: price_ci_annual
+      CRON_SECRET: ci-only-cron-secret-at-least-32-characters
+      RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
+      NUNC_AUTH_MODE: mock
+      NUNC_BILLING_MODE: mock
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install browser
+        run: pnpm --filter @nunc/app exec playwright install --with-deps chromium
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Check architecture policies
+        run: pnpm check:architecture
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Validate migrations
+        run: pnpm db:check
+
+      - name: Prepare managed Auth schema fixture
+        run: >-
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+          -c 'create schema if not exists neon_auth'
+          -c 'create table if not exists neon_auth."user" (id uuid primary key)'
+
+      - name: Apply complete migration chain
+        run: pnpm --filter @nunc/db db:migrate
+
+      - name: Run unit and integration tests
+        run: pnpm test
+
+      - name: Build Storybook
+        run: pnpm storybook:build
+
+      - name: Test Storybook interactions and accessibility
+        run: pnpm storybook:test
+
+      - name: Build applications and packages
+        run: pnpm build
+
+      - name: Run browser smoke tests
+        run: pnpm test:e2e
+
+      - name: Upload Storybook
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storybook-${{ github.run_id }}
+          path: apps/storybook/storybook-static
+          if-no-files-found: ignore
+          retention-days: 7

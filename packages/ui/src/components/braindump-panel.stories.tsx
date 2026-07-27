@@ -1,0 +1,58 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { BraindumpPanel } from "./braindump-panel";
+
+const tasks = [
+  {
+    id: "1",
+    title: "Book dentist",
+    priority: "none" as const,
+    completed: false,
+    rolloverCount: 0
+  },
+  {
+    id: "2",
+    title: "Research standing desk",
+    notes: "Compare the compact models",
+    plannedMinutes: 20,
+    priority: "low" as const,
+    completed: false,
+    rolloverCount: 0
+  }
+];
+
+const meta = {
+  title: "Product/BraindumpPanel",
+  component: BraindumpPanel,
+  decorators: [
+    (Story) => (
+      <div className="h-[34rem] w-80">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    tasks,
+    onAddTask: fn(),
+    onClose: fn()
+  }
+} satisfies Meta<typeof BraindumpPanel>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Add task to Braindump" }),
+      "Buy oat milk"
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));
+    await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk");
+  }
+};
+
+export const Empty: Story = { args: { tasks: [] } };
+export const ReadOnly: Story = { args: { readOnly: true } };

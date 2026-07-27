@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  enforceRateLimit,
+  RateLimitExceededError,
+  RateLimitUnavailableError,
+  type RateLimitPolicy,
+  type RateLimitStore
+} from "./rate-limit";
+
+const policy: RateLimitPolicy = {
+  scope: "test-mutation",
+  limit: 2,
+  windowMs: 60_000
+};
+const secret = "test-rate-limit-secret-with-at-least-32-characters";
+const previousVercel = process.env.VERCEL;
+
+afterEach(() => {
+  if (previousVercel === undefined) {
+    delete process.env.VERCEL;
+  } else {
+    process.env.VERCEL = previousVercel;
+  }
+});
+
+function createMemoryStore(): RateLimitStore {
+  const windows = new Map<string, { requestCount: number; windowStartedAt: Date; resetAt: Date }>();
+
+  return {
+    async consume(input) {
+      const key = `${input.scope}:${input.keyHash}`;
+      const now = input.now ?? new Date();
+      const current = windows.get(key);
+      const reset = !current || current.windowStartedAt.getTime() <= now.getTime() - input.windowMs;
+      const value = reset
+        ? {
+            requestCount: 1,
+            windowStartedAt: now,
+            resetAt: new Date(now.getTime() + input.windowMs)
+          }
+        : {
+            ...current,
+            requestCount: current.requestCount + 1
+          };
+      windows.set(key, value);
+      return value;
+    }
+  };
+}
+
+function request(source = "203.0.113.10"): Request {
+  return new Request("https://app.nunc.example/api/test", {
+    headers: { "x-forwarded-for": source }
+  });
+}
+
+describe("enforceRateLimit", () => {
+  it("allows requests through the configured limit without persisting a raw owner ID", async () => {
+    const consume = vi.fn<RateLimitStore["consume"]>(async (input) => ({
+      requestCount: 1,
+      windowStartedAt: input.now ?? new Date(),
+      resetAt: new Date((input.now ?? new Date()).getTime() + input.windowMs)
+    }));
+    const store = { consume };
+
+    await enforceRateLimit({
+      request: request(),
+      ownerId: "sensitive-owner-id",
+      policy,
+      secret,
+      store
+    });
+
+    const input = consume.mock.calls[0]?.[0];
+    expect(input?.scope).toBe("test-mutation");
+    expect(input?.keyHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(input?.keyHash).not.toContain("sensitive-owner-id");
+  });
+
+  it("hashes a Vercel-trusted request source before storage", async () => {
+    process.env.VERCEL = "1";
+    const consume = vi.fn<RateLimitStore["consume"]>(async (input) => ({
+      requestCount: 1,
+      windowStartedAt: input.now ?? new Date(),
+      resetAt: new Date((input.now ?? new Date()).getTime() + input.windowMs)
+    }));
+
+    await enforceRateLimit({
+      request: request("203.0.113.42"),
+      policy,
+      secret,
+      store: { consume }
+    });
+
+    const input = consume.mock.calls[0]?.[0];
+    expect(input?.keyHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(input?.keyHash).not.toContain("203.0.113.42");
+  });
+
+  it("rejects the first request beyond the limit with the remaining window", async () => {
+    const store = createMemoryStore();
+    const now = new Date("2026-07-27T10:00:00.000Z");
+    const input = {
+      request: request(),
+      ownerId: "owner-1",
+      policy,
+      secret,
+      store,
+      now
+    };
+
+    await enforceRateLimit(input);
+    await enforceRateLimit(input);
+
+    const exhausted = enforceRateLimit(input);
+    await expect(exhausted).rejects.toBeInstanceOf(RateLimitExceededError);
+    await expect(exhausted).rejects.toMatchObject({ retryAfterSeconds: 60 });
+  });
+
+  it("starts a new allowance after the fixed window resets", async () => {
+    const store = createMemoryStore();
+    const initial = new Date("2026-07-27T10:00:00.000Z");
+    const base = {
+      request: request(),
+      ownerId: "owner-1",
+      policy,
+      secret,
+      store
+    };
+
+    await enforceRateLimit({ ...base, now: initial });
+    await enforceRateLimit({ ...base, now: initial });
+    await expect(enforceRateLimit({ ...base, now: initial })).rejects.toBeInstanceOf(
+      RateLimitExceededError
+    );
+
+    await expect(
+      enforceRateLimit({
+        ...base,
+        now: new Date(initial.getTime() + policy.windowMs)
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("fails closed when the database store is unavailable", async () => {
+    const store: RateLimitStore = {
+      consume: vi.fn().mockRejectedValue(new Error("database unavailable"))
+    };
+
+    await expect(
+      enforceRateLimit({
+        request: request(),
+        policy,
+        secret,
+        store
+      })
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+  });
+
+  it("fails closed before storage when the HMAC secret is missing or too short", async () => {
+    const store: RateLimitStore = {
+      consume: vi.fn()
+    };
+
+    await expect(
+      enforceRateLimit({
+        request: request(),
+        policy,
+        secret: "too-short",
+        store
+      })
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+    expect(store.consume).not.toHaveBeenCalled();
+  });
+});

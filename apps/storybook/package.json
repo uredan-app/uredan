@@ -1,0 +1,36 @@
+{
+  "name": "@nunc/storybook",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "storybook build",
+    "clean": "rm -rf storybook-static",
+    "dev": "storybook dev -p 6006 --no-open",
+    "lint": "eslint .storybook vitest.config.ts",
+    "test": "vitest run --project=storybook",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nunc/brand": "workspace:*",
+    "@nunc/ui": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^5.2.8",
+    "@storybook/addon-a11y": "^10.5.5",
+    "@storybook/addon-vitest": "^10.5.5",
+    "@storybook/react-vite": "^10.5.5",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitest/browser-playwright": "^4.1.10",
+    "@vitejs/plugin-react": "^6.0.1",
+    "playwright": "^1.62.0",
+    "storybook": "^10.5.5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "catalog:",
+    "vite": "^8.1.5",
+    "vitest": "^4.1.10"
+  }
+}

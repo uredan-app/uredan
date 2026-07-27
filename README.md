@@ -1,1 +1,157 @@
+# nunc
 
+Nunc is a calm, mobile-friendly day planner for deciding what belongs now and
+keeping everything else close. The MVP combines a rolling seven-day planner,
+an unscheduled Braindump, automatic rollover, Google sign-in, a cardless
+72-hour trial, and Stripe Managed Payments subscriptions.
+
+The repository is a pnpm/Turborepo monorepo:
+
+| Workspace          | Purpose                                                   | Local URL               |
+| ------------------ | --------------------------------------------------------- | ----------------------- |
+| `apps/app`         | Authenticated planner and server routes                   | `http://localhost:3000` |
+| `apps/web`         | Landing, pricing, FAQ, and legal pages                    | `http://localhost:3001` |
+| `apps/storybook`   | Shared component workshop                                 | `http://localhost:6006` |
+| `packages/brand`   | Time-adaptive logo, assets, and tokens                    | —                       |
+| `packages/ui`      | shadcn preset `bKZTObBI` components built on Base UI      | —                       |
+| `packages/auth`    | UI-free Neon Auth boundary                                | —                       |
+| `packages/db`      | Drizzle schema, migrations, and owner-scoped repositories | —                       |
+| `packages/billing` | Stripe plans, Checkout, webhooks, and entitlements        | —                       |
+
+## Product decisions
+
+- Google-only sign-in is provided by Neon Auth. Nunc’s custom sign-in surface
+  uses Base UI; no Radix components are used.
+- The free trial starts on the first authenticated product request, lasts
+  exactly 72 hours, and never asks for a card.
+- The weekly plan is €9.99 each week.
+- The annual plan is shown as €7.99/week and charged as one €407.49 annual
+  payment. The checkout disclosure always shows the annual total.
+- Expired accounts remain readable. All task mutations are rejected on the
+  server until an entitlement becomes active again.
+- Stripe Managed Payments is the merchant of record. Only signed webhook state
+  grants paid access.
+
+Brand and interaction rules live in [`docs/design`](./docs/design), and
+architectural decisions live in [`docs/adr`](./docs/adr).
+
+## Local development
+
+Requirements: Node.js 22 and pnpm 10.34.5 through Corepack.
+
+```sh
+pnpm install
+cp .env.example .env.local
+pnpm dev
+```
+
+The checked-in example defaults to deterministic mock auth and billing. In
+that mode the planner persists demo changes in the browser and Checkout does
+not create a payment. This makes the complete UI reviewable without production
+credentials.
+
+`NUNC_BILLING_MODE` accepts three explicit modes:
+
+- `mock` keeps local and CI checkout deterministic and is rejected in
+  production;
+- `disabled` makes subscription controls unavailable and returns HTTP 503 from
+  checkout, portal, and webhook endpoints without initializing Stripe;
+- `live` enables Stripe Checkout, portal, webhook, cancellation, and
+  reconciliation behavior.
+
+Useful focused commands:
+
+```sh
+pnpm dev:app
+pnpm dev:web
+pnpm storybook
+```
+
+## Connect development services
+
+Use disposable development resources, never production credentials.
+
+1. Create or select a nonproduction Neon project and enable Neon Auth.
+2. Enable Google in Neon Auth and configure a development OAuth client. Add
+   `http://localhost:3000/api/auth/callback/google` to the provider’s allowed
+   callback URLs, plus the callback URL shown by Neon if it differs.
+3. Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL`, and a
+   32-character-or-longer `NEON_AUTH_COOKIE_SECRET`.
+4. Create Stripe test-mode recurring EUR prices:
+   - weekly: €9.99 every week;
+   - annual: €407.49 every year.
+5. Set the Stripe secret, webhook secret, and price IDs from `.env.example`.
+6. Change `NUNC_AUTH_MODE` and `NUNC_BILLING_MODE` to `live`.
+7. Review the SQL in `packages/db/migrations`, then migrate only the intended
+   disposable database:
+
+```sh
+pnpm --filter @nunc/db db:migrate
+```
+
+Forward Stripe test events to:
+
+```text
+POST http://localhost:3000/api/billing/webhook
+```
+
+## Verification
+
+```sh
+pnpm format:check
+pnpm check:architecture
+pnpm lint
+pnpm typecheck
+pnpm db:check
+pnpm test
+pnpm storybook:build
+pnpm build
+pnpm test:e2e
+```
+
+The architecture gate rejects Radix imports or dependencies and verifies that
+every public shared UI source has a colocated Storybook story.
+
+## Deploy to Vercel
+
+Create two Vercel projects from this repository:
+
+| Vercel project | Root directory | Secrets                         |
+| -------------- | -------------- | ------------------------------- |
+| Nunc app       | `apps/app`     | Neon, Stripe, cron, public URLs |
+| Nunc website   | `apps/web`     | public URLs only                |
+
+Connect the app project to a Neon database through the Vercel Marketplace.
+Keep Production on a dedicated Neon project and use an isolated development
+project with branch-per-preview. Configure Google OAuth separately for
+production and nonproduction.
+
+Set the app project’s `CRON_SECRET`; `apps/app/vercel.json` invokes the daily
+subscription reconciliation route. Also set a high-entropy
+`RATE_LIMIT_SECRET` of at least 32 characters. Nunc uses it only to HMAC owner
+and request-source identifiers before storing rate-limit windows in Postgres;
+use different values for production and nonproduction.
+
+Apply the reviewed database migration chain before promoting an application
+version that uses a new table. If Stripe is being connected in a later rollout,
+set `NUNC_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI
+will remain visibly unavailable, reconciliation will no-op, and no Stripe
+client is created. This is a temporary deployment state and does not grant
+paid entitlement.
+
+When Stripe is ready, add the production-only keys and price IDs, configure its
+production webhook for `/api/billing/webhook`, subscribe at minimum to Checkout
+completion, subscription lifecycle, and invoice payment events, then change
+`NUNC_BILLING_MODE` to `live`.
+
+GitHub Actions validates formatting, architecture, types, tests, Storybook,
+migrations, application builds, and browser smoke tests. Vercel’s Git
+integration creates previews for each app; protect `main` before production
+promotion.
+
+The complete environment map, preview migration path, production migration
+gate, and promotion checklist live in
+[`docs/deployment.md`](./docs/deployment.md).
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`AGENTS.md`](./AGENTS.md), and
+[`SECURITY.md`](./SECURITY.md) before making changes.

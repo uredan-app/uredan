@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="a" x1="504" y1="363" x2="696" y2="171" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7c3aed"/>
+      <stop offset=".38" stop-color="#db2777"/>
+      <stop offset=".72" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+    <radialGradient id="b" cx="646.08" cy="210.68" r="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".72"/>
+      <stop offset=".42" stop-color="#fff" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#fafaf9"/>
+  <g id="mark">
+    <circle cx="600" cy="267" r="120" fill="url(#a)"/>
+    <circle cx="600" cy="267" r="120" fill="url(#b)"/>
+  </g>
+  <text
+    id="wordmark"
+    x="600"
+    y="472"
+    fill="#0c0a09"
+    font-family="Figtree,system-ui,sans-serif"
+    font-size="92"
+    font-weight="600"
+    letter-spacing="-2"
+    text-anchor="middle"
+  >nunc</text>
+  <text
+    id="tagline"
+    x="600"
+    y="530"
+    fill="#78716c"
+    font-family="Figtree,system-ui,sans-serif"
+    font-size="28"
+    font-weight="500"
+    text-anchor="middle"
+  >Plan today. Keep everything else safe.</text>
+</svg>
