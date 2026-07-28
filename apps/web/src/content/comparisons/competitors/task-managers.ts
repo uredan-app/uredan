@@ -1,0 +1,353 @@
+import { COMPARISON_REVIEWED_AT, type CompetitorComparison } from "@/content/comparisons/model";
+
+export const taskManagerCompetitors = [
+  {
+    slug: "todoist",
+    name: "Todoist",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://www.todoist.com/",
+    sourceUrl: "https://www.todoist.com/features",
+    sourceLabel: "Todoist features",
+    seoDescription:
+      "Compare Nunc and Todoist for daily planning, fast task capture, projects, recurring work, flexible views, collaboration, integrations, and simplicity.",
+    summary:
+      "Todoist is a flexible task system for personal and shared work, with fast natural-language capture, projects, filters, recurring dates, and multiple views. Nunc trades that breadth for a ready-made day-planning workflow.",
+    productFocus: "Cross-platform task management for personal projects, routines, and teamwork.",
+    bestFor:
+      "People who need one trusted task database with fast capture, recurring work, organization, and broad integrations.",
+    watchFor:
+      "A realistic daily-planning practice still has to be shaped using Today, Upcoming, filters, labels, priorities, and calendar views.",
+    strengths: [
+      "Fast natural-language capture for dates, recurrence, and reminders.",
+      "Projects, labels, priorities, filters, subtasks, and list, board, or calendar views.",
+      "Cross-platform apps, integrations, shared projects, assignment, and comments."
+    ],
+    nuncStrengths: [
+      "The default view is already a daily plan rather than a configurable task database.",
+      "Planned-minute totals encourage capacity decisions without building custom filters.",
+      "Braindump and automatic unfinished-task rollover are part of one visible planning loop."
+    ],
+    differences: [
+      {
+        topic: "Organization",
+        nunc: "Braindump plus date-based day columns.",
+        competitor: "Projects, sections, labels, priorities, filters, and custom views."
+      },
+      {
+        topic: "Daily plan",
+        nunc: "Daily assignment, order, estimates, and nearby days share one surface.",
+        competitor: "Today and Upcoming select dated work from the wider task system."
+      },
+      {
+        topic: "Recurring work",
+        nunc: "Recurrence is outside the MVP.",
+        competitor: "Natural-language recurring dates are a core capture feature."
+      },
+      {
+        topic: "Collaboration",
+        nunc: "Single-user by design.",
+        competitor: "Shared projects, assigned tasks, comments, files, and team workspaces."
+      }
+    ],
+    switchSteps: [
+      "Export or review active Todoist tasks and ignore completed project history.",
+      "Move undated Inbox and Someday work into Nunc Braindump.",
+      "Assign only near-term tasks to days and recreate recurring or collaborative work elsewhere."
+    ],
+    bottomLine:
+      "Choose Todoist when the task database, recurring work, integrations, or collaboration matter most. Choose Nunc when you want a smaller system that begins with a believable day instead of a configurable backlog.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  },
+  {
+    slug: "ticktick",
+    name: "TickTick",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://ticktick.com/",
+    sourceUrl: "https://ticktick.com/features",
+    sourceLabel: "TickTick features",
+    seoDescription:
+      "Compare Nunc and TickTick for daily planning, task capture, calendars, habits, Pomodoro focus, recurring work, collaboration, and a quieter workflow.",
+    summary:
+      "TickTick combines to-do lists with calendar views, habits, Pomodoro focus, recurrence, and collaboration. Nunc covers fewer jobs and makes the rolling day plan—not the feature set—the center of attention.",
+    productFocus: "An all-in-one task planner with calendar, focus, and habit tools.",
+    bestFor:
+      "People who want tasks, reminders, calendar planning, focus sessions, and habit tracking in one cross-platform product.",
+    watchFor:
+      "Its many views and utilities are useful when you need them, but they create a broader mental model than a dedicated day planner.",
+    strengths: [
+      "Quick capture with natural-language dates, reminders, and recurring tasks.",
+      "Calendar and agenda views alongside lists, Kanban, and timeline options.",
+      "Built-in Pomodoro focus, habits, collaboration, and wide device support."
+    ],
+    nuncStrengths: [
+      "One planning surface means there is no need to choose between several views.",
+      "Braindump keeps unscheduled work close without mixing it into projects or smart lists.",
+      "Restrained visual feedback avoids streaks, scores, and extra productivity systems."
+    ],
+    differences: [
+      {
+        topic: "Breadth",
+        nunc: "Focused on daily task planning and movement.",
+        competitor: "Combines tasks, calendar, habits, focus tools, and collaboration."
+      },
+      {
+        topic: "Views",
+        nunc: "Rolling day columns on desktop and one selected day on mobile.",
+        competitor: "List, agenda, calendar, Kanban, and other planning views."
+      },
+      {
+        topic: "Focus",
+        nunc: "Planned minutes and ordering support a self-directed work sequence.",
+        competitor: "Pomodoro timers and focus records are built into the product."
+      },
+      {
+        topic: "Repeating work",
+        nunc: "No recurring tasks in the MVP.",
+        competitor: "Recurring tasks and habit routines are supported."
+      }
+    ],
+    switchSteps: [
+      "Separate active tasks from habits, notes, and completed history.",
+      "Move undated list items to Braindump and dated priorities to the matching Nunc day.",
+      "Keep recurring routines and focus tracking in TickTick until you decide they are no longer needed."
+    ],
+    bottomLine:
+      "Choose TickTick for an all-in-one productivity toolbox. Choose Nunc when the extra calendar, habit, focus, and view options would compete with the simple act of shaping today.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  },
+  {
+    slug: "things",
+    name: "Things",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://culturedcode.com/things/",
+    sourceUrl: "https://culturedcode.com/things/features/",
+    sourceLabel: "Things features",
+    seoDescription:
+      "Compare Nunc and Things for personal daily planning, Inbox capture, Today and Upcoming views, projects, recurring tasks, Apple devices, and web access.",
+    summary:
+      "Things is a polished personal task manager organized around Inbox, Today, Upcoming, Anytime, Someday, areas, and projects. Nunc uses fewer organizational layers and works through the web across desktop and mobile.",
+    productFocus: "A personal task manager designed specifically for the Apple ecosystem.",
+    bestFor:
+      "Apple users who want refined native apps, project organization, recurrence, tags, deadlines, and strong system integrations.",
+    watchFor:
+      "Things has no browser, Windows, Android, or Linux app, and each Apple platform is purchased separately.",
+    strengths: [
+      "Carefully designed native Mac, iPhone, iPad, Watch, and Vision experiences.",
+      "Clear Inbox, Today, Upcoming, Anytime, and Someday lists with areas and projects.",
+      "Repeating to-dos, deadlines, tags, checklists, calendar display, and Apple automation."
+    ],
+    nuncStrengths: [
+      "Responsive browser access makes the same planner available beyond Apple hardware.",
+      "Visible nearby day columns make cross-day movement more spatial and direct.",
+      "Planned-minute totals and unfinished-task rollover are explicit daily-planning tools."
+    ],
+    differences: [
+      {
+        topic: "Platforms",
+        nunc: "Web access on modern desktop and mobile browsers.",
+        competitor: "Native Apple apps only; no browser or non-Apple client."
+      },
+      {
+        topic: "Structure",
+        nunc: "Braindump and dated day columns.",
+        competitor: "Inbox, areas, projects, tags, Today, Upcoming, Anytime, and Someday."
+      },
+      {
+        topic: "Dates",
+        nunc: "A planned date controls the task’s day column.",
+        competitor: "Start dates, deadlines, reminders, and repeating rules serve distinct roles."
+      },
+      {
+        topic: "Collaboration",
+        nunc: "Single-user.",
+        competitor: "Also personal-only, with no real-time shared lists."
+      }
+    ],
+    switchSteps: [
+      "Map Things Inbox and Someday items to Braindump.",
+      "Move Today and the next several Upcoming days into equivalent Nunc columns.",
+      "Flatten only the active project tasks you intend to execute; preserve project reference material elsewhere."
+    ],
+    bottomLine:
+      "Choose Things for an exceptional Apple-native personal task system with projects and recurrence. Choose Nunc for browser access and a more explicit multi-day planning surface with fewer organizational layers.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  },
+  {
+    slug: "microsoft-to-do",
+    name: "Microsoft To Do",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://www.microsoft.com/en-us/microsoft-365/microsoft-to-do-list-app",
+    sourceUrl: "https://www.microsoft.com/en-us/microsoft-365/microsoft-to-do-list-app",
+    sourceLabel: "Microsoft To Do product overview",
+    seoDescription:
+      "Compare Nunc and Microsoft To Do for My Day planning, smart suggestions, shared lists, Outlook tasks, cross-platform access, rolling days, and Braindump.",
+    summary:
+      "Microsoft To Do offers free cross-platform lists and a My Day view with suggestions, sharing, reminders, and Outlook task integration. Nunc adds a spatial multi-day plan, workload estimates, and a persistent Braindump.",
+    productFocus: "Simple cross-platform to-do lists with My Day and Microsoft integration.",
+    bestFor:
+      "People already using Outlook or Microsoft 365 who want free lists, reminders, sharing, and a lightweight daily selection.",
+    watchFor:
+      "My Day is a focused daily list rather than a rolling view of several days and their combined workload.",
+    strengths: [
+      "My Day suggestions help select tasks for a clean daily list.",
+      "Free sync across web, Windows, iOS, and Android.",
+      "Shared lists, reminders, steps, and direct Outlook task integration."
+    ],
+    nuncStrengths: [
+      "Several nearby days are visible together instead of planning one reset daily list.",
+      "Planned-minute estimates show whether a selected day is overloaded.",
+      "Braindump clearly separates unscheduled work from date-based commitments."
+    ],
+    differences: [
+      {
+        topic: "Daily view",
+        nunc: "Persistent rolling days with manual ordering and rollover.",
+        competitor: "My Day is rebuilt with selected tasks and personalized suggestions."
+      },
+      {
+        topic: "Ecosystem",
+        nunc: "Independent web planner with Google-only sign-in.",
+        competitor: "Part of the Microsoft ecosystem with Outlook task integration."
+      },
+      {
+        topic: "Sharing",
+        nunc: "Single-user.",
+        competitor: "Lists can be shared with family, friends, or colleagues."
+      },
+      {
+        topic: "Capacity",
+        nunc: "Planned minutes total the intended work for each day.",
+        competitor:
+          "The official workflow emphasizes selection and reminders rather than workload totals."
+      }
+    ],
+    switchSteps: [
+      "Move tasks not selected for a particular day into Braindump.",
+      "Recreate the current My Day and near-term due work in Nunc day columns.",
+      "Leave shared lists and Outlook-dependent tasks in Microsoft To Do."
+    ],
+    bottomLine:
+      "Choose Microsoft To Do for free shared lists and Outlook continuity. Choose Nunc when you want nearby days, workload estimates, and unscheduled work to form one dedicated planning surface.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  },
+  {
+    slug: "anydo",
+    name: "Any.do",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://www.any.do/",
+    sourceUrl: "https://www.any.do/daily-planner/",
+    sourceLabel: "Any.do daily planner",
+    seoDescription:
+      "Compare Nunc and Any.do for daily planning, My Day suggestions, calendar context, lists, reminders, family or team collaboration, and rolling day columns.",
+    summary:
+      "Any.do’s My Day starts from a clean daily list, suggests tasks, and can show calendar context. The wider product also supports lists, reminders, family organization, and team workflows. Nunc stays personal and visibly multi-day.",
+    productFocus: "A broad task and daily-planning product for individuals, families, and teams.",
+    bestFor:
+      "People who want a guided My Day alongside calendars, reminders, shared lists, and broader personal or collaborative planning.",
+    watchFor:
+      "The product spans several audiences and work modes; its scope is wider than an individual daily planner.",
+    strengths: [
+      "A My Day flow with task suggestions and daily calendar context.",
+      "Cross-platform tasks, lists, reminders, recurrence, and calendar features.",
+      "Options for shared family organization and team boards."
+    ],
+    nuncStrengths: [
+      "The product has one audience and one daily-planning workflow.",
+      "Rolling columns show how moving a task changes tomorrow and the rest of the week.",
+      "Braindump preserves unscheduled work without requiring another list structure."
+    ],
+    differences: [
+      {
+        topic: "Daily ritual",
+        nunc: "The dated plan persists and unfinished work rolls forward.",
+        competitor: "My Day begins with a clean slate and helps select work for the day."
+      },
+      {
+        topic: "Calendar",
+        nunc: "No calendar integration in the MVP.",
+        competitor: "Calendar context is part of the My Day planning experience."
+      },
+      {
+        topic: "Audience",
+        nunc: "A single user planning personal work.",
+        competitor: "Individual, family, and team workflows."
+      },
+      {
+        topic: "Navigation",
+        nunc: "Braindump and nearby days are the primary structure.",
+        competitor: "Lists, calendar, My Day, family, and workspace surfaces cover different needs."
+      }
+    ],
+    switchSteps: [
+      "Identify personal active tasks and leave shared family or workspace boards in Any.do.",
+      "Move the general backlog to Braindump and the current My Day to today’s Nunc column.",
+      "Assign upcoming dates only when you are prepared to make a real daily commitment."
+    ],
+    bottomLine:
+      "Choose Any.do when calendar context, reminders, and shared family or team planning belong in the same product. Choose Nunc for a smaller personal workflow that makes several days visible together.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  },
+  {
+    slug: "superlist",
+    name: "Superlist",
+    group: "task-management-apps",
+    relationship: "Adjacent alternative",
+    officialUrl: "https://www.superlist.com/",
+    sourceUrl: "https://www.superlist.com/",
+    sourceLabel: "Superlist product overview",
+    seoDescription:
+      "Compare Nunc and Superlist for daily planning, tasks, notes, reminders, shared lists, AI-assisted capture, collaboration, Braindump, and rolling day views.",
+    summary:
+      "Superlist combines tasks and notes with reminders, shared lists, daily planning, and AI-assisted capture from meetings or voice. Nunc keeps notes lightweight and removes collaboration and AI from the planning loop.",
+    productFocus: "A modern task-and-note product for personal and collaborative work.",
+    bestFor:
+      "People who want tasks, rich notes, shared lists, and AI-assisted capture in one polished cross-platform space.",
+    watchFor:
+      "Richer content and collaboration make Superlist a broader home for work, not only a daily execution layer.",
+    strengths: [
+      "Tasks and notes coexist in flexible lists for work and personal planning.",
+      "Sharing and real-time collaboration support lists owned with other people.",
+      "AI and voice features can turn unstructured input or meetings into action items."
+    ],
+    nuncStrengths: [
+      "Daily capacity and movement are more central than documents or shared lists.",
+      "No AI processing is required to capture, plan, or complete a task.",
+      "The separate Braindump prevents rich notes from becoming another planning surface."
+    ],
+    differences: [
+      {
+        topic: "Content model",
+        nunc: "Tasks with concise notes, dates, estimates, and order.",
+        competitor: "Tasks and rich notes live together inside flexible lists."
+      },
+      {
+        topic: "Daily planning",
+        nunc: "Rolling day columns are the main product view.",
+        competitor: "Daily planning is one capability inside a broader list system."
+      },
+      {
+        topic: "Collaboration",
+        nunc: "Single-user.",
+        competitor: "Shared lists and collaborative work are supported."
+      },
+      {
+        topic: "AI",
+        nunc: "AI is intentionally outside the MVP.",
+        competitor: "AI-assisted meeting and voice capture can create summaries and actions."
+      }
+    ],
+    switchSteps: [
+      "Separate actionable tasks from notes and collaborative reference material.",
+      "Move uncommitted personal tasks to Braindump and planned actions into Nunc days.",
+      "Keep shared lists, meeting records, and rich documents in Superlist."
+    ],
+    bottomLine:
+      "Choose Superlist when tasks need to live with notes, collaborators, voice, and AI-assisted capture. Choose Nunc when you already know the task and need a calmer place to decide when it belongs.",
+    reviewedAt: COMPARISON_REVIEWED_AT
+  }
+] as const satisfies readonly CompetitorComparison[];

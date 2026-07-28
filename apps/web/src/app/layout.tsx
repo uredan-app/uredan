@@ -78,6 +78,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/#how-it-works">How it works</Link>
               <Link href="/#features">Features</Link>
               <Link href="/#pricing">Pricing</Link>
+              <Link href="/compare">Compare</Link>
               <Link href="/#faq">FAQ</Link>
             </nav>
 
@@ -108,6 +109,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/#how-it-works">How it works</Link>
               <Link href="/#features">Features</Link>
               <Link href="/#pricing">Pricing</Link>
+              <Link href="/compare">Compare planners</Link>
               <a href={appUrl}>Open Nunc</a>
             </nav>
 
