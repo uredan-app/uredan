@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nunc UX-Safe Feature"
+  short_description: "Research features without UX regressions"
+  default_prompt: "Use $nunc-ux-safe-feature to research and plan how this user-facing feature should fit into Nunc before implementation."

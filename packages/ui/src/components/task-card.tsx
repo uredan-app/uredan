@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, Clock3Icon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
+import { Clock3Icon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -24,9 +24,10 @@ export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask) => void | Promise<void>;
   onEdit?: (task: TaskCardTask) => void;
-  onMove?: (task: TaskCardTask) => void;
+  planningControl?: React.ReactNode;
   dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   dragHandleRef?: React.Ref<HTMLButtonElement>;
+  selected?: boolean;
   readOnly?: boolean;
   className?: string;
 };
@@ -61,9 +62,10 @@ function TaskCard({
   task,
   onToggle,
   onEdit,
-  onMove,
+  planningControl,
   dragHandleProps,
   dragHandleRef,
+  selected = false,
   readOnly = false,
   className
 }: TaskCardProps) {
@@ -74,8 +76,9 @@ function TaskCard({
     <article
       data-slot="task-card"
       data-completed={task.completed || undefined}
+      data-selected={selected || undefined}
       className={cn(
-        "group relative flex min-h-16 items-start gap-2 rounded-lg border border-border bg-card p-2.5 text-card-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-[border-color,background-color] hover:border-stone-300 data-[completed]:bg-muted/50",
+        "group relative flex min-h-16 items-start gap-2 rounded-lg border border-border bg-card p-2.5 text-card-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-[border-color,background-color,box-shadow] hover:border-stone-300 motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-stone-400 data-[selected]:bg-stone-50 data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
         className
       )}
     >
@@ -97,6 +100,8 @@ function TaskCard({
       <button
         type="button"
         disabled={!onEdit}
+        aria-label={`View details for ${task.title}`}
+        aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
         className="min-h-11 min-w-0 flex-1 rounded-md px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-0"
       >
@@ -140,18 +145,10 @@ function TaskCard({
         </span>
       </button>
 
-      {onMove ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={readOnly}
-          aria-label={`Move ${task.title}`}
-          onClick={() => onMove(task)}
-          className="mt-0.5 text-muted-foreground opacity-70 group-hover:opacity-100"
-        >
-          <ArrowRightIcon />
-        </Button>
+      {planningControl ? (
+        <div data-slot="task-card-planning-control" className="mt-0.5 shrink-0">
+          {planningControl}
+        </div>
       ) : null}
 
       {hasDragHandle ? (

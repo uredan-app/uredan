@@ -18,6 +18,13 @@ be created directly in a day, reordered into the intended work sequence, and
 deferred to another day. Planned-time estimates roll up into a workload view
 so the user can notice overcommitment before starting work.
 
+Sunsama still uses a compact Add Task modal for global capture. Its more useful
+lesson for Nunc is progressive disclosure after capture: a card calendar action,
+drag and drop, start-date menu, and focused-task shortcuts handle routine
+planning without opening full task details. Planned time is likewise available
+from the task card. Nunc intentionally takes the standard flow one step less
+modal by keeping contextual capture inline.
+
 Its backlog is a separate home for work without a committed date. On desktop,
 tasks move from backlog to a daily column by drag and drop or a date picker. On
 mobile, the backlog is a first-class bottom-navigation destination. Sunsama
@@ -44,7 +51,7 @@ but are not necessary to test Nunc’s core promise.
 | Ordered daily columns               | Today plus six upcoming days on desktop                       |
 | Backlog panel                       | A simpler unscheduled **Braindump** rail                      |
 | Drag between backlog and days       | Drag between Braindump and any visible day                    |
-| Date picker as a drag alternative   | Task editor provides an explicit day or Braindump choice      |
+| Date picker as a drag alternative   | Card popover provides quick days, any date, and Braindump     |
 | Mobile backlog navigation           | Planner, Braindump, and Settings bottom navigation            |
 | Planned-time workload               | Each day header sums remaining planned minutes                |
 | Unfinished-task review              | Incomplete past tasks roll to the local current day           |
@@ -65,6 +72,10 @@ but are not necessary to test Nunc’s core promise.
   mobile.
 - A task can move without opening its details, but opening details remains
   easy.
+- Contextual capture stays inline; the global and mobile add controls focus the
+  selected list's composer.
+- Routine properties use direct controls or anchored popovers. Richer details
+  use a non-modal inspector.
 - Dragging has an explicit handle, touch activation delay, keyboard operation,
   and a menu/editor alternative.
 - Optimistic changes roll back when persistence fails.

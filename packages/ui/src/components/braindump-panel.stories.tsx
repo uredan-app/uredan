@@ -34,6 +34,7 @@ const meta = {
   ],
   args: {
     tasks,
+    destinationId: "braindump",
     onAddTask: fn(),
     onClose: fn()
   }
@@ -50,7 +51,12 @@ export const Default: Story = {
       "Buy oat milk"
     );
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));
-    await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk");
+    await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk", {
+      openDetails: false
+    });
+    await expect(
+      canvasElement.querySelector('[data-task-composer="braindump"]')
+    ).toBeInTheDocument();
   }
 };
 

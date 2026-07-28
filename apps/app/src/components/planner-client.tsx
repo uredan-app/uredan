@@ -46,9 +46,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   TaskCard,
+  TaskDayPicker,
   TrialBanner,
   cn,
-  type PricingPlanKey
+  type PricingPlanKey,
+  type TaskDayOption
 } from "@nunc/ui";
 import { addDays, format, isSameYear, parseISO } from "date-fns";
 import {
@@ -67,13 +69,18 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PricingDialog } from "./pricing-dialog";
-import type { CreateTaskInput, PlannerClientProps } from "./planner-types";
+import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
 import { TaskDeleteDialog } from "./task-delete-dialog";
-import { TaskEditorDialog } from "./task-editor-dialog";
-import { TaskMoveDialog, type TaskMoveDestination } from "./task-move-dialog";
+import { TaskInspector } from "./task-inspector";
 
 type TaskGroups = PlannerTaskGroups;
 type MobileView = "planner" | "braindump";
+
+type MoveUndo = {
+  task: PlannerTask;
+  plannedDate: string | null;
+  index: number;
+};
 
 const LOCAL_STORAGE_VERSION = 1;
 
@@ -110,6 +117,29 @@ function initials(name: string | null | undefined, email: string): string {
 
 function taskGroupLabel(group: string): string {
   return group === BRAINDUMP_GROUP ? "Braindump" : format(parseISO(group), "EEEE, MMMM d, yyyy");
+}
+
+function createTaskDayOptions(dates: string[], today: string): TaskDayOption[] {
+  const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+  const plannedDates = Array.from(new Set([today, tomorrow, ...dates]));
+
+  return [
+    ...plannedDates.map((date) => ({
+      value: date,
+      label:
+        date === today
+          ? "Today"
+          : date === tomorrow
+            ? "Tomorrow"
+            : format(parseISO(date), "EEE, MMM d"),
+      description: format(parseISO(date), "EEEE, MMMM d, yyyy")
+    })),
+    {
+      value: null,
+      label: "Braindump",
+      description: "Keep it unscheduled"
+    }
+  ];
 }
 
 function createTaskId(): string {
@@ -170,6 +200,45 @@ function normalizeMovedGroups(groups: TaskGroups): TaskGroups {
       }))
     ])
   );
+}
+
+function placeTaskInGroup(
+  groups: TaskGroups,
+  task: PlannerTask,
+  plannedDate: string | null,
+  requestedIndex?: number
+): TaskGroups {
+  const destinationGroup = plannedDate ?? BRAINDUMP_GROUP;
+  const next = Object.fromEntries(
+    Object.entries(groups).map(([group, tasks]) => [
+      group,
+      tasks.filter((candidate) => candidate.id !== task.id)
+    ])
+  ) as TaskGroups;
+  const destinationTasks = [...(next[destinationGroup] ?? [])];
+  const insertionIndex =
+    requestedIndex === undefined
+      ? destinationTasks.length
+      : Math.max(0, Math.min(requestedIndex, destinationTasks.length));
+
+  destinationTasks.splice(insertionIndex, 0, { ...task, plannedDate });
+  next[destinationGroup] = destinationTasks;
+  return normalizeMovedGroups(next);
+}
+
+function toOptimisticTaskUpdate(values: UpdateTaskInput): Partial<PlannerTask> {
+  const update: Partial<PlannerTask> = {};
+
+  if (values.title !== undefined) update.title = values.title;
+  if (values.priority !== undefined) update.priority = values.priority;
+  if (values.plannedDate !== undefined) update.plannedDate = values.plannedDate;
+  if (values.completed !== undefined) update.completed = values.completed;
+  if ("notes" in values) update.notes = values.notes ?? undefined;
+  if ("plannedMinutes" in values) {
+    update.plannedMinutes = values.plannedMinutes ?? undefined;
+  }
+
+  return update;
 }
 
 function isStoredTask(value: unknown): value is PlannerTask {
@@ -281,10 +350,13 @@ type SortableTaskProps = {
   index: number;
   group: string;
   readOnly: boolean;
+  selected: boolean;
+  placementPending: boolean;
+  dayOptions: TaskDayOption[];
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
   onEdit: (task: PlannerTask) => void;
-  onMove: (task: PlannerTask) => void;
+  onMove: (task: PlannerTask, plannedDate: string | null) => void | Promise<void>;
 };
 
 function SortableTask({
@@ -292,6 +364,9 @@ function SortableTask({
   index,
   group,
   readOnly,
+  selected,
+  placementPending,
+  dayOptions,
   instructionsId,
   onToggle,
   onEdit,
@@ -303,7 +378,7 @@ function SortableTask({
     group,
     type: "task",
     accept: "task",
-    disabled: readOnly,
+    disabled: readOnly || selected || placementPending,
     data: { title: task.title, group }
   });
 
@@ -320,11 +395,24 @@ function SortableTask({
       <TaskCard
         task={task}
         readOnly={readOnly}
+        selected={selected}
         onToggle={() => onToggle(task)}
         onEdit={() => onEdit(task)}
-        onMove={() => onMove(task)}
+        planningControl={
+          <TaskDayPicker
+            value={task.plannedDate}
+            options={dayOptions}
+            trigger="icon"
+            triggerLabel={`Change date for ${task.title}`}
+            title="Choose a day"
+            description={`Move “${task.title}” without leaving your current view.`}
+            disabled={readOnly || selected || placementPending}
+            onSelect={(plannedDate) => onMove(task, plannedDate)}
+          />
+        }
         dragHandleRef={handleRef}
         dragHandleProps={{
+          disabled: readOnly || selected || placementPending,
           "aria-describedby": instructionsId,
           "aria-label": `Move ${task.title}. Current list: ${taskGroupLabel(group)}`
         }}
@@ -379,18 +467,21 @@ export function PlannerClient({
   const [loadingDates, setLoadingDates] = useState<ReadonlySet<string>>(() => new Set());
   const [failedDates, setFailedDates] = useState<ReadonlySet<string>>(() => new Set());
   const resolvedTaskIdsRef = useRef(new Map<string, string>());
+  const [resolvedTaskIds, setResolvedTaskIds] = useState<ReadonlyMap<string, string>>(
+    () => new Map()
+  );
   const enqueueMutationRef = useRef(createPlannerMutationQueue());
   const [mobileView, setMobileView] = useState<MobileView>("planner");
-  const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
-  const [movingTask, setMovingTask] = useState<PlannerTask | null>(null);
+  const inspectedTaskRef = useRef<PlannerTask | null>(null);
+  const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
   const [deleteTaskCandidate, setDeleteTaskCandidate] = useState<PlannerTask | null>(null);
-  const [editorDefaultDate, setEditorDefaultDate] = useState<string | null>(initialStartDate);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
-  const [savingTask, setSavingTask] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
+  const [moveUndo, setMoveUndo] = useState<MoveUndo | null>(null);
+  const [undoingMove, setUndoingMove] = useState(false);
+  const placementPendingRef = useRef(false);
+  const [placementPending, setPlacementPending] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState<PricingPlanKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -406,6 +497,17 @@ export function PlannerClient({
     persistenceKey ?? user.id ?? user.email
   }`;
   const usesLocalPersistence = mode === "mock" && !mutations;
+  const taskDayOptions = useMemo(() => createTaskDayOptions(dates, today), [dates, today]);
+  const activeInspectedTask = useMemo(
+    () =>
+      inspectedTask ? resolvePlannerTaskReference(groups, inspectedTask, resolvedTaskIds) : null,
+    [groups, inspectedTask, resolvedTaskIds]
+  );
+
+  function setInspectedTask(task: PlannerTask | null) {
+    inspectedTaskRef.current = task;
+    setInspectedTaskValue(task);
+  }
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -614,32 +716,62 @@ export function PlannerClient({
     return false;
   }
 
-  function openCreateTask(plannedDate: string | null) {
+  function acquirePlacementLock(): boolean {
+    if (placementPendingRef.current) return false;
+    placementPendingRef.current = true;
+    setPlacementPending(true);
+    return true;
+  }
+
+  function releasePlacementLock() {
+    placementPendingRef.current = false;
+    setPlacementPending(false);
+  }
+
+  function focusTaskComposer(plannedDate: string | null) {
     if (!ensureWritable()) return;
     if (mode === "live" && plannedDate !== null && !loadedDatesRef.current.has(plannedDate)) {
       setNotice("That date is still loading. Wait for its tasks before adding another.");
       return;
     }
-    setEditingTask(null);
-    setEditorDefaultDate(plannedDate);
-    setEditorOpen(true);
+    setInspectedTask(null);
+    if (plannedDate) {
+      setSelectedDate(plannedDate);
+      setMobileView("planner");
+    } else {
+      setMobileView("braindump");
+    }
+
+    const destination = plannedDate ?? BRAINDUMP_GROUP;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLInputElement>(
+            `[data-task-composer="${destination}"] input:not([disabled])`
+          )
+          ?.focus();
+      });
+    });
   }
 
-  function openEditTask(task: PlannerTask) {
-    setEditingTask(task);
-    setEditorDefaultDate(task.plannedDate);
-    setEditorOpen(true);
+  function openInspectTask(task: PlannerTask) {
+    setInspectedTask(task);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
+      });
+    });
   }
 
-  function openMoveTask(task: PlannerTask) {
-    if (!ensureWritable()) return;
-    setMovingTask(task);
-    setMoveDialogOpen(true);
+  function closeInspector() {
+    const taskId = activeInspectedTask?.id ?? inspectedTask?.id;
+    const fallbackGroup = inspectedTask?.plannedDate ?? BRAINDUMP_GROUP;
+    setInspectedTask(null);
+    focusTask(taskId, fallbackGroup);
   }
 
   function requestDeleteTask(task: PlannerTask) {
     if (!ensureWritable()) return;
-    setEditorOpen(false);
     setDeleteTaskCandidate(task);
     setDeleteDialogOpen(true);
   }
@@ -656,14 +788,22 @@ export function PlannerClient({
     return resolvePlannerTaskReference(groupsRef.current, task, resolvedTaskIdsRef.current);
   }
 
-  function focusTask(taskId: string | undefined) {
-    if (!taskId) return;
+  function focusTask(taskId: string | undefined, fallbackGroup?: string) {
+    if (!taskId) {
+      if (fallbackGroup) focusGroupFallback(fallbackGroup);
+      return;
+    }
     const currentTaskId = resolveTaskId(taskId);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(`[data-task-id="${currentTaskId}"] button:not([disabled])`)
-          ?.focus();
+        const taskControl = document.querySelector<HTMLElement>(
+          `[data-task-id="${currentTaskId}"] button:not([disabled])`
+        );
+        if (taskControl?.getClientRects().length) {
+          taskControl.focus();
+          return;
+        }
+        if (fallbackGroup) focusGroupFallback(fallbackGroup);
       });
     });
   }
@@ -671,16 +811,24 @@ export function PlannerClient({
   function focusGroupFallback(group: string) {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(
+        const candidates = [
+          document.querySelector<HTMLElement>(
             `[data-task-group="${group}"] input:not([disabled]), [data-task-group="${group}"] button:not([disabled])`
-          )
-          ?.focus();
+          ),
+          document.querySelector<HTMLElement>(
+            `[data-task-composer="${selectedDate}"] input:not([disabled])`
+          ),
+          document.querySelector<HTMLElement>("[data-planner-range-control]")
+        ];
+        candidates.find((candidate) => candidate?.getClientRects().length)?.focus();
       });
     });
   }
 
-  async function createTask(input: CreateTaskInput) {
+  async function createTask(
+    input: CreateTaskInput,
+    options: { openDetails?: boolean } = {}
+  ): Promise<void> {
     if (!ensureWritable()) return;
 
     const group = input.plannedDate ?? BRAINDUMP_GROUP;
@@ -709,77 +857,57 @@ export function PlannerClient({
       );
       if (saved) {
         resolvedTaskIdsRef.current.set(optimisticTask.id, saved.id);
+        setResolvedTaskIds(new Map(resolvedTaskIdsRef.current));
       }
       confirmMutation(mutationId, saved ? [saved] : []);
       setNotice(null);
       setActionAnnouncement(
         `Created ${input.title} in ${taskGroupLabel(input.plannedDate ?? BRAINDUMP_GROUP)}.`
       );
+      if (options.openDetails) openInspectTask(saved ?? optimisticTask);
     } catch {
       failMutation(mutationId);
+      if (inspectedTaskRef.current?.id === optimisticTask.id) {
+        focusTaskComposer(input.plannedDate);
+      }
       setNotice("The task was not created. Other planner changes were kept.");
       throw new Error("Task creation failed");
     }
   }
 
-  async function saveEditor(input: CreateTaskInput) {
-    setSavingTask(true);
-    try {
-      if (!editingTask) {
-        await createTask(input);
-      } else {
-        const currentEditingTask = currentTask(editingTask);
-        const taskId = currentEditingTask.id;
-        const values = {
-          title: input.title,
-          notes: input.notes,
-          plannedMinutes: input.plannedMinutes,
-          priority: input.priority,
-          plannedDate: input.plannedDate
-        };
-        const keys = [
-          taskQueueKey(taskId),
-          plannerListKey(currentEditingTask.plannedDate),
-          plannerListKey(input.plannedDate)
-        ];
-        const mutationId = beginMutation({ kind: "update", taskId, values }, keys);
+  async function updateTask(task: PlannerTask, values: UpdateTaskInput): Promise<void> {
+    if (!ensureWritable()) return;
+    const selectedTask = currentTask(task);
+    const taskId = selectedTask.id;
+    const keys = [taskQueueKey(taskId), plannerListKey(selectedTask.plannedDate)];
+    const mutationId = beginMutation(
+      {
+        kind: "update",
+        taskId,
+        values: toOptimisticTaskUpdate(values)
+      },
+      keys
+    );
 
-        try {
-          const saved = await enqueueMutationRef.current(keys, async () => {
-            const persistedTaskId = resolveTaskId(taskId);
-            return mutations?.onUpdateTask
-              ? mutations.onUpdateTask(persistedTaskId, {
-                  ...input,
-                  notes: input.notes ?? null,
-                  plannedMinutes: input.plannedMinutes ?? null
-                })
-              : mode === "live"
-                ? patchTask(persistedTaskId, {
-                    action: "update",
-                    values: {
-                      title: input.title,
-                      notes: input.notes ?? null,
-                      plannedMinutes: input.plannedMinutes ?? null,
-                      priority: input.priority,
-                      plannedDate: input.plannedDate
-                    }
-                  })
-                : undefined;
-          });
-          confirmMutation(mutationId, saved ? [saved] : []);
-          setNotice(null);
-          setActionAnnouncement(
-            `Saved ${input.title} in ${taskGroupLabel(input.plannedDate ?? BRAINDUMP_GROUP)}.`
-          );
-        } catch {
-          failMutation(mutationId);
-          setNotice("The task was not updated. Newer planner changes were kept.");
-          throw new Error("Task update failed");
-        }
-      }
-      setEditorOpen(false);
-    } finally {
-      setSavingTask(false);
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        const persistedTaskId = resolveTaskId(taskId);
+        return mutations?.onUpdateTask
+          ? mutations.onUpdateTask(persistedTaskId, values)
+          : mode === "live"
+            ? patchTask(persistedTaskId, {
+                action: "update",
+                values
+              })
+            : undefined;
+      });
+      confirmMutation(mutationId, saved ? [saved] : []);
+      setNotice(null);
+      setActionAnnouncement(`Saved changes to ${values.title ?? selectedTask.title}.`);
+    } catch {
+      failMutation(mutationId);
+      setNotice("The task was not updated. Newer planner changes were kept.");
+      throw new Error("Task update failed");
     }
   }
 
@@ -822,53 +950,70 @@ export function PlannerClient({
   async function persistReorder(
     lists: PlannerReorderList[],
     successMessage: string,
-    failureMessage: string
+    failureMessage: string,
+    options: { optimistic?: boolean; lockHeld?: boolean } = {}
   ): Promise<boolean> {
-    const unavailableDate = lists.find(
-      (list) =>
-        mode === "live" &&
-        list.plannedDate !== null &&
-        !loadedDatesRef.current.has(list.plannedDate)
-    )?.plannedDate;
-    if (unavailableDate) {
-      const message = "That date is still loading. The task has not moved.";
+    const ownsPlacementLock = !options.lockHeld;
+    if (ownsPlacementLock && !acquirePlacementLock()) {
+      const message = "Another task move is still saving. Try again when it finishes.";
       setNotice(message);
       setActionAnnouncement(message);
       return false;
     }
 
-    const canonicalLists = lists.map((list) => ({
-      ...list,
-      taskIds: list.taskIds.map(resolveTaskId)
-    }));
-    const taskIds = canonicalLists.flatMap((list) => list.taskIds);
-    const keys = [
-      ...canonicalLists.map((list) => plannerListKey(list.plannedDate)),
-      ...taskIds.map(taskQueueKey)
-    ];
-    const mutationId = beginMutation({ kind: "reorder", lists: canonicalLists }, keys);
-
     try {
-      const savedTasks = await enqueueMutationRef.current(keys, async () => {
-        const resolvedLists = canonicalLists.map((list) => ({
-          ...list,
-          taskIds: list.taskIds.map(resolveTaskId)
-        }));
-        return mutations?.onReorderTasks
-          ? mutations.onReorderTasks(resolvedLists)
-          : mode === "live"
-            ? reorderTaskLists(resolvedLists)
-            : undefined;
-      });
-      confirmMutation(mutationId, savedTasks ?? []);
-      setNotice(null);
-      setActionAnnouncement(successMessage);
-      return true;
-    } catch {
-      failMutation(mutationId);
-      setNotice(failureMessage);
-      setActionAnnouncement(failureMessage);
-      return false;
+      const unavailableDate = lists.find(
+        (list) =>
+          mode === "live" &&
+          list.plannedDate !== null &&
+          !loadedDatesRef.current.has(list.plannedDate)
+      )?.plannedDate;
+      if (unavailableDate) {
+        const message = "That date is still loading. The task has not moved.";
+        setNotice(message);
+        setActionAnnouncement(message);
+        return false;
+      }
+
+      const canonicalLists = lists.map((list) => ({
+        ...list,
+        taskIds: list.taskIds.map(resolveTaskId)
+      }));
+      const taskIds = canonicalLists.flatMap((list) => list.taskIds);
+      const keys = [
+        ...canonicalLists.map((list) => plannerListKey(list.plannedDate)),
+        ...taskIds.map(taskQueueKey)
+      ];
+      const optimistic = options.optimistic !== false;
+      let mutationId = optimistic
+        ? beginMutation({ kind: "reorder", lists: canonicalLists }, keys)
+        : null;
+
+      try {
+        const savedTasks = await enqueueMutationRef.current(keys, async () => {
+          const resolvedLists = canonicalLists.map((list) => ({
+            ...list,
+            taskIds: list.taskIds.map(resolveTaskId)
+          }));
+          return mutations?.onReorderTasks
+            ? mutations.onReorderTasks(resolvedLists)
+            : mode === "live"
+              ? reorderTaskLists(resolvedLists)
+              : undefined;
+        });
+        mutationId ??= beginMutation({ kind: "reorder", lists: canonicalLists }, keys);
+        confirmMutation(mutationId, savedTasks ?? []);
+        setNotice(null);
+        setActionAnnouncement(successMessage);
+        return true;
+      } catch {
+        if (mutationId !== null) failMutation(mutationId);
+        setNotice(failureMessage);
+        setActionAnnouncement(failureMessage);
+        return false;
+      }
+    } finally {
+      if (ownsPlacementLock) releasePlacementLock();
     }
   }
 
@@ -908,6 +1053,12 @@ export function PlannerClient({
     const index = groupTasks.findIndex((candidate) => candidate.id === selectedTask.id);
     const focusAfterDelete =
       index >= 0 ? (groupTasks[index + 1]?.id ?? groupTasks[index - 1]?.id) : undefined;
+    const deletingInspectedTask =
+      activeInspectedTask?.id === selectedTask.id ||
+      resolveTaskId(inspectedTask?.id ?? "") === selectedTask.id;
+    const focusFallbackGroup = deletingInspectedTask
+      ? (inspectedTask?.plannedDate ?? BRAINDUMP_GROUP)
+      : group;
     const keys = [taskQueueKey(selectedTask.id), plannerListKey(selectedTask.plannedDate)];
     const mutationId = beginMutation({ kind: "delete", taskId: selectedTask.id }, keys);
     setDeletingTask(true);
@@ -921,12 +1072,15 @@ export function PlannerClient({
       confirmMutation(mutationId);
       setDeleteDialogOpen(false);
       setDeleteTaskCandidate(null);
+      if (deletingInspectedTask) {
+        setInspectedTask(null);
+      }
       setNotice(null);
       setActionAnnouncement(`Deleted ${selectedTask.title}.`);
       if (focusAfterDelete) {
-        focusTask(focusAfterDelete);
+        focusTask(focusAfterDelete, focusFallbackGroup);
       } else {
-        focusGroupFallback(group);
+        focusGroupFallback(focusFallbackGroup);
       }
     } catch {
       failMutation(mutationId);
@@ -939,7 +1093,7 @@ export function PlannerClient({
   }
 
   function handleDragStart(event: DragStartEvent) {
-    if (readOnly) return;
+    if (readOnly || placementPendingRef.current) return;
     dragSnapshotRef.current = groupsRef.current;
     setDragGroups(groupsRef.current);
     const taskId = event.operation.source?.id;
@@ -948,7 +1102,7 @@ export function PlannerClient({
   }
 
   function handleDragOver(event: DragOverEvent) {
-    if (readOnly || !event.operation.target) return;
+    if (readOnly || placementPendingRef.current || !event.operation.target) return;
     const next = normalizeMovedGroups(move(groupsRef.current, event) as TaskGroups);
     setDragGroups(next);
     const taskId = event.operation.source?.id;
@@ -965,7 +1119,7 @@ export function PlannerClient({
     const previous = dragSnapshotRef.current ?? groupsRef.current;
     dragSnapshotRef.current = null;
 
-    if (event.canceled || readOnly || !event.operation.source) {
+    if (event.canceled || readOnly || placementPendingRef.current || !event.operation.source) {
       setDragGroups(null);
       setDragAnnouncement(event.canceled ? "Move cancelled." : "");
       return;
@@ -977,6 +1131,9 @@ export function PlannerClient({
     const movedTask = findTask(finalGroups, sourceId);
     const sourceGroup = sourceTask?.plannedDate ?? BRAINDUMP_GROUP;
     const destinationGroup = movedTask?.plannedDate ?? BRAINDUMP_GROUP;
+    const sourceIndex = (previous[sourceGroup] ?? []).findIndex(
+      (candidate) => candidate.id === sourceId
+    );
     const lists = toReorderLists(finalGroups, [sourceGroup, destinationGroup]);
     setDragGroups(null);
 
@@ -987,67 +1144,137 @@ export function PlannerClient({
         ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup)}.`
         : "Task moved.",
       "The task move failed. Newer planner changes were kept."
-    );
+    ).then((saved) => {
+      if (saved && sourceTask && sourceGroup !== destinationGroup) {
+        setMoveUndo({
+          task: sourceTask,
+          plannedDate: sourceTask.plannedDate,
+          index: Math.max(0, sourceIndex)
+        });
+      }
+    });
   }
 
-  async function moveTaskFromMenu(task: PlannerTask, destination: TaskMoveDestination) {
-    if (!(await loadDestinationGroup(destination.plannedDate))) {
-      throw new Error("The destination could not be loaded. Try again.");
-    }
-    const current = groupsRef.current;
-    const selectedTask = currentTask(task);
-    const selectedTaskId = selectedTask.id;
-    const relativeTaskId = destination.relativeTaskId
-      ? resolveTaskId(destination.relativeTaskId)
-      : undefined;
-    const sourceGroup = selectedTask.plannedDate ?? BRAINDUMP_GROUP;
-    const destinationGroup = destination.plannedDate ?? BRAINDUMP_GROUP;
-    const next = Object.fromEntries(
-      Object.entries(current).map(([group, tasks]) => [
-        group,
-        tasks.filter((candidate) => candidate.id !== selectedTaskId)
-      ])
-    ) as TaskGroups;
-    const destinationTasks = [...(next[destinationGroup] ?? [])];
-    const targetIndex = relativeTaskId
-      ? destinationTasks.findIndex((candidate) => candidate.id === relativeTaskId)
-      : -1;
-    const insertionIndex =
-      targetIndex < 0
-        ? destinationTasks.length
-        : destination.placement === "after"
-          ? targetIndex + 1
-          : targetIndex;
-    destinationTasks.splice(insertionIndex, 0, {
-      ...selectedTask,
-      plannedDate: destination.plannedDate
-    });
-    next[destinationGroup] = destinationTasks;
-    const normalized = normalizeMovedGroups(next);
-    const lists = toReorderLists(normalized, [sourceGroup, destinationGroup]);
-
-    const moved = await persistReorder(
-      lists,
-      `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}, position ${
-        insertionIndex + 1
-      }.`,
-      "The task move failed. Newer planner changes were kept."
-    );
-    if (!moved) {
-      throw new Error("The task could not be moved. Try again.");
+  async function moveTaskToDate(
+    task: PlannerTask,
+    plannedDate: string | null,
+    options: { recordUndo?: boolean; requestedIndex?: number } = {}
+  ): Promise<void> {
+    if (!ensureWritable()) return;
+    const initialTask = currentTask(task);
+    if (initialTask.plannedDate === plannedDate) return;
+    if (!acquirePlacementLock()) {
+      const message = "Another task move is still saving. Try again when it finishes.";
+      setNotice(message);
+      setActionAnnouncement(message);
+      throw new Error(message);
     }
 
-    setMoveDialogOpen(false);
-    if (destination.plannedDate) {
-      if (!dates.includes(destination.plannedDate)) {
-        setStartDate(destination.plannedDate);
+    try {
+      if (!(await loadDestinationGroup(plannedDate))) {
+        throw new Error("The destination could not be loaded. Try again.");
       }
-      setSelectedDate(destination.plannedDate);
-      setMobileView("planner");
-    } else {
-      setMobileView("braindump");
+
+      const current = groupsRef.current;
+      const selectedTask = currentTask(task);
+      if (selectedTask.plannedDate === plannedDate) return;
+
+      const sourceGroup = selectedTask.plannedDate ?? BRAINDUMP_GROUP;
+      const sourceIndex = (current[sourceGroup] ?? []).findIndex(
+        (candidate) => candidate.id === selectedTask.id
+      );
+      const destinationGroup = plannedDate ?? BRAINDUMP_GROUP;
+      let moved = false;
+
+      if (options.requestedIndex !== undefined) {
+        const normalized = placeTaskInGroup(
+          current,
+          selectedTask,
+          plannedDate,
+          options.requestedIndex
+        );
+        const lists = toReorderLists(normalized, [sourceGroup, destinationGroup]);
+        moved = await persistReorder(
+          lists,
+          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`,
+          "The task move failed. Newer planner changes were kept.",
+          { optimistic: false, lockHeld: true }
+        );
+      } else {
+        const keys = [
+          taskQueueKey(selectedTask.id),
+          plannerListKey(selectedTask.plannedDate),
+          plannerListKey(plannedDate)
+        ];
+
+        try {
+          const savedTask = await enqueueMutationRef.current(keys, async () => {
+            const persistedTaskId = resolveTaskId(selectedTask.id);
+            return mutations?.onUpdateTask
+              ? mutations.onUpdateTask(persistedTaskId, { plannedDate })
+              : mode === "live"
+                ? patchTask(persistedTaskId, {
+                    action: "move",
+                    values: { plannedDate }
+                  })
+                : undefined;
+          });
+          const movedTaskId = resolveTaskId(selectedTask.id);
+          const mutationId = beginMutation(
+            {
+              kind: "update",
+              taskId: movedTaskId,
+              values: { plannedDate }
+            },
+            keys
+          );
+          confirmMutation(mutationId, savedTask ? [savedTask] : []);
+          setNotice(null);
+          setActionAnnouncement(
+            `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`
+          );
+          moved = true;
+        } catch {
+          const message = "The task move failed. Newer planner changes were kept.";
+          setNotice(message);
+          setActionAnnouncement(message);
+        }
+      }
+
+      if (!moved) {
+        throw new Error("The task could not be moved. Try again.");
+      }
+
+      if (options.recordUndo !== false) {
+        setMoveUndo({
+          task: selectedTask,
+          plannedDate: selectedTask.plannedDate,
+          index: Math.max(0, sourceIndex)
+        });
+      }
+      if (activeInspectedTask?.id !== selectedTask.id) focusGroupFallback(sourceGroup);
+    } finally {
+      releasePlacementLock();
     }
-    focusTask(selectedTaskId);
+  }
+
+  async function undoLastMove() {
+    if (!moveUndo || undoingMove) return;
+    const closesInspector = activeInspectedTask?.id === resolveTaskId(moveUndo.task.id);
+    setUndoingMove(true);
+    try {
+      await moveTaskToDate(moveUndo.task, moveUndo.plannedDate, {
+        recordUndo: false,
+        requestedIndex: moveUndo.index
+      });
+      setMoveUndo(null);
+      if (closesInspector) {
+        setInspectedTask(null);
+        focusTask(moveUndo.task.id, moveUndo.plannedDate ?? BRAINDUMP_GROUP);
+      }
+    } finally {
+      setUndoingMove(false);
+    }
   }
 
   function shiftWindow(daysToAdd: number) {
@@ -1177,6 +1404,7 @@ export function PlannerClient({
                 <ChevronLeftIcon />
               </Button>
               <button
+                data-planner-range-control
                 type="button"
                 onClick={returnToToday}
                 className="min-w-0 rounded-md px-2 py-1 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-48"
@@ -1200,7 +1428,7 @@ export function PlannerClient({
             <Button
               type="button"
               size="sm"
-              onClick={() => openCreateTask(selectedDate)}
+              onClick={() => focusTaskComposer(selectedDate)}
               disabled={readOnly || !selectedDateLoaded}
               className="hidden sm:inline-flex"
             >
@@ -1267,11 +1495,42 @@ export function PlannerClient({
             </div>
           ) : null}
 
+          {moveUndo ? (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+            >
+              <span>
+                Moved {moveUndo.task.title}. You can undo this move without leaving your plan.
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={undoingMove || placementPending}
+                  onClick={() => void undoLastMove()}
+                >
+                  {undoingMove ? "Undoing…" : "Undo"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={undoingMove || placementPending}
+                  onClick={() => setMoveUndo(null)}
+                >
+                  Dismiss
+                </Button>
+              </span>
+            </div>
+          ) : null}
+
           <nav
             aria-label="Choose a day"
             className={cn(
               "scrollbar-none -mx-2 flex snap-x gap-1 overflow-x-auto border-y border-border bg-background px-2 py-2 md:hidden",
-              mobileView === "braindump" && "hidden"
+              (mobileView !== "planner" || activeInspectedTask) && "hidden"
             )}
           >
             {dates.map((date) => {
@@ -1309,7 +1568,7 @@ export function PlannerClient({
               aria-label="Seven-day planner"
               className={cn(
                 "min-h-0 min-w-0",
-                mobileView === "braindump" ? "hidden md:block" : "block"
+                mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
               )}
             >
               <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 max-w-full gap-3 overflow-x-auto pb-2 [contain:layout] md:snap-x">
@@ -1326,8 +1585,12 @@ export function PlannerClient({
                       label={dateLabels[date] ?? date}
                       busy={dateLoading}
                       disabled={
+                        placementPending ||
                         !dateLoaded ||
-                        (isNarrowViewport && (mobileView === "braindump" || date !== selectedDate))
+                        (isNarrowViewport &&
+                          (Boolean(activeInspectedTask) ||
+                            mobileView !== "planner" ||
+                            date !== selectedDate))
                       }
                       className={cn(
                         "min-h-0 w-full max-w-full shrink-0 md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
@@ -1335,6 +1598,7 @@ export function PlannerClient({
                       )}
                     >
                       <DayColumn
+                        destinationId={date}
                         dateLabel={formatDayLabel(date)}
                         dateDescription={formatDayDescription(date)}
                         tasks={dayTasks}
@@ -1342,12 +1606,15 @@ export function PlannerClient({
                         readOnly={readOnly || !dateLoaded}
                         onAddTask={
                           dateLoaded
-                            ? (title) =>
-                                createTask({
-                                  title,
-                                  priority: "none",
-                                  plannedDate: date
-                                })
+                            ? (title, options) =>
+                                createTask(
+                                  {
+                                    title,
+                                    priority: "none",
+                                    plannedDate: date
+                                  },
+                                  options
+                                )
                             : undefined
                         }
                         renderTask={(task, index) => (
@@ -1357,12 +1624,17 @@ export function PlannerClient({
                             index={index}
                             group={date}
                             readOnly={readOnly || !dateLoaded}
+                            selected={activeInspectedTask?.id === task.id}
+                            placementPending={placementPending}
+                            dayOptions={taskDayOptions}
                             instructionsId={instructionsId}
                             onToggle={(selectedTask) =>
                               void toggleTask(selectedTask as PlannerTask)
                             }
-                            onEdit={(selectedTask) => openEditTask(selectedTask as PlannerTask)}
-                            onMove={(selectedTask) => openMoveTask(selectedTask as PlannerTask)}
+                            onEdit={(selectedTask) => openInspectTask(selectedTask as PlannerTask)}
+                            onMove={(selectedTask, plannedDate) =>
+                              moveTaskToDate(selectedTask as PlannerTask, plannedDate)
+                            }
                           />
                         )}
                         className="h-full min-h-[calc(100dvh-12rem)]"
@@ -1385,99 +1657,144 @@ export function PlannerClient({
               </div>
             </section>
 
-            <DropZone
-              id={BRAINDUMP_GROUP}
-              label="Braindump"
-              disabled={isNarrowViewport && mobileView !== "braindump"}
-              className={cn(
-                "min-h-[calc(100dvh-12rem)] md:sticky md:top-[5.75rem] md:block md:h-[calc(100dvh-7rem)]",
-                mobileView === "braindump" ? "block" : "hidden"
-              )}
-            >
-              <BraindumpPanel
-                tasks={braindumpTasks}
-                readOnly={readOnly}
-                onAddTask={(title) =>
-                  createTask({
-                    title,
-                    priority: "none",
-                    plannedDate: null
-                  })
-                }
-                renderTask={(task, index) => (
-                  <SortableTask
-                    key={task.id}
-                    task={task as PlannerTask}
-                    index={index}
-                    group={BRAINDUMP_GROUP}
-                    readOnly={readOnly}
-                    instructionsId={instructionsId}
-                    onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
-                    onEdit={(selectedTask) => openEditTask(selectedTask as PlannerTask)}
-                    onMove={(selectedTask) => openMoveTask(selectedTask as PlannerTask)}
-                  />
+            {activeInspectedTask ? (
+              <div
+                className={cn(
+                  "min-h-[calc(100dvh-12rem)] md:sticky md:top-[5.75rem] md:block",
+                  entitlement.state === "active"
+                    ? "md:h-[calc(100dvh-7rem)]"
+                    : "md:h-[calc(100dvh-10rem)]"
                 )}
-                className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
-              />
-            </DropZone>
+              >
+                <TaskInspector
+                  key={inspectedTask?.id ?? activeInspectedTask.id}
+                  task={activeInspectedTask}
+                  dayOptions={taskDayOptions}
+                  readOnly={readOnly}
+                  planningDisabled={placementPending}
+                  onClose={closeInspector}
+                  onUpdate={updateTask}
+                  onMove={moveTaskToDate}
+                  onDelete={requestDeleteTask}
+                />
+              </div>
+            ) : (
+              <DropZone
+                id={BRAINDUMP_GROUP}
+                label="Braindump"
+                disabled={placementPending || (isNarrowViewport && mobileView !== "braindump")}
+                className={cn(
+                  "min-h-[calc(100dvh-12rem)] md:sticky md:top-[5.75rem] md:block",
+                  entitlement.state === "active"
+                    ? "md:h-[calc(100dvh-7rem)]"
+                    : "md:h-[calc(100dvh-10rem)]",
+                  mobileView === "braindump" ? "block" : "hidden"
+                )}
+              >
+                <BraindumpPanel
+                  destinationId={BRAINDUMP_GROUP}
+                  tasks={braindumpTasks}
+                  readOnly={readOnly}
+                  onAddTask={(title, options) =>
+                    createTask(
+                      {
+                        title,
+                        priority: "none",
+                        plannedDate: null
+                      },
+                      options
+                    )
+                  }
+                  renderTask={(task, index) => (
+                    <SortableTask
+                      key={task.id}
+                      task={task as PlannerTask}
+                      index={index}
+                      group={BRAINDUMP_GROUP}
+                      readOnly={readOnly}
+                      selected={false}
+                      placementPending={placementPending}
+                      dayOptions={taskDayOptions}
+                      instructionsId={instructionsId}
+                      onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
+                      onEdit={(selectedTask) => openInspectTask(selectedTask as PlannerTask)}
+                      onMove={(selectedTask, plannedDate) =>
+                        moveTaskToDate(selectedTask as PlannerTask, plannedDate)
+                      }
+                    />
+                  )}
+                  className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
+                />
+              </DropZone>
+            )}
           </div>
         </main>
 
-        <nav
-          aria-label="Mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
-        >
-          <button
-            type="button"
-            aria-current={mobileView === "planner" ? "page" : undefined}
-            onClick={() => setMobileView("planner")}
-            className={cn(
-              "flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              mobileView === "planner" ? "text-foreground" : "text-muted-foreground"
-            )}
+        {!activeInspectedTask ? (
+          <nav
+            aria-label="Mobile navigation"
+            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
           >
-            <CalendarDaysIcon className="size-5" aria-hidden="true" />
-            Planner
-          </button>
-          <button
-            type="button"
-            aria-current={mobileView === "braindump" ? "page" : undefined}
-            onClick={() => setMobileView("braindump")}
-            className={cn(
-              "relative flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              mobileView === "braindump" ? "text-foreground" : "text-muted-foreground"
-            )}
-          >
-            <InboxIcon className="size-5" aria-hidden="true" />
-            Braindump
-            {braindumpTasks.length > 0 ? (
-              <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-stone-900 px-1 text-[0.625rem] leading-4 text-white">
-                {braindumpTasks.length}
-              </span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            onClick={openSettings}
-            className="flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <CircleUserRoundIcon className="size-5" aria-hidden="true" />
-            Account
-          </button>
-        </nav>
+            <button
+              type="button"
+              aria-current={mobileView === "planner" ? "page" : undefined}
+              onClick={() => {
+                setInspectedTask(null);
+                setMobileView("planner");
+              }}
+              className={cn(
+                "flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "planner" ? "text-foreground" : "text-muted-foreground"
+              )}
+            >
+              <CalendarDaysIcon className="size-5" aria-hidden="true" />
+              Planner
+            </button>
+            <button
+              type="button"
+              aria-current={mobileView === "braindump" ? "page" : undefined}
+              onClick={() => {
+                setInspectedTask(null);
+                setMobileView("braindump");
+              }}
+              className={cn(
+                "relative flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "braindump" ? "text-foreground" : "text-muted-foreground"
+              )}
+            >
+              <InboxIcon className="size-5" aria-hidden="true" />
+              Braindump
+              {braindumpTasks.length > 0 ? (
+                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-stone-900 px-1 text-[0.625rem] leading-4 text-white">
+                  {braindumpTasks.length}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={openSettings}
+              className="flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <CircleUserRoundIcon className="size-5" aria-hidden="true" />
+              Account
+            </button>
+          </nav>
+        ) : null}
 
-        <Button
-          type="button"
-          size="icon-lg"
-          aria-label="Create a task"
-          onClick={() => openCreateTask(mobileView === "planner" ? selectedDate : null)}
-          disabled={readOnly || (mobileView === "planner" && !selectedDateLoaded)}
-          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-30 size-12 rounded-full shadow-lg md:hidden"
-        >
-          <PlusIcon className="size-5" />
-        </Button>
+        {!activeInspectedTask ? (
+          <Button
+            type="button"
+            size="icon-lg"
+            aria-label="Create a task"
+            onClick={() => focusTaskComposer(mobileView === "planner" ? selectedDate : null)}
+            disabled={readOnly || (mobileView === "planner" && !selectedDateLoaded)}
+            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-30 size-12 rounded-full shadow-lg md:hidden"
+          >
+            <PlusIcon className="size-5" />
+          </Button>
+        ) : null}
 
-        {readOnly ? (
+        {readOnly && !activeInspectedTask ? (
           <button
             type="button"
             onClick={() => setPricingOpen(true)}
@@ -1488,41 +1805,26 @@ export function PlannerClient({
           </button>
         ) : null}
 
-        <TaskEditorDialog
-          key={`${editingTask?.id ?? "new"}:${editorDefaultDate ?? "braindump"}:${
-            editorOpen ? "open" : "closed"
-          }`}
-          open={editorOpen}
-          task={editingTask}
-          defaultDate={editorDefaultDate}
-          today={today}
-          saving={savingTask}
-          readOnly={readOnly}
-          onOpenChange={setEditorOpen}
-          onSave={saveEditor}
-          onDelete={requestDeleteTask}
-        />
-
-        <TaskMoveDialog
-          key={`${movingTask?.id ?? "none"}:${moveDialogOpen ? "open" : "closed"}`}
-          open={moveDialogOpen}
-          task={movingTask}
-          tasks={flattenTaskGroups(groups)}
-          today={today}
-          onOpenChange={(open) => {
-            setMoveDialogOpen(open);
-            if (!open) focusTask(movingTask?.id);
-          }}
-          onMove={moveTaskFromMenu}
-        />
-
         <TaskDeleteDialog
           open={deleteDialogOpen}
           task={deleteTaskCandidate}
           deleting={deletingTask}
           onOpenChange={(open) => {
             setDeleteDialogOpen(open);
-            if (!open && !deletingTask) focusTask(deleteTaskCandidate?.id);
+            if (!open && !deletingTask) {
+              const taskId = deleteTaskCandidate?.id;
+              setDeleteTaskCandidate(null);
+              requestAnimationFrame(() => {
+                const deleteButton = document.querySelector<HTMLButtonElement>(
+                  "[data-task-inspector-delete]"
+                );
+                if (deleteButton) {
+                  deleteButton.focus();
+                } else {
+                  focusTask(taskId);
+                }
+              });
+            }
           }}
           onConfirm={deleteSelectedTask}
         />

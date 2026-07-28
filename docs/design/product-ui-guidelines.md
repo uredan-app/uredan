@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-07-27
+Last updated: 2026-07-28
 
 ## Product principle
 
@@ -38,6 +38,8 @@ Desktop planner:
 - Day columns are 288–320 px wide and separated by Stone-200 borders.
 - Braindump is a pinned 320 px rail on wide viewports and a toggleable sheet
   when horizontal space is constrained.
+- Opening task details replaces the right rail with a non-modal inspector. The
+  planner remains interactive, and closing the inspector restores Braindump.
 - The header remains visually light and shows range navigation, Today, and
   account controls.
 
@@ -46,6 +48,8 @@ Mobile planner:
 - Under 768 px, show one selected day rather than compressed columns.
 - Use a horizontally scrollable date strip and bottom navigation for Planner,
   Braindump, and Settings.
+- Task details use a dedicated in-app view with an explicit Back action, not a
+  centered dialog over the planner.
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
 
@@ -71,37 +75,66 @@ A compact task row contains:
 4. Optional planned-minute estimate.
 5. Optional priority indicator.
 6. Optional rollover count.
-7. Overflow actions.
+7. A calendar action for changing the planned day.
+8. Overflow actions when additional commands are needed.
 
-The entire non-control body opens task details. Controls remain independently
-focusable. Completed tasks use reduced emphasis and a struck title without
-reducing contrast below WCAG AA.
+The entire non-control body opens the non-modal task inspector. Controls remain
+independently focusable. A selected task has a quiet border and surface state
+that does not depend on color alone. Completed tasks use reduced emphasis and a
+struck title without reducing contrast below WCAG AA.
 
-Day headers display the local date, quick-add action, and total remaining
-planned minutes. Braindump uses the same task anatomy without a date.
+Day headers display the local date and total remaining planned minutes. A
+title-first quick-add composer sits immediately beneath each day header and the
+Braindump header. Braindump uses the same task anatomy without a date.
 
 ## Interaction
 
-Every pointer drag action has a keyboard and menu equivalent:
+Use this escalation order for every user-facing interaction:
+
+1. Direct manipulation or inline control.
+2. Anchored popover or menu.
+3. Non-modal inspector.
+4. Modal dialog only for an irreversible or externally interruptive decision.
+
+Creating, renaming, completing, reordering, scheduling, unscheduling, changing
+a planned day, duration, priority, or notes must not require a blocking dialog.
+Centered dialogs remain appropriate for destructive confirmation, billing, and
+conflicts that require an explicit decision.
+
+The shared quick-add composer inherits its destination from the containing day
+or Braindump. Enter creates a task and keeps capture available. Command/Ctrl +
+Enter creates the task and opens its inspector. Escape clears and leaves the
+composer. The global New task control and mobile add control focus the composer
+for the currently selected destination instead of opening a separate form.
+
+Every pointer drag action has a keyboard equivalent on the same dedicated
+handle. A task's date popover provides the non-drag destination shortcuts:
 
 - Move to Today or Tomorrow.
 - Choose any valid calendar date.
 - Move to day.
 - Send to Braindump.
-- Move before or after another item.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
-hold before touch dragging. Pointer, keyboard, and menu movement all use the
-same atomic command. Persist only on drop, update optimistically, and remove
-only the failed optimistic change if persistence fails; a late response must
-never overwrite a newer edit or move.
+hold before touch dragging. Pointer and keyboard reordering use the same atomic
+command, including exact placement before or after another item. Persist only
+on drop, update optimistically, and remove only the failed optimistic change if
+persistence fails; a late response must never overwrite a newer edit or move.
 
-Task planning dates are date-only values. The editor always offers Braindump
-and an explicit calendar-date input, even when the chosen date is outside the
-visible seven-day range. Changing task details and destination is one save
-operation, not two sequential mutations.
+Task planning dates are date-only values. The task calendar action opens an
+anchored popover with Today, Tomorrow, visible upcoming days, Braindump, and an
+explicit calendar-date input. Selecting a destination commits immediately,
+appends to that destination by default, keeps the user in the current view, and
+offers Undo. Exact ordering remains a separate drag or keyboard action.
+
+The task inspector saves title, notes, planned minutes, and priority as
+independent field changes. Title saves on Enter or blur and reverts on Escape.
+Notes and minutes save on blur; discrete choices save immediately. Show saving
+and inline failure state without blocking unrelated planner interaction.
 
 Deleting a task requires a destructive confirmation that names the task.
+Deletion is invoked from the inspector or task actions and uses exactly one
+confirmation dialog; it must not require opening one dialog to reach another.
 Confirmation restores focus to the invoking task when cancelled. A successful
 delete moves focus to the next task, previous task, or the list's add control,
 in that order. A failed delete restores the task at its exact position and
@@ -172,6 +205,8 @@ Do not replace application content with a spinner after initial load.
 - Labels must remain available to assistive technology when visually hidden.
 - Dialogs and sheets trap focus, return focus to their trigger, close with
   Escape, and expose a labelled title.
+- Popovers return focus to their trigger. The non-modal task inspector does not
+  trap focus and exposes a labelled region plus an explicit close/back action.
 - Movement and destructive actions restore a predictable focus target after
   success, cancellation, disappearance, and rollback.
 - Dates include weekday, month, day, and year in accessible names.

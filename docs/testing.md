@@ -43,6 +43,29 @@ case seeds an already-consumed test window instead of generating a request
 burst; the 503 case removes the test-only HMAC configuration so the route must
 fail closed without destabilizing PostgreSQL.
 
+## UX-safe feature verification
+
+Every new user-visible feature or material journey change starts with the UX
+impact brief required by `AGENTS.md`. Its verification plan must cover two
+things separately:
+
+1. the new user outcome from entry through completion, cancellation, and
+   recovery; and
+2. the existing standard flow it touches, proving that step count, context,
+   focus, discoverability, and failure recovery did not regress unexpectedly.
+
+Choose unit, Storybook interaction, accessibility, integration, and end-to-end
+coverage from the brief's actual risk. Interactive changes include desktop and
+375 px mobile evidence plus the relevant keyboard, pointer, touch, read-only,
+failure, rollback, and reduced-motion paths. Inspect the rendered interface
+whenever hierarchy, density, focus, overlay placement, or responsive layout
+changes.
+
+A change claiming no user-visible behavior must name the affected journey and
+identify the regression evidence that supports that claim. Pull requests link
+the UX impact brief and the resulting whole-journey validation rather than
+using a checklist as a substitute for evidence.
+
 ## Browser quality matrix
 
 `pnpm test:e2e` starts the built planner and website on ports 3000 and 3001.
@@ -58,10 +81,11 @@ The Playwright suite runs both Chromium and WebKit at each reviewed viewport:
 The mock planner always opens at `2026-07-27`, uses UTC, and receives a fresh
 browser context per test. The full matrix guards page-level overflow for both
 apps. A mobile and desktop reference for each engine additionally cover
-keyboard menus and drag activation, task editing and guarded deletion, mobile
-navigation, arbitrary date-only scheduling, menu-based relative movement,
+keyboard menus and drag activation, inline task capture, non-modal task
+inspection, guarded deletion, mobile navigation, arbitrary date-only scheduling,
+direct date movement and undo,
 read-only disabled controls, reduced motion, 200% zoom-equivalent reflow,
-pricing disclosures, and WCAG A/AA axe scans of the planner, editor, website,
+pricing disclosures, and WCAG A/AA axe scans of the planner, inspector, website,
 and expanded FAQ. Read-only and forced HTTP-mutation-failure fixtures are
 accepted only when the planner is already running in explicit mock mode; live
 authentication, entitlement, and task state always remain authoritative.
@@ -70,10 +94,10 @@ authentication, entitlement, and task state always remain authoritative.
 
 Approved viewport screenshots live in
 `apps/app/e2e/__screenshots__/<browser>-<profile>/`. The visual gate covers the
-planner, task editor, and website in Chromium and WebKit at the mobile and
-desktop reference sizes. Browser engine and viewport are part of the baseline
-path; operating system is deliberately excluded so CI exercises the same
-reviewed contract. A one-percent pixel-difference budget absorbs
+planner, task date picker, task inspector, and website in Chromium and WebKit at
+the mobile and desktop reference sizes. Browser engine and viewport are part of
+the baseline path; operating system is deliberately excluded so CI exercises
+the same reviewed contract. A one-percent pixel-difference budget absorbs
 platform-specific font antialiasing without accepting structural movement.
 
 To change a baseline intentionally:
