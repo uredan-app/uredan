@@ -36,6 +36,7 @@ const meta = {
   args: {
     dateLabel: "Monday",
     dateDescription: "July 27",
+    destinationId: "2026-07-27",
     tasks,
     isToday: true,
     onAddTask: fn()
@@ -50,7 +51,12 @@ export const Today: Story = {
     const canvas = within(canvasElement);
     await userEvent.type(canvas.getByRole("textbox", { name: "Add task to Monday" }), "Call Ana");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Monday" }));
-    await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana");
+    await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana", {
+      openDetails: false
+    });
+    await expect(
+      canvasElement.querySelector('[data-task-composer="2026-07-27"]')
+    ).toBeInTheDocument();
   }
 };
 

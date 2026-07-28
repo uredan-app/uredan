@@ -2,6 +2,24 @@
 
 <!-- What user or system behavior changes, and why? -->
 
+## UX impact
+
+<!-- Select exactly one. -->
+
+- [ ] UX-impacting change: complete the checklist below
+- [ ] No user-visible behavior change: name the affected journey and link
+      regression evidence
+
+For UX-impacting changes:
+
+- [ ] Existing journey, step delta, and adjacent regression surface inspected
+- [ ] Current comparable patterns researched, or accepted Nunc research
+      revalidated
+- [ ] Chosen integration uses the least disruptive suitable surface
+- [ ] Applicable responsive, keyboard, touch, focus, failure, rollback, and
+      read-only behavior defined
+- [ ] UX impact brief and whole-journey verification evidence linked
+
 ## Validation
 
 - [ ] `pnpm format:check`

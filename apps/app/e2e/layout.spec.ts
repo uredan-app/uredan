@@ -7,6 +7,10 @@ import {
   gotoPlanner,
   gotoWebsite,
   isCompactLayout,
+  plannerTaskDate,
+  plannerTaskDayPicker,
+  plannerTaskDetails,
+  plannerTaskInspector,
   runsQualityReferenceChecks
 } from "./helpers";
 
@@ -26,6 +30,50 @@ test("planner contains page-level overflow at every supported viewport", async (
     await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
   }
   await expectNoDocumentOverflow(page);
+
+  testInfo.annotations.push({
+    type: "viewport",
+    description: String(testInfo.project.metadata.viewport)
+  });
+});
+
+test("task date and details surfaces stay within every supported viewport", async ({
+  page
+}, testInfo) => {
+  await gotoPlanner(page);
+
+  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  const dayPicker = plannerTaskDayPicker(page);
+  await expect(dayPicker).toBeVisible();
+  const pickerBox = await dayPicker.boundingBox();
+  const viewport = page.viewportSize();
+  expect(pickerBox).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  expect(pickerBox!.x).toBeGreaterThanOrEqual(-1);
+  expect(pickerBox!.y).toBeGreaterThanOrEqual(-1);
+  expect(pickerBox!.x + pickerBox!.width).toBeLessThanOrEqual(viewport!.width + 1);
+  expect(pickerBox!.y + pickerBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
+  await expectNoDocumentOverflow(page);
+
+  await page.keyboard.press("Escape");
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+  const inspectorBox = await inspector.boundingBox();
+  expect(inspectorBox).not.toBeNull();
+  expect(inspectorBox!.x).toBeGreaterThanOrEqual(-1);
+  expect(inspectorBox!.y).toBeGreaterThanOrEqual(-1);
+  expect(inspectorBox!.x + inspectorBox!.width).toBeLessThanOrEqual(viewport!.width + 1);
+  expect(inspectorBox!.y + inspectorBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
+  const deleteBox = await inspector.getByRole("button", { name: "Delete task" }).boundingBox();
+  expect(deleteBox).not.toBeNull();
+  expect(deleteBox!.y + deleteBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
+  await expectNoDocumentOverflow(page);
+
+  if (isCompactLayout(page)) {
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
+    await expect(plannerTaskInspector(page).getByRole("button", { name: "Back" })).toBeVisible();
+  }
 
   testInfo.annotations.push({
     type: "viewport",

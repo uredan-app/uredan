@@ -5,7 +5,8 @@ import { getBraindumpCountLabel } from "./braindump-panel";
 import { calculateRemainingMinutes } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
-import { getTaskMetadata, type TaskCardTask } from "./task-card";
+import { getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
+import { TaskComposer } from "./task-composer";
 import { getTrialTimeRemaining } from "./trial-banner";
 
 const task: TaskCardTask = {
@@ -69,5 +70,25 @@ describe("shared product components", () => {
     expect(html).toContain("<h3");
     expect(html).toContain("Nothing here yet");
     expect(html).toContain("Capture a task.");
+  });
+
+  it("exposes a stable destination selector for inline task capture", () => {
+    const html = renderToStaticMarkup(
+      <TaskComposer
+        destinationId="2026-07-28"
+        destinationLabel="Tuesday"
+        onSubmit={() => undefined}
+      />
+    );
+
+    expect(html).toContain('data-task-composer="2026-07-28"');
+    expect(html).toContain("Add task to Tuesday");
+  });
+
+  it("marks the task currently shown in details as selected", () => {
+    const html = renderToStaticMarkup(<TaskCard task={task} selected onEdit={() => undefined} />);
+
+    expect(html).toContain('data-selected="true"');
+    expect(html).toContain('aria-pressed="true"');
   });
 });

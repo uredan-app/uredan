@@ -5,8 +5,19 @@ import {
   expectReducedTransition,
   gotoPlanner,
   gotoWebsite,
+  plannerTask,
+  plannerTaskDate,
+  plannerTaskDayPicker,
+  plannerTaskDetails,
+  plannerTaskInspector,
   runsQualityReferenceChecks
 } from "./helpers";
+
+const denseOverlayScreenshotOptions = {
+  // Keep the strict 1% pixel budget while tolerating Linux/macOS font antialiasing.
+  maxDiffPixelRatio: 0.01,
+  threshold: 0.3
+} as const;
 
 test("honors reduced-motion preferences on app overlays and website actions", async ({
   page
@@ -23,12 +34,14 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await expectReducedTransition(page.locator('[data-slot="dropdown-menu-content"]'));
   await page.keyboard.press("Escape");
 
-  await page
-    .locator('[data-task-id="demo-focus"]')
-    .getByRole("button", { name: /^Shape the day before it shapes you/ })
-    .click();
-  await expectReducedTransition(page.locator('[data-slot="dialog-content"]'));
+  const task = plannerTask(page, "demo-focus");
+  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
   await page.keyboard.press("Escape");
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  await expect(plannerTaskInspector(page)).toBeVisible();
+  await expectReducedTransition(task.locator('[data-slot="task-card"]'));
 
   await gotoWebsite(page);
   const primaryAction = page.getByRole("link", { name: /Start free for 3 days/ }).first();
@@ -48,6 +61,9 @@ test("retains reflow without page overflow at a 200% zoom-equivalent viewport", 
 
   await page.setViewportSize({ width: 640, height: 400 });
   await gotoPlanner(page);
+  await expectNoDocumentOverflow(page);
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  await expect(plannerTaskInspector(page)).toBeVisible();
   await expectNoDocumentOverflow(page);
 
   await gotoWebsite(page);
@@ -70,7 +86,7 @@ test("keeps the public read-only promise discoverable and readable", async ({ pa
   ).toBeVisible();
 });
 
-test("matches the approved planner, editor, and website visual baselines", async ({
+test("matches the approved planner, date picker, task details, and website visual baselines", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -82,12 +98,14 @@ test("matches the approved planner, editor, and website visual baselines", async
   await page.evaluate(async () => document.fonts.ready);
   await expect(page).toHaveScreenshot("planner.png");
 
-  await page
-    .locator('[data-task-id="demo-focus"]')
-    .getByRole("button", { name: /^Shape the day before it shapes you/ })
-    .click();
-  await expect(page.getByRole("dialog", { name: "Edit task" })).toBeVisible();
-  await expect(page).toHaveScreenshot("task-editor.png");
+  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  await expect(plannerTaskDayPicker(page)).toBeVisible();
+  await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
+  await page.keyboard.press("Escape");
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  await expect(plannerTaskInspector(page)).toBeVisible();
+  await expect(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);

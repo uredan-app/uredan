@@ -1,13 +1,19 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
+  plannerTaskDate,
+  plannerTaskDayPicker,
+  plannerTaskDetails,
+  plannerTaskInspector,
   runsQualityReferenceChecks
 } from "./helpers";
 
-test("planner and task editor have no WCAG A/AA axe violations", async ({ page }, testInfo) => {
+test("planner, date popover, and non-modal task details have no WCAG A/AA violations", async ({
+  page
+}, testInfo) => {
   test.skip(
     !runsQualityReferenceChecks(testInfo),
     "Runs once per browser engine across mobile and desktop references."
@@ -15,11 +21,22 @@ test("planner and task editor have no WCAG A/AA axe violations", async ({ page }
   await gotoPlanner(page);
   await expectNoAxeViolations(page);
 
-  await page
-    .locator('[data-task-id="demo-focus"]')
-    .getByRole("button", { name: /^Shape the day before it shapes you/ })
-    .click();
-  await expectNoAxeViolations(page, '[data-slot="dialog-content"]');
+  const planningTrigger = plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you");
+  await planningTrigger.click();
+  const dayPicker = plannerTaskDayPicker(page);
+  await expect(dayPicker).toBeVisible();
+  await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
+  await expect(dayPicker).toHaveCSS("opacity", "1");
+  await expectNoAxeViolations(page, '[data-slot="popover-content"]');
+  await page.keyboard.press("Escape");
+  await expect(planningTrigger).toBeFocused();
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toHaveAccessibleName("Task details");
+  await expect(page.getByRole("dialog", { name: /^(?:Edit|Move) task$/ })).toHaveCount(0);
+  await expectNoAxeViolations(page);
 });
 
 test("website home and expanded FAQ have no WCAG A/AA axe violations", async ({

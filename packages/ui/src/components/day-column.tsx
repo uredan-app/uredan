@@ -1,23 +1,23 @@
 "use client";
 
-import { CalendarPlusIcon, PlusIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { CalendarPlusIcon } from "lucide-react";
+import { type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { Badge } from "./badge";
-import { Button } from "./button";
 import { EmptyState } from "./empty-state";
-import { Input } from "./input";
 import { TaskCard, type TaskCardTask } from "./task-card";
+import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 
 export type DayColumnProps = {
   dateLabel: string;
   dateDescription?: string;
+  destinationId?: string;
   tasks: TaskCardTask[];
   remainingMinutes?: number;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
-  onAddTask?: (title: string) => void | Promise<void>;
+  onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
   emptyTitle?: string;
   emptyDescription?: string;
   readOnly?: boolean;
@@ -35,6 +35,7 @@ function calculateRemainingMinutes(tasks: TaskCardTask[]): number {
 function DayColumn({
   dateLabel,
   dateDescription,
+  destinationId = dateLabel,
   tasks,
   remainingMinutes = calculateRemainingMinutes(tasks),
   renderTask,
@@ -46,27 +47,6 @@ function DayColumn({
   isToday = false,
   className
 }: DayColumnProps) {
-  const inputId = useId();
-  const [title, setTitle] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle || !onAddTask || readOnly) return;
-
-    setSubmitting(true);
-    try {
-      await onAddTask(trimmedTitle);
-      setTitle("");
-    } catch {
-      // The consumer owns error feedback; keep the title available for retry.
-      return;
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const taskContent =
     children ??
     tasks.map((task, index) =>
@@ -101,6 +81,16 @@ function DayColumn({
         </span>
       </header>
 
+      {onAddTask ? (
+        <TaskComposer
+          destinationId={destinationId}
+          destinationLabel={dateLabel}
+          onSubmit={onAddTask}
+          readOnly={readOnly}
+          className="border-b border-border p-2.5"
+        />
+      ) : null}
+
       <div className="flex flex-1 flex-col gap-2 p-2.5">
         {tasks.length === 0 && !children ? (
           <EmptyState
@@ -114,34 +104,6 @@ function DayColumn({
           taskContent
         )}
       </div>
-
-      {onAddTask ? (
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="flex items-center gap-2 border-t border-border p-2.5"
-        >
-          <label htmlFor={inputId} className="sr-only">
-            Add task to {dateLabel}
-          </label>
-          <Input
-            id={inputId}
-            value={title}
-            onChange={(event) => setTitle(event.currentTarget.value)}
-            placeholder="Add a task"
-            disabled={readOnly || submitting}
-            className="border-transparent bg-transparent shadow-none focus-visible:bg-background"
-          />
-          <Button
-            type="submit"
-            size="icon-sm"
-            variant="ghost"
-            disabled={readOnly || submitting || !title.trim()}
-            aria-label={`Add task to ${dateLabel}`}
-          >
-            <PlusIcon />
-          </Button>
-        </form>
-      ) : null}
     </section>
   );
 }

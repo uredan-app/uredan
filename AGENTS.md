@@ -45,10 +45,11 @@ imported by `apps/web`.
 Brand and interaction guidance is an implementation gate, not cleanup work.
 Before adding feature UI:
 
-1. update or confirm the brand guide, UI guide, logo assets, and design tokens;
-2. model any reusable primitive in `packages/ui`;
-3. add its required Storybook coverage;
-4. then compose the product feature.
+1. complete the UX-safe feature gate below;
+2. update or confirm the brand guide, UI guide, logo assets, and design tokens;
+3. model any reusable primitive in `packages/ui`;
+4. add its required Storybook coverage;
+5. then compose the product feature.
 
 The visual language is minimalist white/Stone gray with Figtree typography.
 Gradients are reserved for the circular, time-adaptive Nunc identity and
@@ -58,6 +59,41 @@ Use shadcn preset `bKZTObBI` with Base UI (`@base-ui/react`). Radix packages,
 imports, generated primitives, and copy-pasted Radix implementations are not
 allowed. Do not change the preset, typeface, token family, icon set, or radius
 policy without an accepted ADR.
+
+## UX-safe feature gate
+
+Every new user-visible feature or material behavior change must use
+`.agents/skills/nunc-ux-safe-feature/SKILL.md` before implementation. This
+includes navigation, commands, forms, settings, task interactions, and auth,
+billing, server, or data changes that alter a user-visible state. A code-only
+refactor is exempt only when its affected journey and relevant tests establish
+that behavior is unchanged.
+
+The investigation must:
+
+1. trace the existing journey using the relevant available running product,
+   code, stories, and tests; run the product when practical and document access
+   limitations;
+2. identify the feature's user outcome, frequency, insertion point, standard
+   flow step delta, and adjacent regression surface;
+3. inspect at least two relevant current products for a materially new
+   workflow, or cite and revalidate accepted Nunc research for an exact pattern;
+4. compare credible integration options and choose the least disruptive one;
+5. define the applicable responsive, keyboard, touch, focus, loading, empty,
+   error, disabled, read-only, rollback, and destructive behavior before code,
+   documenting why a relevant state or input mode does not apply;
+6. record a UX impact brief and a whole-journey verification plan.
+
+Put research for a materially new workflow in
+`docs/research/<feature>-ux.md`. A narrow extension may update an existing
+research or design document when it records the same evidence, decision,
+rejected alternatives, and regression plan.
+
+Do not silently add a recurring step, standard-flow modal, top-level
+destination, duplicate command, or relocated capability. If the least
+disruptive option still requires one, or the feature conflicts with the Product
+contract, obtain an explicit product decision and record it in an accepted ADR
+before implementation.
 
 ## Shared component and Storybook rule
 
@@ -164,6 +200,9 @@ A change is complete only when:
 - schema changes include a safe migration and rollback/forward-fix notes;
 - public behavior, architecture, environment variables, and ADRs are updated
   when the contract changes;
+- every new user-visible feature or material user-visible behavior change has a
+  completed UX impact brief linked in the pull request, including
+  current-pattern evidence and regression coverage;
 - `pnpm format:check`, `pnpm check:architecture`, `pnpm lint`,
   `pnpm typecheck`, relevant tests, and relevant builds pass;
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw

@@ -1,19 +1,20 @@
 "use client";
 
-import { InboxIcon, PanelRightCloseIcon, PlusIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { InboxIcon, PanelRightCloseIcon } from "lucide-react";
+import { type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { EmptyState } from "./empty-state";
-import { Input } from "./input";
 import { TaskCard, type TaskCardTask } from "./task-card";
+import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 
 export type BraindumpPanelProps = {
   tasks: TaskCardTask[];
+  destinationId?: string;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
-  onAddTask?: (title: string) => void | Promise<void>;
+  onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
@@ -25,6 +26,7 @@ function getBraindumpCountLabel(count: number): string {
 
 function BraindumpPanel({
   tasks,
+  destinationId = "braindump",
   renderTask,
   children,
   onAddTask,
@@ -32,27 +34,6 @@ function BraindumpPanel({
   readOnly = false,
   className
 }: BraindumpPanelProps) {
-  const inputId = useId();
-  const [title, setTitle] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle || !onAddTask || readOnly) return;
-
-    setSubmitting(true);
-    try {
-      await onAddTask(trimmedTitle);
-      setTitle("");
-    } catch {
-      // The consumer owns error feedback; keep the title available for retry.
-      return;
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const taskContent =
     children ??
     tasks.map((task, index) =>
@@ -89,31 +70,15 @@ function BraindumpPanel({
       </header>
 
       {onAddTask ? (
-        <form
-          onSubmit={(event) => void handleSubmit(event)}
-          className="flex items-center gap-2 border-b border-border p-2.5"
-        >
-          <label htmlFor={inputId} className="sr-only">
-            Add task to Braindump
-          </label>
-          <Input
-            id={inputId}
-            value={title}
-            onChange={(event) => setTitle(event.currentTarget.value)}
-            placeholder="Capture anything"
-            disabled={readOnly || submitting}
-            className="bg-stone-50"
-          />
-          <Button
-            type="submit"
-            size="icon-sm"
-            variant="ghost"
-            disabled={readOnly || submitting || !title.trim()}
-            aria-label="Add task to Braindump"
-          >
-            <PlusIcon />
-          </Button>
-        </form>
+        <TaskComposer
+          destinationId={destinationId}
+          destinationLabel="Braindump"
+          onSubmit={onAddTask}
+          placeholder="Capture anything"
+          readOnly={readOnly}
+          inputClassName="border-input bg-stone-50"
+          className="border-b border-border p-2.5"
+        />
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">

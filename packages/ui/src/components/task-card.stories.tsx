@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { CalendarDaysIcon } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { Button } from "./button";
 import { TaskCard } from "./task-card";
 
 const task = {
@@ -13,6 +15,7 @@ const task = {
   rolloverCount: 2
 };
 const startDrag = fn();
+const planTask = fn();
 
 const meta = {
   title: "Product/TaskCard",
@@ -28,7 +31,17 @@ const meta = {
     task,
     onToggle: fn(),
     onEdit: fn(),
-    onMove: fn(),
+    planningControl: (
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={`Change date for ${task.title}`}
+        onClick={planTask}
+      >
+        <CalendarDaysIcon />
+      </Button>
+    ),
     dragHandleProps: { onPointerDown: startDrag }
   }
 } satisfies Meta<typeof TaskCard>;
@@ -41,8 +54,8 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("checkbox"));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
-    await userEvent.click(canvas.getByRole("button", { name: `Move ${task.title}` }));
-    await expect(args.onMove).toHaveBeenCalledWith(task);
+    await userEvent.click(canvas.getByRole("button", { name: `Change date for ${task.title}` }));
+    await expect(planTask).toHaveBeenCalled();
   }
 };
 
@@ -51,12 +64,38 @@ export const Completed: Story = {
 };
 
 export const ReadOnly: Story = {
-  args: { readOnly: true },
+  args: {
+    readOnly: true,
+    planningControl: (
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        disabled
+        aria-label={`Change date for ${task.title}`}
+      >
+        <CalendarDaysIcon />
+      </Button>
+    )
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
-    await expect(canvas.getByRole("button", { name: `Move ${task.title}` })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: `Change date for ${task.title}` })
+    ).toBeDisabled();
     await expect(canvas.getByRole("button", { name: `Reorder ${task.title}` })).toBeDisabled();
+  }
+};
+
+export const Selected: Story = {
+  args: { selected: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("article")).toHaveAttribute("data-selected", "true");
+    await expect(
+      canvas.getByRole("button", { name: `View details for ${task.title}` })
+    ).toHaveAttribute("aria-pressed", "true");
   }
 };
 
@@ -93,16 +132,18 @@ export const WithoutHandlers: Story = {
   args: {
     onToggle: undefined,
     onEdit: undefined,
-    onMove: undefined,
+    planningControl: undefined,
     dragHandleProps: undefined
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
     await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
-    await expect(canvas.getByRole("button", { name: /Prepare weekly review/ })).toBeDisabled();
     await expect(
-      canvas.queryByRole("button", { name: `Move ${task.title}` })
+      canvas.getByRole("button", { name: `View details for ${task.title}` })
+    ).toBeDisabled();
+    await expect(
+      canvas.queryByRole("button", { name: `Change date for ${task.title}` })
     ).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole("button", { name: `Reorder ${task.title}` })

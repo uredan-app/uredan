@@ -32,7 +32,7 @@ function NonDismissiblePendingDialog() {
       <DialogTrigger className={buttonVariants()}>Open pending dialog</DialogTrigger>
       <DialogContent closeButtonDisabled>
         <DialogHeader>
-          <DialogTitle>Saving task</DialogTitle>
+          <DialogTitle>Deleting account</DialogTitle>
           <DialogDescription>
             Dismissal stays disabled until this operation has finished.
           </DialogDescription>
@@ -53,18 +53,20 @@ function NonDismissiblePendingDialog() {
 export const Default: Story = {
   render: () => (
     <Dialog>
-      <DialogTrigger className={buttonVariants({ variant: "outline" })}>Edit task</DialogTrigger>
+      <DialogTrigger className={buttonVariants({ variant: "outline" })}>
+        Reset planner
+      </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Prepare weekly review</DialogTitle>
+          <DialogTitle>Reset planner layout?</DialogTitle>
           <DialogDescription>
-            Update the task details. Changes are saved when you confirm.
+            Your saved task content will stay intact, but layout preferences will return to their
+            defaults.
           </DialogDescription>
         </DialogHeader>
-        <div className="rounded-md bg-muted p-4 text-sm">Task form preview</div>
         <DialogFooter>
-          <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
-          <Button>Save changes</Button>
+          <DialogClose className={buttonVariants({ variant: "outline" })}>Keep layout</DialogClose>
+          <Button>Reset layout</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

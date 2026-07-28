@@ -36,6 +36,42 @@ export function plannerTask(page: Page, taskId: string, group?: string): Locator
   return scope.locator(`[data-task-id="${taskId}"]:not([aria-hidden="true"])`);
 }
 
+export function plannerTaskDetails(
+  page: Page,
+  taskId: string,
+  title: string,
+  group?: string
+): Locator {
+  return plannerTask(page, taskId, group).getByRole("button", {
+    name: `View details for ${title}`,
+    exact: true
+  });
+}
+
+export function plannerTaskDate(
+  page: Page,
+  taskId: string,
+  title: string,
+  group?: string
+): Locator {
+  return plannerTask(page, taskId, group).getByRole("button", {
+    name: `Change date for ${title}`,
+    exact: true
+  });
+}
+
+export function plannerComposer(page: Page, destinationId: string): Locator {
+  return page.locator(`[data-slot="task-composer"]:has([data-task-composer="${destinationId}"])`);
+}
+
+export function plannerTaskDayPicker(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Choose a day" });
+}
+
+export function plannerTaskInspector(page: Page): Locator {
+  return page.locator("[data-task-inspector]");
+}
+
 export function plannerDragStatus(page: Page): Locator {
   return page.locator('p[role="status"][aria-live="assertive"]');
 }
@@ -54,9 +90,7 @@ export async function gotoPlanner(
   await page.goto(`${APP_URL}/planner?${search}`);
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
   await expect(
-    plannerTask(page, "demo-focus").getByRole("button", {
-      name: /^Shape the day before it shapes you/
-    })
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you")
   ).toBeVisible();
 }
 

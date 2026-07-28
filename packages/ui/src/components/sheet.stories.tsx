@@ -22,11 +22,13 @@ type Story = StoryObj<typeof meta>;
 export const Right: Story = {
   render: () => (
     <Sheet>
-      <SheetTrigger className={buttonVariants({ variant: "outline" })}>Open details</SheetTrigger>
+      <SheetTrigger className={buttonVariants({ variant: "outline" })}>
+        Keyboard shortcuts
+      </SheetTrigger>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Task details</SheetTitle>
-          <SheetDescription>Add notes, an estimate, or move the task.</SheetDescription>
+          <SheetTitle>Keyboard shortcuts</SheetTitle>
+          <SheetDescription>Review commands without interrupting your plan.</SheetDescription>
         </SheetHeader>
         <div className="h-64 rounded-md bg-muted" />
       </SheetContent>
@@ -38,11 +40,11 @@ export const BottomMobile: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   render: () => (
     <Sheet>
-      <SheetTrigger className={buttonVariants()}>Open Braindump</SheetTrigger>
+      <SheetTrigger className={buttonVariants()}>Filter tasks</SheetTrigger>
       <SheetContent side="bottom" className="max-h-[80vh] rounded-t-xl">
         <SheetHeader>
-          <SheetTitle>Braindump</SheetTitle>
-          <SheetDescription>Unscheduled tasks ready to plan.</SheetDescription>
+          <SheetTitle>Filter tasks</SheetTitle>
+          <SheetDescription>Narrow the visible plan without changing task data.</SheetDescription>
         </SheetHeader>
         <div className="h-52 rounded-md bg-muted" />
       </SheetContent>
