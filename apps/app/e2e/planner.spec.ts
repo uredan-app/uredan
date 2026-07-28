@@ -288,9 +288,13 @@ test("rolls back a failed date change and explains it inside the open popover", 
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  let releaseFailedCreate = () => {};
+  const failedCreateGate = new Promise<void>((resolve) => {
+    releaseFailedCreate = resolve;
+  });
   await page.route("**/api/tasks", async (route) => {
     if (route.request().method() === "POST") {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await failedCreateGate;
     }
     await route.continue();
   });
@@ -300,14 +304,16 @@ test("rolls back a failed date change and explains it inside the open popover", 
   const capture = composer.getByRole("textbox", { name: "Add task to Monday" });
   await capture.fill("Keep this failed capture");
   await capture.press("Enter");
-  await page
-    .getByRole("button", {
-      name: "View details for Keep this failed capture",
-      exact: true
-    })
-    .click();
-  await expect(plannerTaskInspector(page)).toBeVisible();
-  await expect(plannerTaskInspector(page)).toBeHidden();
+  const optimisticDetails = page.getByRole("button", {
+    name: "View details for Keep this failed capture",
+    exact: true
+  });
+  await expect(optimisticDetails).toBeVisible();
+  await optimisticDetails.click();
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+  releaseFailedCreate();
+  await expect(inspector).toBeHidden();
   await expect(composer.getByRole("alert")).toHaveText("Task could not be added. Try again.");
   await expect(capture).toHaveValue("Keep this failed capture");
   await expect(capture).toBeFocused();
