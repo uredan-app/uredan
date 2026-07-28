@@ -4,6 +4,8 @@ import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+
 const billingMocks = vi.hoisted(() => ({
   cancelSubscriptionImmediately: vi.fn(),
   constructStripeEvent: vi.fn(),
@@ -67,8 +69,24 @@ const previousEnvironment = {
   authMode: process.env.NUNC_AUTH_MODE,
   billingMode: process.env.NUNC_BILLING_MODE,
   cronSecret: process.env.CRON_SECRET,
+  rateLimitSecret: process.env.RATE_LIMIT_SECRET,
   vercelEnvironment: process.env.VERCEL_ENV
 };
+
+const sessionScopeSecret = "account-deletion-scope-secret-at-least-32-characters";
+
+function accountDeletionRequest(ownerId = "user-1", sessionId = "session-1"): Request {
+  return new Request("https://app.nunc.example/api/account", {
+    method: "DELETE",
+    headers: {
+      "content-type": "application/json",
+      origin: "https://app.nunc.example"
+    },
+    body: JSON.stringify({
+      scopeToken: createPlannerSyncScopeToken(ownerId, sessionId, sessionScopeSecret)
+    })
+  });
+}
 
 describe("disabled billing routes", () => {
   beforeEach(() => {
@@ -76,6 +94,7 @@ describe("disabled billing routes", () => {
     process.env.NUNC_AUTH_MODE = "live";
     process.env.NUNC_BILLING_MODE = "disabled";
     process.env.CRON_SECRET = "test-cron-secret";
+    process.env.RATE_LIMIT_SECRET = sessionScopeSecret;
     process.env.VERCEL_ENV = "production";
     billingMocks.enforceRateLimit.mockResolvedValue(undefined);
     billingMocks.getAuthSession.mockResolvedValue({
@@ -83,7 +102,8 @@ describe("disabled billing routes", () => {
         id: "user-1",
         email: "planner@example.com",
         name: "Planner"
-      }
+      },
+      session: { id: "session-1", expiresAt: null }
     });
   });
 
@@ -155,12 +175,7 @@ describe("disabled billing routes", () => {
       subscription: { stripeSubscriptionId: "sub_existing" }
     });
 
-    const response = await deleteAccount(
-      new Request("https://app.nunc.example/api/account", {
-        method: "DELETE",
-        headers: { origin: "https://app.nunc.example" }
-      })
-    );
+    const response = await deleteAccount(accountDeletionRequest());
 
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({
@@ -177,16 +192,33 @@ describe("disabled billing routes", () => {
       subscription: null
     });
 
-    const response = await deleteAccount(
-      new Request("https://app.nunc.example/api/account", {
-        method: "DELETE",
-        headers: { origin: "https://app.nunc.example" }
-      })
-    );
+    const response = await deleteAccount(accountDeletionRequest());
 
     expect(response.status).toBe(204);
     expect(billingMocks.cancelSubscriptionImmediately).not.toHaveBeenCalled();
     expect(billingMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an account deletion rendered for a different login session", async () => {
+    billingMocks.getAuthSession.mockResolvedValue({
+      user: {
+        id: "user-2",
+        email: "second-planner@example.com",
+        name: "Second planner"
+      },
+      session: { id: "session-2", expiresAt: null }
+    });
+
+    const response = await deleteAccount(accountDeletionRequest("user-1", "session-1"));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "The signed-in account changed. Reload before deleting it."
+    });
+    expect(billingMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(billingMocks.getReadablePlannerContext).not.toHaveBeenCalled();
+    expect(billingMocks.cancelSubscriptionImmediately).not.toHaveBeenCalled();
+    expect(billingMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
   });
 });
 
@@ -195,6 +227,7 @@ afterEach(() => {
   setEnvironment("NUNC_AUTH_MODE", previousEnvironment.authMode);
   setEnvironment("NUNC_BILLING_MODE", previousEnvironment.billingMode);
   setEnvironment("CRON_SECRET", previousEnvironment.cronSecret);
+  setEnvironment("RATE_LIMIT_SECRET", previousEnvironment.rateLimitSecret);
   setEnvironment("VERCEL_ENV", previousEnvironment.vercelEnvironment);
 });
 

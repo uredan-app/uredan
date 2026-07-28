@@ -1,0 +1,1723 @@
+import Dexie, { type Table } from "dexie";
+
+import type { BillingMode } from "./billing-mode";
+import type { EntitlementView, PlannerTask, TaskPriority } from "./planner";
+import {
+  comparePositionKeys,
+  positionKeyBetween,
+  positionKeyFromLegacySortKey
+} from "./planner-position";
+import {
+  PLANNER_SYNC_BATCH_LIMIT,
+  PLANNER_SYNC_MAX_REQUEST_BYTES,
+  PLANNER_SYNC_SCHEMA_VERSION,
+  plannerSyncResponseSchema,
+  syncTaskPlacementSchema,
+  type PlannerSyncRequest,
+  type PlannerSyncResponse,
+  type SyncChange,
+  type SyncContinuation,
+  type SyncMutation,
+  type SyncMutationResult,
+  type SyncTask
+} from "./planner-sync-protocol";
+
+type ReplicaMode = "live" | "mock";
+type ReplicaPhase = "idle" | "offline" | "syncing" | "error";
+type ReplicaBroadcastMessage = {
+  kind: "changed" | "purged";
+  requestSync: boolean;
+};
+type ReplicaSessionBroadcastMessage = {
+  kind: "active-session";
+  ownerId: string | null;
+  sessionBinding: string | null;
+};
+const COMPACTION_SORT_KEY_STEP = 1024;
+
+class PositionCompactionRequiredError extends Error {
+  constructor() {
+    super("The destination needs position compaction.");
+    this.name = "PositionCompactionRequiredError";
+  }
+}
+type ReplicaEntitlement = PlannerSyncResponse["entitlement"];
+export type PlannerReplicaBootstrap = {
+  schemaVersion: 1;
+  user: {
+    id: string;
+    name: string | null;
+    email: string;
+    avatarUrl: string | null;
+    timeZone: string;
+  };
+  billingMode: BillingMode;
+  mode: ReplicaMode;
+  offlineAccessEndsAt: string;
+};
+
+type FailedMutationResult =
+  | Extract<SyncMutationResult, { status: "conflict" }>
+  | Extract<SyncMutationResult, { status: "rejected" }>;
+
+type ReplicaTaskRecord = {
+  ownerId: string;
+  id: string;
+  serverTask: SyncTask | null;
+  task: SyncTask | null;
+  seededFromInitial?: boolean;
+};
+
+type ReplicaOutboxRecord = {
+  ownerId: string;
+  mutationId: string;
+  taskId: string;
+  sequenceKey: string;
+  mutation: SyncMutation;
+  createdAt: string;
+  attempts: number;
+};
+
+type ReplicaMetaRecord = {
+  ownerId: string;
+  clientId: string;
+  clientSequence: string;
+  cursor: string | null;
+  continuation?: SyncContinuation | null;
+  stagedChanges?: SyncChange[];
+  initialSnapshotTaskIds?: string[];
+  seeded: boolean;
+  fullySynced?: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  entitlement: ReplicaEntitlement | null;
+  bootstrap?: PlannerReplicaBootstrap;
+  lastOpenedAt?: string;
+  activeOwnerId?: string;
+  activeSessionBinding?: string;
+  sessionBinding?: string;
+  sessionEnding?: boolean;
+  activationAttemptId?: string;
+  activationOwnerId?: string;
+  activationSessionBinding?: string;
+  activationState?: "pending" | "failed" | "cancelled";
+};
+
+export type PlannerReplicaConflict = {
+  ownerId: string;
+  mutationId: string;
+  taskId: string;
+  mutation: SyncMutation;
+  status: "conflict" | "rejected";
+  reason: string;
+  fields: string[];
+  taskTitle: string;
+  localTask: SyncTask | null;
+  serverTask: SyncTask | null;
+  createdAt: string;
+};
+
+class ReplicaDatabase extends Dexie {
+  tasks!: Table<ReplicaTaskRecord, [string, string]>;
+  outbox!: Table<ReplicaOutboxRecord, [string, string]>;
+  meta!: Table<ReplicaMetaRecord, string>;
+  conflicts!: Table<PlannerReplicaConflict, [string, string]>;
+
+  constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
+    super(
+      name,
+      indexedDB && IDBKeyRangeImpl ? { indexedDB, IDBKeyRange: IDBKeyRangeImpl } : undefined
+    );
+    this.version(1).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]"
+    });
+  }
+}
+
+export type PlannerReplicaSnapshot = {
+  initialized: boolean;
+  tasks: PlannerTask[];
+  syncTasks: SyncTask[];
+  pendingCount: number;
+  conflicts: PlannerReplicaConflict[];
+  phase: ReplicaPhase;
+  lastSyncedAt: string | null;
+  storageError: string | null;
+  entitlement: ReplicaEntitlement | null;
+};
+
+export type PlannerReplicaCreateInput = {
+  id?: string;
+  title: string;
+  notes?: string | null;
+  plannedMinutes?: number | null;
+  priority?: TaskPriority;
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+};
+
+export type PlannerReplicaPatch = {
+  title?: string;
+  notes?: string | null;
+  plannedMinutes?: number | null;
+  priority?: TaskPriority;
+};
+
+export type PlannerReplicaOptions = {
+  ownerId: string;
+  mode: ReplicaMode;
+  initialTasks?: readonly (PlannerTask | SyncTask)[];
+  entitlement?: EntitlementView | ReplicaEntitlement;
+  bootstrap?: PlannerReplicaBootstrap;
+  cursor?: string | null;
+  databaseName?: string;
+  indexedDB?: IDBFactory;
+  IDBKeyRange?: typeof globalThis.IDBKeyRange;
+  fetch?: typeof globalThis.fetch;
+  now?: () => Date;
+  randomUUID?: () => string;
+  online?: () => boolean;
+  retryDelaysMs?: readonly number[];
+  syncScopeToken?: string | null;
+  sessionVerificationFetch?: typeof globalThis.fetch;
+};
+
+export type PlannerReplicaBootstrapSnapshot = {
+  ownerId: string;
+  bootstrap: PlannerReplicaBootstrap;
+  entitlement: EntitlementView;
+};
+
+export type PlannerReplicaBootstrapOptions = {
+  databaseName?: string;
+  indexedDB?: IDBFactory;
+  IDBKeyRange?: typeof globalThis.IDBKeyRange;
+  now?: () => Date;
+};
+
+export type PlannerReplicaSessionEndResult =
+  | {
+      status: "blocked";
+      pendingCount: number;
+      conflictCount: number;
+    }
+  | {
+      status: "cleared";
+      hadReplica: boolean;
+      fenced: boolean;
+    };
+
+export type PlannerReplicaSessionEndOptions = PlannerReplicaBootstrapOptions & {
+  discardPending?: boolean;
+  sessionBinding?: string | null;
+};
+
+export type PlannerReplicaSessionActivationOptions = PlannerReplicaBootstrapOptions & {
+  fetch?: typeof globalThis.fetch;
+};
+
+const DEFAULT_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
+const ACTIVE_REPLICA_META_KEY = "__nunc_active_owner__";
+const SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";
+
+function sessionChannelName(databaseName: string): string {
+  return `nunc-planner:${databaseName}:active-session`;
+}
+
+function broadcastActiveReplicaSession(
+  databaseName: string,
+  ownerId: string | null,
+  sessionBinding: string | null
+) {
+  if (typeof window === "undefined" || !("BroadcastChannel" in window)) return;
+  const channel = new BroadcastChannel(sessionChannelName(databaseName));
+  channel.postMessage({
+    kind: "active-session",
+    ownerId,
+    sessionBinding
+  } satisfies ReplicaSessionBroadcastMessage);
+  channel.close();
+}
+
+function activeReplicaMeta(ownerId: string, sessionBinding?: string | null): ReplicaMetaRecord {
+  return {
+    ownerId: ACTIVE_REPLICA_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    activeOwnerId: ownerId,
+    ...(sessionBinding ? { activeSessionBinding: sessionBinding } : {})
+  };
+}
+
+function sessionEndingMeta(ownerId: string, sessionBinding: string): ReplicaMetaRecord {
+  return {
+    ownerId,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    sessionBinding,
+    sessionEnding: true
+  };
+}
+
+function sessionActivationMeta(
+  activationAttemptId: string,
+  activationState: "pending" | "failed" | "cancelled",
+  ownerId?: string,
+  sessionBinding?: string
+): ReplicaMetaRecord {
+  return {
+    ownerId: SESSION_ACTIVATION_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    activationAttemptId,
+    activationState,
+    ...(ownerId ? { activationOwnerId: ownerId } : {}),
+    ...(sessionBinding ? { activationSessionBinding: sessionBinding } : {})
+  };
+}
+
+function hasValidBootstrap(
+  meta: ReplicaMetaRecord
+): meta is ReplicaMetaRecord & { bootstrap: PlannerReplicaBootstrap } {
+  const bootstrap = meta.bootstrap;
+  const entitlement = meta.entitlement;
+  if (
+    meta.sessionEnding ||
+    !meta.seeded ||
+    !meta.fullySynced ||
+    !bootstrap ||
+    bootstrap.schemaVersion !== 1 ||
+    bootstrap.user.id !== meta.ownerId ||
+    typeof bootstrap.user.id !== "string" ||
+    (bootstrap.user.name !== null && typeof bootstrap.user.name !== "string") ||
+    typeof bootstrap.user.email !== "string" ||
+    bootstrap.user.email.length === 0 ||
+    (bootstrap.user.avatarUrl !== null && typeof bootstrap.user.avatarUrl !== "string") ||
+    typeof bootstrap.user.timeZone !== "string" ||
+    typeof bootstrap.offlineAccessEndsAt !== "string" ||
+    Number.isNaN(new Date(bootstrap.offlineAccessEndsAt).getTime()) ||
+    !["mock", "disabled", "live"].includes(bootstrap.billingMode) ||
+    !["mock", "live"].includes(bootstrap.mode) ||
+    (entitlement !== null &&
+      (!["trialing", "active", "past_due", "expired", "read_only"].includes(entitlement.state) ||
+        typeof entitlement.canWrite !== "boolean" ||
+        (entitlement.writeEndsAt !== null &&
+          (typeof entitlement.writeEndsAt !== "string" ||
+            Number.isNaN(new Date(entitlement.writeEndsAt).getTime())))))
+  ) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: bootstrap.user.timeZone }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const emptySnapshot = (): PlannerReplicaSnapshot => ({
+  initialized: false,
+  tasks: [],
+  syncTasks: [],
+  pendingCount: 0,
+  conflicts: [],
+  phase: "idle",
+  lastSyncedAt: null,
+  storageError: null,
+  entitlement: null
+});
+
+const sequenceKey = (value: string) => value.padStart(30, "0");
+const nextSequence = (value: string) => (BigInt(value) + 1n).toString();
+const taskKey = (ownerId: string, taskId: string): [string, string] => [ownerId, taskId];
+
+type ReplicaPlacement = {
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+};
+
+function assertValidPlacement({ plannedDate, backlogWeekStart }: ReplicaPlacement): void {
+  const parsed = syncTaskPlacementSchema.safeParse({ plannedDate, backlogWeekStart });
+  if (parsed.success) return;
+  throw new Error(parsed.error.issues[0]?.message ?? "The task placement is not valid.");
+}
+
+function placementKey({ plannedDate, backlogWeekStart }: ReplicaPlacement): string {
+  if (plannedDate) return `day:${plannedDate}`;
+  if (backlogWeekStart) return `backlog:${backlogWeekStart}`;
+  return "braindump";
+}
+
+function hasPlacement(task: SyncTask, placement: ReplicaPlacement): boolean {
+  return (
+    task.plannedDate === placement.plannedDate &&
+    task.backlogWeekStart === placement.backlogWeekStart
+  );
+}
+
+function isSyncTask(task: PlannerTask | SyncTask): task is SyncTask {
+  return "positionKey" in task && "revision" in task;
+}
+
+function normalizeEntitlement(
+  value: EntitlementView | ReplicaEntitlement | undefined
+): ReplicaEntitlement | null {
+  if (!value) return null;
+  if ("writeEndsAt" in value) return value;
+  return {
+    state: value.state,
+    canWrite: value.canWrite,
+    writeEndsAt:
+      value.state === "trialing" ? (value.trialEndsAt ?? null) : (value.currentPeriodEnd ?? null)
+  };
+}
+
+async function clearReplicaForSessionEnd(
+  database: ReplicaDatabase,
+  ownerId: string,
+  discardPending: boolean,
+  sessionBinding?: string | null,
+  retainFence = true
+): Promise<PlannerReplicaSessionEndResult> {
+  return database.transaction(
+    "rw",
+    database.tasks,
+    database.outbox,
+    database.meta,
+    database.conflicts,
+    async () => {
+      const [meta, active, taskCount, pendingCount, conflictCount] = await Promise.all([
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY),
+        database.tasks.where("ownerId").equals(ownerId).count(),
+        database.outbox.where("ownerId").equals(ownerId).count(),
+        database.conflicts.where("ownerId").equals(ownerId).count()
+      ]);
+      if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
+        return { status: "blocked", pendingCount, conflictCount };
+      }
+
+      const fenceBinding = retainFence ? (sessionBinding ?? meta?.sessionBinding) : undefined;
+      await Promise.all([
+        database.tasks.where("ownerId").equals(ownerId).delete(),
+        database.outbox.where("ownerId").equals(ownerId).delete(),
+        database.conflicts.where("ownerId").equals(ownerId).delete(),
+        fenceBinding
+          ? database.meta.put(sessionEndingMeta(ownerId, fenceBinding))
+          : database.meta.delete(ownerId),
+        retainFence
+          ? database.meta.put(sessionActivationMeta(crypto.randomUUID(), "cancelled"))
+          : Promise.resolve(),
+        retainFence || active?.activeOwnerId === ownerId
+          ? database.meta.delete(ACTIVE_REPLICA_META_KEY)
+          : Promise.resolve()
+      ]);
+      return {
+        status: "cleared",
+        hadReplica: meta !== undefined || taskCount > 0 || pendingCount > 0 || conflictCount > 0,
+        fenced: fenceBinding !== undefined
+      };
+    }
+  );
+}
+
+function compareTasks(left: SyncTask, right: SyncTask): number {
+  const leftGroup = placementKey(left);
+  const rightGroup = placementKey(right);
+  return (
+    leftGroup.localeCompare(rightGroup) ||
+    comparePositionKeys(left.positionKey, right.positionKey) ||
+    left.createdAt.localeCompare(right.createdAt) ||
+    left.id.localeCompare(right.id)
+  );
+}
+
+export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
+  const groupIndexes = new Map<string, number>();
+  return [...tasks].sort(compareTasks).map((task) => {
+    const group = placementKey(task);
+    const index = groupIndexes.get(group) ?? 0;
+    groupIndexes.set(group, index + 1);
+    return {
+      id: task.id,
+      title: task.title,
+      notes: task.notes ?? undefined,
+      plannedMinutes: task.plannedMinutes ?? undefined,
+      priority: task.priority,
+      plannedDate: task.plannedDate,
+      backlogWeekStart: task.backlogWeekStart,
+      completed: task.completedAt !== null,
+      rolloverCount: task.rolloverCount,
+      sortKey: (index + 1) * 1024
+    };
+  });
+}
+
+function mutationFields(mutation: SyncMutation): string[] {
+  switch (mutation.kind) {
+    case "create":
+    case "delete":
+      return ["task"];
+    case "patch":
+      return Object.keys(mutation.values);
+    case "set-completion":
+      return ["completion"];
+    case "place":
+      return ["plannedDate", "backlogWeekStart", "position"];
+  }
+}
+
+function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string): SyncTask | null {
+  if (mutation.kind === "create") {
+    return (
+      task ?? {
+        ...mutation.task,
+        completedAt: null,
+        rolloverCount: 0,
+        revision: "0",
+        createdAt: at,
+        updatedAt: at
+      }
+    );
+  }
+  if (!task) return null;
+  switch (mutation.kind) {
+    case "patch":
+      return { ...task, ...mutation.values, updatedAt: at };
+    case "set-completion":
+      return { ...task, completedAt: mutation.completed ? at : null, updatedAt: at };
+    case "place":
+      return {
+        ...task,
+        plannedDate: mutation.plannedDate,
+        backlogWeekStart: mutation.backlogWeekStart,
+        positionKey: mutation.positionKey,
+        updatedAt: at
+      };
+    case "delete":
+      return null;
+  }
+}
+
+export class PlannerReplica {
+  private readonly db: ReplicaDatabase;
+  private readonly listeners = new Set<() => void>();
+  private readonly channel: BroadcastChannel | null;
+  private readonly sessionChannel: BroadcastChannel | null;
+  private readonly databaseName: string;
+  private readonly coordinationKey: string;
+  private snapshot = emptySnapshot();
+  private initialized = false;
+  private purged = false;
+  private syncing = false;
+  private syncPromise: Promise<PlannerReplicaSnapshot> | null = null;
+
+  constructor(private readonly options: PlannerReplicaOptions) {
+    const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+    this.databaseName = databaseName;
+    this.db = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+    this.coordinationKey = `${databaseName}:${options.ownerId}`;
+    this.channel =
+      typeof window !== "undefined" && "BroadcastChannel" in window
+        ? new BroadcastChannel(`nunc-planner:${this.coordinationKey}`)
+        : null;
+    this.sessionChannel =
+      typeof window !== "undefined" && "BroadcastChannel" in window
+        ? new BroadcastChannel(sessionChannelName(databaseName))
+        : null;
+    this.channel?.addEventListener("message", this.handlePeerMessage);
+    this.sessionChannel?.addEventListener("message", this.handleSessionPeerMessage);
+  }
+
+  getSnapshot = (): PlannerReplicaSnapshot => this.snapshot;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private emit() {
+    for (const listener of this.listeners) listener();
+  }
+
+  private readonly handlePeerMessage = (event: MessageEvent<ReplicaBroadcastMessage>) => {
+    if (
+      !event.data ||
+      !["changed", "purged"].includes(event.data.kind) ||
+      typeof event.data.requestSync !== "boolean"
+    ) {
+      return;
+    }
+    if (event.data.kind === "purged") {
+      this.purged = true;
+      this.initialized = false;
+      this.snapshot = emptySnapshot();
+      this.emit();
+      return;
+    }
+    if (!this.initialized) return;
+    void this.refresh()
+      .then(() => (event.data.requestSync ? this.sync() : undefined))
+      .catch(() => undefined);
+  };
+
+  private readonly handleSessionPeerMessage = (
+    event: MessageEvent<ReplicaSessionBroadcastMessage>
+  ) => {
+    if (!event.data || event.data.kind !== "active-session") return;
+    const sameOwner = event.data.ownerId === this.options.ownerId;
+    const sameSession =
+      event.data.sessionBinding === null ||
+      this.options.syncScopeToken === null ||
+      this.options.syncScopeToken === undefined ||
+      event.data.sessionBinding === this.options.syncScopeToken;
+    if (sameOwner && sameSession) return;
+    if (!this.initialized) return;
+    this.purged = true;
+    this.initialized = false;
+    this.snapshot = emptySnapshot();
+    this.emit();
+  };
+
+  private notifyPeers(message: ReplicaBroadcastMessage) {
+    this.channel?.postMessage(message);
+  }
+
+  private notifySessionPeers(ownerId: string | null, sessionBinding: string | null) {
+    this.sessionChannel?.postMessage({
+      kind: "active-session",
+      ownerId,
+      sessionBinding
+    } satisfies ReplicaSessionBroadcastMessage);
+  }
+
+  private now() {
+    return (this.options.now ?? (() => new Date()))().toISOString();
+  }
+
+  private randomUUID() {
+    return (this.options.randomUUID ?? (() => crypto.randomUUID()))();
+  }
+
+  private isOnline() {
+    return (this.options.online ?? (() => typeof navigator === "undefined" || navigator.onLine))();
+  }
+
+  private async meta(): Promise<ReplicaMetaRecord> {
+    const meta = await this.db.meta.get(this.options.ownerId);
+    if (!meta) throw new Error("Planner replica has not been initialized.");
+    return meta;
+  }
+
+  private assertWritable(meta: ReplicaMetaRecord) {
+    if (meta.sessionEnding) throw new Error("The planner session is ending.");
+    const entitlement = meta.entitlement;
+    if (!entitlement) return;
+    const expired =
+      entitlement.writeEndsAt !== null &&
+      new Date(entitlement.writeEndsAt).getTime() <= new Date(this.now()).getTime();
+    if (!entitlement.canWrite || expired) throw new Error("The planner is read-only.");
+  }
+
+  private assertActiveSession(meta: ReplicaMetaRecord, active?: ReplicaMetaRecord) {
+    if (meta.sessionEnding) throw new Error("The planner session is ending.");
+    if (this.options.mode === "live" && active?.activeOwnerId !== this.options.ownerId) {
+      throw new Error("The planner account changed.");
+    }
+    if (
+      this.options.mode === "live" &&
+      this.options.syncScopeToken &&
+      (active?.activeOwnerId !== this.options.ownerId ||
+        active.activeSessionBinding !== this.options.syncScopeToken ||
+        meta.sessionBinding !== this.options.syncScopeToken)
+    ) {
+      throw new Error("The planner session changed.");
+    }
+  }
+
+  private normalizeSeed(task: PlannerTask | SyncTask, at: string): SyncTask {
+    if (isSyncTask(task)) return task;
+    return {
+      id: task.id,
+      title: task.title,
+      notes: task.notes ?? null,
+      plannedMinutes: task.plannedMinutes ?? null,
+      priority: task.priority,
+      plannedDate: task.plannedDate,
+      backlogWeekStart: task.backlogWeekStart,
+      positionKey: positionKeyFromLegacySortKey(task.sortKey),
+      completedAt: task.completed ? at : null,
+      rolloverCount: task.rolloverCount,
+      revision: "0",
+      createdAt: at,
+      updatedAt: at
+    };
+  }
+
+  async initialize(): Promise<PlannerReplicaSnapshot> {
+    if (this.purged) return this.snapshot;
+    if (this.initialized) return this.refresh();
+    try {
+      if (this.options.mode === "live" && this.options.syncScopeToken) {
+        await activatePlannerReplicaSession(this.options.ownerId, this.options.syncScopeToken, {
+          databaseName: this.databaseName,
+          indexedDB: this.options.indexedDB,
+          IDBKeyRange: this.options.IDBKeyRange,
+          fetch: this.options.sessionVerificationFetch
+        });
+      }
+      await this.db.open();
+      const at = this.now();
+      let activatedSession = false;
+      await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
+        let meta = await this.db.meta.get(this.options.ownerId);
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        if (meta?.sessionEnding) throw new Error("The planner session is ending.");
+        if (this.options.mode === "live") {
+          if (!this.options.syncScopeToken) {
+            if (active?.activeOwnerId !== this.options.ownerId) {
+              throw new Error("The authenticated planner session must be activated online.");
+            }
+          } else if (
+            active?.activeOwnerId !== this.options.ownerId ||
+            active.activeSessionBinding !== this.options.syncScopeToken
+          ) {
+            throw new Error("The authenticated planner session must be activated online.");
+          }
+        }
+        if (!meta) {
+          meta = {
+            ownerId: this.options.ownerId,
+            clientId: this.randomUUID(),
+            clientSequence: "0",
+            cursor: this.options.cursor ?? null,
+            continuation: null,
+            stagedChanges: [],
+            seeded: false,
+            fullySynced: this.options.mode === "mock",
+            lastSyncedAt: null,
+            lastError: null,
+            entitlement: normalizeEntitlement(this.options.entitlement)
+          };
+        }
+        if (this.options.syncScopeToken) meta.sessionBinding = this.options.syncScopeToken;
+        meta.sessionEnding = false;
+        if (this.options.bootstrap) {
+          meta.bootstrap = this.options.bootstrap;
+          meta.lastOpenedAt = at;
+        }
+        if (this.options.mode === "mock") meta.fullySynced = true;
+        if (!meta.seeded) {
+          const records = (this.options.initialTasks ?? []).map((input) => {
+            const task = this.normalizeSeed(input, at);
+            return {
+              ownerId: this.options.ownerId,
+              id: task.id,
+              serverTask: task,
+              task,
+              seededFromInitial: this.options.mode === "live" && !isSyncTask(input)
+            };
+          });
+          if (records.length) await this.db.tasks.bulkPut(records);
+          meta.seeded = true;
+        }
+        await this.db.meta.put(meta);
+        if (
+          this.options.bootstrap &&
+          (this.options.mode !== "live" || this.options.syncScopeToken)
+        ) {
+          await this.db.meta.put(
+            activeReplicaMeta(this.options.ownerId, this.options.syncScopeToken)
+          );
+          activatedSession = true;
+        }
+      });
+      this.initialized = true;
+      if (activatedSession) {
+        this.notifySessionPeers(this.options.ownerId, this.options.syncScopeToken ?? null);
+      }
+      return await this.refresh();
+    } catch (error) {
+      this.snapshot = {
+        ...this.snapshot,
+        phase: "error",
+        storageError: error instanceof Error ? error.message : "Browser storage is unavailable."
+      };
+      this.emit();
+      throw error;
+    }
+  }
+
+  private async refresh(): Promise<PlannerReplicaSnapshot> {
+    if (!this.initialized) return this.snapshot;
+    const [records, outbox, conflicts, meta, active] = await Promise.all([
+      this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray(),
+      this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray(),
+      this.db.conflicts.where("ownerId").equals(this.options.ownerId).toArray(),
+      this.meta(),
+      this.db.meta.get(ACTIVE_REPLICA_META_KEY)
+    ]);
+    try {
+      this.assertActiveSession(meta, active);
+    } catch {
+      this.purged = true;
+      this.initialized = false;
+      this.snapshot = emptySnapshot();
+      this.emit();
+      return this.snapshot;
+    }
+    const syncTasks = records.flatMap(({ task }) => (task ? [task] : []));
+    this.snapshot = {
+      initialized: true,
+      syncTasks: [...syncTasks].sort(compareTasks),
+      tasks: syncTasksToPlannerTasks(syncTasks),
+      pendingCount: outbox.length,
+      conflicts,
+      phase: this.syncing
+        ? "syncing"
+        : !this.isOnline()
+          ? "offline"
+          : meta.lastError
+            ? "error"
+            : "idle",
+      lastSyncedAt: meta.lastSyncedAt,
+      storageError: null,
+      entitlement: meta.entitlement
+    };
+    this.emit();
+    return this.snapshot;
+  }
+
+  private async append(
+    build: (
+      meta: ReplicaMetaRecord,
+      records: ReplicaTaskRecord[]
+    ) => {
+      taskId: string;
+      mutation: Omit<SyncMutation, "mutationId" | "clientId" | "clientSequence">;
+    }
+  ): Promise<SyncTask | null> {
+    let projected: SyncTask | null = null;
+    await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      this.assertWritable(meta);
+      const records = await this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray();
+      const { taskId, mutation: partial } = build(meta, records);
+      const sequence = nextSequence(meta.clientSequence);
+      const at = this.now();
+      const mutation = {
+        ...partial,
+        mutationId: this.randomUUID(),
+        clientId: meta.clientId,
+        clientSequence: sequence
+      } as SyncMutation;
+      const current =
+        records.find((record) => record.id === taskId) ??
+        ({
+          ownerId: this.options.ownerId,
+          id: taskId,
+          serverTask: null,
+          task: null
+        } satisfies ReplicaTaskRecord);
+      projected = applyMutation(current.task, mutation, at);
+      if (this.options.mode === "mock") {
+        if (projected) {
+          await this.db.tasks.put({ ...current, serverTask: projected, task: projected });
+        } else {
+          await this.db.tasks.delete(taskKey(this.options.ownerId, taskId));
+        }
+      } else {
+        await this.db.tasks.put({ ...current, task: projected });
+        await this.db.outbox.put({
+          ownerId: this.options.ownerId,
+          mutationId: mutation.mutationId,
+          taskId,
+          sequenceKey: sequenceKey(sequence),
+          mutation,
+          createdAt: at,
+          attempts: 0
+        });
+      }
+      await this.db.meta.put({ ...meta, clientSequence: sequence, lastError: null });
+    });
+    await this.refresh();
+    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+    return projected;
+  }
+
+  async create(input: PlannerReplicaCreateInput): Promise<PlannerTask> {
+    assertValidPlacement(input);
+    const taskId = input.id ?? this.randomUUID();
+    const task = await this.append((_meta, records) => {
+      const destination = records
+        .flatMap(({ task }) => (task && hasPlacement(task, input) ? [task] : []))
+        .sort(compareTasks);
+      const positionKey = positionKeyBetween(destination.at(-1)?.positionKey ?? null, null);
+      if (!positionKey) throw new Error("The destination needs position compaction.");
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: null,
+          kind: "create",
+          task: {
+            id: taskId,
+            title: input.title.trim(),
+            notes: input.notes ?? null,
+            plannedMinutes: input.plannedMinutes ?? null,
+            priority: input.priority ?? "none",
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            positionKey
+          }
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async patch(taskId: string, values: PlannerReplicaPatch): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+      const expected = Object.fromEntries(
+        Object.keys(values).map((field) => [field, current[field as keyof PlannerReplicaPatch]])
+      );
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "patch",
+          values,
+          expected
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async setCompletion(taskId: string, completed: boolean): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "set-completion",
+          completed
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async place(taskId: string, input: ReplicaPlacement & { index: number }): Promise<PlannerTask> {
+    assertValidPlacement(input);
+    try {
+      const task = await this.append((_meta, records) => {
+        const current = records.find((record) => record.id === taskId)?.task;
+        if (!current) throw new Error("Task not found.");
+        const destination = records
+          .flatMap(({ task }) =>
+            task && task.id !== taskId && hasPlacement(task, input) ? [task] : []
+          )
+          .sort(compareTasks);
+        const index = Math.max(0, Math.min(input.index, destination.length));
+        const previous = destination[index - 1] ?? null;
+        const next = destination[index] ?? null;
+        const positionKey = positionKeyBetween(
+          previous?.positionKey ?? null,
+          next?.positionKey ?? null
+        );
+        if (!positionKey) throw new PositionCompactionRequiredError();
+        return {
+          taskId,
+          mutation: {
+            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+            taskId,
+            baseRevision: current.revision,
+            kind: "place",
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            positionKey,
+            previousPlannedDate: current.plannedDate,
+            previousBacklogWeekStart: current.backlogWeekStart,
+            previousPositionKey: current.positionKey,
+            beforeId: next?.id ?? null,
+            afterId: previous?.id ?? null
+          }
+        };
+      });
+      return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    } catch (error) {
+      if (!(error instanceof PositionCompactionRequiredError)) throw error;
+      return this.compactAndPlace(taskId, input);
+    }
+  }
+
+  private async compactAndPlace(
+    taskId: string,
+    input: ReplicaPlacement & { index: number }
+  ): Promise<PlannerTask> {
+    let projected: SyncTask | null = null;
+    await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      this.assertWritable(meta);
+      const records = await this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray();
+      const recordById = new Map(records.map((record) => [record.id, record]));
+      const current = recordById.get(taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+
+      const destination = records
+        .flatMap(({ task }) =>
+          task && task.id !== taskId && hasPlacement(task, input) ? [task] : []
+        )
+        .sort(compareTasks);
+      const index = Math.max(0, Math.min(input.index, destination.length));
+      const ordered = [...destination];
+      ordered.splice(index, 0, current);
+      const at = this.now();
+      let sequence = meta.clientSequence;
+
+      for (const [taskIndex, task] of ordered.entries()) {
+        const positionKey = positionKeyFromLegacySortKey(
+          (taskIndex + 1) * COMPACTION_SORT_KEY_STEP
+        );
+        if (hasPlacement(task, input) && task.positionKey === positionKey) continue;
+
+        sequence = nextSequence(sequence);
+        const mutation: SyncMutation = {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          mutationId: this.randomUUID(),
+          clientId: meta.clientId,
+          clientSequence: sequence,
+          taskId: task.id,
+          baseRevision: task.revision,
+          kind: "place",
+          plannedDate: input.plannedDate,
+          backlogWeekStart: input.backlogWeekStart,
+          positionKey,
+          previousPlannedDate: task.plannedDate,
+          previousBacklogWeekStart: task.backlogWeekStart,
+          previousPositionKey: task.positionKey,
+          beforeId: ordered[taskIndex + 1]?.id ?? null,
+          afterId: ordered[taskIndex - 1]?.id ?? null
+        };
+        const record = recordById.get(task.id);
+        if (!record) throw new Error("Task not found.");
+        const nextTask = applyMutation(record.task, mutation, at);
+        if (!nextTask) throw new Error("The compacted task could not be placed.");
+        record.task = nextTask;
+        if (this.options.mode === "mock") {
+          record.serverTask = nextTask;
+        } else {
+          await this.db.outbox.put({
+            ownerId: this.options.ownerId,
+            mutationId: mutation.mutationId,
+            taskId: task.id,
+            sequenceKey: sequenceKey(sequence),
+            mutation,
+            createdAt: at,
+            attempts: 0
+          });
+        }
+        await this.db.tasks.put(record);
+        if (task.id === taskId) projected = nextTask;
+      }
+
+      projected = recordById.get(taskId)?.task ?? null;
+
+      await this.db.meta.put({
+        ...meta,
+        clientSequence: sequence,
+        lastError: null
+      });
+    });
+    await this.refresh();
+    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+    if (!projected) throw new Error("The compacted task could not be placed.");
+    return syncTasksToPlannerTasks([projected])[0]!;
+  }
+
+  async delete(taskId: string): Promise<void> {
+    await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "delete"
+        }
+      };
+    });
+  }
+
+  private async rebase(response: PlannerSyncResponse) {
+    await this.db.transaction(
+      "rw",
+      this.db.tasks,
+      this.db.outbox,
+      this.db.meta,
+      this.db.conflicts,
+      async () => {
+        const ownerId = this.options.ownerId;
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const stagedChanges = meta.stagedChanges ?? [];
+        const startsInitialSnapshot =
+          this.options.mode === "live" &&
+          !meta.fullySynced &&
+          meta.cursor === null &&
+          (meta.continuation ?? null) === null;
+        const collectingInitialSnapshot =
+          meta.initialSnapshotTaskIds !== undefined || startsInitialSnapshot;
+        const initialSnapshotTaskIds = collectingInitialSnapshot
+          ? new Set(meta.initialSnapshotTaskIds ?? [])
+          : null;
+        if (initialSnapshotTaskIds) {
+          for (const change of response.changes) {
+            if (change.kind === "upsert") initialSnapshotTaskIds.add(change.task.id);
+          }
+        }
+        const completesInitialSnapshot =
+          initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
+        const changesToApply =
+          response.continuation === null ? [...stagedChanges, ...response.changes] : [];
+        const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
+        const outbox = await this.db.outbox.where("ownerId").equals(ownerId).toArray();
+        const records = await this.db.tasks.where("ownerId").equals(ownerId).toArray();
+        const recordById = new Map(records.map((record) => [record.id, record]));
+
+        for (const pending of outbox) {
+          const result = resultById.get(pending.mutationId);
+          if (!result) continue;
+          const record = recordById.get(pending.taskId);
+          if (result.status === "applied" || result.status === "duplicate") {
+            if (record) {
+              record.serverTask = applyMutation(
+                record.serverTask,
+                pending.mutation,
+                pending.createdAt
+              );
+              if (record.serverTask && result.revision) {
+                record.serverTask = { ...record.serverTask, revision: result.revision };
+              }
+            }
+          } else {
+            const serverTask =
+              result.status === "conflict" ? result.serverTask : (record?.serverTask ?? null);
+            if (record && result.status === "conflict") record.serverTask = serverTask;
+            if (record && result.status === "rejected" && result.reason === "not-found") {
+              record.serverTask = null;
+            }
+            await this.db.conflicts.put(
+              this.toConflict(
+                pending,
+                result as FailedMutationResult,
+                record?.task ?? null,
+                serverTask
+              )
+            );
+          }
+          await this.db.outbox.delete(taskKey(ownerId, pending.mutationId));
+        }
+
+        for (const change of changesToApply) {
+          const existing =
+            recordById.get(change.kind === "upsert" ? change.task.id : change.taskId) ??
+            ({
+              ownerId,
+              id: change.kind === "upsert" ? change.task.id : change.taskId,
+              serverTask: null,
+              task: null,
+              seededFromInitial: false
+            } satisfies ReplicaTaskRecord);
+          existing.serverTask = change.kind === "upsert" ? change.task : null;
+          existing.seededFromInitial = false;
+          recordById.set(existing.id, existing);
+        }
+
+        if (completesInitialSnapshot) {
+          for (const record of recordById.values()) {
+            const seededFromInitial =
+              record.seededFromInitial ?? record.serverTask?.revision === "0";
+            if (seededFromInitial && !initialSnapshotTaskIds.has(record.id)) {
+              record.serverTask = null;
+            }
+            record.seededFromInitial = false;
+          }
+        }
+
+        const remaining = (await this.db.outbox.where("ownerId").equals(ownerId).toArray()).sort(
+          (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
+        );
+        for (const record of recordById.values()) record.task = record.serverTask;
+        for (const pending of remaining) {
+          const record =
+            recordById.get(pending.taskId) ??
+            ({
+              ownerId,
+              id: pending.taskId,
+              serverTask: null,
+              task: null,
+              seededFromInitial: false
+            } satisfies ReplicaTaskRecord);
+          record.task = applyMutation(record.task, pending.mutation, pending.createdAt);
+          recordById.set(record.id, record);
+        }
+        await this.db.tasks.bulkPut([...recordById.values()]);
+        const nextMeta = {
+          ...meta,
+          cursor: response.cursor,
+          continuation: response.continuation,
+          stagedChanges:
+            response.continuation === null ? [] : [...stagedChanges, ...response.changes],
+          initialSnapshotTaskIds: completesInitialSnapshot
+            ? undefined
+            : initialSnapshotTaskIds
+              ? [...initialSnapshotTaskIds]
+              : undefined,
+          fullySynced: meta.fullySynced || (!response.hasMore && response.continuation === null),
+          lastSyncedAt: response.serverNow,
+          lastError: null,
+          entitlement: response.entitlement
+        };
+        await this.db.meta.put(nextMeta);
+      }
+    );
+    this.notifyPeers({ kind: "changed", requestSync: false });
+  }
+
+  private toConflict(
+    pending: ReplicaOutboxRecord,
+    result: FailedMutationResult,
+    localTask: SyncTask | null,
+    serverTask: SyncTask | null
+  ): PlannerReplicaConflict {
+    return {
+      ownerId: pending.ownerId,
+      mutationId: pending.mutationId,
+      taskId: pending.taskId,
+      mutation: pending.mutation,
+      status: result.status,
+      reason: result.reason,
+      fields: result.status === "conflict" ? result.fields : mutationFields(pending.mutation),
+      taskTitle: localTask?.title ?? serverTask?.title ?? "Task",
+      localTask,
+      serverTask,
+      createdAt: this.now()
+    };
+  }
+
+  async sync(): Promise<PlannerReplicaSnapshot> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) return this.snapshot;
+    if (this.options.mode === "mock" || !this.isOnline()) return this.refresh();
+    if (this.syncPromise) return this.syncPromise;
+    const lockManager =
+      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    const synchronize = () => this.performSync();
+    const coordinatedSync = async (): Promise<PlannerReplicaSnapshot> => {
+      if (!lockManager) return synchronize();
+      return await lockManager.request(
+        `nunc-planner-sync:${this.coordinationKey}`,
+        async () => await synchronize()
+      );
+    };
+    const promise = coordinatedSync().finally(() => {
+      this.syncPromise = null;
+    });
+    this.syncPromise = promise;
+    return promise;
+  }
+
+  retry = () => this.sync();
+
+  private async performSync(): Promise<PlannerReplicaSnapshot> {
+    this.syncing = true;
+    await this.refresh();
+    try {
+      for (let page = 0; page < 1_000; page += 1) {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const scopeToken =
+          this.options.syncScopeToken ??
+          (() => {
+            throw new Error("Planner synchronization requires a fresh authenticated page.");
+          })();
+        const requestBase = {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          scopeToken,
+          cursor: meta.cursor,
+          continuation: meta.continuation ?? null
+        } satisfies Omit<PlannerSyncRequest, "mutations">;
+        const candidates = meta.continuation
+          ? []
+          : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray())
+              .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey))
+              .slice(0, PLANNER_SYNC_BATCH_LIMIT);
+        const pending: ReplicaOutboxRecord[] = [];
+        for (const candidate of candidates) {
+          const mutations = [...pending, candidate].map(({ mutation }) => mutation);
+          const byteLength = new TextEncoder().encode(
+            JSON.stringify({ ...requestBase, mutations })
+          ).byteLength;
+          if (byteLength > PLANNER_SYNC_MAX_REQUEST_BYTES) {
+            if (pending.length === 0) {
+              throw new Error("A planner change exceeds the synchronization request limit.");
+            }
+            break;
+          }
+          pending.push(candidate);
+        }
+        const response = await this.post({
+          ...requestBase,
+          mutations: pending.map(({ mutation }) => mutation)
+        });
+        if (!response.hasMore && pending.length > 0 && response.results.length === 0) {
+          throw new Error("The sync response did not settle the uploaded changes.");
+        }
+        await this.rebase(response);
+        const pullAgain =
+          response.hasMore ||
+          (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
+        if (!pullAgain) return await this.refresh();
+      }
+      throw new Error("Planner sync exceeded its bounded page limit.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Planner sync failed.";
+      await this.db.meta.update(this.options.ownerId, { lastError: message });
+      throw error;
+    } finally {
+      this.syncing = false;
+      await this.refresh();
+    }
+  }
+
+  private async post(body: PlannerSyncRequest) {
+    const fetcher = this.options.fetch ?? globalThis.fetch;
+    if (!fetcher) throw new Error("Fetch is unavailable.");
+    const delays = this.options.retryDelaysMs ?? [0, 250, 1_000];
+    let lastError: unknown;
+    for (let attempt = 0; attempt < delays.length; attempt += 1) {
+      if (delays[attempt]) await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      try {
+        const response = await fetcher("/api/sync", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        if (response.ok) return plannerSyncResponseSchema.parse(await response.json());
+        if (response.status < 500 && response.status !== 429) {
+          throw new Error(`Planner sync was rejected (${response.status}).`);
+        }
+        lastError = new Error(`Planner sync is unavailable (${response.status}).`);
+      } catch (error) {
+        lastError = error;
+        if (error instanceof Error && error.message.includes("rejected")) throw error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("Planner sync failed.");
+  }
+
+  async resolveConflict(mutationId: string, action: "discard" | "retry"): Promise<boolean> {
+    const conflict = await this.db.conflicts.get(taskKey(this.options.ownerId, mutationId));
+    if (!conflict) return false;
+    if (action === "discard") {
+      await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+      await this.refresh();
+      this.notifyPeers({ kind: "changed", requestSync: false });
+      return true;
+    }
+    if (conflict.mutation.kind === "create") {
+      await this.create({
+        ...conflict.mutation.task,
+        id: conflict.mutation.task.id
+      });
+      await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+      await this.refresh();
+      this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+      return true;
+    }
+    const record = await this.db.tasks.get(taskKey(this.options.ownerId, conflict.taskId));
+    if (!record?.task) return false;
+    const values = conflict.mutation.kind === "patch" ? conflict.mutation.values : undefined;
+    if (values) await this.patch(conflict.taskId, values);
+    else if (conflict.mutation.kind === "set-completion") {
+      await this.setCompletion(conflict.taskId, conflict.mutation.completed);
+    } else if (conflict.mutation.kind === "place") {
+      const plannedDate = conflict.mutation.plannedDate;
+      const backlogWeekStart = conflict.mutation.backlogWeekStart;
+      const tasks = this.snapshot.syncTasks.filter(
+        (task) =>
+          task.id !== conflict.taskId && hasPlacement(task, { plannedDate, backlogWeekStart })
+      );
+      await this.place(conflict.taskId, {
+        plannedDate,
+        backlogWeekStart,
+        index: tasks.length
+      });
+    } else {
+      await this.delete(conflict.taskId);
+    }
+    await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+    await this.refresh();
+    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+    return true;
+  }
+
+  async prepareForSessionEnd(
+    options: { discardPending?: boolean } = {}
+  ): Promise<PlannerReplicaSessionEndResult> {
+    const result = await clearReplicaForSessionEnd(
+      this.db,
+      this.options.ownerId,
+      options.discardPending ?? false,
+      this.options.syncScopeToken,
+      this.options.mode === "live"
+    );
+    if (result.status === "blocked") {
+      await this.refresh();
+      return result;
+    }
+    this.initialized = false;
+    this.purged = true;
+    this.snapshot = emptySnapshot();
+    this.emit();
+    this.notifyPeers({ kind: "purged", requestSync: false });
+    this.notifySessionPeers(null, null);
+    return result;
+  }
+
+  async purge(): Promise<void> {
+    const result = await clearReplicaForSessionEnd(
+      this.db,
+      this.options.ownerId,
+      true,
+      null,
+      false
+    );
+    if (result.status === "blocked") return;
+    this.initialized = false;
+    this.purged = true;
+    this.snapshot = emptySnapshot();
+    this.emit();
+    this.notifyPeers({ kind: "purged", requestSync: false });
+  }
+
+  close() {
+    this.channel?.removeEventListener("message", this.handlePeerMessage);
+    this.channel?.close();
+    this.sessionChannel?.removeEventListener("message", this.handleSessionPeerMessage);
+    this.sessionChannel?.close();
+    this.db.close();
+  }
+}
+
+export function createPlannerReplica(options: PlannerReplicaOptions): PlannerReplica {
+  return new PlannerReplica(options);
+}
+
+function entitlementView(entitlement: ReplicaEntitlement | null): EntitlementView {
+  if (!entitlement) return { state: "read_only", canWrite: false };
+  const writeEnd =
+    entitlement.writeEndsAt === null
+      ? {}
+      : entitlement.state === "trialing"
+        ? { trialEndsAt: entitlement.writeEndsAt }
+        : { currentPeriodEnd: entitlement.writeEndsAt };
+  return {
+    state: entitlement.state,
+    canWrite: entitlement.canWrite,
+    ...writeEnd
+  };
+}
+
+export async function loadLatestPlannerReplicaBootstrap(
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<PlannerReplicaBootstrapSnapshot | null> {
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const [active, activation] = await Promise.all([
+      database.meta.get(ACTIVE_REPLICA_META_KEY),
+      database.meta.get(SESSION_ACTIVATION_META_KEY)
+    ]);
+    if (
+      activation?.activationState &&
+      ["pending", "failed", "cancelled"].includes(activation.activationState)
+    ) {
+      return null;
+    }
+    if (!active?.activeOwnerId) return null;
+    const latest = await database.meta.get(active.activeOwnerId);
+    if (!latest || !hasValidBootstrap(latest)) return null;
+    if (
+      new Date(latest.bootstrap.offlineAccessEndsAt).getTime() <=
+      (options.now ?? (() => new Date()))().getTime()
+    ) {
+      return null;
+    }
+    return {
+      ownerId: latest.ownerId,
+      bootstrap: latest.bootstrap,
+      entitlement: entitlementView(latest.entitlement)
+    };
+  } finally {
+    database.close();
+  }
+}
+
+export type PlannerReplicaStatus = {
+  pendingCount: number;
+  conflictCount: number;
+};
+
+export async function getPlannerReplicaStatus(
+  ownerId: string,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<PlannerReplicaStatus | null> {
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const meta = await database.meta.get(ownerId);
+    if (!meta || meta.sessionEnding) return null;
+    const [pendingCount, conflictCount] = await Promise.all([
+      database.outbox.where("ownerId").equals(ownerId).count(),
+      database.conflicts.where("ownerId").equals(ownerId).count()
+    ]);
+    return { pendingCount, conflictCount };
+  } finally {
+    database.close();
+  }
+}
+
+async function activateVerifiedPlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  recoverEndingSession: boolean,
+  options: PlannerReplicaSessionActivationOptions
+): Promise<void> {
+  const fetcher = options.fetch ?? globalThis.fetch;
+  if (!fetcher) throw new Error("Fetch is unavailable.");
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  let activationAttemptId = crypto.randomUUID();
+  let ownsAttempt = true;
+  let activated = false;
+  let quarantined = false;
+  try {
+    await database.open();
+    await database.transaction("rw", database.meta, async () => {
+      const [attempt, active] = await Promise.all([
+        database.meta.get(SESSION_ACTIVATION_META_KEY),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (
+        attempt?.activationState === "pending" &&
+        attempt.activationOwnerId === ownerId &&
+        attempt.activationSessionBinding === sessionBinding &&
+        attempt.activationAttemptId
+      ) {
+        activationAttemptId = attempt.activationAttemptId;
+        ownsAttempt = false;
+        return;
+      }
+      await database.meta.put(
+        sessionActivationMeta(activationAttemptId, "pending", ownerId, sessionBinding)
+      );
+      if (active?.activeOwnerId !== ownerId || active.activeSessionBinding !== sessionBinding) {
+        await database.meta.delete(ACTIVE_REPLICA_META_KEY);
+        quarantined = true;
+      }
+    });
+    if (quarantined) broadcastActiveReplicaSession(databaseName, null, null);
+    const verification = await fetcher("/api/sync/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scopeToken: sessionBinding })
+    });
+    if (!verification.ok) {
+      throw new Error("The authenticated planner session could not be verified.");
+    }
+    const payload = (await verification.json()) as { ownerId?: unknown };
+    if (payload.ownerId !== ownerId) {
+      throw new Error("The authenticated planner account changed.");
+    }
+
+    await database.transaction(
+      "rw",
+      database.tasks,
+      database.outbox,
+      database.meta,
+      database.conflicts,
+      async () => {
+        const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+        if (
+          attempt?.activationAttemptId !== activationAttemptId ||
+          !["pending", "failed"].includes(attempt.activationState ?? "")
+        ) {
+          const active = await database.meta.get(ACTIVE_REPLICA_META_KEY);
+          if (active?.activeOwnerId === ownerId && active.activeSessionBinding === sessionBinding) {
+            activated = true;
+            return;
+          }
+          throw new Error("The planner session activation was superseded.");
+        }
+        const meta = await database.meta.get(ownerId);
+        if (meta?.sessionEnding) {
+          if (!recoverEndingSession && meta.sessionBinding === sessionBinding) {
+            throw new Error("The planner session is ending.");
+          }
+          await Promise.all([
+            database.tasks.where("ownerId").equals(ownerId).delete(),
+            database.outbox.where("ownerId").equals(ownerId).delete(),
+            database.conflicts.where("ownerId").equals(ownerId).delete(),
+            database.meta.delete(ownerId)
+          ]);
+        }
+        await Promise.all([
+          database.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
+          database.meta.delete(SESSION_ACTIVATION_META_KEY)
+        ]);
+        activated = true;
+      }
+    );
+  } catch (error) {
+    if (ownsAttempt) {
+      await database
+        .transaction("rw", database.meta, async () => {
+          const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+          if (attempt?.activationAttemptId === activationAttemptId) {
+            await database.meta.put(
+              sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    database.close();
+  }
+  if (activated) broadcastActiveReplicaSession(databaseName, ownerId, sessionBinding);
+}
+
+export async function activatePlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  options: PlannerReplicaSessionActivationOptions = {}
+): Promise<void> {
+  await activateVerifiedPlannerReplicaSession(ownerId, sessionBinding, false, options);
+}
+
+export async function recoverPlannerReplicaSession(
+  ownerId: string,
+  sessionBinding: string,
+  options: PlannerReplicaSessionActivationOptions = {}
+): Promise<void> {
+  await activateVerifiedPlannerReplicaSession(ownerId, sessionBinding, true, options);
+}
+
+export async function preparePlannerReplicaForSessionEnd(
+  ownerId: string,
+  options: PlannerReplicaSessionEndOptions = {}
+): Promise<PlannerReplicaSessionEndResult> {
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const result = await clearReplicaForSessionEnd(
+      database,
+      ownerId,
+      options.discardPending ?? false,
+      options.sessionBinding,
+      true
+    );
+    if (
+      result.status === "cleared" &&
+      (result.hadReplica || result.fenced) &&
+      typeof window !== "undefined" &&
+      "BroadcastChannel" in window
+    ) {
+      const channel = new BroadcastChannel(`nunc-planner:${databaseName}:${ownerId}`);
+      channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
+      channel.close();
+    }
+    if (result.status === "cleared" && result.fenced) {
+      broadcastActiveReplicaSession(databaseName, null, null);
+    }
+    return result;
+  } finally {
+    database.close();
+  }
+}
+
+export async function purgePlannerReplica(
+  ownerId: string,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<boolean> {
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  let purged = false;
+  try {
+    await database.open();
+    const result = await clearReplicaForSessionEnd(database, ownerId, true, null, false);
+    purged = result.status === "cleared" && result.hadReplica;
+  } finally {
+    database.close();
+  }
+
+  if (purged && typeof window !== "undefined" && "BroadcastChannel" in window) {
+    const channel = new BroadcastChannel(`nunc-planner:${databaseName}:${ownerId}`);
+    channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  return purged;
+}

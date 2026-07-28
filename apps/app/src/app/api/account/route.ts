@@ -1,13 +1,31 @@
 import { deleteCurrentAuthUser } from "@nunc/auth/server";
 import { cancelSubscriptionImmediately } from "@nunc/billing/server";
+import { z } from "zod";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
+import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const deletionRequestSchema = z
+  .object({
+    scopeToken: z.string().regex(/^[a-f0-9]{64}$/)
+  })
+  .strict();
+
+function changedSessionResponse(): Response {
+  return Response.json(
+    { error: "The signed-in account changed. Reload before deleting it." },
+    {
+      status: 409,
+      headers: { "Cache-Control": "no-store" }
+    }
+  );
+}
 
 export async function DELETE(request: Request): Promise<Response> {
   try {
@@ -18,6 +36,10 @@ export async function DELETE(request: Request): Promise<Response> {
 
     const session = await getViewerSession(request.headers);
     if (!session) throw new PlannerAuthenticationError();
+    const input = deletionRequestSchema.parse(await request.json());
+    if (!validPlannerSyncScopeToken(session.user.id, session.session.id, input.scopeToken)) {
+      return changedSessionResponse();
+    }
     await enforceRateLimit({
       request,
       policy: rateLimitPolicies.accountDeletion,

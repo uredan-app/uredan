@@ -1,0 +1,1552 @@
+import { IDBKeyRange, indexedDB } from "fake-indexeddb";
+import { describe, expect, it, vi } from "vitest";
+
+import type { PlannerTask } from "./planner";
+import { formatPositionKey, positionKeyFromLegacySortKey } from "./planner-position";
+import {
+  activatePlannerReplicaSession,
+  createPlannerReplica,
+  loadLatestPlannerReplicaBootstrap,
+  purgePlannerReplica,
+  recoverPlannerReplicaSession,
+  type PlannerReplicaBootstrap,
+  type PlannerReplicaOptions
+} from "./planner-replica";
+import {
+  PLANNER_SYNC_MAX_REQUEST_BYTES,
+  PLANNER_SYNC_SCHEMA_VERSION,
+  type PlannerSyncRequest,
+  type PlannerSyncResponse,
+  type SyncTask
+} from "./planner-sync-protocol";
+
+const ownerId = "owner-one";
+const instant = "2026-07-28T12:00:00.000Z";
+const entitlement = {
+  state: "active" as const,
+  canWrite: true,
+  writeEndsAt: null
+};
+
+function uuidFactory() {
+  let value = 10;
+  return () => `00000000-0000-4000-8000-${String(value++).padStart(12, "0")}`;
+}
+
+function task(overrides: Partial<SyncTask> = {}): SyncTask {
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    title: "Original",
+    notes: null,
+    plannedMinutes: null,
+    priority: "none",
+    plannedDate: "2026-07-28",
+    backlogWeekStart: null,
+    positionKey: positionKeyFromLegacySortKey(1024),
+    completedAt: null,
+    rolloverCount: 0,
+    revision: "1",
+    createdAt: instant,
+    updatedAt: instant,
+    ...overrides
+  };
+}
+
+function seededPlannerTask(overrides: Partial<PlannerTask> = {}): PlannerTask {
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    title: "SSR task",
+    priority: "none",
+    plannedDate: "2026-07-28",
+    backlogWeekStart: null,
+    completed: false,
+    rolloverCount: 0,
+    sortKey: 1024,
+    ...overrides
+  };
+}
+
+function options(
+  databaseName: string,
+  overrides: Partial<PlannerReplicaOptions> = {}
+): PlannerReplicaOptions {
+  return {
+    ownerId,
+    mode: "live",
+    databaseName,
+    indexedDB,
+    IDBKeyRange,
+    now: () => new Date(instant),
+    randomUUID: uuidFactory(),
+    online: () => true,
+    retryDelaysMs: [0],
+    syncScopeToken: "a".repeat(64),
+    sessionVerificationFetch: vi.fn(async () =>
+      jsonResponse({ ownerId: overrides.ownerId ?? ownerId })
+    ) as typeof fetch,
+    entitlement,
+    ...overrides
+  };
+}
+
+function bootstrap(
+  bootstrapOwnerId = ownerId,
+  overrides: Partial<PlannerReplicaBootstrap> = {}
+): PlannerReplicaBootstrap {
+  return {
+    schemaVersion: 1,
+    user: {
+      id: bootstrapOwnerId,
+      name: "Nunc User",
+      email: `${bootstrapOwnerId}@example.test`,
+      avatarUrl: null,
+      timeZone: "Europe/Zagreb"
+    },
+    billingMode: "mock",
+    mode: "mock",
+    offlineAccessEndsAt: "2026-08-27T12:00:00.000Z",
+    ...overrides
+  };
+}
+
+function response(values: Partial<PlannerSyncResponse> = {}): PlannerSyncResponse {
+  return {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    results: [],
+    changes: [],
+    cursor: "1",
+    continuation: null,
+    hasMore: false,
+    serverNow: instant,
+    entitlement,
+    ...values
+  };
+}
+
+function jsonResponse(value: unknown): Response {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+describe("planner browser replica", () => {
+  it("retains only task-free launch metadata needed by the offline planner shell", async () => {
+    const databaseName = `replica-bootstrap-${crypto.randomUUID()}`;
+    const launchMetadata = bootstrap(ownerId, {
+      billingMode: "live",
+      mode: "live"
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        bootstrap: launchMetadata,
+        fetch: vi.fn(async () => jsonResponse(response())) as typeof fetch
+      })
+    );
+    await replica.initialize();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    await replica.sync();
+    replica.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toEqual({
+      ownerId,
+      bootstrap: launchMetadata,
+      entitlement: {
+        state: "active",
+        canWrite: true
+      }
+    });
+
+    const reopened = createPlannerReplica(options(databaseName));
+    await reopened.initialize();
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("refuses an expired offline bootstrap lease", async () => {
+    const databaseName = `replica-expired-bootstrap-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [task()],
+        bootstrap: bootstrap(ownerId, {
+          offlineAccessEndsAt: "2026-07-28T11:59:59.999Z"
+        })
+      })
+    );
+    await replica.initialize();
+    replica.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    await purgePlannerReplica(ownerId, { databaseName, indexedDB, IDBKeyRange });
+  });
+
+  it("refuses corrupt offline bootstrap metadata", async () => {
+    const databaseName = `replica-corrupt-bootstrap-${crypto.randomUUID()}`;
+    const validBootstrap = bootstrap(ownerId);
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [task()],
+        bootstrap: {
+          ...validBootstrap,
+          user: {
+            ...validBootstrap.user,
+            timeZone: "Not/A-Timezone"
+          }
+        }
+      })
+    );
+    await replica.initialize();
+    replica.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    await purgePlannerReplica(ownerId, { databaseName, indexedDB, IDBKeyRange });
+  });
+
+  it("keeps the latest owner active without falling back after owner-scoped purges", async () => {
+    const databaseName = `replica-active-owner-${crypto.randomUUID()}`;
+    const secondOwnerId = "owner-two";
+    const first = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [task()],
+        bootstrap: bootstrap(ownerId)
+      })
+    );
+    await first.initialize();
+    first.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toMatchObject({ ownerId });
+
+    const second = createPlannerReplica(
+      options(databaseName, {
+        ownerId: secondOwnerId,
+        mode: "mock",
+        initialTasks: [task({ id: "00000000-0000-4000-8000-000000000002", title: "Second" })],
+        bootstrap: bootstrap(secondOwnerId)
+      })
+    );
+    await second.initialize();
+    second.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toMatchObject({ ownerId: secondOwnerId });
+
+    await expect(
+      purgePlannerReplica(ownerId, { databaseName, indexedDB, IDBKeyRange })
+    ).resolves.toBe(true);
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toMatchObject({ ownerId: secondOwnerId });
+
+    await expect(
+      purgePlannerReplica(secondOwnerId, { databaseName, indexedDB, IDBKeyRange })
+    ).resolves.toBe(true);
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+  });
+
+  it("quarantines the previous owner while a new live owner is not fully synchronized", async () => {
+    const databaseName = `replica-incomplete-owner-switch-${crypto.randomUUID()}`;
+    const secondOwnerId = "owner-two";
+    const first = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [task({ title: "First owner task" })],
+        bootstrap: bootstrap(ownerId)
+      })
+    );
+    await first.initialize();
+    first.close();
+
+    const failedSecond = createPlannerReplica(
+      options(databaseName, {
+        ownerId: secondOwnerId,
+        mode: "live",
+        initialTasks: [],
+        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        sessionVerificationFetch: vi.fn(
+          async () => new Response(null, { status: 503 })
+        ) as typeof fetch
+      })
+    );
+    await expect(failedSecond.initialize()).rejects.toThrow(
+      "The authenticated planner session could not be verified."
+    );
+    failedSecond.close();
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    const incompleteSecond = createPlannerReplica(
+      options(databaseName, {
+        ownerId: secondOwnerId,
+        mode: "live",
+        initialTasks: [
+          task({
+            id: "00000000-0000-4000-8000-000000000002",
+            title: "Second owner task"
+          })
+        ],
+        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        online: () => false
+      })
+    );
+    await incompleteSecond.initialize();
+    incompleteSecond.close();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    const completedSecond = createPlannerReplica(
+      options(databaseName, {
+        ownerId: secondOwnerId,
+        mode: "live",
+        bootstrap: bootstrap(secondOwnerId, { mode: "live", billingMode: "live" }),
+        fetch: vi.fn(async () => jsonResponse(response())) as typeof fetch
+      })
+    );
+    await completedSecond.initialize();
+    await completedSecond.sync();
+
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toMatchObject({ ownerId: secondOwnerId });
+
+    await completedSecond.purge();
+    completedSecond.close();
+    await purgePlannerReplica(ownerId, { databaseName, indexedDB, IDBKeyRange });
+  });
+
+  it("does not fall back to an older owner when the active owner is purged", async () => {
+    const databaseName = `replica-no-owner-fallback-${crypto.randomUUID()}`;
+    const secondOwnerId = "owner-two";
+    const first = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [task()],
+        bootstrap: bootstrap(ownerId)
+      })
+    );
+    await first.initialize();
+    first.close();
+
+    const second = createPlannerReplica(
+      options(databaseName, {
+        ownerId: secondOwnerId,
+        mode: "mock",
+        initialTasks: [task({ id: "00000000-0000-4000-8000-000000000002", title: "Second" })],
+        bootstrap: bootstrap(secondOwnerId)
+      })
+    );
+    await second.initialize();
+    second.close();
+
+    await expect(
+      purgePlannerReplica(secondOwnerId, { databaseName, indexedDB, IDBKeyRange })
+    ).resolves.toBe(true);
+    await expect(
+      loadLatestPlannerReplicaBootstrap({
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        now: () => new Date(instant)
+      })
+    ).resolves.toBeNull();
+
+    await purgePlannerReplica(ownerId, { databaseName, indexedDB, IDBKeyRange });
+  });
+
+  it("persists mock tasks without creating outbox work or using the network", async () => {
+    const databaseName = `replica-mock-${crypto.randomUUID()}`;
+    const fetcher = vi.fn(() => Promise.reject(new Error("must not fetch")));
+    const first = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [],
+        fetch: fetcher as typeof fetch
+      })
+    );
+
+    await first.initialize();
+    await first.create({
+      title: "Offline note",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+    expect(first.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      tasks: [{ title: "Offline note", plannedDate: null }]
+    });
+    first.close();
+
+    const reopened = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await reopened.initialize();
+    expect(reopened.getSnapshot().tasks).toHaveLength(1);
+    expect(fetcher).not.toHaveBeenCalled();
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("commits the projected task and semantic outbox mutation atomically", async () => {
+    const databaseName = `replica-atomic-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(options(databaseName, { initialTasks: [task()] }));
+    await replica.initialize();
+
+    await replica.patch(task().id, { title: "Local title" });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      tasks: [{ title: "Local title" }]
+    });
+    replica.close();
+
+    const reopened = createPlannerReplica(options(databaseName));
+    await reopened.initialize();
+    expect(reopened.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      tasks: [{ title: "Local title" }]
+    });
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("rebases server changes and replays newer pending work", async () => {
+    const databaseName = `replica-rebase-${crypto.randomUUID()}`;
+    let call = 0;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          response({
+            results: [
+              {
+                mutationId: request.mutations[0]!.mutationId,
+                status: "applied",
+                revision: "2"
+              }
+            ],
+            changes: [
+              {
+                kind: "upsert",
+                revision: "2",
+                task: task({ title: "Server title", revision: "2" })
+              }
+            ],
+            cursor: "2"
+          })
+        );
+      }
+      return jsonResponse(
+        response({
+          results: [
+            {
+              mutationId: request.mutations[0]!.mutationId,
+              status: "applied",
+              revision: "3"
+            }
+          ],
+          changes: [
+            {
+              kind: "upsert",
+              revision: "3",
+              task: task({
+                title: "Server title",
+                notes: "Newer local notes",
+                revision: "3"
+              })
+            }
+          ],
+          cursor: "3"
+        })
+      );
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    await replica.patch(task().id, { title: "Server title" });
+    await replica.patch(task().id, { notes: "Newer local notes" });
+
+    await replica.sync();
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      tasks: [{ title: "Server title", notes: "Newer local notes" }],
+      lastSyncedAt: instant
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("splits valid pending changes below the synchronization byte limit", async () => {
+    const databaseName = `replica-byte-limit-${crypto.randomUUID()}`;
+    const originalNotes = "a".repeat(10_000);
+    const nextNotes = "b".repeat(10_000);
+    const initialTasks = Array.from({ length: 25 }, (_, index) =>
+      task({
+        id: `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
+        title: `Task ${index + 1}`,
+        notes: originalNotes,
+        positionKey: formatPositionKey(BigInt(index + 1))
+      })
+    );
+    const requestByteLengths: number[] = [];
+    const uploadedMutationIds: string[] = [];
+    let call = 0;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = String(init?.body);
+      const request = JSON.parse(body) as PlannerSyncRequest;
+      requestByteLengths.push(new TextEncoder().encode(body).byteLength);
+      uploadedMutationIds.push(...request.mutations.map(({ mutationId }) => mutationId));
+      call += 1;
+      return jsonResponse(
+        response({
+          results: request.mutations.map(({ mutationId }) => ({
+            mutationId,
+            status: "applied",
+            revision: String(call + 1)
+          })),
+          cursor: String(call + 1)
+        })
+      );
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks,
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    for (const initialTask of initialTasks) {
+      await replica.patch(initialTask.id, { notes: nextNotes });
+    }
+
+    await replica.sync();
+
+    expect(fetcher.mock.calls.length).toBeGreaterThan(1);
+    expect(requestByteLengths.every((length) => length <= PLANNER_SYNC_MAX_REQUEST_BYTES)).toBe(
+      true
+    );
+    expect(new Set(uploadedMutationIds).size).toBe(25);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      tasks: initialTasks.map(({ id }) => ({ id, notes: nextNotes }))
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("prunes an SSR seed deleted before the first authoritative sync", async () => {
+    const databaseName = `replica-initial-snapshot-delete-${crypto.randomUUID()}`;
+    const deletedBeforeSync = seededPlannerTask();
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [deletedBeforeSync],
+        fetch: vi.fn(async () =>
+          jsonResponse(
+            response({
+              changes: [],
+              cursor: "0",
+              continuation: null,
+              hasMore: false
+            })
+          )
+        ) as typeof fetch
+      })
+    );
+    await replica.initialize();
+    expect(replica.getSnapshot().tasks).toEqual([
+      expect.objectContaining({ id: deletedBeforeSync.id })
+    ]);
+
+    await replica.sync();
+
+    expect(replica.getSnapshot()).toMatchObject({
+      tasks: [],
+      syncTasks: [],
+      pendingCount: 0
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("waits for the complete initial snapshot before pruning absent SSR seeds", async () => {
+    const databaseName = `replica-initial-snapshot-pages-${crypto.randomUUID()}`;
+    const presentSeed = seededPlannerTask();
+    const absentSeed = seededPlannerTask({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Deleted before sync",
+      sortKey: 2048
+    });
+    const firstRemoteTask = task({
+      id: presentSeed.id,
+      title: "Authoritative first task",
+      revision: "4"
+    });
+    const secondRemoteTask = task({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Authoritative second task",
+      positionKey: positionKeyFromLegacySortKey(3072),
+      revision: "4"
+    });
+    let call = 0;
+    let releaseSecondPage: ((value: Response) => void) | undefined;
+    let markSecondPageStarted: (() => void) | undefined;
+    const secondPageStarted = new Promise<void>((resolve) => {
+      markSecondPageStarted = resolve;
+    });
+    const fetcher = vi.fn(async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          response({
+            changes: [{ kind: "upsert", revision: "4", task: firstRemoteTask }],
+            cursor: "0",
+            continuation: {
+              revision: "4",
+              afterTaskId: firstRemoteTask.id
+            },
+            hasMore: true
+          })
+        );
+      }
+      markSecondPageStarted?.();
+      return new Promise<Response>((resolve) => {
+        releaseSecondPage = resolve;
+      });
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [presentSeed, absentSeed],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+
+    const syncPromise = replica.sync();
+    await secondPageStarted;
+    const observer = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [],
+        online: () => false
+      })
+    );
+    await observer.initialize();
+    expect(new Set(observer.getSnapshot().tasks.map(({ id }) => id))).toEqual(
+      new Set([presentSeed.id, absentSeed.id])
+    );
+    observer.close();
+
+    releaseSecondPage?.(
+      jsonResponse(
+        response({
+          changes: [{ kind: "upsert", revision: "4", task: secondRemoteTask }],
+          cursor: "4",
+          continuation: null,
+          hasMore: false
+        })
+      )
+    );
+    await syncPromise;
+
+    expect(replica.getSnapshot().syncTasks).toEqual([
+      expect.objectContaining({ id: firstRemoteTask.id, title: "Authoritative first task" }),
+      expect.objectContaining({ id: secondRemoteTask.id, title: "Authoritative second task" })
+    ]);
+    await replica.purge();
+    replica.close();
+  });
+
+  it("does not prune SSR seeds when synchronization starts from an existing cursor", async () => {
+    const databaseName = `replica-noninitial-snapshot-${crypto.randomUUID()}`;
+    const seeded = seededPlannerTask();
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        cursor: "9",
+        initialTasks: [seeded],
+        fetch: vi.fn(async () =>
+          jsonResponse(
+            response({
+              changes: [],
+              cursor: "9",
+              continuation: null,
+              hasMore: false
+            })
+          )
+        ) as typeof fetch
+      })
+    );
+    await replica.initialize();
+
+    await replica.sync();
+
+    expect(replica.getSnapshot().tasks).toEqual([expect.objectContaining({ id: seeded.id })]);
+    await replica.purge();
+    replica.close();
+  });
+
+  it("stages a continued revision until every page can be applied atomically", async () => {
+    const databaseName = `replica-continuation-${crypto.randomUUID()}`;
+    const firstRemoteTask = task({
+      title: "First remote task",
+      revision: "2"
+    });
+    const secondRemoteTask = task({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Second remote task",
+      revision: "2"
+    });
+    let firstAttemptCall = 0;
+    const interruptedFetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      firstAttemptCall += 1;
+      if (firstAttemptCall === 1) {
+        expect(request).toMatchObject({
+          cursor: "1",
+          continuation: null,
+          mutations: []
+        });
+        return jsonResponse(
+          response({
+            changes: [{ kind: "upsert", revision: "2", task: firstRemoteTask }],
+            cursor: "1",
+            continuation: {
+              revision: "2",
+              afterTaskId: firstRemoteTask.id
+            },
+            hasMore: true
+          })
+        );
+      }
+
+      expect(request).toMatchObject({
+        cursor: "1",
+        continuation: {
+          revision: "2",
+          afterTaskId: firstRemoteTask.id
+        },
+        mutations: []
+      });
+      throw new Error("Page two unavailable");
+    });
+    const first = createPlannerReplica(
+      options(databaseName, {
+        cursor: "1",
+        initialTasks: [],
+        fetch: interruptedFetcher as typeof fetch
+      })
+    );
+    await first.initialize();
+
+    await expect(first.sync()).rejects.toThrow("Page two unavailable");
+    expect(first.getSnapshot()).toMatchObject({
+      tasks: [],
+      syncTasks: []
+    });
+    first.close();
+
+    const resumedFetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      expect(request).toMatchObject({
+        cursor: "1",
+        continuation: {
+          revision: "2",
+          afterTaskId: firstRemoteTask.id
+        },
+        mutations: []
+      });
+      return jsonResponse(
+        response({
+          changes: [{ kind: "upsert", revision: "2", task: secondRemoteTask }],
+          cursor: "2",
+          continuation: null,
+          hasMore: false
+        })
+      );
+    });
+    const reopened = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [],
+        fetch: resumedFetcher as typeof fetch
+      })
+    );
+    await reopened.initialize();
+    expect(reopened.getSnapshot()).toMatchObject({
+      tasks: [],
+      syncTasks: []
+    });
+
+    await reopened.sync();
+
+    expect(resumedFetcher).toHaveBeenCalledTimes(1);
+    expect(reopened.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      syncTasks: [
+        { id: firstRemoteTask.id, title: "First remote task", revision: "2" },
+        { id: secondRemoteTask.id, title: "Second remote task", revision: "2" }
+      ]
+    });
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("retains a recoverable conflict while restoring server state", async () => {
+    const databaseName = `replica-conflict-${crypto.randomUUID()}`;
+    const serverTask = task({ title: "Other device", revision: "2" });
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      return jsonResponse(
+        response({
+          results: [
+            {
+              mutationId: request.mutations[0]!.mutationId,
+              status: "conflict",
+              reason: "changed-field",
+              fields: ["title"],
+              serverTask
+            }
+          ],
+          changes: [{ kind: "upsert", revision: "2", task: serverTask }],
+          cursor: "2"
+        })
+      );
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    await replica.patch(task().id, { title: "My change" });
+
+    await replica.sync();
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      tasks: [{ title: "Other device" }],
+      conflicts: [
+        {
+          taskTitle: "My change",
+          fields: ["title"],
+          localTask: { title: "My change" },
+          serverTask: { title: "Other device" }
+        }
+      ]
+    });
+    const mutationId = replica.getSnapshot().conflicts[0]!.mutationId;
+    await expect(replica.resolveConflict(mutationId, "retry")).resolves.toBe(true);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      tasks: [{ title: "My change" }],
+      conflicts: []
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("can retry a read-only rejected create after entitlement is restored", async () => {
+    const databaseName = `replica-entitlement-${crypto.randomUUID()}`;
+    let call = 0;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          response({
+            results: [
+              {
+                mutationId: request.mutations[0]!.mutationId,
+                status: "rejected",
+                reason: "read-only"
+              }
+            ],
+            entitlement: {
+              state: "expired",
+              canWrite: false,
+              writeEndsAt: instant
+            }
+          })
+        );
+      }
+      return jsonResponse(response());
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    const created = await replica.create({
+      id: "00000000-0000-4000-8000-000000000009",
+      title: "Created while offline",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+
+    await replica.sync();
+    expect(replica.getSnapshot()).toMatchObject({
+      tasks: [],
+      conflicts: [{ reason: "read-only", taskTitle: "Created while offline" }],
+      entitlement: { canWrite: false }
+    });
+
+    await replica.sync();
+    const conflictId = replica.getSnapshot().conflicts[0]!.mutationId;
+    await expect(replica.resolveConflict(conflictId, "retry")).resolves.toBe(true);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      conflicts: [],
+      tasks: [{ id: created.id, title: "Created while offline" }],
+      entitlement: { canWrite: true }
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("retries a rejected placement into its exact weekly backlog", async () => {
+    const databaseName = `replica-backlog-conflict-${crypto.randomUUID()}`;
+    let call = 0;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      call += 1;
+      if (call === 1) {
+        expect(request.mutations[0]).toMatchObject({
+          kind: "place",
+          plannedDate: null,
+          backlogWeekStart: "2026-07-27",
+          previousPlannedDate: "2026-07-28",
+          previousBacklogWeekStart: null
+        });
+        return jsonResponse(
+          response({
+            results: [
+              {
+                mutationId: request.mutations[0]!.mutationId,
+                status: "rejected",
+                reason: "read-only"
+              }
+            ],
+            entitlement: {
+              state: "expired",
+              canWrite: false,
+              writeEndsAt: instant
+            }
+          })
+        );
+      }
+      return jsonResponse(response());
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    await replica.place(task().id, {
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      index: 0
+    });
+
+    await replica.sync();
+    expect(replica.getSnapshot()).toMatchObject({
+      tasks: [{ plannedDate: "2026-07-28", backlogWeekStart: null }],
+      conflicts: [
+        {
+          mutation: {
+            kind: "place",
+            plannedDate: null,
+            backlogWeekStart: "2026-07-27"
+          }
+        }
+      ]
+    });
+
+    await replica.sync();
+    const conflictId = replica.getSnapshot().conflicts[0]!.mutationId;
+    await expect(replica.resolveConflict(conflictId, "retry")).resolves.toBe(true);
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      conflicts: [],
+      tasks: [
+        {
+          plannedDate: null,
+          backlogWeekStart: "2026-07-27"
+        }
+      ]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("keeps owner partitions isolated and purges only the selected owner", async () => {
+    const databaseName = `replica-owner-${crypto.randomUUID()}`;
+    const first = createPlannerReplica(
+      options(databaseName, { mode: "mock", initialTasks: [task()] })
+    );
+    const second = createPlannerReplica(
+      options(databaseName, {
+        ownerId: "owner-two",
+        mode: "mock",
+        initialTasks: [task({ id: "00000000-0000-4000-8000-000000000002", title: "Second" })]
+      })
+    );
+    await first.initialize();
+    await second.initialize();
+
+    await first.purge();
+    expect(second.getSnapshot().tasks).toEqual([expect.objectContaining({ title: "Second" })]);
+
+    await second.purge();
+    first.close();
+    second.close();
+  });
+
+  it("atomically fences cross-tab writes while preparing a session to end", async () => {
+    const blockedDatabaseName = `replica-session-end-blocked-${crypto.randomUUID()}`;
+    const first = createPlannerReplica(options(blockedDatabaseName, { initialTasks: [task()] }));
+    const second = createPlannerReplica(options(blockedDatabaseName, { initialTasks: [task()] }));
+    await Promise.all([first.initialize(), second.initialize()]);
+
+    const patchPromise = first.patch(task().id, { title: "Pending in another tab" });
+    const blockedPromise = second.prepareForSessionEnd();
+    const [, blocked] = await Promise.all([patchPromise, blockedPromise]);
+
+    expect(blocked).toEqual({
+      status: "blocked",
+      pendingCount: 1,
+      conflictCount: 0
+    });
+    expect(second.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      tasks: [{ title: "Pending in another tab" }]
+    });
+    await second.prepareForSessionEnd({ discardPending: true });
+    await expect(first.patch(task().id, { title: "Too late" })).rejects.toThrow(
+      "The planner session is ending."
+    );
+    first.close();
+    second.close();
+    await purgePlannerReplica(ownerId, {
+      databaseName: blockedDatabaseName,
+      indexedDB,
+      IDBKeyRange
+    });
+
+    const clearedDatabaseName = `replica-session-end-cleared-${crypto.randomUUID()}`;
+    const writer = createPlannerReplica(
+      options(clearedDatabaseName, {
+        initialTasks: [task()],
+        syncScopeToken: "b".repeat(64)
+      })
+    );
+    const terminator = createPlannerReplica(
+      options(clearedDatabaseName, {
+        initialTasks: [task()],
+        syncScopeToken: "b".repeat(64)
+      })
+    );
+    const staleInitializer = createPlannerReplica(
+      options(clearedDatabaseName, {
+        initialTasks: [task()],
+        syncScopeToken: "b".repeat(64)
+      })
+    );
+    await Promise.all([writer.initialize(), terminator.initialize()]);
+    const clearPromise = terminator.prepareForSessionEnd();
+    const latePatchPromise = writer.patch(task().id, { title: "Racing write" });
+    const staleInitializePromise = staleInitializer.initialize();
+
+    await expect(clearPromise).resolves.toMatchObject({ status: "cleared" });
+    await expect(latePatchPromise).rejects.toThrow("The planner session is ending.");
+    await expect(staleInitializePromise).rejects.toThrow("The planner session is ending.");
+    writer.close();
+    terminator.close();
+    staleInitializer.close();
+
+    const olderSession = createPlannerReplica(
+      options(clearedDatabaseName, {
+        initialTasks: [task({ title: "Stale older session" })],
+        syncScopeToken: "a".repeat(64),
+        sessionVerificationFetch: vi.fn(
+          async () => new Response(null, { status: 409 })
+        ) as typeof fetch
+      })
+    );
+    await expect(olderSession.initialize()).rejects.toThrow(
+      "The authenticated planner session could not be verified."
+    );
+    olderSession.close();
+
+    const nextSession = createPlannerReplica(
+      options(clearedDatabaseName, {
+        initialTasks: [task({ title: "Restored in a new session" })],
+        syncScopeToken: "c".repeat(64)
+      })
+    );
+    await expect(nextSession.initialize()).resolves.toMatchObject({
+      tasks: [{ title: "Restored in a new session" }]
+    });
+    await nextSession.purge();
+    nextSession.close();
+  });
+
+  it("requires explicit server-verified recovery before reopening an ending session", async () => {
+    const databaseName = `replica-session-recovery-${crypto.randomUUID()}`;
+    const sessionBinding = "d".repeat(64);
+    const verifier = vi.fn(async () => jsonResponse({ ownerId })) as typeof fetch;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        syncScopeToken: sessionBinding,
+        sessionVerificationFetch: verifier
+      })
+    );
+    await replica.initialize();
+    await expect(replica.prepareForSessionEnd()).resolves.toMatchObject({
+      status: "cleared",
+      fenced: true
+    });
+    replica.close();
+
+    await expect(
+      activatePlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        fetch: verifier
+      })
+    ).rejects.toThrow("The planner session is ending.");
+
+    await expect(
+      recoverPlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB,
+        IDBKeyRange,
+        fetch: verifier
+      })
+    ).resolves.toBeUndefined();
+
+    const recovered = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task({ title: "Recovered only after session verification" })],
+        syncScopeToken: sessionBinding,
+        sessionVerificationFetch: verifier
+      })
+    );
+    await expect(recovered.initialize()).resolves.toMatchObject({
+      tasks: [{ title: "Recovered only after session verification" }]
+    });
+    await recovered.purge();
+    recovered.close();
+  });
+
+  it("reports offline without calling the sync endpoint", async () => {
+    const databaseName = `replica-offline-${crypto.randomUUID()}`;
+    const fetcher = vi.fn();
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        online: () => false,
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+    await replica.patch(task().id, { title: "Queued" });
+
+    await replica.sync();
+
+    expect(replica.getSnapshot()).toMatchObject({ phase: "offline", pendingCount: 1 });
+    expect(fetcher).not.toHaveBeenCalled();
+    await replica.purge();
+    replica.close();
+  });
+
+  it("persists every semantic task command across an offline restart", async () => {
+    const databaseName = `replica-commands-${crypto.randomUUID()}`;
+    const secondTask = task({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Second",
+      positionKey: positionKeyFromLegacySortKey(2048)
+    });
+    const first = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task(), secondTask],
+        online: () => false
+      })
+    );
+    await first.initialize();
+
+    const created = await first.create({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Created offline",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+    await first.patch(created.id, { notes: "Retained locally" });
+    await first.setCompletion(created.id, true);
+    await first.place(created.id, {
+      plannedDate: null,
+      backlogWeekStart: null,
+      index: 0
+    });
+    await first.delete(secondTask.id);
+
+    expect(first.getSnapshot()).toMatchObject({
+      phase: "offline",
+      pendingCount: 5,
+      tasks: [
+        {
+          id: created.id,
+          notes: "Retained locally",
+          completed: true,
+          plannedDate: null
+        },
+        { id: task().id }
+      ]
+    });
+    first.close();
+
+    const reopened = createPlannerReplica(
+      options(databaseName, {
+        online: () => false
+      })
+    );
+    await reopened.initialize();
+    expect(reopened.getSnapshot()).toMatchObject({
+      phase: "offline",
+      pendingCount: 5,
+      tasks: [
+        {
+          id: created.id,
+          notes: "Retained locally",
+          completed: true,
+          plannedDate: null
+        },
+        { id: task().id }
+      ]
+    });
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("keeps Braindump and weekly backlog placement distinct across an offline restart", async () => {
+    const databaseName = `replica-weekly-backlog-${crypto.randomUUID()}`;
+    const weeklyTask = task({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Already planned this week",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+    const braindumpTask = task({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Still unplanned",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [weeklyTask, braindumpTask],
+        online: () => false
+      })
+    );
+    await replica.initialize();
+
+    const created = await replica.create({
+      id: "00000000-0000-4000-8000-000000000004",
+      title: "Planned offline",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+    expect(created).toMatchObject({
+      backlogWeekStart: "2026-07-27",
+      plannedDate: null
+    });
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === created.id)).toMatchObject({
+      backlogWeekStart: "2026-07-27",
+      plannedDate: null,
+      sortKey: 2048
+    });
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === braindumpTask.id)).toMatchObject({
+      backlogWeekStart: null,
+      plannedDate: null,
+      sortKey: 1024
+    });
+
+    await replica.place(created.id, {
+      plannedDate: null,
+      backlogWeekStart: null,
+      index: 1
+    });
+    expect(replica.getSnapshot()).toMatchObject({ phase: "offline", pendingCount: 2 });
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === created.id)).toMatchObject({
+      backlogWeekStart: null,
+      plannedDate: null,
+      sortKey: 2048
+    });
+    replica.close();
+
+    const reopened = createPlannerReplica(
+      options(databaseName, {
+        online: () => false
+      })
+    );
+    await reopened.initialize();
+    expect(reopened.getSnapshot().tasks.find(({ id }) => id === weeklyTask.id)).toMatchObject({
+      backlogWeekStart: "2026-07-27",
+      plannedDate: null,
+      sortKey: 1024
+    });
+    expect(reopened.getSnapshot().tasks.find(({ id }) => id === created.id)).toMatchObject({
+      backlogWeekStart: null,
+      plannedDate: null,
+      sortKey: 2048
+    });
+    await reopened.purge();
+    reopened.close();
+  });
+
+  it("rejects invalid weekly backlog placement before writing the outbox", async () => {
+    const databaseName = `replica-invalid-backlog-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [],
+        online: () => false
+      })
+    );
+    await replica.initialize();
+
+    await expect(
+      replica.create({
+        title: "Invalid overlap",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: "2026-07-27"
+      })
+    ).rejects.toThrow("both a planned day and a weekly backlog");
+    await expect(
+      replica.create({
+        title: "Invalid week",
+        plannedDate: null,
+        backlogWeekStart: "2026-07-28"
+      })
+    ).rejects.toThrow("must start on Monday");
+    await expect(
+      replica.create({
+        title: "Invalid day",
+        plannedDate: "2026-02-30",
+        backlogWeekStart: null
+      })
+    ).rejects.toThrow("Expected a valid date");
+    expect(replica.getSnapshot()).toMatchObject({ pendingCount: 0, tasks: [] });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("atomically compacts an exhausted weekly backlog before placing", async () => {
+    const databaseName = `replica-compaction-${crypto.randomUUID()}`;
+    const first = task({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      positionKey: formatPositionKey(100n)
+    });
+    const second = task({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Second",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      positionKey: formatPositionKey(101n)
+    });
+    const moving = task({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Moving",
+      plannedDate: null,
+      backlogWeekStart: null,
+      positionKey: positionKeyFromLegacySortKey(1024)
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [first, second, moving],
+        online: () => false
+      })
+    );
+    await replica.initialize();
+
+    await replica.place(moving.id, {
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      index: 1
+    });
+
+    expect(replica.getSnapshot()).toMatchObject({
+      phase: "offline",
+      pendingCount: 3
+    });
+    expect(
+      replica.getSnapshot().syncTasks.map(({ id, positionKey }) => ({
+        id,
+        positionKey
+      }))
+    ).toEqual([
+      {
+        id: first.id,
+        positionKey: positionKeyFromLegacySortKey(1024)
+      },
+      {
+        id: moving.id,
+        positionKey: positionKeyFromLegacySortKey(2048)
+      },
+      {
+        id: second.id,
+        positionKey: positionKeyFromLegacySortKey(3072)
+      }
+    ]);
+    await replica.purge();
+    replica.close();
+  });
+
+  it("rejects compaction if another account activates before the fallback transaction", async () => {
+    const databaseName = `replica-stale-compaction-${crypto.randomUUID()}`;
+    const firstTask = task({ positionKey: formatPositionKey(100n) });
+    const secondTask = task({
+      id: "00000000-0000-4000-8000-000000000002",
+      title: "Second",
+      positionKey: formatPositionKey(101n)
+    });
+    const moving = task({
+      id: "00000000-0000-4000-8000-000000000003",
+      title: "Moving",
+      plannedDate: null,
+      backlogWeekStart: null,
+      positionKey: positionKeyFromLegacySortKey(1024)
+    });
+    const stale = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [firstTask, secondTask, moving],
+        online: () => false
+      })
+    );
+    await stale.initialize();
+
+    const current = createPlannerReplica(
+      options(databaseName, {
+        ownerId: "owner-two",
+        initialTasks: [],
+        syncScopeToken: "b".repeat(64),
+        online: () => false
+      })
+    );
+    await current.initialize();
+
+    const compaction = stale as unknown as {
+      compactAndPlace(
+        taskId: string,
+        input: {
+          plannedDate: string | null;
+          backlogWeekStart: string | null;
+          index: number;
+        }
+      ): Promise<unknown>;
+    };
+    await expect(
+      compaction.compactAndPlace(moving.id, {
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null,
+        index: 1
+      })
+    ).rejects.toThrow("The planner account changed.");
+    expect(stale.getSnapshot()).toMatchObject({ pendingCount: 0 });
+
+    await current.purge();
+    current.close();
+    await stale.purge();
+    stale.close();
+  });
+});

@@ -152,6 +152,8 @@ beforeEach(() => {
       plannedDate: null,
       backlogWeekStart: null,
       sortKey: 1024,
+      positionKey: "0000000000000000000000001024000000000000",
+      revision: 0n,
       completedAt: null,
       rolloverCount: 0,
       createdAt: trialStartedAt,
@@ -199,6 +201,31 @@ describe("planner entitlement clock", () => {
     );
     expect(payload.tasks).toHaveLength(1);
     expect(payload.entitlement).toMatchObject({ state: "expired", canWrite: false });
+  });
+
+  it("bounds offline access by the current session and a 30-day maximum", async () => {
+    const maximum = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
+    expect(maximum.offlineAccessEndsAt).toBe(
+      new Date(trialStartedAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+    );
+
+    const sessionExpiry = new Date(trialStartedAt.getTime() + 2 * 24 * 60 * 60 * 1000);
+    runtimeMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "planner@example.test",
+        name: "Test Planner",
+        image: null,
+        emailVerified: true
+      },
+      session: {
+        id: "session-2",
+        expiresAt: sessionExpiry
+      }
+    });
+
+    const sessionBound = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
+    expect(sessionBound.offlineAccessEndsAt).toBe(sessionExpiry.toISOString());
   });
 
   it("does not roll tasks over as a side effect of a rejected mutation", async () => {

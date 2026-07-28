@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request } from "@playwright/test";
 
 import {
   APP_URL,
@@ -11,10 +11,13 @@ import {
   plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
+  plannerComposer,
   runsQualityReferenceChecks
 } from "./helpers";
 
-const MOCK_STORAGE_KEY = "nunc:planner:v1:nunc-local-user";
+const MOCK_USER_ID = "nunc-local-user";
+const MOCK_USER_EMAIL = "hello@nunc.local";
+const OFFLINE_CREATED_TASK_TITLE = "Survives a cold offline reload";
 
 test("planner contains page-level overflow at every supported viewport", async ({
   page
@@ -179,7 +182,7 @@ test("mobile website extends its canvas while keeping content in the safe area",
   await expectNoDocumentOverflow(page);
 });
 
-test("app exposes an installable manifest and a privacy-safe offline fallback", async ({
+test("app exposes an installable manifest and a private offline planner shell", async ({
   context,
   page,
   request
@@ -246,12 +249,121 @@ test("app exposes an installable manifest and a privacy-safe offline fallback", 
     .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
     .toBe(true);
 
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const cacheNames = await caches.keys();
+        const entries = await Promise.all(
+          cacheNames.map(async (cacheName) => {
+            const cache = await caches.open(cacheName);
+            return cache.keys();
+          })
+        );
+        return entries.flat().length;
+      })
+    )
+    .toBeGreaterThan(0);
+
+  const syncRequests: string[] = [];
+  const recordSyncRequest = (browserRequest: Request) => {
+    if (new URL(browserRequest.url()).pathname === "/api/sync") {
+      syncRequests.push(browserRequest.url());
+    }
+  };
+  page.on("request", recordSyncRequest);
+
   await context.setOffline(true);
   try {
-    await page.goto(`${APP_URL}/planner`);
+    await page.goto(`${APP_URL}${PLANNER_PATH}`);
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: "Monday, July 27, 2026" })
+      .click();
+    await expect(
+      page.getByRole("button", {
+        name: "View details for Shape the day before it shapes you",
+        exact: true
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByText("Offline · Your saved tasks are available on this device.")
+    ).toBeVisible();
+
+    const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+      name: "Add task to Monday"
+    });
+    await capture.fill(OFFLINE_CREATED_TASK_TITLE);
+    await capture.press("Enter");
+    await expect(
+      page.getByRole("button", {
+        name: `View details for ${OFFLINE_CREATED_TASK_TITLE}`,
+        exact: true
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({
+        hasText: `Created ${OFFLINE_CREATED_TASK_TITLE} in Monday, July 27, 2026.`
+      })
+    ).toContainText(`Created ${OFFLINE_CREATED_TASK_TITLE}`);
+
+    await page.reload();
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: "Monday, July 27, 2026" })
+      .click();
+    await expect(
+      page.getByRole("button", {
+        name: `View details for ${OFFLINE_CREATED_TASK_TITLE}`,
+        exact: true
+      })
+    ).toBeVisible();
+
+    const cacheAudit = await page.evaluate(
+      async ({ forbiddenValues }) => {
+        const cacheNames = await caches.keys();
+        const entries = [];
+        for (const cacheName of cacheNames) {
+          const cache = await caches.open(cacheName);
+          for (const cachedRequest of await cache.keys()) {
+            const cachedResponse = await cache.match(cachedRequest);
+            const body = cachedResponse ? await cachedResponse.clone().text() : "";
+            entries.push({
+              cacheName,
+              url: cachedRequest.url,
+              leakedValues: forbiddenValues.filter((value) => body.includes(value))
+            });
+          }
+        }
+        return entries;
+      },
+      {
+        forbiddenValues: [
+          MOCK_USER_ID,
+          MOCK_USER_EMAIL,
+          "Shape the day before it shapes you",
+          OFFLINE_CREATED_TASK_TITLE
+        ]
+      }
+    );
+    expect(cacheAudit.length).toBeGreaterThan(0);
+    for (const entry of cacheAudit) {
+      const url = new URL(entry.url);
+      expect(url.origin, `${entry.cacheName} cached a cross-origin response`).toBe(APP_URL);
+      expect(
+        url.pathname === "/offline" ||
+          url.pathname === "/offline/planner" ||
+          url.pathname.startsWith("/_next/static/"),
+        `${entry.cacheName} unexpectedly cached ${url.pathname}`
+      ).toBe(true);
+      expect(entry.leakedValues, `${entry.cacheName} leaked private planner data`).toEqual([]);
+    }
+    expect(syncRequests, "The cold offline shell must not attempt task sync").toEqual([]);
+
+    await page.goto(`${APP_URL}/settings`);
     await expect(page.getByRole("heading", { name: "You’re offline." })).toBeVisible();
-    await expect(page.getByText("Nothing has been changed.")).toBeVisible();
+    await expect(page.getByText("This page needs a connection.")).toBeVisible();
   } finally {
+    page.off("request", recordSyncRequest);
     await context.setOffline(false);
   }
 });
@@ -266,30 +378,30 @@ test("keeps long titles, dense days, and empty days usable without page overflow
 
   const longTitle =
     "Prepare an intentionally long launch-readiness review title that must stay inside its task card at every supported width";
-  const tasks = Array.from({ length: 18 }, (_, index) => ({
-    id: `dense-${index}`,
-    title: index === 0 ? longTitle : `Dense planning task ${index + 1}`,
-    plannedMinutes: 15,
-    priority: index % 4 === 0 ? "high" : "none",
-    plannedDate: "2026-07-27",
-    completed: false,
-    rolloverCount: 0,
-    sortKey: (index + 1) * 1024
-  }));
+  const titles = Array.from({ length: 18 }, (_, index) =>
+    index === 0 ? longTitle : `Dense planning task ${index + 1}`
+  );
 
-  await page.addInitScript(({ key, value }) => window.localStorage.setItem(key, value), {
-    key: MOCK_STORAGE_KEY,
-    value: JSON.stringify(tasks)
+  await gotoPlanner(page);
+  const dayTasks = page.locator('[data-task-group="2026-07-27"] [data-task-id]');
+  const initialTaskCount = await dayTasks.count();
+  const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday"
   });
-  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  for (const title of titles) {
+    await capture.fill(title);
+    await capture.press("Enter");
+    await expect(capture).toHaveValue("");
+  }
+
   await expect(page.getByText(longTitle)).toBeVisible();
-  await expect(page.locator('[data-task-group="2026-07-27"] [data-task-id]')).toHaveCount(18);
+  await expect(dayTasks).toHaveCount(initialTaskCount + titles.length);
   await expectNoDocumentOverflow(page);
 
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Tuesday, July 28, 2026" }).click();
+    await page.getByRole("button", { name: "Thursday, July 30, 2026" }).click();
   }
-  const emptyDay = page.locator('[data-task-group="2026-07-28"]');
+  const emptyDay = page.locator('[data-task-group="2026-07-30"]');
   await expect(emptyDay.getByText("A clear day")).toBeVisible();
   await expectNoDocumentOverflow(page);
 });

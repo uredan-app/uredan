@@ -1,8 +1,15 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { getDb } from "../client";
-import { profiles, type Profile } from "../schema";
+import { calendarDayDistance } from "../date";
+import { positionKeyFromLegacySortKey } from "../position";
+import { profiles, tasks, type Profile } from "../schema";
+import {
+  allocateOwnerTaskRevision,
+  reconcileOwnerTaskChanges,
+  recordOwnerTaskChanges
+} from "../task-sync";
 import { ianaTimezoneSchema } from "../timezone";
 import { createTrialWindow } from "../trial";
 
@@ -11,23 +18,6 @@ export interface EnsureProfileInput {
   timezone?: string;
   locale?: string;
   now?: Date;
-}
-
-function resultRows(result: unknown): unknown[] {
-  if (Array.isArray(result)) {
-    return result;
-  }
-
-  if (
-    typeof result === "object" &&
-    result !== null &&
-    "rows" in result &&
-    Array.isArray((result as { rows: unknown }).rows)
-  ) {
-    return (result as { rows: unknown[] }).rows;
-  }
-
-  return [];
 }
 
 export function createProfileRepository(database: Database = getDb()) {
@@ -129,30 +119,64 @@ export function createProfileRepository(database: Database = getDb()) {
       today: string,
       now = new Date()
     ): Promise<number> {
-      const result = await database.execute(sql`
-        with claimed_profile as (
-          update profiles
-          set rollover_checkpoint = ${today}::date,
-              updated_at = ${now}
-          where user_id = ${userId}
-            and (
-              rollover_checkpoint is null
-              or rollover_checkpoint < ${today}::date
+      return database.transaction(async (transaction) => {
+        await reconcileOwnerTaskChanges(transaction, userId, now);
+        const [claimedProfile] = await transaction
+          .update(profiles)
+          .set({
+            rolloverCheckpoint: today,
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(profiles.userId, userId),
+              or(isNull(profiles.rolloverCheckpoint), lt(profiles.rolloverCheckpoint, today))
             )
-          returning user_id
-        )
-        update tasks
-        set rollover_count = rollover_count + (${today}::date - planned_date),
-            planned_date = ${today}::date,
-            updated_at = ${now}
-        from claimed_profile
-        where tasks.owner_id = claimed_profile.user_id
-          and tasks.completed_at is null
-          and tasks.planned_date < ${today}::date
-        returning tasks.id
-      `);
+          )
+          .returning({ userId: profiles.userId });
+        if (!claimedProfile) return 0;
 
-      return resultRows(result).length;
+        const overdueTasks = await transaction
+          .select()
+          .from(tasks)
+          .where(
+            and(eq(tasks.ownerId, userId), isNull(tasks.completedAt), lt(tasks.plannedDate, today))
+          )
+          .for("update");
+        if (overdueTasks.length === 0) return 0;
+
+        const revision = await allocateOwnerTaskRevision(transaction, userId);
+        const updatedTasks: { id: string; updatedAt: Date }[] = [];
+        for (const task of overdueTasks) {
+          if (task.plannedDate === null) continue;
+          const [updated] = await transaction
+            .update(tasks)
+            .set({
+              rolloverCount: task.rolloverCount + calendarDayDistance(task.plannedDate, today),
+              plannedDate: today,
+              positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+              revision,
+              updatedAt: now
+            })
+            .where(and(eq(tasks.ownerId, userId), eq(tasks.id, task.id)))
+            .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+          if (!updated) throw new Error("A task disappeared during rollover.");
+          updatedTasks.push(updated);
+        }
+
+        await recordOwnerTaskChanges(
+          transaction,
+          userId,
+          revision,
+          updatedTasks.map((task) => ({
+            taskId: task.id,
+            changeKind: "upsert",
+            changedAt: task.updatedAt
+          })),
+          now
+        );
+        return updatedTasks.length;
+      });
     }
   };
 }

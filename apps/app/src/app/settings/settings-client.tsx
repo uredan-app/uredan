@@ -2,6 +2,11 @@
 
 import type { BillingMode } from "@/lib/billing-mode";
 import { errorMessage } from "@/lib/error-message";
+import {
+  activatePlannerReplicaSession,
+  preparePlannerReplicaForSessionEnd,
+  recoverPlannerReplicaSession
+} from "@/lib/planner-replica";
 import { getAuthClient } from "@nunc/auth/client";
 import {
   Button,
@@ -24,7 +29,7 @@ import {
 import { ArrowLeftIcon, ExternalLinkIcon, Globe2Icon, LogOutIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 
 const plans: PricingPlan[] = [
   {
@@ -50,7 +55,7 @@ const plans: PricingPlan[] = [
 ];
 
 export type SettingsClientProps = {
-  user: { name: string; email: string };
+  user: { id: string; name: string; email: string };
   subscription: {
     plan: PricingPlanKey | null;
     status: string;
@@ -58,6 +63,7 @@ export type SettingsClientProps = {
     hasBillingAccount: boolean;
   };
   billingMode: BillingMode;
+  replicaSessionBinding: string | null;
   timezone: string;
 };
 
@@ -96,7 +102,13 @@ function getServerTimezone(): null {
   return null;
 }
 
-export function SettingsClient({ user, subscription, billingMode, timezone }: SettingsClientProps) {
+export function SettingsClient({
+  user,
+  subscription,
+  billingMode,
+  replicaSessionBinding,
+  timezone
+}: SettingsClientProps) {
   const router = useRouter();
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
@@ -121,6 +133,29 @@ export function SettingsClient({ user, subscription, billingMode, timezone }: Se
     browserTimezone !== null &&
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
+
+  useEffect(() => {
+    if (!replicaSessionBinding) return;
+    let cancelled = false;
+    void activatePlannerReplicaSession(user.id, replicaSessionBinding).catch(() => {
+      if (!cancelled) {
+        setError("This planner session could not be activated. Reload and try again.");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [replicaSessionBinding, user.id]);
+
+  async function recoverCurrentReplicaSession(): Promise<boolean> {
+    if (!replicaSessionBinding) return false;
+    try {
+      await recoverPlannerReplicaSession(user.id, replicaSessionBinding);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async function openEndpoint(path: string, body?: object) {
     const response = await fetch(path, {
@@ -157,26 +192,64 @@ export function SettingsClient({ user, subscription, billingMode, timezone }: Se
 
   async function signOut() {
     setError(null);
+    let localReplicaCleared = false;
     try {
+      const result = await preparePlannerReplicaForSessionEnd(user.id, {
+        sessionBinding: replicaSessionBinding
+      });
+      if (result.status === "blocked") {
+        throw new Error(
+          "Open the planner to finish, review, or discard saved device changes before signing out."
+        );
+      }
+      localReplicaCleared = result.hadReplica || result.fenced;
       await getAuthClient().signOut();
       window.location.assign("/sign-in");
     } catch (signOutError) {
-      setError(signOutError instanceof Error ? signOutError.message : "Sign out failed.");
+      const message = signOutError instanceof Error ? signOutError.message : "Sign out failed.";
+      const recovered = localReplicaCleared && (await recoverCurrentReplicaSession());
+      setError(
+        recovered
+          ? `${message} This device’s saved planner was cleared; reload the planner online to restore server data.`
+          : localReplicaCleared
+            ? `${message} Sign-out could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try again.`
+            : message
+      );
     }
   }
 
   async function deleteAccount() {
     setDeleting(true);
     setDeleteError(null);
+    let localReplicaPurged = false;
     try {
-      const response = await fetch("/api/account", { method: "DELETE" });
+      const result = await preparePlannerReplicaForSessionEnd(user.id, {
+        discardPending: true,
+        sessionBinding: replicaSessionBinding
+      });
+      localReplicaPurged = result.status === "cleared" && (result.hadReplica || result.fenced);
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+        headers: replicaSessionBinding ? { "content-type": "application/json" } : undefined,
+        body: replicaSessionBinding
+          ? JSON.stringify({ scopeToken: replicaSessionBinding })
+          : undefined
+      });
       if (!response.ok) {
         const payload = (await response.json()) as { error?: string };
         throw new Error(payload.error ?? "Account deletion failed.");
       }
       window.location.assign("/sign-in?deleted=1");
     } catch (deleteFailure) {
-      setDeleteError(errorMessage(deleteFailure, "Account deletion failed."));
+      const message = errorMessage(deleteFailure, "Account deletion failed.");
+      const recovered = localReplicaPurged && (await recoverCurrentReplicaSession());
+      setDeleteError(
+        recovered
+          ? `${message} This device’s saved planner was cleared; open the planner online to restore server data.`
+          : localReplicaPurged
+            ? `${message} Account deletion could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try again.`
+            : message
+      );
       setDeleting(false);
     }
   }

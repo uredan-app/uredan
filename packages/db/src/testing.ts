@@ -17,10 +17,19 @@ const CONNECTION_ROUTING_QUERY_PARAMETERS = new Set([
   "user"
 ]);
 
+export interface PostgresTestConnection {
+  close(): Promise<void>;
+  queryRows<TRow extends Record<string, unknown>>(
+    query: string,
+    values?: readonly QueryValue[]
+  ): Promise<TRow[]>;
+}
+
 export interface PostgresTestHarness {
   database: Database;
   assertMigrationsApplied(): Promise<void>;
   close(): Promise<void>;
+  connect(): Promise<PostgresTestConnection>;
   queryRows<TRow extends Record<string, unknown>>(
     query: string,
     values?: readonly QueryValue[]
@@ -85,15 +94,25 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
       const [tables] = await queryRows<{
         profiles: string | null;
         rateLimits: string | null;
+        syncMutationReceipts: string | null;
+        taskChanges: string | null;
         tasks: string | null;
       }>(
         `select
            to_regclass('public.profiles')::text as "profiles",
            to_regclass('public.tasks')::text as "tasks",
-           to_regclass('public.rate_limits')::text as "rateLimits"`
+           to_regclass('public.rate_limits')::text as "rateLimits",
+           to_regclass('public.sync_mutation_receipts')::text as "syncMutationReceipts",
+           to_regclass('public.task_changes')::text as "taskChanges"`
       );
 
-      if (!tables?.profiles || !tables.tasks || !tables.rateLimits) {
+      if (
+        !tables?.profiles ||
+        !tables.tasks ||
+        !tables.rateLimits ||
+        !tables.syncMutationReceipts ||
+        !tables.taskChanges
+      ) {
         throw new Error("The complete Nunc migration chain has not been applied.");
       }
     },
@@ -105,11 +124,30 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
       closed = true;
     },
 
+    async connect() {
+      const client = await pool.connect();
+      let released = false;
+      return {
+        async close() {
+          if (released) return;
+          client.release();
+          released = true;
+        },
+        async queryRows<TRow extends Record<string, unknown>>(
+          query: string,
+          values: readonly QueryValue[] = []
+        ) {
+          const result = await client.query(query, [...values]);
+          return result.rows as TRow[];
+        }
+      };
+    },
+
     queryRows,
 
     async reset() {
       await pool.query(
-        "truncate table rate_limits, billing_events, subscriptions, tasks, profiles restart identity cascade"
+        "truncate table sync_mutation_receipts, task_changes, rate_limits, billing_events, subscriptions, tasks, profiles restart identity cascade"
       );
       await pool.query('delete from neon_auth."user"');
     },

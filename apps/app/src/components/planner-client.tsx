@@ -30,6 +30,14 @@ import {
   type PlannerReorderList,
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
+import {
+  createPlannerReplica,
+  recoverPlannerReplicaSession,
+  type PlannerReplica,
+  type PlannerReplicaConflict,
+  type PlannerReplicaPatch,
+  type PlannerReplicaSnapshot
+} from "@/lib/planner-replica";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { move } from "@dnd-kit/helpers";
 import {
@@ -78,6 +86,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
+import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
+import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
+import { PlannerSyncNotice } from "./planner-sync-notice";
 import { TaskDeleteDialog } from "./task-delete-dialog";
 import { TaskInspector } from "./task-inspector";
 
@@ -247,6 +258,15 @@ function toOptimisticTaskUpdate(values: UpdateTaskInput): Partial<PlannerTask> {
   }
 
   return update;
+}
+
+function toReplicaTaskPatch(values: UpdateTaskInput): PlannerReplicaPatch {
+  return {
+    ...(values.title !== undefined ? { title: values.title } : {}),
+    ...("notes" in values ? { notes: values.notes ?? null } : {}),
+    ...("plannedMinutes" in values ? { plannedMinutes: values.plannedMinutes ?? null } : {}),
+    ...(values.priority !== undefined ? { priority: values.priority } : {})
+  };
 }
 
 function isStoredTask(value: unknown): value is PlannerTask {
@@ -434,14 +454,20 @@ export function PlannerClient({
   initialTasks,
   initialStartDate,
   initialToday,
+  offlineAccessEndsAt,
+  syncScopeToken,
   entitlement,
   user,
   mode = "mock",
+  offlineEnabled,
+  offlineRestore = false,
   billingMode = "mock",
   mutations,
   persistenceKey
 }: PlannerClientProps) {
   const router = useRouter();
+  const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
+  const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
   const initialWeekStart = useMemo(() => getPlannerWeekStart(initialStartDate), [initialStartDate]);
   const initialDates = useMemo(() => getPlannerWeekDates(initialStartDate), [initialStartDate]);
   const [startDate, setStartDate] = useState(initialWeekStart);
@@ -497,19 +523,62 @@ export function PlannerClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [actionAnnouncement, setActionAnnouncement] = useState("");
-  const [storageReady, setStorageReady] = useState(mode !== "mock");
+  const [storageReady, setStorageReady] = useState(!usesReplica && mode !== "mock");
+  const replicaRef = useRef<PlannerReplica | null>(null);
+  const replicaInitializedRef = useRef(false);
+  const signOutInProgressRef = useRef(false);
+  const [replicaSnapshot, setReplicaSnapshot] = useState<PlannerReplicaSnapshot | null>(null);
+  const [replicaAccessExpired, setReplicaAccessExpired] = useState(false);
+  const [offlineLeaseExpired, setOfflineLeaseExpired] = useState(false);
+  const [syncReviewOpen, setSyncReviewOpen] = useState(false);
+  const [signOutRecoveryOpen, setSignOutRecoveryOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const today = initialToday;
-  const readOnly = !entitlement.canWrite;
-  const selectedDateLoaded = mode !== "live" || loadedDates.has(selectedDate);
-  const backlogLoaded = mode !== "live" || loadedDates.has(startDate);
+  const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
+  const readOnly =
+    !entitlement.canWrite ||
+    replicaReadOnly ||
+    replicaAccessExpired ||
+    offlineLeaseExpired ||
+    (usesReplica && !storageReady);
+  const selectedDateLoaded = usesReplica
+    ? storageReady
+    : mode !== "live" || loadedDates.has(selectedDate);
+  const backlogLoaded = usesReplica ? storageReady : mode !== "live" || loadedDates.has(startDate);
   const selectedPlannerGroup = showWeeklyBacklog ? backlogGroup : selectedDate;
   const selectedPlannerGroupLoaded = showWeeklyBacklog ? backlogLoaded : selectedDateLoaded;
   const instructionsId = "nunc-planner-drag-instructions";
   const localStorageKey = `nunc:planner:v${LOCAL_STORAGE_VERSION}:${
     persistenceKey ?? user.id ?? user.email
   }`;
-  const usesLocalPersistence = mode === "mock" && !mutations;
+  const replicaOwnerId = user.id ?? persistenceKey ?? user.email;
+  const replicaBootstrap = useMemo(
+    () => ({
+      schemaVersion: 1 as const,
+      user: {
+        id: replicaOwnerId,
+        name: user.name ?? null,
+        email: user.email,
+        avatarUrl: user.avatarUrl ?? null,
+        timeZone: user.timeZone
+      },
+      billingMode,
+      mode,
+      offlineAccessEndsAt
+    }),
+    [
+      billingMode,
+      mode,
+      offlineAccessEndsAt,
+      replicaOwnerId,
+      user.avatarUrl,
+      user.email,
+      user.name,
+      user.timeZone
+    ]
+  );
   const taskDayOptions = useMemo(() => createTaskDayOptions(dates, today), [dates, today]);
   const activeInspectedTask = useMemo(
     () =>
@@ -531,6 +600,7 @@ export function PlannerClient({
   }, []);
 
   useEffect(() => {
+    if (offlineRestore) return;
     let timeoutId = 0;
 
     const scheduleRefresh = () => {
@@ -543,7 +613,7 @@ export function PlannerClient({
 
     scheduleRefresh();
     return () => window.clearTimeout(timeoutId);
-  }, [router, user.timeZone]);
+  }, [offlineRestore, router, user.timeZone]);
 
   const setMutationState = useCallback(
     (next: PlannerMutationState | ((current: PlannerMutationState) => PlannerMutationState)) => {
@@ -619,6 +689,154 @@ export function PlannerClient({
     setFailedDates((current) => addDates(current, unloadedDates));
   }, []);
 
+  const syncReplica = useCallback(async (): Promise<void> => {
+    const replica = replicaRef.current;
+    if (!replica) return;
+    try {
+      await replica.sync();
+    } catch {
+      // The replica publishes a durable error state. Keeping this rejection
+      // local prevents connectivity failures from becoming unhandled promises.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!usesReplica) return;
+
+    let cancelled = false;
+    const replica = createPlannerReplica({
+      ownerId: replicaOwnerId,
+      mode,
+      initialTasks,
+      entitlement,
+      bootstrap: replicaBootstrap,
+      syncScopeToken,
+      online: offlineRestore ? () => false : undefined
+    });
+    replicaRef.current = replica;
+    replicaInitializedRef.current = false;
+    queueMicrotask(() => {
+      if (!cancelled) setStorageReady(false);
+    });
+
+    const applySnapshot = () => {
+      if (cancelled) return;
+      const snapshot = replica.getSnapshot();
+      setReplicaSnapshot(snapshot);
+      if (!snapshot.initialized) {
+        if (replicaInitializedRef.current) {
+          setStorageReady(false);
+          setMutationState(createPlannerMutationState([], initialDates));
+          if (!signOutInProgressRef.current) window.location.replace("/sign-in");
+        }
+        return;
+      }
+
+      replicaInitializedRef.current = true;
+      setStorageReady(true);
+      setMutationState((current) => ({
+        ...current,
+        authoritative: createPlannerMutationState(
+          snapshot.tasks,
+          Object.keys(current.authoritative).filter(
+            (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+          )
+        ).authoritative
+      }));
+    };
+    const unsubscribe = replica.subscribe(applySnapshot);
+    const requestSync = () => void syncReplica();
+    const requestVisibleSync = () => {
+      if (document.visibilityState === "visible") requestSync();
+    };
+
+    void replica
+      .initialize()
+      .then(() => (offlineRestore ? undefined : syncReplica()))
+      .catch(() => {
+        applySnapshot();
+      });
+
+    if (!offlineRestore) {
+      window.addEventListener("online", requestSync);
+      window.addEventListener("offline", requestSync);
+      window.addEventListener("focus", requestSync);
+      document.addEventListener("visibilitychange", requestVisibleSync);
+    }
+    const intervalId = offlineRestore ? null : window.setInterval(requestVisibleSync, 30_000);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      if (!offlineRestore) {
+        window.removeEventListener("online", requestSync);
+        window.removeEventListener("offline", requestSync);
+        window.removeEventListener("focus", requestSync);
+        document.removeEventListener("visibilitychange", requestVisibleSync);
+      }
+      if (intervalId !== null) window.clearInterval(intervalId);
+      if (replicaRef.current === replica) replicaRef.current = null;
+      replica.close();
+    };
+  }, [
+    entitlement,
+    initialDates,
+    initialTasks,
+    mode,
+    offlineRestore,
+    replicaBootstrap,
+    replicaOwnerId,
+    syncScopeToken,
+    setMutationState,
+    syncReplica,
+    usesReplica
+  ]);
+
+  useEffect(() => {
+    if (!offlineRestore) return;
+    const validateSession = () => window.location.assign("/planner");
+    window.addEventListener("online", validateSession);
+    return () => window.removeEventListener("online", validateSession);
+  }, [offlineRestore]);
+
+  useEffect(() => {
+    if (!offlineRestore) return;
+    let timeoutId = 0;
+    const enforceLease = () => {
+      const remaining = new Date(offlineAccessEndsAt).getTime() - Date.now();
+      if (remaining <= 0) {
+        setOfflineLeaseExpired(true);
+        window.location.replace("/offline");
+        return;
+      }
+      setOfflineLeaseExpired(false);
+      timeoutId = window.setTimeout(enforceLease, Math.min(remaining + 50, 2_147_000_000));
+    };
+    enforceLease();
+    return () => window.clearTimeout(timeoutId);
+  }, [offlineAccessEndsAt, offlineRestore]);
+
+  useEffect(() => {
+    const writeEndsAt = replicaSnapshot?.entitlement?.writeEndsAt;
+    if (!writeEndsAt || replicaSnapshot?.entitlement?.canWrite === false) {
+      queueMicrotask(() => setReplicaAccessExpired(false));
+      return;
+    }
+
+    let timeoutId = 0;
+    const update = () => {
+      const remaining = new Date(writeEndsAt).getTime() - Date.now();
+      if (remaining <= 0) {
+        setReplicaAccessExpired(true);
+        return;
+      }
+      setReplicaAccessExpired(false);
+      timeoutId = window.setTimeout(update, Math.min(remaining + 50, 2_147_000_000));
+    };
+    update();
+    return () => window.clearTimeout(timeoutId);
+  }, [replicaSnapshot?.entitlement?.canWrite, replicaSnapshot?.entitlement?.writeEndsAt]);
+
   useEffect(() => {
     setMutationState((current) => ({
       ...current,
@@ -682,7 +900,7 @@ export function PlannerClient({
   }, [localStorageKey, materializedGroups, storageReady, usesLocalPersistence]);
 
   useEffect(() => {
-    if (mode !== "live") return;
+    if (mode !== "live" || usesReplica) return;
 
     const unloadedDates = dates.filter((date) => !loadedDatesRef.current.has(date));
     if (startDate === initialWeekStart && unloadedDates.length === 0) return;
@@ -725,7 +943,8 @@ export function PlannerClient({
     markDatesLoading,
     mode,
     setMutationState,
-    startDate
+    startDate,
+    usesReplica
   ]);
 
   function ensureWritable(): boolean {
@@ -752,7 +971,12 @@ export function PlannerClient({
     const destinationGroup = destination ?? BRAINDUMP_GROUP;
     const placement = placementForGroup(destinationGroup);
     const placementDate = placement.plannedDate ?? placement.backlogWeekStart;
-    if (mode === "live" && placementDate && !loadedDatesRef.current.has(placementDate)) {
+    if (
+      mode === "live" &&
+      !usesReplica &&
+      placementDate !== null &&
+      !loadedDatesRef.current.has(placementDate)
+    ) {
       setNotice("That date is still loading. Wait for its tasks before adding another.");
       return;
     }
@@ -812,6 +1036,12 @@ export function PlannerClient({
 
   function currentTask(task: PlannerTask): PlannerTask {
     return resolvePlannerTaskReference(groupsRef.current, task, resolvedTaskIdsRef.current);
+  }
+
+  function currentReplica(): PlannerReplica {
+    const replica = replicaRef.current;
+    if (!replica) throw new Error("Offline storage is not ready.");
+    return replica;
   }
 
   function focusTask(taskId: string | undefined, fallbackGroup?: string) {
@@ -880,18 +1110,23 @@ export function PlannerClient({
     const mutationId = beginMutation({ kind: "create", task: optimisticTask }, keys);
 
     try {
-      const saved = await enqueueMutationRef.current(keys, async () =>
-        mutations?.onCreateTask
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (usesReplica) {
+          await currentReplica().create({ ...input, id: optimisticTask.id });
+          return undefined;
+        }
+        return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
           : mode === "live"
             ? postTask(input)
-            : undefined
-      );
+            : undefined;
+      });
       if (saved) {
         resolvedTaskIdsRef.current.set(optimisticTask.id, saved.id);
         setResolvedTaskIds(new Map(resolvedTaskIdsRef.current));
       }
       confirmMutation(mutationId, saved ? [saved] : []);
+      if (usesReplica) void syncReplica();
       setNotice(null);
       setActionAnnouncement(`Created ${input.title} in ${taskGroupLabel(group)}.`);
       if (options.openDetails) openInspectTask(saved ?? optimisticTask);
@@ -925,6 +1160,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(taskId);
+        if (usesReplica) {
+          await currentReplica().patch(persistedTaskId, toReplicaTaskPatch(values));
+          return undefined;
+        }
         return mutations?.onUpdateTask
           ? mutations.onUpdateTask(persistedTaskId, values)
           : mode === "live"
@@ -935,6 +1174,7 @@ export function PlannerClient({
             : undefined;
       });
       confirmMutation(mutationId, saved ? [saved] : []);
+      if (usesReplica) void syncReplica();
       setNotice(null);
       setActionAnnouncement(`Saved changes to ${values.title ?? selectedTask.title}.`);
     } catch {
@@ -958,6 +1198,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (usesReplica) {
+          await currentReplica().setCompletion(persistedTaskId, completed);
+          return undefined;
+        }
         return mutations?.onToggleTask
           ? mutations.onToggleTask(persistedTaskId, completed)
           : mutations?.onUpdateTask
@@ -970,6 +1214,7 @@ export function PlannerClient({
               : undefined;
       });
       confirmMutation(mutationId, saved ? [saved] : []);
+      if (usesReplica) void syncReplica();
       setNotice(null);
       setActionAnnouncement(
         `${selectedTask.title} marked ${completed ? "complete" : "incomplete"}.`
@@ -984,7 +1229,7 @@ export function PlannerClient({
     lists: PlannerReorderList[],
     successMessage: string,
     failureMessage: string,
-    options: { optimistic?: boolean; lockHeld?: boolean } = {}
+    options: { optimistic?: boolean; lockHeld?: boolean; taskId?: string } = {}
   ): Promise<boolean> {
     const ownsPlacementLock = !options.lockHeld;
     if (ownsPlacementLock && !acquirePlacementLock()) {
@@ -998,6 +1243,7 @@ export function PlannerClient({
       const unavailableDate = lists.find(
         (list) =>
           mode === "live" &&
+          !usesReplica &&
           (list.plannedDate !== null || list.backlogWeekStart !== null) &&
           !loadedDatesRef.current.has(list.plannedDate ?? list.backlogWeekStart!)
       );
@@ -1028,6 +1274,25 @@ export function PlannerClient({
             ...list,
             taskIds: list.taskIds.map(resolveTaskId)
           }));
+          if (usesReplica) {
+            const movedTaskId = options.taskId ? resolveTaskId(options.taskId) : null;
+            const destination = movedTaskId
+              ? resolvedLists.find((list) => list.taskIds.includes(movedTaskId))
+              : undefined;
+            if (!movedTaskId || !destination) {
+              throw new Error("The moved task could not be placed.");
+            }
+            await currentReplica().place(movedTaskId, {
+              ...placementForGroup(
+                destination.plannedDate ??
+                  (destination.backlogWeekStart
+                    ? weeklyBacklogGroup(destination.backlogWeekStart)
+                    : BRAINDUMP_GROUP)
+              ),
+              index: destination.taskIds.indexOf(movedTaskId)
+            });
+            return undefined;
+          }
           return mutations?.onReorderTasks
             ? mutations.onReorderTasks(resolvedLists)
             : mode === "live"
@@ -1036,6 +1301,7 @@ export function PlannerClient({
         });
         mutationId ??= beginMutation({ kind: "reorder", lists: canonicalLists }, keys);
         confirmMutation(mutationId, savedTasks ?? []);
+        if (usesReplica) void syncReplica();
         setNotice(null);
         setActionAnnouncement(successMessage);
         return true;
@@ -1053,7 +1319,12 @@ export function PlannerClient({
   async function loadDestinationGroup(destinationGroup: string): Promise<boolean> {
     const placement = placementForGroup(destinationGroup);
     const placementDate = placement.plannedDate ?? placement.backlogWeekStart;
-    if (placementDate === null || mode !== "live" || loadedDatesRef.current.has(placementDate)) {
+    if (
+      usesReplica ||
+      placementDate === null ||
+      mode !== "live" ||
+      loadedDatesRef.current.has(placementDate)
+    ) {
       return true;
     }
 
@@ -1112,10 +1383,12 @@ export function PlannerClient({
     try {
       await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (usesReplica) return currentReplica().delete(persistedTaskId);
         if (mutations?.onDeleteTask) return mutations.onDeleteTask(persistedTaskId);
         if (mode === "live") return deleteTaskRequest(persistedTaskId);
       });
       confirmMutation(mutationId);
+      if (usesReplica) void syncReplica();
       setDeleteDialogOpen(false);
       setDeleteTaskCandidate(null);
       if (deletingInspectedTask) {
@@ -1189,7 +1462,8 @@ export function PlannerClient({
       movedTask
         ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup)}.`
         : "Task moved.",
-      "The task move failed. Newer planner changes were kept."
+      "The task move failed. Newer planner changes were kept.",
+      { taskId: sourceId }
     ).then((saved) => {
       if (saved && sourceTask && sourceGroup !== destinationGroup) {
         setMoveUndo({
@@ -1245,7 +1519,7 @@ export function PlannerClient({
           lists,
           `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`,
           "The task move failed. Newer planner changes were kept.",
-          { optimistic: false, lockHeld: true }
+          { optimistic: false, lockHeld: true, taskId: selectedTask.id }
         );
       } else {
         const keys = [
@@ -1254,9 +1528,29 @@ export function PlannerClient({
           plannerListKey(destinationPlacement.plannedDate, destinationPlacement.backlogWeekStart)
         ];
 
+        let mutationId = usesReplica
+          ? beginMutation(
+              {
+                kind: "update",
+                taskId: selectedTask.id,
+                values: destinationPlacement
+              },
+              keys
+            )
+          : null;
+
         try {
           const savedTask = await enqueueMutationRef.current(keys, async () => {
             const persistedTaskId = resolveTaskId(selectedTask.id);
+            if (usesReplica) {
+              await currentReplica().place(persistedTaskId, {
+                ...destinationPlacement,
+                index: (groupsRef.current[destinationGroup] ?? []).filter(
+                  (candidate) => candidate.id !== persistedTaskId
+                ).length
+              });
+              return undefined;
+            }
             return mutations?.onUpdateTask
               ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
               : mode === "live"
@@ -1267,7 +1561,7 @@ export function PlannerClient({
                 : undefined;
           });
           const movedTaskId = resolveTaskId(selectedTask.id);
-          const mutationId = beginMutation(
+          mutationId ??= beginMutation(
             {
               kind: "update",
               taskId: movedTaskId,
@@ -1276,12 +1570,14 @@ export function PlannerClient({
             keys
           );
           confirmMutation(mutationId, savedTask ? [savedTask] : []);
+          if (usesReplica) void syncReplica();
           setNotice(null);
           setActionAnnouncement(
             `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`
           );
           moved = true;
         } catch {
+          if (mutationId !== null) failMutation(mutationId);
           const message = "The task move failed. Newer planner changes were kept.";
           setNotice(message);
           setActionAnnouncement(message);
@@ -1385,16 +1681,154 @@ export function PlannerClient({
     }
   }
 
-  async function signOut() {
+  async function performSignOut(discardPending: boolean): Promise<void> {
+    setSigningOut(true);
+    setSignOutError(null);
+    signOutInProgressRef.current = true;
+    let localReplicaPurged = false;
     try {
-      if (mutations?.onSignOut) {
-        await mutations.onSignOut();
-      } else {
-        await fetch("/api/auth/sign-out", { method: "POST" });
-        window.location.assign("/");
+      if (usesReplica) {
+        const result = await currentReplica().prepareForSessionEnd({ discardPending });
+        if (result.status === "blocked") {
+          signOutInProgressRef.current = false;
+          setSignOutRecoveryOpen(true);
+          return;
+        }
+        localReplicaPurged = true;
       }
+      const response = await fetch("/api/auth/sign-out", { method: "POST" });
+      if (!response.ok) throw new Error("Sign out failed.");
+      window.location.assign("/");
     } catch {
-      setNotice("Sign out failed. Please try again.");
+      signOutInProgressRef.current = false;
+      let sessionRecovered = false;
+      if (localReplicaPurged && syncScopeToken) {
+        try {
+          await recoverPlannerReplicaSession(replicaOwnerId, syncScopeToken);
+          sessionRecovered = true;
+        } catch {
+          // Ambiguous sign-out results stay fenced until the server confirms
+          // that this exact authenticated session is still current.
+        }
+      }
+      const message = !localReplicaPurged
+        ? "Sign out failed. Your local planner was kept. Please try again."
+        : sessionRecovered
+          ? "Sign out failed after this device’s saved planner was cleared. Reload to restore your server data, then try again."
+          : "Sign out could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try signing out again.";
+      setSignOutError(message);
+      setNotice(message);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  async function signOut() {
+    if (mutations?.onSignOut) {
+      try {
+        await mutations.onSignOut();
+      } catch {
+        setNotice("Sign out failed. Please try again.");
+      }
+      return;
+    }
+
+    if (usesReplica) {
+      await syncReplica();
+    }
+
+    await performSignOut(false);
+  }
+
+  async function resolveSyncConflict(
+    conflict: PlannerReplicaConflict,
+    action: "discard" | "retry"
+  ): Promise<void> {
+    const resolved = await currentReplica().resolveConflict(conflict.mutationId, action);
+    if (!resolved) throw new Error("The conflict could not be resolved.");
+    if (action === "retry") await syncReplica();
+  }
+
+  function retryReplicaSync() {
+    void syncReplica();
+  }
+
+  function reviewReplicaConflicts() {
+    setSyncReviewOpen(true);
+  }
+
+  function discardAndSignOut() {
+    void performSignOut(true);
+  }
+
+  function updateSignOutRecoveryOpen(open: boolean) {
+    setSignOutError(null);
+    setSignOutRecoveryOpen(open);
+  }
+
+  function updateSyncReviewOpen(open: boolean) {
+    setSyncReviewOpen(open);
+  }
+
+  async function discardSyncConflict(conflict: PlannerReplicaConflict): Promise<void> {
+    await resolveSyncConflict(conflict, "discard");
+  }
+
+  async function retrySyncConflict(conflict: PlannerReplicaConflict): Promise<void> {
+    await resolveSyncConflict(conflict, "retry");
+  }
+
+  function dismissNotice() {
+    setNotice(null);
+  }
+
+  function dismissMoveUndo() {
+    setMoveUndo(null);
+  }
+
+  function openPricing() {
+    setPricingOpen(true);
+  }
+
+  function openSelectedTaskComposer() {
+    focusTaskComposer(selectedPlannerGroup);
+  }
+
+  function openMobileTaskComposer() {
+    focusTaskComposer(mobileView === "planner" ? selectedPlannerGroup : null);
+  }
+
+  function showPlannerMobileView() {
+    setInspectedTask(null);
+    setMobileView("planner");
+  }
+
+  function showBraindumpMobileView() {
+    setInspectedTask(null);
+    setMobileView("braindump");
+  }
+
+  function selectPlannerDate(date: string) {
+    setSelectedDate(date);
+    setShowWeeklyBacklog(false);
+    setMobileView("planner");
+  }
+
+  function updateDeleteDialogOpen(open: boolean) {
+    setDeleteDialogOpen(open);
+    if (!open && !deletingTask) {
+      const taskId = deleteTaskCandidate?.id;
+      setDeleteTaskCandidate(null);
+      requestAnimationFrame(() => {
+        const deleteButton = document.querySelector<HTMLButtonElement>(
+          "[data-task-inspector-delete]"
+        );
+        if (deleteButton) {
+          deleteButton.focus();
+        } else {
+          focusTask(taskId);
+        }
+      });
     }
   }
 
@@ -1492,7 +1926,7 @@ export function PlannerClient({
             <Button
               type="button"
               size="sm"
-              onClick={() => focusTaskComposer(selectedPlannerGroup)}
+              onClick={openSelectedTaskComposer}
               disabled={readOnly || !selectedPlannerGroupLoaded}
               className="hidden sm:inline-flex"
             >
@@ -1515,7 +1949,7 @@ export function PlannerClient({
                   <span className="block max-w-52 truncate font-normal">{user.email}</span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setPricingOpen(true)}>
+                <DropdownMenuItem onClick={openPricing}>
                   <CreditCardIcon />
                   Plans and billing
                 </DropdownMenuItem>
@@ -1538,8 +1972,19 @@ export function PlannerClient({
             <TrialBanner
               status={entitlement.state}
               trialEndsAt={entitlement.trialEndsAt}
-              onUpgrade={() => setPricingOpen(true)}
+              onUpgrade={openPricing}
               compact
+            />
+          ) : null}
+
+          {usesReplica && replicaSnapshot ? (
+            <PlannerSyncNotice
+              phase={replicaSnapshot.phase}
+              pendingCount={replicaSnapshot.pendingCount}
+              conflictCount={replicaSnapshot.conflicts.length}
+              storageError={replicaSnapshot.storageError}
+              onRetry={retryReplicaSync}
+              onReview={reviewReplicaConflicts}
             />
           ) : null}
 
@@ -1552,7 +1997,7 @@ export function PlannerClient({
               <button
                 type="button"
                 className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
-                onClick={() => setNotice(null)}
+                onClick={dismissNotice}
               >
                 Dismiss
               </button>
@@ -1582,7 +2027,7 @@ export function PlannerClient({
                   variant="ghost"
                   size="sm"
                   disabled={undoingMove || placementPending}
-                  onClick={() => setMoveUndo(null)}
+                  onClick={dismissMoveUndo}
                 >
                   Dismiss
                 </Button>
@@ -1632,9 +2077,7 @@ export function PlannerClient({
                   }
                   aria-current={active ? "date" : undefined}
                   onClick={() => {
-                    setSelectedDate(date);
-                    setShowWeeklyBacklog(false);
-                    setMobileView("planner");
+                    selectPlannerDate(date);
                   }}
                   className={cn(
                     "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
@@ -1746,7 +2189,9 @@ export function PlannerClient({
                 </DropZone>
                 {dates.map((date) => {
                   const dayTasks = groups[date] ?? [];
-                  const dateLoaded = mode !== "live" || loadedDates.has(date);
+                  const dateLoaded = usesReplica
+                    ? storageReady
+                    : mode !== "live" || loadedDates.has(date);
                   const dateFailed = !dateLoaded && failedDates.has(date);
                   const dateLoading =
                     !dateLoaded && (loadingDates.has(date) || !failedDates.has(date));
@@ -1915,10 +2360,7 @@ export function PlannerClient({
             <button
               type="button"
               aria-current={mobileView === "planner" ? "page" : undefined}
-              onClick={() => {
-                setInspectedTask(null);
-                setMobileView("planner");
-              }}
+              onClick={showPlannerMobileView}
               className={cn(
                 "flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 mobileView === "planner" ? "text-foreground" : "text-muted-foreground"
@@ -1930,10 +2372,7 @@ export function PlannerClient({
             <button
               type="button"
               aria-current={mobileView === "braindump" ? "page" : undefined}
-              onClick={() => {
-                setInspectedTask(null);
-                setMobileView("braindump");
-              }}
+              onClick={showBraindumpMobileView}
               className={cn(
                 "relative flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 mobileView === "braindump" ? "text-foreground" : "text-muted-foreground"
@@ -1963,9 +2402,7 @@ export function PlannerClient({
             type="button"
             size="icon-lg"
             aria-label="Create a task"
-            onClick={() =>
-              focusTaskComposer(mobileView === "planner" ? selectedPlannerGroup : null)
-            }
+            onClick={openMobileTaskComposer}
             disabled={readOnly || (mobileView === "planner" && !selectedPlannerGroupLoaded)}
             className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg md:hidden"
           >
@@ -1976,7 +2413,7 @@ export function PlannerClient({
         {readOnly && !activeInspectedTask ? (
           <button
             type="button"
-            onClick={() => setPricingOpen(true)}
+            onClick={openPricing}
             className="fixed bottom-[calc(5.4rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
           >
             <SparklesIcon className="size-3.5" aria-hidden="true" />
@@ -1988,24 +2425,27 @@ export function PlannerClient({
           open={deleteDialogOpen}
           task={deleteTaskCandidate}
           deleting={deletingTask}
-          onOpenChange={(open) => {
-            setDeleteDialogOpen(open);
-            if (!open && !deletingTask) {
-              const taskId = deleteTaskCandidate?.id;
-              setDeleteTaskCandidate(null);
-              requestAnimationFrame(() => {
-                const deleteButton = document.querySelector<HTMLButtonElement>(
-                  "[data-task-inspector-delete]"
-                );
-                if (deleteButton) {
-                  deleteButton.focus();
-                } else {
-                  focusTask(taskId);
-                }
-              });
-            }
-          }}
+          onOpenChange={updateDeleteDialogOpen}
           onConfirm={deleteSelectedTask}
+        />
+
+        <PlannerSyncConflictDialog
+          open={syncReviewOpen}
+          conflicts={replicaSnapshot?.conflicts ?? []}
+          canRetryReadOnly={!readOnly}
+          onOpenChange={updateSyncReviewOpen}
+          onDiscard={discardSyncConflict}
+          onRetry={retrySyncConflict}
+        />
+
+        <PlannerSignOutDialog
+          open={signOutRecoveryOpen}
+          pendingCount={replicaSnapshot?.pendingCount ?? 0}
+          conflictCount={replicaSnapshot?.conflicts.length ?? 0}
+          signingOut={signingOut}
+          error={signOutError}
+          onOpenChange={updateSignOutRecoveryOpen}
+          onDiscardAndSignOut={discardAndSignOut}
         />
 
         <PricingDialog

@@ -3,6 +3,7 @@ import {
   createProfileRepository,
   createSubscriptionRepository,
   createTaskRepository,
+  positionKeyFromLegacySortKey,
   type Profile,
   type Subscription,
   type Task
@@ -15,8 +16,11 @@ import {
   type EntitlementView,
   type PlannerTask
 } from "./planner";
+import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
+
+const MAX_OFFLINE_ACCESS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export type PlannerViewer = {
   id: string;
@@ -27,13 +31,17 @@ export type PlannerViewer = {
 
 export type PlannerPayload = {
   mode: "mock" | "live";
+  sessionId: string;
   user: PlannerViewer;
   tasks: PlannerTask[];
   entitlement: EntitlementView;
   timezone: string;
   startDate: string;
   today: string;
+  offlineAccessEndsAt: string;
 };
+
+export type SyncEntitlementView = PlannerSyncResponse["entitlement"];
 
 export class PlannerAuthenticationError extends Error {
   constructor() {
@@ -51,6 +59,11 @@ export class PlannerReadOnlyError extends Error {
 
 function localDate(now: Date, timezone: string): string {
   return dateInTimeZone(now, timezone);
+}
+
+function offlineAccessEndsAt(sessionExpiresAt: Date | null, now: Date): string {
+  const leaseEnd = now.getTime() + MAX_OFFLINE_ACCESS_MS;
+  return new Date(Math.min(sessionExpiresAt?.getTime() ?? leaseEnd, leaseEnd)).toISOString();
 }
 
 function requestedTimezone(requestHeaders: Headers): string | undefined {
@@ -83,6 +96,45 @@ function serializeTask(task: Task): PlannerTask {
     completed: task.completedAt !== null,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey
+  };
+}
+
+function serializeSyncTask(task: Task): SyncTask {
+  if (task.revision === null) {
+    throw new Error("Task sync metadata was not reconciled before serialization.");
+  }
+
+  return {
+    id: task.id,
+    title: task.title,
+    notes: task.notes,
+    plannedMinutes: task.plannedMinutes,
+    priority: task.priority,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
+    positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+    completedAt: task.completedAt?.toISOString() ?? null,
+    rolloverCount: task.rolloverCount,
+    revision: task.revision.toString(),
+    createdAt: task.createdAt.toISOString(),
+    updatedAt: task.updatedAt.toISOString()
+  };
+}
+
+function serializeSyncEntitlement(entitlement: Entitlement): SyncEntitlementView {
+  const state =
+    entitlement.state === "past_due_grace"
+      ? "past_due"
+      : entitlement.state === "canceling"
+        ? "active"
+        : entitlement.state === "read_only" && entitlement.reason === "trial_expired"
+          ? "expired"
+          : entitlement.state;
+
+  return {
+    state,
+    canWrite: entitlement.canWrite,
+    writeEndsAt: entitlement.expiresAt?.toISOString() ?? null
   };
 }
 
@@ -137,6 +189,7 @@ async function getLiveContext(
   });
 
   return {
+    now,
     session,
     profile,
     subscription,
@@ -165,6 +218,7 @@ export async function loadPlanner(
 
     return {
       mode: "mock",
+      sessionId: session.session.id,
       user: {
         id: session.user.id,
         email: session.user.email,
@@ -179,7 +233,8 @@ export async function loadPlanner(
       },
       timezone,
       startDate,
-      today
+      today,
+      offlineAccessEndsAt: offlineAccessEndsAt(session.session.expiresAt, now)
     };
   }
 
@@ -192,6 +247,7 @@ export async function loadPlanner(
 
   return {
     mode: "live",
+    sessionId: context.session.session.id,
     user: {
       id: context.session.user.id,
       email: context.session.user.email,
@@ -202,7 +258,8 @@ export async function loadPlanner(
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
     timezone: context.profile.timezone,
     startDate,
-    today: context.today
+    today: context.today,
+    offlineAccessEndsAt: offlineAccessEndsAt(context.session.session.expiresAt, now)
   };
 }
 
@@ -227,4 +284,4 @@ export async function getReadablePlannerContext(
   return getLiveContext(requestHeaders, now, true);
 }
 
-export { localDate, requestedTimezone, serializeTask };
+export { localDate, requestedTimezone, serializeSyncEntitlement, serializeSyncTask, serializeTask };

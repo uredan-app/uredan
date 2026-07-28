@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Offline"
 };
+export const dynamic = "force-static";
 
 export default function OfflinePage() {
   return (
@@ -51,7 +52,8 @@ export default function OfflinePage() {
             margin: "0.75rem 0 0"
           }}
         >
-          Nunc needs a connection to load and save your planner. Nothing has been changed.
+          This page needs a connection. Your planner can still open from the copy saved on this
+          device.
         </p>
         <a
           href="/planner"
@@ -70,7 +72,7 @@ export default function OfflinePage() {
             textDecoration: "none"
           }}
         >
-          Try again
+          Open planner
         </a>
       </section>
     </main>
