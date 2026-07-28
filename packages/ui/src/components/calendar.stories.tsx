@@ -24,11 +24,13 @@ type Story = StoryObj<typeof meta>;
 export const SingleDate: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(
-      canvas.getByRole("button", {
-        name: /Thursday, July 30/
-      })
-    );
+    const day = canvas.getByRole("button", {
+      name: /Thursday, July 30/
+    });
+
+    await expect(day.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    await expect(day.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await userEvent.click(day);
 
     await expect(onSelect).toHaveBeenCalled();
     await expect(onSelect.mock.calls.at(-1)?.[0]).toEqual(new Date(2026, 6, 30));
