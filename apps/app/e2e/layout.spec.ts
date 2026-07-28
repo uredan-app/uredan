@@ -86,6 +86,11 @@ test("website contains page-level overflow at every supported viewport", async (
 }, testInfo) => {
   await gotoWebsite(page);
   await expect(page.locator('nav[aria-label="Primary navigation"]')).toBeAttached();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
+    "content",
+    /viewport-fit=cover/
+  );
   await expectNoDocumentOverflow(page);
 
   testInfo.annotations.push({
@@ -102,14 +107,21 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", {
-    insets: { top: 0, right: 0, bottom: 34, left: 0 }
+    insets: { top: 24, right: 18, bottom: 34, left: 18 }
   });
   await gotoPlanner(page);
 
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
     "content",
     /viewport-fit=cover/
   );
+
+  const header = page.locator("header").first();
+  await expect(header).toHaveCSS("padding-top", "24px");
+  const headerContent = header.locator(":scope > div");
+  await expect(headerContent).toHaveCSS("padding-left", "18px");
+  await expect(headerContent).toHaveCSS("padding-right", "18px");
 
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
   await expect(navigation).toBeVisible();
@@ -119,12 +131,16 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
     return {
       bottom: style.bottom,
       paddingBottom: Number.parseFloat(style.paddingBottom),
+      paddingLeft: Number.parseFloat(style.paddingLeft),
+      paddingRight: Number.parseFloat(style.paddingRight),
       height: Number.parseFloat(style.height)
     };
   });
   expect(metrics).toEqual({
     bottom: "0px",
     paddingBottom: 34,
+    paddingLeft: 18,
+    paddingRight: 18,
     height: 102
   });
 
@@ -133,6 +149,111 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
     (page.viewportSize()?.height ?? 0) + 1
   );
+});
+
+test("mobile website extends its canvas while keeping content in the safe area", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "Chromium exposes a deterministic safe-area override for the mobile reference."
+  );
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { top: 24, right: 18, bottom: 34, left: 18 }
+  });
+  await gotoWebsite(page);
+
+  const header = page.locator("header").first();
+  await expect(header).toHaveCSS("padding-top", "24px");
+
+  const shell = header.locator(".site-shell");
+  const shellBox = await shell.boundingBox();
+  expect(shellBox?.x).toBeGreaterThanOrEqual(18);
+  expect((shellBox?.x ?? 0) + (shellBox?.width ?? 0)).toBeLessThanOrEqual(
+    (page.viewportSize()?.width ?? 0) - 18 + 1
+  );
+
+  await expect(page.locator("footer")).toHaveCSS("padding-bottom", "34px");
+  await expectNoDocumentOverflow(page);
+});
+
+test("app exposes an installable manifest and a privacy-safe offline fallback", async ({
+  context,
+  page,
+  request
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The PWA contract needs one production Chromium reference."
+  );
+
+  await gotoPlanner(page);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    "href",
+    "/manifest.webmanifest"
+  );
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    "/icons/apple-touch-icon.png"
+  );
+
+  const manifestResponse = await request.get(`${APP_URL}/manifest.webmanifest`);
+  expect(manifestResponse.ok()).toBe(true);
+  expect(manifestResponse.headers()["content-type"]).toContain("application/manifest+json");
+  const manifest = await manifestResponse.json();
+  expect(manifest).toMatchObject({
+    id: "/",
+    start_url: "/planner",
+    scope: "/",
+    display: "standalone",
+    background_color: "#ffffff",
+    theme_color: "#ffffff",
+    prefer_related_applications: false
+  });
+  expect(manifest.icons).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ sizes: "192x192", purpose: "any" }),
+      expect.objectContaining({ sizes: "512x512", purpose: "any" }),
+      expect.objectContaining({ sizes: "512x512", purpose: "maskable" })
+    ])
+  );
+
+  for (const icon of manifest.icons as Array<{ src: string }>) {
+    const iconResponse = await request.get(`${APP_URL}${icon.src}`);
+    expect(iconResponse.ok()).toBe(true);
+    expect(iconResponse.headers()["content-type"]).toContain("image/png");
+  }
+
+  const workerResponse = await request.get(`${APP_URL}/sw.js`);
+  expect(workerResponse.ok()).toBe(true);
+  expect(workerResponse.headers()["cache-control"]).toBe("no-cache, no-store, must-revalidate");
+  expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
+
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration("/");
+          return registration?.active?.state ?? "missing";
+        }),
+      { timeout: 15_000 }
+    )
+    .toBe("activated");
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+
+  await context.setOffline(true);
+  try {
+    await page.goto(`${APP_URL}/planner`);
+    await expect(page.getByRole("heading", { name: "You’re offline." })).toBeVisible();
+    await expect(page.getByText("Nothing has been changed.")).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
 });
 
 test("keeps long titles, dense days, and empty days usable without page overflow", async ({

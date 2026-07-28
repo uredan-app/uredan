@@ -1382,8 +1382,8 @@ export function PlannerClient({
           {actionAnnouncement}
         </p>
 
-        <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
-          <div className="flex h-16 items-center gap-3 px-3 sm:px-5">
+        <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+          <div className="flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span className="flex items-center gap-2">
               <Logo appearance="auto" timeZone={user.timeZone} size={30} title="Nunc" />
               <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
@@ -1469,7 +1469,7 @@ export function PlannerClient({
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 px-2 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 md:pb-4">
+        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:pb-4">
           {entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
@@ -1733,7 +1733,7 @@ export function PlannerClient({
         {!activeInspectedTask ? (
           <nav
             aria-label="Mobile navigation"
-            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur md:hidden"
           >
             <button
               type="button"
@@ -1788,7 +1788,7 @@ export function PlannerClient({
             aria-label="Create a task"
             onClick={() => focusTaskComposer(mobileView === "planner" ? selectedDate : null)}
             disabled={readOnly || (mobileView === "planner" && !selectedDateLoaded)}
-            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-30 size-12 rounded-full shadow-lg md:hidden"
+            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg md:hidden"
           >
             <PlusIcon className="size-5" />
           </Button>
@@ -1798,7 +1798,7 @@ export function PlannerClient({
           <button
             type="button"
             onClick={() => setPricingOpen(true)}
-            className="fixed bottom-[calc(5.4rem+env(safe-area-inset-bottom))] left-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+            className="fixed bottom-[calc(5.4rem+env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] z-30 inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-2 text-xs font-medium shadow-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
           >
             <SparklesIcon className="size-3.5" aria-hidden="true" />
             Restore access

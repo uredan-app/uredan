@@ -53,6 +53,22 @@ Mobile planner:
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
 
+## Browser chrome and installed surfaces
+
+The website and app opt into `viewport-fit=cover` and use the white canvas as
+their browser theme color. Page backgrounds extend to every device edge while
+interactive content, sticky headers, bottom navigation, and legal/footer
+content remain inside `env(safe-area-inset-*)`.
+
+The public website remains a browser-first marketing surface. The
+authenticated planner may run in standalone display mode when installed. An
+installed launch starts at `/planner`, uses the static day-phase app icon, and
+keeps the same light-only visual contract as the browser experience.
+
+Offline state is explicit and read-only. Never imply that a task mutation was
+queued or saved unless a later accepted data-sync design provides server
+reconciliation, ownership enforcement, conflict behavior, and error recovery.
+
 ## Surface and elevation
 
 - Page canvas: white.

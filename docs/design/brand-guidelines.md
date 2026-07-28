@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-07-27
+Last updated: 2026-07-28
 
 ## Brand idea
 
@@ -50,6 +50,11 @@ Static assets must select a named phase. Favicons use `day`; default social
 artwork uses `sunset`. Static metadata must never derive a phase from the build
 machine’s clock.
 
+Installable app icons also use the static `day` phase. They place the mark on a
+solid white or Stone-50 square with at least the normal clear space around the
+circle. Maskable exports keep the complete mark inside the platform safe zone;
+operating-system icon masks must never crop the circle.
+
 The interface may crossfade between phase variants in 180 ms. It must not
 continuously animate the gradient. When `prefers-reduced-motion: reduce` is
 active, the change is immediate.
@@ -90,6 +95,10 @@ Product surfaces use the Stone neutral scale:
 - Secondary text: Stone-500.
 - Primary text: Stone-900.
 - Strong text and monochrome mark: Stone-950.
+
+Browser chrome and install splash surfaces use the white canvas token. The
+time gradient remains inside the identity mark rather than becoming a toolbar
+or status-bar fill.
 
 Gradients are reserved for the logo, selected identity moments, and small
 status accents. Do not use a full-page gradient, gradient body text, or
@@ -137,3 +146,7 @@ Do not:
 The package at `packages/brand` owns logo geometry, phase timing, and tokens.
 Product code must consume those exports rather than recreate gradients or
 phase boundaries.
+
+The square app-icon SVG masters live beside the optimized brand assets.
+Platform PNGs are deterministic raster exports of those masters; do not redraw
+the mark in an application package.

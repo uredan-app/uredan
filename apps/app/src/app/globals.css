@@ -124,8 +124,11 @@
   }
   body {
     @apply bg-background text-foreground;
+    min-height: 100dvh;
   }
   html {
     @apply font-sans;
+    min-height: 100%;
+    background: var(--background);
   }
 }

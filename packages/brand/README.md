@@ -42,3 +42,6 @@ timestamp to avoid a hydration boundary changing between renders.
 
 Static metadata uses an explicit asset. The favicon is deliberately the `day`
 variant and the social template is deliberately the `sunset` variant.
+Installable app icons use `nunc-app-icon-day.svg`; maskable exports use the
+Stone-50-backed `nunc-app-icon-maskable-day.svg` so the complete mark remains
+inside platform safe zones.
