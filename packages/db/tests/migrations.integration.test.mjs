@@ -90,6 +90,13 @@ async function copyMigrations() {
   return directory;
 }
 
+async function checkedInMigrationCount() {
+  const journal = JSON.parse(
+    await readFile(join(defaultMigrationsDirectory, "meta", "_journal.json"), "utf8")
+  );
+  return journal.entries.length;
+}
+
 async function waitForMigrationSessions(client, expectedCount, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs;
 
@@ -221,7 +228,7 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     await runners;
     if (observationError) throw observationError;
     const afterConcurrentRun = await ledgerRows();
-    expect(afterConcurrentRun).toHaveLength(2);
+    expect(afterConcurrentRun).toHaveLength(await checkedInMigrationCount());
 
     await migrateDatabase({ databaseUrl, environment });
     expect(await ledgerRows()).toEqual(afterConcurrentRun);
@@ -238,7 +245,7 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     await expect(migrateDatabase({ databaseUrl, migrationsDirectory })).rejects.toThrow(
       "does not match the checked-in migration history"
     );
-    expect(await ledgerRows()).toHaveLength(2);
+    expect(await ledgerRows()).toHaveLength(await checkedInMigrationCount());
   });
 
   it("rolls back failed pending DDL and releases the advisory lock", async () => {
@@ -246,16 +253,18 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     const migrationsDirectory = await copyMigrations();
     const journalPath = join(migrationsDirectory, "meta", "_journal.json");
     const journal = JSON.parse(await readFile(journalPath, "utf8"));
+    const appliedMigrationCount = journal.entries.length;
+    const probeTag = `${String(appliedMigrationCount).padStart(4, "0")}_rollback_probe`;
     journal.entries.push({
       breakpoints: true,
-      idx: 2,
-      tag: "0002_rollback_probe",
+      idx: appliedMigrationCount,
+      tag: probeTag,
       version: "7",
       when: 1_785_340_800_000
     });
     await writeFile(journalPath, JSON.stringify(journal, null, 2));
     await writeFile(
-      join(migrationsDirectory, "0002_rollback_probe.sql"),
+      join(migrationsDirectory, `${probeTag}.sql`),
       `CREATE TABLE "migration_rollback_probe" ("id" uuid);
 --> statement-breakpoint
 ALTER TABLE "tasks" ADD COLUMN "id" text;
@@ -269,7 +278,7 @@ ALTER TABLE "tasks" ADD COLUMN "id" text;
       migrationFailure = error;
     }
     expect(postgresErrorCode(migrationFailure)).toBe("42701");
-    expect(await ledgerRows()).toHaveLength(2);
+    expect(await ledgerRows()).toHaveLength(appliedMigrationCount);
     await withClient(async (client) => {
       const result = await client.query(
         `select to_regclass('public.migration_rollback_probe')::text as relation`
