@@ -68,6 +68,14 @@ typecheck, tests, migration validation, Storybook accessibility checks,
 production builds, and browser smoke tests.
 
 Schema changes are additive and backward-compatible. Production migrations and
-deployments require review and branch protection. High-risk auth, billing,
-ownership, deletion, or migration changes need explicit failure-path and
-rollback/forward-fix evidence in the pull request.
+deployments originate from a CI-validated `main` pull-request chain anchored to
+the previous successful controller ledger, with an immutable bootstrap SHA.
+The automatic release uses an unpooled connection, advisory lock, immutable
+hash ledger, strict project/deployment identifiers, staged verification, and
+durable fail-closed restoration. Recovery runs before the emergency stop so
+disabling new production mutations cannot strand mixed aliases. The current
+private-repository plan does not isolate Actions secrets from a repository
+writer who can replace the workflow; use GitHub Pro branch/Environment
+protection or an external release controller for a multi-writer threat model.
+High-risk auth, billing, ownership, deletion, or migration changes need
+explicit failure-path and rollback/forward-fix evidence in the pull request.

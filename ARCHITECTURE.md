@@ -100,14 +100,26 @@ managed Auth tables.
 Drizzle migrations are additive and compatible with both the currently
 deployed and next application version. CI rebuilds a disposable PostgreSQL
 database from the entire migration chain. Preview deployments use disposable
-development-project branches. Production schema changes run once through an
-approval-protected step before a compatible deployment is promoted.
+development-project branches. After successful `main` CI, one serialized
+release verifies immutable migration hashes, takes a PostgreSQL advisory lock,
+and applies the expand-only production chain before any compatible deployment
+is promoted.
 
 ## Delivery
 
 GitHub Actions runs source validation with mock auth/billing and disposable
 PostgreSQL. Vercel Git integration creates separate previews for `apps/app` and
-`apps/web`. Protected `main` is the production branch.
+`apps/web`. `main` is the production branch. The release workflow verifies an
+unbroken chain of merged pull requests from its exact SHA to the prior
+successful GitHub Deployment, with one immutable bootstrap SHA, so accidental
+direct-push gaps cannot mutate production. The serialized workflow owns
+production migration, staging, health verification, promotion, and automatic
+restoration of both projects. A versioned pending record exists before aliases
+change, and the serialized watchdog completes or restores it after runner
+loss.
+The current private-repository plan cannot protect the workflow from a writer
+who can change repository Actions; that stronger boundary requires GitHub Pro
+or an external protected release controller.
 
 Only `apps/app` receives Neon, Stripe, and cron secrets. Vercel Production uses
 production resources; Development and Preview use isolated nonproduction

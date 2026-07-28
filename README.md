@@ -138,12 +138,19 @@ subscription reconciliation route. Also set a high-entropy
 and request-source identifiers before storing rate-limit windows in Postgres;
 use different values for production and nonproduction.
 
-Apply the reviewed database migration chain before promoting an application
-version that uses a new table. If Stripe is being connected in a later rollout,
-set `NUNC_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI
-will remain visibly unavailable, reconciliation will no-op, and no Stripe
-client is created. This is a temporary deployment state and does not grant
-paid entitlement.
+After a successful `main` CI run, GitHub Actions automatically verifies the
+immutable migration ledger, applies the expand-only chain under a PostgreSQL
+advisory lock, stages both exact-SHA Vercel Production builds, smoke-tests
+them, records durable rollback targets, and promotes them. A serialized
+watchdog completes or restores an interrupted two-project promotion. Keep
+Vercel's native `main` deployment disabled so it cannot bypass that
+migration-first order.
+
+If Stripe is being connected in a later rollout, set
+`NUNC_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI will
+remain visibly unavailable, reconciliation will no-op, and no Stripe client is
+created. This is a temporary deployment state and does not grant paid
+entitlement.
 
 When Stripe is ready, add the production-only keys and price IDs, configure its
 production webhook for `/api/billing/webhook`, subscribe at minimum to Checkout
@@ -152,11 +159,12 @@ completion, subscription lifecycle, and invoice payment events, then change
 
 GitHub Actions validates formatting, architecture, types, tests, Storybook,
 migrations, application builds, and browser smoke tests. Vercel’s Git
-integration creates previews for each app; protect `main` before production
-promotion.
+integration creates previews for each app; the separate serialized release
+workflow owns production migration, staging, verification, promotion, and
+automatic restoration.
 
-The complete environment map, preview migration path, production migration
-gate, and promotion checklist live in
+The complete environment map, preview migration path, production release
+credentials, and merge-to-production checklist live in
 [`docs/deployment.md`](./docs/deployment.md).
 
 See [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`AGENTS.md`](./AGENTS.md), and

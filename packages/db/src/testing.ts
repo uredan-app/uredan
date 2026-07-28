@@ -5,6 +5,18 @@ import * as schema from "./schema";
 
 type QueryValue = boolean | Date | number | string | null;
 
+const CONNECTION_ROUTING_QUERY_PARAMETERS = new Set([
+  "database",
+  "dbname",
+  "host",
+  "hostaddr",
+  "password",
+  "port",
+  "service",
+  "servicefile",
+  "user"
+]);
+
 export interface PostgresTestHarness {
   database: Database;
   assertMigrationsApplied(): Promise<void>;
@@ -33,6 +45,15 @@ function databaseUrl(): string {
   const parsed = new URL(value);
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new Error("The integration DATABASE_URL must use PostgreSQL.");
+  }
+  if (
+    [...parsed.searchParams.keys()].some((key) =>
+      CONNECTION_ROUTING_QUERY_PARAMETERS.has(key.toLowerCase())
+    )
+  ) {
+    throw new Error(
+      "The integration DATABASE_URL may not override connection routing through query parameters."
+    );
   }
 
   const name = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));

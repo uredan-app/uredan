@@ -43,6 +43,37 @@ case seeds an already-consumed test window instead of generating a request
 burst; the 503 case removes the test-only HMAC configuration so the route must
 fail closed without destabilizing PostgreSQL.
 
+## Migration-runner integration tests
+
+CI creates a second disposable database named `nunc_migration_test` and sets:
+
+```sh
+NUNC_RUN_MIGRATION_INTEGRATION=1
+MIGRATION_TEST_DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/nunc_migration_test
+```
+
+That suite is isolated from route tests. It proves concurrent runners serialize
+on the advisory lock, replay is a no-op, edited applied SQL is rejected by its
+stored hash, failed pending DDL rolls back, and a failed session releases the
+lock. The test harness validates the test-scoped database name before dropping
+and recreating its schemas.
+
+`pnpm db:check` separately proves the Drizzle journal is append-only, existing
+SQL and snapshots have not changed relative to the CI base commit, and a
+temporary `drizzle-kit generate` pass produces no migration from the current
+schema.
+
+## Release-controller tests
+
+`pnpm test:scripts` exercises the production controller without contacting
+GitHub or Vercel. It covers paginated provenance and status ordering,
+read-after-write reconciliation for lost or rate-limited GitHub POSTs,
+same-SHA replay skipping, bootstrap-compatible rollback health checks, partial
+cross-project restoration, runner-loss completion, malformed recovery
+payloads, and protection from older orphan records. `pnpm check:architecture`
+also locks the watchdog, recovery-before-stop ordering, replay gates, and
+disabled native Vercel `main` deployment into the repository contract.
+
 ## UX-safe feature verification
 
 Every new user-visible feature or material journey change starts with the UX

@@ -1,0 +1,897 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  assertPromotionDeadline,
+  ensurePendingProductionDeployment,
+  assertDeploymentMetadata,
+  matchingMergedPullRequest,
+  parseDeploymentUrl,
+  preflightProductionRelease,
+  productionProvenanceBaseline,
+  productionReleaseNeedsWork,
+  promoteCoordinated,
+  reconcileInterruptedProductionRelease,
+  releaseChildEnvironment,
+  ReleaseError,
+  verifyMergedPullRequest,
+  VercelProject
+} from "./release-production.mjs";
+
+const releaseSha = "a".repeat(40);
+const previousSha = "b".repeat(40);
+const bootstrapSha = "c".repeat(40);
+const repository = "AleksandarDev/nunc";
+
+function jsonResponse(value, status = 200, headers = {}) {
+  return {
+    headers: {
+      get: (name) => headers[name.toLowerCase()] ?? null
+    },
+    json: async () => value,
+    ok: status >= 200 && status < 300,
+    status
+  };
+}
+
+function ledgerPayload(overrides = {}) {
+  return {
+    appHost: "https://nunc-app.vercel.app",
+    appProjectId: "prj_app",
+    controller: "nunc-production-v1",
+    previousAppDeploymentId: "dpl_previousapp",
+    previousWebDeploymentId: "dpl_previousweb",
+    releaseSha,
+    schemaVersion: 1,
+    stagedAppDeploymentId: "dpl_stagedapp",
+    stagedWebDeploymentId: "dpl_stagedweb",
+    webHost: "https://nunc-web.vercel.app",
+    webProjectId: "prj_web",
+    workflowRunAttempt: "1",
+    workflowRunId: "123",
+    ...overrides
+  };
+}
+
+function ledgerDeployment({ id = 10, payload = ledgerPayload(), sha = releaseSha } = {}) {
+  return {
+    environment: "nunc-production",
+    id,
+    payload: { ...payload, releaseSha: sha },
+    production_environment: true,
+    sha,
+    task: "nunc-production",
+    transient_environment: false
+  };
+}
+
+function ledgerStatus({ environment = "nunc-production", id = 100, state = "success" } = {}) {
+  return { environment, id, state };
+}
+
+function releaseEnvironment(overrides = {}) {
+  return {
+    GITHUB_REPOSITORY: repository,
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_RUN_ID: "123",
+    GITHUB_TOKEN: "test-token",
+    NUNC_APP_PRODUCTION_HOST: "nunc-app.vercel.app",
+    NUNC_WEB_PRODUCTION_HOST: "nunc-web.vercel.app",
+    RELEASE_PROVENANCE_BOOTSTRAP_SHA: bootstrapSha,
+    RELEASE_SHA: releaseSha,
+    VERCEL_APP_PROJECT_ID: "prj_app",
+    VERCEL_WEB_PROJECT_ID: "prj_web",
+    ...overrides
+  };
+}
+
+function project({ failDeploymentId } = {}) {
+  const promote = vi.fn(async (deployment) => {
+    if (deployment.id === failDeploymentId) {
+      throw new ReleaseError("promotion failed");
+    }
+  });
+
+  return {
+    assertCanonical: vi.fn(async () => {}),
+    canonicalHost: "canonical.example",
+    promote,
+    rollback: vi.fn(async () => {}),
+    smoke: vi.fn(async () => {}),
+    smokeRestored: vi.fn(async () => {})
+  };
+}
+
+function recoveryProject({ current, label }) {
+  let canonical = { ...current };
+  const instance = {
+    assertCanonical: vi.fn(async (deploymentId) => {
+      if (canonical.id !== deploymentId) throw new ReleaseError("canonical drift");
+    }),
+    assertRestorableDeployment: vi.fn(async () => {}),
+    canonicalHost: label === "Nunc app" ? "nunc-app.vercel.app" : "nunc-web.vercel.app",
+    current: vi.fn(async () => ({ ...canonical })),
+    label,
+    projectId: label === "Nunc app" ? "prj_app" : "prj_web",
+    rollback: vi.fn(async (deployment) => {
+      canonical = { gitSha: previousSha, id: deployment.id };
+    }),
+    smoke: vi.fn(async () => {}),
+    smokeRestored: vi.fn(async () => {})
+  };
+  return instance;
+}
+
+function mutableLedgerRequest(deployments, initialStates = {}) {
+  const states = new Map(
+    deployments.map((deployment) => [
+      deployment.id,
+      initialStates[deployment.id]
+        ? ledgerStatus({ id: deployment.id * 100, state: initialStates[deployment.id] })
+        : null
+    ])
+  );
+  let nextStatusId = 10_000;
+  const request = vi.fn(async (url, options = {}) => {
+    const method = options.method ?? "GET";
+    if (url.includes("/deployments?")) return jsonResponse(deployments);
+    const match = url.match(/\/deployments\/(\d+)\/statuses/);
+    if (!match) throw new Error(`Unexpected URL ${url}`);
+    const deploymentId = Number(match[1]);
+    if (method === "POST") {
+      const body = JSON.parse(options.body);
+      const status = ledgerStatus({ id: nextStatusId, state: body.state });
+      nextStatusId += 1;
+      states.set(deploymentId, status);
+      return jsonResponse(status, 201);
+    }
+    const status = states.get(deploymentId);
+    return jsonResponse(status ? [status] : []);
+  });
+  request.stateFor = (deploymentId) => states.get(deploymentId);
+  return request;
+}
+
+describe("production release safeguards", () => {
+  it("requires reserved time before any production promotion", () => {
+    expect(() =>
+      assertPromotionDeadline({ RELEASE_PROMOTION_DEADLINE_MS: "2000" }, 1_000)
+    ).not.toThrow();
+    expect(() => assertPromotionDeadline({ RELEASE_PROMOTION_DEADLINE_MS: "1000" }, 1_000)).toThrow(
+      "reserved time"
+    );
+  });
+
+  it("extracts only a Vercel deployment URL from CLI output", () => {
+    expect(parseDeploymentUrl("Build logs stay on stderr\nhttps://nunc-app-abc.vercel.app\n")).toBe(
+      "https://nunc-app-abc.vercel.app"
+    );
+    expect(() => parseDeploymentUrl("no deployment")).toThrow(ReleaseError);
+  });
+
+  it("requires a ready Production build from the exact project and SHA", () => {
+    expect(() =>
+      assertDeploymentMetadata(
+        {
+          meta: { githubCommitSha: "a".repeat(40) },
+          project: { id: "prj_app" },
+          readyState: "READY",
+          target: "production"
+        },
+        {
+          expectedProjectId: "prj_app",
+          expectedSha: "a".repeat(40),
+          label: "Nunc app"
+        }
+      )
+    ).not.toThrow();
+
+    expect(() =>
+      assertDeploymentMetadata(
+        {
+          meta: { githubCommitSha: "b".repeat(40) },
+          project: { id: "prj_app" },
+          readyState: "READY",
+          target: "production"
+        },
+        {
+          expectedProjectId: "prj_app",
+          expectedSha: "a".repeat(40),
+          label: "Nunc app"
+        }
+      )
+    ).toThrow("does not match release");
+  });
+
+  it("uses the newest prior successful deployment ledger as provenance", async () => {
+    const current = ledgerDeployment({ id: 30 });
+    const prior = ledgerDeployment({ id: 20, sha: previousSha });
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([prior, current]);
+      if (url.includes(`/deployments/${prior.id}/statuses`)) {
+        return jsonResponse([ledgerStatus({ id: 201 })]);
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      productionProvenanceBaseline(releaseEnvironment(), request, async () => {})
+    ).resolves.toBe(previousSha);
+    const lookupUrl = request.mock.calls[0][0];
+    expect(lookupUrl).toContain("environment=nunc-production");
+    expect(lookupUrl).toContain("task=nunc-production");
+  });
+
+  it("uses the immutable bootstrap only when no prior successful ledger exists", async () => {
+    const emptyRequest = vi.fn(async () => jsonResponse([]));
+    await expect(
+      productionProvenanceBaseline(releaseEnvironment(), emptyRequest, async () => {})
+    ).resolves.toBe(bootstrapSha);
+    await expect(
+      productionProvenanceBaseline(
+        releaseEnvironment({ RELEASE_PROVENANCE_BOOTSTRAP_SHA: "main" }),
+        emptyRequest,
+        async () => {}
+      )
+    ).rejects.toThrow("full lowercase Git commit SHA");
+  });
+
+  it("paginates and sorts deployments and statuses before selecting provenance", async () => {
+    const currentDeployments = Array.from({ length: 100 }, (_, index) =>
+      ledgerDeployment({ id: 1_000 + index })
+    );
+    const prior = ledgerDeployment({ id: 10, sha: previousSha });
+    const request = vi.fn(async (url) => {
+      const parsed = new URL(url);
+      const page = Number(parsed.searchParams.get("page"));
+      if (parsed.pathname.endsWith("/deployments")) {
+        return jsonResponse(page === 1 ? currentDeployments : [prior]);
+      }
+      if (parsed.pathname.endsWith(`/deployments/${prior.id}/statuses`)) {
+        if (page === 1) {
+          return jsonResponse(
+            Array.from({ length: 100 }, (_, index) =>
+              ledgerStatus({ id: index + 1, state: "failure" })
+            )
+          );
+        }
+        return jsonResponse([ledgerStatus({ id: 101, state: "success" })]);
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      productionProvenanceBaseline(releaseEnvironment(), request, async () => {})
+    ).resolves.toBe(previousSha);
+  });
+
+  it("reconciles lost deployment and status responses without duplicate POSTs", async () => {
+    const deployment = ledgerDeployment();
+    let deploymentCreated = false;
+    let currentStatus = null;
+    const request = vi.fn(async (url, options = {}) => {
+      const method = options.method ?? "GET";
+      if (url.match(/\/deployments\?/)) {
+        return jsonResponse(deploymentCreated ? [deployment] : []);
+      }
+      if (url.endsWith("/deployments") && method === "POST") {
+        deploymentCreated = true;
+        throw new Error("lost 201");
+      }
+      if (url.includes(`/deployments/${deployment.id}/statuses`) && method === "POST") {
+        const body = JSON.parse(options.body);
+        currentStatus = ledgerStatus({ id: 301, state: body.state });
+        throw new Error("lost status 201");
+      }
+      if (url.includes(`/deployments/${deployment.id}/statuses`)) {
+        return jsonResponse(currentStatus ? [currentStatus] : []);
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      ensurePendingProductionDeployment(
+        {
+          previousApp: { id: "dpl_previousapp" },
+          previousWeb: { id: "dpl_previousweb" },
+          stagedApp: { id: "dpl_stagedapp" },
+          stagedWeb: { id: "dpl_stagedweb" }
+        },
+        releaseEnvironment(),
+        request,
+        async () => {}
+      )
+    ).resolves.toEqual(deployment);
+
+    const deploymentPosts = request.mock.calls.filter(
+      ([url, options]) => url.endsWith("/deployments") && options.method === "POST"
+    );
+    const statusPosts = request.mock.calls.filter(
+      ([url, options]) => url.includes("/statuses") && options.method === "POST"
+    );
+    expect(deploymentPosts).toHaveLength(1);
+    expect(statusPosts).toHaveLength(1);
+    expect(JSON.parse(deploymentPosts[0][1].body)).toMatchObject({
+      auto_merge: false,
+      environment: "nunc-production",
+      production_environment: true,
+      ref: releaseSha,
+      required_contexts: [],
+      task: "nunc-production",
+      transient_environment: false
+    });
+  });
+
+  it("honors Retry-After and reconciles before retrying an ambiguous create", async () => {
+    const deployment = ledgerDeployment();
+    let createAttempts = 0;
+    let currentStatus = null;
+    const wait = vi.fn(async () => {});
+    const request = vi.fn(async (url, options = {}) => {
+      const method = options.method ?? "GET";
+      if (url.match(/\/deployments\?/)) return jsonResponse([]);
+      if (url.endsWith("/deployments") && method === "POST") {
+        createAttempts += 1;
+        return createAttempts === 1
+          ? jsonResponse({}, 429, { "retry-after": "7" })
+          : jsonResponse(deployment, 201);
+      }
+      if (url.includes(`/deployments/${deployment.id}/statuses`) && method === "POST") {
+        const body = JSON.parse(options.body);
+        currentStatus = ledgerStatus({ id: 302, state: body.state });
+        return jsonResponse(currentStatus, 201);
+      }
+      if (url.includes(`/deployments/${deployment.id}/statuses`)) {
+        return jsonResponse(currentStatus ? [currentStatus] : []);
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await ensurePendingProductionDeployment(
+      {
+        previousApp: { id: "dpl_previousapp" },
+        previousWeb: { id: "dpl_previousweb" },
+        stagedApp: { id: "dpl_stagedapp" },
+        stagedWeb: { id: "dpl_stagedweb" }
+      },
+      releaseEnvironment(),
+      request,
+      wait
+    );
+
+    expect(createAttempts).toBe(2);
+    expect(wait).toHaveBeenCalledWith(7_000);
+  });
+
+  it("lets the watchdog skip a current successful replay and resume pending work", async () => {
+    const deployment = ledgerDeployment();
+    const successfulRequest = vi.fn(async (url) =>
+      url.includes("/deployments?") ? jsonResponse([deployment]) : jsonResponse([ledgerStatus()])
+    );
+    await expect(
+      productionReleaseNeedsWork(releaseEnvironment(), successfulRequest, async () => {})
+    ).resolves.toBe(false);
+
+    const pendingRequest = vi.fn(async (url) =>
+      url.includes("/deployments?")
+        ? jsonResponse([deployment])
+        : jsonResponse([ledgerStatus({ state: "in_progress" })])
+    );
+    await expect(
+      productionReleaseNeedsWork(releaseEnvironment(), pendingRequest, async () => {})
+    ).resolves.toBe(true);
+  });
+
+  it("marks only a canonical, healthy, ledger-backed same-SHA replay as released", async () => {
+    const deployment = ledgerDeployment();
+    const request = mutableLedgerRequest([deployment], {
+      [deployment.id]: "success"
+    });
+    const app = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedweb" },
+      label: "Nunc website"
+    });
+
+    await expect(
+      preflightProductionRelease(
+        releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+        request,
+        async () => {},
+        {
+          assertCheckout: vi.fn(),
+          configuration: { app, releaseSha, web }
+        }
+      )
+    ).resolves.toBe(true);
+    expect(app.smoke).toHaveBeenCalledWith(app.canonicalHost);
+    expect(web.smoke).toHaveBeenCalledWith(web.canonicalHost);
+  });
+
+  it("accepts only the merged pull request that produced main's release SHA", async () => {
+    const mergedPullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: bootstrapSha
+      },
+      merge_commit_sha: releaseSha,
+      merged_at: "2026-07-28T12:00:00Z",
+      number: 61
+    };
+
+    expect(
+      matchingMergedPullRequest(
+        [
+          {
+            ...mergedPullRequest,
+            base: { ...mergedPullRequest.base, ref: "release" }
+          },
+          mergedPullRequest
+        ],
+        { releaseSha, repository }
+      )
+    ).toBe(mergedPullRequest);
+
+    const request = vi.fn(async (url) =>
+      url.includes("/deployments?") ? jsonResponse([]) : jsonResponse([mergedPullRequest])
+    );
+    await expect(
+      verifyMergedPullRequest(releaseEnvironment(), request, async () => {})
+    ).resolves.toBe(mergedPullRequest);
+
+    const [url, options] = request.mock.calls.find(([calledUrl]) =>
+      calledUrl.includes(`/commits/${releaseSha}/pulls`)
+    );
+    expect(url).toContain(`/commits/${releaseSha}/pulls`);
+    expect(options.headers.Authorization).toBe("Bearer test-token");
+  });
+
+  it("rejects a direct main push and retries transient GitHub API errors", async () => {
+    const environment = {
+      ...releaseEnvironment(),
+      RELEASE_SHA: previousSha
+    };
+
+    await expect(
+      verifyMergedPullRequest(
+        environment,
+        async () => jsonResponse([]),
+        async () => {}
+      )
+    ).rejects.toThrow("must have one unambiguous merged pull request");
+
+    const request = vi.fn(async (url) =>
+      url.includes("/deployments?") ? jsonResponse([]) : jsonResponse([], 503)
+    );
+    await expect(verifyMergedPullRequest(environment, request, async () => {})).rejects.toThrow(
+      "HTTP 503"
+    );
+    expect(
+      request.mock.calls.filter(([url]) => url.includes(`/commits/${previousSha}/pulls`))
+    ).toHaveLength(3);
+  });
+
+  it("rejects a direct commit hidden beneath a later pull-request merge", async () => {
+    const directSha = previousSha;
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([
+          {
+            base: {
+              ref: "main",
+              repo: { full_name: repository },
+              sha: directSha
+            },
+            merge_commit_sha: releaseSha,
+            merged_at: "2026-07-28T12:00:00Z",
+            number: 62
+          }
+        ]);
+      }
+      return jsonResponse([]);
+    });
+
+    await expect(
+      verifyMergedPullRequest(releaseEnvironment(), request, async () => {})
+    ).rejects.toThrow(`release history at ${directSha}`);
+  });
+
+  it("completes an interrupted release when both verified staged aliases are current", async () => {
+    const deployment = ledgerDeployment();
+    const request = mutableLedgerRequest([deployment], {
+      [deployment.id]: "in_progress"
+    });
+    const app = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedweb" },
+      label: "Nunc website"
+    });
+
+    await reconcileInterruptedProductionRelease(
+      releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+      request,
+      async () => {},
+      {
+        configuration: { app, releaseSha, web },
+        currentMainSha: () => releaseSha
+      }
+    );
+
+    expect(request.stateFor(deployment.id).state).toBe("success");
+    expect(app.rollback).not.toHaveBeenCalled();
+    expect(web.rollback).not.toHaveBeenCalled();
+    expect(app.smoke).toHaveBeenCalledWith(app.canonicalHost);
+    expect(web.smoke).toHaveBeenCalledWith(web.canonicalHost);
+  });
+
+  it("restores a partial app-only promotion after runner loss", async () => {
+    const deployment = ledgerDeployment();
+    const request = mutableLedgerRequest([deployment], {
+      [deployment.id]: "in_progress"
+    });
+    const app = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: previousSha, id: "dpl_previousweb" },
+      label: "Nunc website"
+    });
+
+    await reconcileInterruptedProductionRelease(
+      releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+      request,
+      async () => {},
+      {
+        configuration: { app, releaseSha, web },
+        currentMainSha: () => releaseSha
+      }
+    );
+
+    expect(app.rollback).toHaveBeenCalledWith({ id: "dpl_previousapp" });
+    expect(web.rollback).not.toHaveBeenCalled();
+    expect(app.smokeRestored).toHaveBeenCalledWith(app.canonicalHost);
+    expect(web.smokeRestored).toHaveBeenCalledWith(web.canonicalHost);
+    expect(request.stateFor(deployment.id).state).toBe("error");
+  });
+
+  it("closes a pre-promotion interruption using bootstrap-compatible health checks", async () => {
+    const deployment = ledgerDeployment();
+    const request = mutableLedgerRequest([deployment]);
+    const app = recoveryProject({
+      current: { gitSha: null, id: "dpl_previousapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: null, id: "dpl_previousweb" },
+      label: "Nunc website"
+    });
+
+    await reconcileInterruptedProductionRelease(
+      releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+      request,
+      async () => {},
+      {
+        configuration: { app, releaseSha, web },
+        currentMainSha: () => releaseSha
+      }
+    );
+
+    expect(app.smokeRestored).toHaveBeenCalledWith(app.canonicalHost);
+    expect(web.smokeRestored).toHaveBeenCalledWith(web.canonicalHost);
+    expect(app.smoke).not.toHaveBeenCalled();
+    expect(request.stateFor(deployment.id).state).toBe("error");
+  });
+
+  it("does not let an older orphan roll back a newer successful ledger", async () => {
+    const orphan = ledgerDeployment({ id: 10, sha: previousSha });
+    const successful = ledgerDeployment({ id: 20 });
+    const request = mutableLedgerRequest([orphan, successful], {
+      [orphan.id]: "in_progress",
+      [successful.id]: "success"
+    });
+    const app = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedweb" },
+      label: "Nunc website"
+    });
+
+    await reconcileInterruptedProductionRelease(
+      releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+      request,
+      async () => {},
+      {
+        configuration: { app, releaseSha, web },
+        currentMainSha: () => releaseSha
+      }
+    );
+
+    expect(app.rollback).not.toHaveBeenCalled();
+    expect(web.rollback).not.toHaveBeenCalled();
+    expect(request.stateFor(orphan.id).state).toBe("in_progress");
+  });
+
+  it("rejects malformed recovery IDs before they can reach the Vercel CLI", async () => {
+    const deployment = ledgerDeployment({
+      payload: ledgerPayload({ previousAppDeploymentId: "--scope" })
+    });
+    const request = mutableLedgerRequest([deployment], {
+      [deployment.id]: "in_progress"
+    });
+    const app = recoveryProject({
+      current: { gitSha: releaseSha, id: "dpl_stagedapp" },
+      label: "Nunc app"
+    });
+    const web = recoveryProject({
+      current: { gitSha: previousSha, id: "dpl_previousweb" },
+      label: "Nunc website"
+    });
+
+    await expect(
+      reconcileInterruptedProductionRelease(
+        releaseEnvironment({ VERCEL_TOKEN: "vercel-token" }),
+        request,
+        async () => {},
+        {
+          configuration: { app, releaseSha, web },
+          currentMainSha: () => releaseSha
+        }
+      )
+    ).rejects.toThrow("invalid controller record");
+    expect(app.assertRestorableDeployment).not.toHaveBeenCalled();
+    expect(app.rollback).not.toHaveBeenCalled();
+  });
+
+  it("rejects active or drifted Vercel project configuration", () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "nunc-app.vercel.app",
+      label: "Nunc app",
+      organizationId: "team_nunc",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "nunc",
+      token: "test-token"
+    });
+    const state = {
+      id: "prj_app",
+      lastAliasRequest: null,
+      rollingRelease: null,
+      rootDirectory: "apps/app",
+      targets: { production: { id: "dpl_current" } }
+    };
+
+    expect(vercelProject.assertProjectConfiguration(state)).toBe(state);
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        lastAliasRequest: { jobStatus: "pending" }
+      })
+    ).toThrow("active Vercel alias transition");
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        rootDirectory: "apps/web"
+      })
+    ).toThrow("configuration no longer matches");
+  });
+
+  it("fails when another Vercel transition replaces the requested promotion", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "nunc-app.vercel.app",
+      label: "Nunc app",
+      organizationId: "team_nunc",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "nunc",
+      token: "test-token"
+    });
+    vercelProject.projectState = vi.fn(async () => ({
+      id: "prj_app",
+      lastAliasRequest: {
+        jobStatus: "in-progress",
+        requestedAt: 2_000,
+        toDeploymentId: "dpl_interfering",
+        type: "promote"
+      },
+      rollingRelease: null,
+      rootDirectory: "apps/app",
+      targets: { production: { id: "dpl_previous" } }
+    }));
+
+    await expect(vercelProject.waitForTransition("dpl_expected", "promote", 1_000)).rejects.toThrow(
+      "replaced or interfered"
+    );
+  });
+
+  it("accepts a skipped Vercel transition only when the expected deployment is canonical", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "nunc-app.vercel.app",
+      label: "Nunc app",
+      organizationId: "team_nunc",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "nunc",
+      token: "test-token"
+    });
+    const state = {
+      id: "prj_app",
+      lastAliasRequest: {
+        jobStatus: "skipped",
+        requestedAt: 2_000,
+        toDeploymentId: "dpl_expected",
+        type: "rollback"
+      },
+      rollingRelease: null,
+      rootDirectory: "apps/app",
+      targets: { production: { id: "dpl_expected" } }
+    };
+    vercelProject.projectState = vi.fn(async () => state);
+    vercelProject.assertCanonical = vi.fn(async () => {});
+
+    await expect(
+      vercelProject.waitForTransition("dpl_expected", "rollback", 1_000)
+    ).resolves.toBeUndefined();
+    expect(vercelProject.assertCanonical).toHaveBeenCalledWith("dpl_expected");
+
+    state.targets.production.id = "dpl_other";
+    await expect(
+      vercelProject.waitForTransition("dpl_expected", "rollback", 1_000)
+    ).rejects.toThrow("without assigning the expected deployment");
+  });
+
+  it("does not request a rollback when the previous deployment is already canonical", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "nunc-app.vercel.app",
+      label: "Nunc app",
+      organizationId: "team_nunc",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "nunc",
+      token: "test-token"
+    });
+    vercelProject.isStableAt = vi.fn(async () => true);
+    vercelProject.run = vi.fn();
+    vercelProject.waitForTransition = vi.fn();
+
+    await expect(vercelProject.rollback({ id: "dpl_previous" })).resolves.toBeUndefined();
+    expect(vercelProject.run).not.toHaveBeenCalled();
+    expect(vercelProject.waitForTransition).not.toHaveBeenCalled();
+  });
+
+  it("passes only the selected project token to Vercel subprocesses", () => {
+    expect(
+      releaseChildEnvironment(
+        {
+          DATABASE_URL_UNPOOLED: "postgresql://secret",
+          GITHUB_TOKEN: "github-secret",
+          KEEP_ME: "yes",
+          VERCEL_APP_TOKEN: "app-secret",
+          VERCEL_TOKEN: "parent-secret",
+          VERCEL_WEB_TOKEN: "web-secret"
+        },
+        {
+          VERCEL_TOKEN: "selected-secret"
+        }
+      )
+    ).toEqual({
+      KEEP_ME: "yes",
+      VERCEL_TOKEN: "selected-secret"
+    });
+  });
+
+  it("rolls both projects back when cross-project promotion fails", async () => {
+    const app = project();
+    const web = project({ failDeploymentId: "staged-web" });
+
+    await expect(
+      promoteCoordinated({
+        app,
+        previousApp: { id: "previous-app", url: "https://previous-app.example" },
+        previousWeb: { id: "previous-web", url: "https://previous-web.example" },
+        stagedApp: { id: "staged-app", url: "https://staged-app.example" },
+        stagedWeb: { id: "staged-web", url: "https://staged.example" },
+        web
+      })
+    ).rejects.toThrow("promotion failed");
+
+    expect(app.promote).toHaveBeenCalledWith({
+      id: "staged-app",
+      url: "https://staged-app.example"
+    });
+    expect(web.promote).toHaveBeenCalledWith({
+      id: "staged-web",
+      url: "https://staged.example"
+    });
+    expect(app.rollback).toHaveBeenCalledWith({
+      id: "previous-app",
+      url: "https://previous-app.example"
+    });
+    expect(web.rollback).toHaveBeenCalledWith({
+      id: "previous-web",
+      url: "https://previous-web.example"
+    });
+    expect(app.assertCanonical).toHaveBeenLastCalledWith("previous-app");
+    expect(web.assertCanonical).toHaveBeenLastCalledWith("previous-web");
+  });
+
+  it("does not submit a rollback for a project whose promotion never started", async () => {
+    const app = project({ failDeploymentId: "staged-app" });
+    const web = project();
+
+    await expect(
+      promoteCoordinated({
+        app,
+        previousApp: { id: "previous-app", url: "https://previous-app.example" },
+        previousWeb: { id: "previous-web", url: "https://previous-web.example" },
+        stagedApp: { id: "staged-app", url: "https://staged-app.example" },
+        stagedWeb: { id: "staged-web", url: "https://staged-web.example" },
+        web
+      })
+    ).rejects.toThrow("promotion failed");
+
+    expect(app.rollback).toHaveBeenCalledOnce();
+    expect(web.promote).not.toHaveBeenCalled();
+    expect(web.rollback).not.toHaveBeenCalled();
+    expect(web.assertCanonical).toHaveBeenCalledWith("previous-web");
+  });
+
+  it("restores the app when main changes before website promotion", async () => {
+    const app = project();
+    const web = project();
+    const assertFresh = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new ReleaseError("superseded"));
+
+    await expect(
+      promoteCoordinated({
+        app,
+        assertFresh,
+        previousApp: { id: "previous-app", url: "https://previous-app.example" },
+        previousWeb: { id: "previous-web", url: "https://previous-web.example" },
+        stagedApp: { id: "staged-app", url: "https://staged-app.example" },
+        stagedWeb: { id: "staged-web", url: "https://staged-web.example" },
+        web
+      })
+    ).rejects.toThrow("superseded");
+
+    expect(app.rollback).toHaveBeenCalledWith({
+      id: "previous-app",
+      url: "https://previous-app.example"
+    });
+    expect(web.promote).not.toHaveBeenCalled();
+    expect(web.rollback).not.toHaveBeenCalled();
+  });
+
+  it("refuses promotion if either recorded rollback target changed during staging", async () => {
+    const app = project();
+    const web = project();
+    app.assertCanonical.mockRejectedValueOnce(new ReleaseError("rollback target changed"));
+
+    await expect(
+      promoteCoordinated({
+        app,
+        previousApp: { id: "previous-app", url: "https://previous-app.example" },
+        previousWeb: { id: "previous-web", url: "https://previous-web.example" },
+        stagedApp: { id: "staged-app", url: "https://staged-app.example" },
+        stagedWeb: { id: "staged-web", url: "https://staged-web.example" },
+        web
+      })
+    ).rejects.toThrow("rollback target changed");
+
+    expect(app.promote).not.toHaveBeenCalled();
+    expect(web.promote).not.toHaveBeenCalled();
+    expect(app.rollback).not.toHaveBeenCalled();
+    expect(web.rollback).not.toHaveBeenCalled();
+  });
+});

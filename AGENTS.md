@@ -157,10 +157,12 @@ deployed application. Do not rename or drop a column, table, index, enum value,
 or constraint in the same release that stops using it.
 
 CI validates the complete migration chain against a disposable database.
-Preview deployments use disposable Neon branches. A production migration runs
-once, through an approval-protected workflow, before the compatible application
-is promoted. Never run an unreviewed migration against shared or production
-data, and never place seed/test data in a production migration.
+Preview deployments use disposable Neon branches. After successful `main` CI,
+the serialized production release verifies the immutable migration ledger,
+takes a database advisory lock, applies only the checked-in expand-only chain,
+and does so before either compatible application is promoted. Never bypass the
+automatic migration policy against shared or production data, and never place
+seed/test data in a production migration.
 
 ## Commands
 

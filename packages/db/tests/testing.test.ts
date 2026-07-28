@@ -44,4 +44,20 @@ describe("PostgreSQL test harness safety", () => {
       "The integration database name must be explicitly test-scoped."
     );
   });
+
+  it.each(["host=production.example", "database=nunc_production", "service=production"])(
+    "rejects a connection routing override (%s) before opening a pool",
+    async (query) => {
+      vi.stubEnv("NODE_ENV", "test");
+      vi.stubEnv(
+        "DATABASE_URL",
+        `postgresql://postgres:postgres@localhost:5432/nunc_test?${query}`
+      );
+      vi.stubEnv("NUNC_RUN_DB_INTEGRATION", "1");
+
+      await expect(createPostgresTestHarness()).rejects.toThrow(
+        "may not override connection routing"
+      );
+    }
+  );
 });
