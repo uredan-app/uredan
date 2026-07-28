@@ -3,7 +3,10 @@
 import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
-  getPlannerDates,
+  getPlannerDayLabel,
+  getPlannerWeekDates,
+  getPlannerWeekLabel,
+  getPlannerWeekStart,
   type PlannerTask
 } from "@/lib/planner";
 import {
@@ -52,7 +55,7 @@ import {
   type PricingPlanKey,
   type TaskDayOption
 } from "@nunc/ui";
-import { addDays, format, isSameYear, parseISO } from "date-fns";
+import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
   ChevronLeftIcon,
@@ -84,26 +87,8 @@ type MoveUndo = {
 
 const LOCAL_STORAGE_VERSION = 1;
 
-function formatWindowLabel(dates: string[]): string {
-  const first = parseISO(dates[0] ?? "");
-  const last = parseISO(dates.at(-1) ?? "");
-  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return "";
-
-  if (isSameYear(first, last) && first.getMonth() === last.getMonth()) {
-    return `${format(first, "MMMM d")}–${format(last, "d, yyyy")}`;
-  }
-  if (isSameYear(first, last)) {
-    return `${format(first, "MMM d")} – ${format(last, "MMM d, yyyy")}`;
-  }
-  return `${format(first, "MMM d, yyyy")} – ${format(last, "MMM d, yyyy")}`;
-}
-
-function formatDayLabel(date: string): string {
-  return format(parseISO(date), "EEEE");
-}
-
-function formatDayDescription(date: string): string {
-  return format(parseISO(date), "MMMM d, yyyy");
+function formatAccessibleDate(date: string): string {
+  return format(parseISO(date), "EEEE, MMMM d, yyyy");
 }
 
 function initials(name: string | null | undefined, email: string): string {
@@ -433,19 +418,20 @@ export function PlannerClient({
   persistenceKey
 }: PlannerClientProps) {
   const router = useRouter();
-  const [startDate, setStartDate] = useState(initialStartDate);
-  const [selectedDate, setSelectedDate] = useState(initialStartDate);
-  const dates = useMemo(() => getPlannerDates(startDate), [startDate]);
+  const initialWeekStart = useMemo(() => getPlannerWeekStart(initialStartDate), [initialStartDate]);
+  const initialDates = useMemo(() => getPlannerWeekDates(initialStartDate), [initialStartDate]);
+  const [startDate, setStartDate] = useState(initialWeekStart);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    initialDates.includes(initialToday) ? initialToday : initialWeekStart
+  );
+  const dates = useMemo(() => getPlannerWeekDates(startDate), [startDate]);
   const dateKey = dates.join(",");
   const dateLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        dates.map((date) => [date, `${formatDayLabel(date)}, ${formatDayDescription(date)}`])
-      ),
+    () => Object.fromEntries(dates.map((date) => [date, formatAccessibleDate(date)])),
     [dates]
   );
   const [mutationState, setMutationStateValue] = useState<PlannerMutationState>(() =>
-    createPlannerMutationState(initialTasks, getPlannerDates(initialStartDate))
+    createPlannerMutationState(initialTasks, initialDates)
   );
   const mutationStateRef = useRef(mutationState);
   const materializedGroups = useMemo(
@@ -460,10 +446,8 @@ export function PlannerClient({
   const mutationCounterRef = useRef(0);
   const mutationRevisionRef = useRef(0);
   const rangeRequestRef = useRef(0);
-  const loadedDatesRef = useRef(new Set(getPlannerDates(initialStartDate)));
-  const [loadedDates, setLoadedDates] = useState<ReadonlySet<string>>(
-    () => new Set(getPlannerDates(initialStartDate))
-  );
+  const loadedDatesRef = useRef(new Set(initialDates));
+  const [loadedDates, setLoadedDates] = useState<ReadonlySet<string>>(() => new Set(initialDates));
   const [loadingDates, setLoadingDates] = useState<ReadonlySet<string>>(() => new Set());
   const [failedDates, setFailedDates] = useState<ReadonlySet<string>>(() => new Set());
   const resolvedTaskIdsRef = useRef(new Map<string, string>());
@@ -666,7 +650,7 @@ export function PlannerClient({
     if (mode !== "live") return;
 
     const unloadedDates = dates.filter((date) => !loadedDatesRef.current.has(date));
-    if (startDate === initialStartDate && unloadedDates.length === 0) return;
+    if (startDate === initialWeekStart && unloadedDates.length === 0) return;
 
     const abortController = new AbortController();
     const requestId = ++rangeRequestRef.current;
@@ -688,19 +672,19 @@ export function PlannerClient({
         return;
       }
 
-      throw new Error("The planner changed while the date range was loading.");
+      throw new Error("The planner changed while the week was loading.");
     })().catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (requestId !== rangeRequestRef.current) return;
       markDatesFailed(unloadedDates);
-      setNotice("This date range could not be loaded. Your current tasks are still visible.");
+      setNotice("This week could not be loaded. Your current tasks are still visible.");
     });
 
     return () => abortController.abort();
   }, [
     dateKey,
     dates,
-    initialStartDate,
+    initialWeekStart,
     markDatesFailed,
     markDatesLoaded,
     markDatesLoading,
@@ -1277,7 +1261,8 @@ export function PlannerClient({
     }
   }
 
-  function shiftWindow(daysToAdd: number) {
+  function shiftWeek(weeksToAdd: number) {
+    const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = format(addDays(parseISO(selectedDate), daysToAdd), "yyyy-MM-dd");
     setStartDate(nextStart);
@@ -1285,7 +1270,7 @@ export function PlannerClient({
   }
 
   function returnToToday() {
-    setStartDate(today);
+    setStartDate(getPlannerWeekStart(today));
     setSelectedDate(today);
     setMobileView("planner");
   }
@@ -1341,7 +1326,7 @@ export function PlannerClient({
     }
   }
 
-  const windowLabel = formatWindowLabel(dates);
+  const weekLabel = getPlannerWeekLabel(startDate, today);
   const userInitials = initials(user.name, user.email);
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
 
@@ -1398,8 +1383,8 @@ export function PlannerClient({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Previous seven days"
-                onClick={() => shiftWindow(-7)}
+                aria-label="Go to previous week"
+                onClick={() => shiftWeek(-1)}
               >
                 <ChevronLeftIcon />
               </Button>
@@ -1407,19 +1392,17 @@ export function PlannerClient({
                 data-planner-range-control
                 type="button"
                 onClick={returnToToday}
-                className="min-w-0 rounded-md px-2 py-1 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-48"
+                title="Return to this week and Today"
+                className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
               >
-                <span className="block truncate text-sm font-semibold">{windowLabel}</span>
-                <span className="hidden text-[0.6875rem] text-muted-foreground sm:block">
-                  Rolling seven-day plan
-                </span>
+                <span className="block truncate text-sm font-semibold">{weekLabel}</span>
               </button>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Next seven days"
-                onClick={() => shiftWindow(7)}
+                aria-label="Go to next week"
+                onClick={() => shiftWeek(1)}
               >
                 <ChevronRightIcon />
               </Button>
@@ -1546,17 +1529,14 @@ export function PlannerClient({
                     setMobileView("planner");
                   }}
                   className={cn(
-                    "min-w-[4.4rem] snap-start rounded-lg px-3 py-2 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "bg-stone-900 text-white"
                       : "bg-transparent text-muted-foreground hover:bg-stone-100"
                   )}
                 >
-                  <span className="block text-[0.6875rem] font-medium uppercase tracking-wide">
-                    {format(parseISO(date), "EEE")}
-                  </span>
-                  <span className="mt-0.5 block text-sm font-semibold">
-                    {format(parseISO(date), "d")}
+                  <span className="block text-xs font-semibold">
+                    {getPlannerDayLabel(date, today)}
                   </span>
                 </button>
               );
@@ -1565,7 +1545,7 @@ export function PlannerClient({
 
           <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[minmax(0,1fr)_20rem]">
             <section
-              aria-label="Seven-day planner"
+              aria-label="Weekly planner"
               className={cn(
                 "min-h-0 min-w-0",
                 mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
@@ -1599,8 +1579,8 @@ export function PlannerClient({
                     >
                       <DayColumn
                         destinationId={date}
-                        dateLabel={formatDayLabel(date)}
-                        dateDescription={formatDayDescription(date)}
+                        dateLabel={getPlannerDayLabel(date, today)}
+                        dateAccessibleLabel={dateLabels[date] ?? date}
                         tasks={dayTasks}
                         isToday={date === today}
                         readOnly={readOnly || !dateLoaded}
@@ -1646,7 +1626,7 @@ export function PlannerClient({
                             aria-live="polite"
                           >
                             {dateFailed
-                              ? "Tasks for this day could not be loaded. Change ranges to retry."
+                              ? "Tasks for this day could not be loaded. Change weeks to retry."
                               : "Loading tasks…"}
                           </div>
                         ) : null}

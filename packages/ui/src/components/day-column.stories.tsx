@@ -34,8 +34,8 @@ const meta = {
     )
   ],
   args: {
-    dateLabel: "Monday",
-    dateDescription: "July 27",
+    dateLabel: "Today",
+    dateAccessibleLabel: "Monday, July 27, 2026",
     destinationId: "2026-07-27",
     tasks,
     isToday: true,
@@ -49,8 +49,13 @@ type Story = StoryObj<typeof meta>;
 export const Today: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByRole("textbox", { name: "Add task to Monday" }), "Call Ana");
-    await userEvent.click(canvas.getByRole("button", { name: "Add task to Monday" }));
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" }),
+      "Call Ana"
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+    );
     await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana", {
       openDetails: false
     });

@@ -1,4 +1,4 @@
-import { addDays, format, parseISO } from "date-fns";
+import { addDays, differenceInCalendarWeeks, format, parseISO, startOfWeek } from "date-fns";
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
@@ -30,6 +30,34 @@ export function getDateOnly(date: Date): string {
 export function getPlannerDates(startDate: string, count = 7): string[] {
   const start = parseISO(startDate);
   return Array.from({ length: count }, (_, index) => getDateOnly(addDays(start, index)));
+}
+
+export function getPlannerWeekStart(date: string): string {
+  return getDateOnly(startOfWeek(parseISO(date), { weekStartsOn: 1 }));
+}
+
+export function getPlannerWeekDates(date: string): string[] {
+  return getPlannerDates(getPlannerWeekStart(date));
+}
+
+export function getPlannerWeekLabel(weekDate: string, today: string): string {
+  const difference = differenceInCalendarWeeks(
+    parseISO(getPlannerWeekStart(weekDate)),
+    parseISO(getPlannerWeekStart(today)),
+    { weekStartsOn: 1 }
+  );
+
+  if (difference === 0) return "This week";
+  if (difference === -1) return "Last week";
+  if (difference === 1) return "Next week";
+  if (difference < 0) return `${Math.abs(difference)} weeks ago`;
+  return `In ${difference} weeks`;
+}
+
+export function getPlannerDayLabel(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === getDateOnly(addDays(parseISO(today), 1))) return "Tomorrow";
+  return format(parseISO(date), "EEEE");
 }
 
 export function taskGroup(task: PlannerTask): string {

@@ -9,7 +9,12 @@ import {
 } from "@nunc/db";
 
 import { requestNow } from "./clock";
-import { createDemoTasks, type EntitlementView, type PlannerTask } from "./planner";
+import {
+  createDemoTasks,
+  getPlannerWeekStart,
+  type EntitlementView,
+  type PlannerTask
+} from "./planner";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
 
@@ -154,8 +159,8 @@ export async function loadPlanner(
       Intl.DateTimeFormat().resolvedOptions().timeZone ??
       "UTC";
     const requestDate = localDate(now, timezone);
-    const startDate = requestedStartDate ?? requestDate;
     const today = requestedStartDate ?? requestDate;
+    const startDate = getPlannerWeekStart(today);
 
     return {
       mode: "mock",
@@ -165,7 +170,7 @@ export async function loadPlanner(
         name: session.user.name ?? session.user.email,
         image: session.user.image
       },
-      tasks: createDemoTasks(startDate),
+      tasks: createDemoTasks(today),
       entitlement: {
         state: "trialing",
         canWrite: true,
@@ -178,7 +183,7 @@ export async function loadPlanner(
   }
 
   const context = await getLiveContext(requestHeaders, now, true);
-  const startDate = requestedStartDate ?? context.today;
+  const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
   const tasks = await context.taskRepository.getPlannerRange(context.session.user.id, {
     startDate,
     days: 7
