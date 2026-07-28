@@ -180,6 +180,46 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
   await expect(capturedTask).toBeVisible();
 });
 
+test("keeps an offline task durable through reconnect and reload", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop browser references prove offline transitions."
+  );
+  await gotoPlanner(page);
+  await context.setOffline(true);
+
+  const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday"
+  });
+  await capture.fill("Draft the train agenda");
+  await capture.press("Enter");
+
+  await expect(
+    page.getByRole("button", {
+      name: "View details for Draft the train agenda",
+      exact: true
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText("Offline · Your saved tasks are available on this device.")
+  ).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(
+    page.getByText("Offline · Your saved tasks are available on this device.")
+  ).toBeHidden();
+  await page.reload();
+  await expect(
+    page.getByRole("button", {
+      name: "View details for Draft the train agenda",
+      exact: true
+    })
+  ).toBeVisible();
+});
+
 test("focuses contextual capture and opens created task details without a modal", async ({
   page
 }, testInfo) => {

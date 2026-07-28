@@ -1,0 +1,245 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  plannerSyncRequestSchema,
+  syncTaskSchema
+} from "./planner-sync-protocol";
+
+const scopeToken = "a".repeat(64);
+
+describe("planner sync protocol", () => {
+  it("accepts a bounded semantic patch with an expected base", () => {
+    const parsed = plannerSyncRequestSchema.parse({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "0",
+      continuation: null,
+      mutations: [
+        {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          mutationId: "00000000-0000-4000-8000-000000000001",
+          clientId: "00000000-0000-4000-8000-000000000002",
+          clientSequence: "1",
+          taskId: "00000000-0000-4000-8000-000000000003",
+          baseRevision: "4",
+          kind: "patch",
+          values: { title: "Changed title" },
+          expected: { title: "Original title" }
+        }
+      ]
+    });
+
+    expect(parsed.mutations[0]?.kind).toBe("patch");
+  });
+
+  it("rejects a patch without the expected value for every changed field", () => {
+    expect(() =>
+      plannerSyncRequestSchema.parse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: null,
+        continuation: null,
+        mutations: [
+          {
+            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+            mutationId: "00000000-0000-4000-8000-000000000001",
+            clientId: "00000000-0000-4000-8000-000000000002",
+            clientSequence: "1",
+            taskId: "00000000-0000-4000-8000-000000000003",
+            baseRevision: "4",
+            kind: "patch",
+            values: { notes: "Changed" },
+            expected: {}
+          }
+        ]
+      })
+    ).toThrow();
+  });
+
+  it("never accepts an owner identifier", () => {
+    expect(() =>
+      plannerSyncRequestSchema.parse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: null,
+        continuation: null,
+        mutations: [],
+        ownerId: "00000000-0000-4000-8000-000000000004"
+      })
+    ).toThrow();
+  });
+
+  it("accepts mutually exclusive weekly backlog placement", () => {
+    const parsed = plannerSyncRequestSchema.parse({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "0",
+      continuation: null,
+      mutations: [
+        {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          mutationId: "00000000-0000-4000-8000-000000000001",
+          clientId: "00000000-0000-4000-8000-000000000002",
+          clientSequence: "1",
+          taskId: "00000000-0000-4000-8000-000000000003",
+          baseRevision: "4",
+          kind: "place",
+          plannedDate: null,
+          backlogWeekStart: "2026-07-27",
+          positionKey: "0000000000000000000000001024000000000000",
+          previousPlannedDate: "2026-07-28",
+          previousBacklogWeekStart: null,
+          previousPositionKey: "0000000000000000000000002048000000000000",
+          beforeId: null,
+          afterId: null
+        }
+      ]
+    });
+
+    expect(parsed.mutations[0]).toMatchObject({
+      kind: "place",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+    expect(
+      syncTaskSchema.parse({
+        id: "00000000-0000-4000-8000-000000000003",
+        title: "Weekly task",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: "2026-07-27",
+        positionKey: "0000000000000000000000001024000000000000",
+        completedAt: null,
+        rolloverCount: 0,
+        revision: "4",
+        createdAt: "2026-07-28T10:00:00.000Z",
+        updatedAt: "2026-07-28T10:00:00.000Z"
+      })
+    ).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+  });
+
+  it("rejects overlapping or non-Monday weekly backlog placement", () => {
+    const placeMutation = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      mutationId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000002",
+      clientSequence: "1",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      baseRevision: "4",
+      kind: "place",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: "2026-07-27",
+      positionKey: "0000000000000000000000001024000000000000",
+      previousPlannedDate: null,
+      previousBacklogWeekStart: null,
+      previousPositionKey: "0000000000000000000000002048000000000000",
+      beforeId: null,
+      afterId: null
+    };
+    const request = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "0",
+      continuation: null,
+      mutations: [placeMutation]
+    };
+
+    expect(plannerSyncRequestSchema.safeParse(request).success).toBe(false);
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        ...request,
+        mutations: [
+          {
+            ...placeMutation,
+            plannedDate: null,
+            backlogWeekStart: "2026-07-28"
+          }
+        ]
+      }).success
+    ).toBe(false);
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        ...request,
+        mutations: [
+          {
+            ...placeMutation,
+            plannedDate: null,
+            backlogWeekStart: "2026-07-27",
+            previousPlannedDate: "2026-07-28",
+            previousBacklogWeekStart: "2026-07-27"
+          }
+        ]
+      }).success
+    ).toBe(false);
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        ...request,
+        mutations: [
+          {
+            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+            mutationId: placeMutation.mutationId,
+            clientId: placeMutation.clientId,
+            clientSequence: placeMutation.clientSequence,
+            taskId: placeMutation.taskId,
+            baseRevision: null,
+            kind: "create",
+            task: {
+              id: placeMutation.taskId,
+              title: "Invalid create",
+              notes: null,
+              plannedMinutes: null,
+              priority: "none",
+              plannedDate: "2026-07-28",
+              backlogWeekStart: "2026-07-27",
+              positionKey: placeMutation.positionKey
+            }
+          }
+        ]
+      }).success
+    ).toBe(false);
+    expect(
+      syncTaskSchema.safeParse({
+        id: placeMutation.taskId,
+        title: "Invalid server task",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: "2026-07-27",
+        positionKey: placeMutation.positionKey,
+        completedAt: null,
+        rolloverCount: 0,
+        revision: "4",
+        createdAt: "2026-07-28T10:00:00.000Z",
+        updatedAt: "2026-07-28T10:00:00.000Z"
+      }).success
+    ).toBe(false);
+  });
+
+  it("bounds revisions and client sequences to PostgreSQL signed BIGINT", () => {
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: "9223372036854775807",
+        continuation: null,
+        mutations: []
+      }).success
+    ).toBe(true);
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: "9223372036854775808",
+        continuation: null,
+        mutations: []
+      }).success
+    ).toBe(false);
+  });
+});

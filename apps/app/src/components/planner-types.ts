@@ -54,6 +54,12 @@ export type PlannerClientProps = {
   initialTasks: PlannerTask[];
   initialStartDate: string;
   initialToday: string;
+  offlineAccessEndsAt: string;
+  /**
+   * Opaque server-issued binding between this page and its authenticated
+   * planner owner. It is deliberately omitted from the cached offline shell.
+   */
+  syncScopeToken?: string | null;
   entitlement: EntitlementView;
   user: PlannerUser;
   /**
@@ -61,6 +67,17 @@ export type PlannerClientProps = {
    * owner-scoped task API when an explicit callback is not supplied.
    */
   mode?: "mock" | "live";
+  /**
+   * Enables the durable authenticated replica. The explicit flag keeps
+   * mock-only failure fixtures on the legacy callback path even when they
+   * exercise live-route error handling.
+   */
+  offlineEnabled?: boolean;
+  /**
+   * Hydrates a cached data-free shell. Sync stays disabled until a hard online
+   * navigation validates the current server session and owner again.
+   */
+  offlineRestore?: boolean;
   /**
    * Controls whether pricing actions use demo checkout, live Stripe, or remain
    * visibly unavailable while the billing integration is deferred.

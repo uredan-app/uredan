@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getViewerSession } from "@/lib/runtime";
 import { isMockAuthMode } from "@/lib/runtime";
 
+import { safeSignInReturnTo } from "./safe-return-to";
 import { SignInClient } from "./sign-in-client";
 
 export const dynamic = "force-dynamic";
@@ -14,11 +15,6 @@ export const metadata: Metadata = {
   title: "Sign in"
 };
 
-function safeReturnTo(value: string | string[] | undefined): string {
-  const candidate = Array.isArray(value) ? value[0] : value;
-  return candidate?.startsWith("/") && !candidate.startsWith("//") ? candidate : "/planner";
-}
-
 export default async function SignInPage({
   searchParams
 }: {
@@ -26,7 +22,7 @@ export default async function SignInPage({
 }) {
   const { headers } = await import("next/headers");
   const session = await getViewerSession(new Headers(await headers()));
-  const returnTo = safeReturnTo((await searchParams).returnTo);
+  const returnTo = safeSignInReturnTo((await searchParams).returnTo);
   const websiteUrl = process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/$/, "") ?? "http://localhost:3001";
 
   if (session && !isMockAuthMode()) redirect(returnTo);

@@ -1,10 +1,16 @@
-import { and, asc, between, desc, eq, isNull, or, sql } from "drizzle-orm";
-import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { and, asc, between, desc, eq, isNull, or } from "drizzle-orm";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { getDb } from "../client";
 import { addCalendarDays } from "../date";
-import type * as schema from "../schema";
+import { positionKeyFromLegacySortKey } from "../position";
 import { tasks, type Task } from "../schema";
+import {
+  allocateOwnerTaskRevision,
+  reconcileOwnerTaskChanges,
+  recordOwnerTaskChanges,
+  type TaskSyncDatabase
+} from "../task-sync";
 import {
   createTaskInputSchema,
   moveTaskInputSchema,
@@ -23,7 +29,7 @@ const SORT_KEY_STEP = 1024;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
 
 export type TaskRepositoryDatabase<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT> =
-  PgDatabase<TQueryResult, typeof schema>;
+  TaskSyncDatabase<TQueryResult>;
 
 export class TaskNotFoundError extends Error {
   constructor(taskId: string) {
@@ -125,7 +131,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   ): Promise<T> {
     try {
       return await database.transaction(transaction, {
-        isolationLevel: "serializable",
+        // The owner advisory lock serializes task writers. READ COMMITTED lets a
+        // waiter see the predecessor that committed while it was acquiring the
+        // lock instead of retaining a stale transaction snapshot.
+        isolationLevel: "read committed",
         accessMode: "read write"
       });
     } catch (error) {
@@ -133,15 +142,6 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       if (TRANSACTION_CONFLICT_CODES.has(errorCode(error) ?? "")) throw conflict();
       throw error;
     }
-  }
-
-  async function lockOwner(
-    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
-    ownerId: string
-  ): Promise<void> {
-    await taskDatabase.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`
-    );
   }
 
   return {
@@ -166,6 +166,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           asc(tasks.plannedDate),
           asc(tasks.backlogWeekStart),
           asc(tasks.sortKey),
+          asc(tasks.positionKey),
           asc(tasks.createdAt),
           asc(tasks.id)
         );
@@ -184,13 +185,14 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     async create(ownerId: string, input: CreateTaskInput): Promise<Task> {
       const parsed = createTaskInputSchema.parse(input);
       return runPlacementTransaction(async (taskDatabase) => {
-        await lockOwner(taskDatabase, ownerId);
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
         const sortKey =
           parsed.sortKey ??
           (await nextSortKey(taskDatabase, ownerId, {
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart
           }));
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const [created] = await taskDatabase
           .insert(tasks)
           .values({
@@ -201,18 +203,24 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             priority: parsed.priority,
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart,
-            sortKey
+            sortKey,
+            positionKey: positionKeyFromLegacySortKey(sortKey),
+            revision
           })
           .returning();
 
-        return requireTask(created, "new");
+        const task = requireTask(created, "new");
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId: task.id, changeKind: "upsert", changedAt: task.updatedAt }
+        ]);
+        return task;
       });
     },
 
     async update(ownerId: string, taskId: string, input: UpdateTaskInput): Promise<Task> {
       const parsed = updateTaskInputSchema.parse(input);
       return runPlacementTransaction(async (taskDatabase) => {
-        await lockOwner(taskDatabase, ownerId);
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
         const [current] = await taskDatabase
           .select()
           .from(tasks)
@@ -240,38 +248,60 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           ? await nextSortKey(taskDatabase, ownerId, { plannedDate, backlogWeekStart })
           : existing.sortKey;
         const placementUpdate = placementChanges ? { plannedDate, backlogWeekStart } : {};
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const [updated] = await taskDatabase
           .update(tasks)
-          .set({ ...parsed, ...placementUpdate, sortKey, updatedAt: new Date() })
+          .set({
+            ...parsed,
+            ...placementUpdate,
+            sortKey,
+            positionKey:
+              movesToAnotherList || existing.positionKey === null
+                ? positionKeyFromLegacySortKey(sortKey)
+                : existing.positionKey,
+            revision,
+            updatedAt: new Date()
+          })
           .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
           .returning();
 
-        return requireTask(updated, taskId);
+        const task = requireTask(updated, taskId);
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: task.updatedAt }
+        ]);
+        return task;
       });
     },
 
     async move(ownerId: string, taskId: string, input: MoveTaskInput): Promise<Task> {
       const parsed = moveTaskInputSchema.parse(input);
       return runPlacementTransaction(async (taskDatabase) => {
-        await lockOwner(taskDatabase, ownerId);
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
         const sortKey =
           parsed.sortKey ??
           (await nextSortKey(taskDatabase, ownerId, {
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart
           }));
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const [updated] = await taskDatabase
           .update(tasks)
           .set({
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart,
             sortKey,
+            positionKey: positionKeyFromLegacySortKey(sortKey),
+            revision,
             updatedAt: new Date()
           })
           .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
           .returning();
 
-        return requireTask(updated, taskId);
+        const task = requireTask(updated, taskId);
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: task.updatedAt }
+        ]);
+        return task;
       });
     },
 
@@ -279,7 +309,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsed = reorderTasksInputSchema.parse(input);
       return runPlacementTransaction(
         async (taskDatabase) => {
-          await lockOwner(taskDatabase, ownerId);
+          await reconcileOwnerTaskChanges(taskDatabase, ownerId);
           const currentTasks = await taskDatabase
             .select()
             .from(tasks)
@@ -287,6 +317,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             .for("update");
           assertExactAffectedTaskUnion(currentTasks, parsed.lists);
 
+          const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
           const updatedTasks: Task[] = [];
           const updatedAt = new Date();
           for (const list of parsed.lists) {
@@ -297,6 +328,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
                   plannedDate: list.plannedDate,
                   backlogWeekStart: list.backlogWeekStart,
                   sortKey: (index + 1) * SORT_KEY_STEP,
+                  positionKey: positionKeyFromLegacySortKey((index + 1) * SORT_KEY_STEP),
+                  revision,
                   updatedAt
                 })
                 .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
@@ -306,6 +339,16 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             }
           }
 
+          await recordOwnerTaskChanges(
+            taskDatabase,
+            ownerId,
+            revision,
+            updatedTasks.map((task) => ({
+              taskId: task.id,
+              changeKind: "upsert",
+              changedAt: task.updatedAt
+            }))
+          );
           return updatedTasks;
         },
         () => new TaskReorderConflictError()
@@ -318,27 +361,52 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       completed: boolean,
       now = new Date()
     ): Promise<Task> {
-      const [updated] = await database
-        .update(tasks)
-        .set({
-          completedAt: completed ? now : null,
-          updatedAt: now
-        })
-        .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-        .returning();
+      return runPlacementTransaction(async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [current] = await taskDatabase
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .for("update")
+          .limit(1);
+        const existing = requireTask(current, taskId);
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const [updated] = await taskDatabase
+          .update(tasks)
+          .set({
+            completedAt: completed ? now : null,
+            positionKey: existing.positionKey ?? positionKeyFromLegacySortKey(existing.sortKey),
+            revision,
+            updatedAt: now
+          })
+          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .returning();
 
-      return requireTask(updated, taskId);
+        const task = requireTask(updated, taskId);
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: task.updatedAt }
+        ]);
+        return task;
+      });
     },
 
     async delete(ownerId: string, taskId: string): Promise<void> {
-      const [deleted] = await database
-        .delete(tasks)
-        .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-        .returning({ id: tasks.id });
+      await runPlacementTransaction(async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const [deleted] = await taskDatabase
+          .delete(tasks)
+          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .returning({ id: tasks.id });
 
-      if (!deleted) {
-        throw new TaskNotFoundError(taskId);
-      }
+        if (!deleted) {
+          throw new TaskNotFoundError(taskId);
+        }
+
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "delete" }
+        ]);
+      });
     }
   };
 }

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -71,6 +72,8 @@ export const tasks = pgTable(
     plannedDate: date("planned_date", { mode: "string" }),
     backlogWeekStart: date("backlog_week_start", { mode: "string" }),
     sortKey: doublePrecision("sort_key").notNull().default(1024),
+    positionKey: text("position_key"),
+    revision: bigint("revision", { mode: "bigint" }),
     completedAt: timestamp("completed_at", {
       withTimezone: true,
       mode: "date"
@@ -98,6 +101,90 @@ export const tasks = pgTable(
       sql`${table.plannedMinutes} is null or ${table.plannedMinutes} between 1 and 1440`
     ),
     check("tasks_rollover_count_valid", sql`${table.rolloverCount} >= 0`)
+  ]
+);
+
+export const syncMutationReceipts = pgTable(
+  "sync_mutation_receipts",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    mutationId: uuid("mutation_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    clientSequence: bigint("client_sequence", { mode: "bigint" }).notNull(),
+    taskId: uuid("task_id").notNull(),
+    mutationKind: text("mutation_kind").notNull(),
+    requestHash: text("request_hash").notNull(),
+    status: text("status").notNull(),
+    reason: text("reason"),
+    conflictFields: text("conflict_fields")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    appliedRevision: bigint("applied_revision", { mode: "bigint" }),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.mutationId],
+      name: "sync_mutation_receipts_owner_mutation_pk"
+    }),
+    index("sync_mutation_receipts_owner_client_sequence_idx").on(
+      table.ownerId,
+      table.clientId,
+      table.clientSequence
+    ),
+    check("sync_mutation_receipts_client_sequence_valid", sql`${table.clientSequence} >= 0`),
+    check(
+      "sync_mutation_receipts_mutation_kind_valid",
+      sql`${table.mutationKind} in ('create', 'patch', 'set-completion', 'place', 'delete')`
+    ),
+    check("sync_mutation_receipts_request_hash_valid", sql`char_length(${table.requestHash}) = 64`),
+    check(
+      "sync_mutation_receipts_status_valid",
+      sql`${table.status} in ('applied', 'conflict', 'rejected')`
+    ),
+    check(
+      "sync_mutation_receipts_conflict_fields_valid",
+      sql`cardinality(${table.conflictFields}) <= 10`
+    ),
+    check(
+      "sync_mutation_receipts_applied_revision_valid",
+      sql`${table.appliedRevision} is null or ${table.appliedRevision} > 0`
+    )
+  ]
+);
+
+export const taskChanges = pgTable(
+  "task_changes",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    revision: bigint("revision", { mode: "bigint" }).notNull(),
+    taskId: uuid("task_id").notNull(),
+    changeKind: text("change_kind").notNull(),
+    changedAt: timestamp("changed_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.revision, table.taskId],
+      name: "task_changes_owner_revision_pk"
+    }),
+    index("task_changes_owner_task_revision_idx").on(table.ownerId, table.taskId, table.revision),
+    check("task_changes_revision_valid", sql`${table.revision} > 0`),
+    check("task_changes_kind_valid", sql`${table.changeKind} in ('upsert', 'delete')`)
   ]
 );
 
@@ -208,6 +295,10 @@ export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
 export type Task = typeof tasks.$inferSelect;
 export type NewTask = typeof tasks.$inferInsert;
+export type SyncMutationReceipt = typeof syncMutationReceipts.$inferSelect;
+export type NewSyncMutationReceipt = typeof syncMutationReceipts.$inferInsert;
+export type TaskChange = typeof taskChanges.$inferSelect;
+export type NewTaskChange = typeof taskChanges.$inferInsert;
 export type Subscription = typeof subscriptions.$inferSelect;
 export type NewSubscription = typeof subscriptions.$inferInsert;
 export type BillingEvent = typeof billingEvents.$inferSelect;

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
+import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +53,14 @@ export default async function PlannerPage({
       initialTasks={payload.tasks}
       initialStartDate={payload.startDate}
       initialToday={payload.today}
+      offlineAccessEndsAt={payload.offlineAccessEndsAt}
+      syncScopeToken={
+        payload.mode === "live"
+          ? createPlannerSyncScopeToken(payload.user.id, payload.sessionId)
+          : null
+      }
       mode={plannerMode}
+      offlineEnabled={!previewMutationFailures}
       billingMode={getBillingMode()}
       entitlement={
         previewReadOnly

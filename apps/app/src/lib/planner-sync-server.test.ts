@@ -1,0 +1,266 @@
+import type { Entitlement } from "@nunc/billing";
+import { positionKeyFromLegacySortKey, type Task } from "@nunc/db";
+import { describe, expect, it, vi } from "vitest";
+
+import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
+import type { SyncMutation } from "./planner-sync-protocol";
+import {
+  syncPlanner,
+  type PlannerSyncContext,
+  type PlannerSyncPersistence
+} from "./planner-sync-server";
+
+const ownerId = "11111111-1111-4111-8111-111111111111";
+const taskId = "22222222-2222-4222-8222-222222222222";
+const now = new Date("2026-07-28T10:00:00.000Z");
+const scopeToken = "a".repeat(64);
+
+function mutation(mutationId: string, title: string, clientSequence: string): SyncMutation {
+  return {
+    schemaVersion: 1,
+    mutationId,
+    clientId: "33333333-3333-4333-8333-333333333333",
+    clientSequence,
+    taskId,
+    baseRevision: "4",
+    kind: "patch",
+    values: { title },
+    expected: { title: "Original" }
+  };
+}
+
+describe("planner sync server", () => {
+  it("serializes database-only sync fields without using timestamps as revisions", () => {
+    const task: Task = {
+      id: taskId,
+      ownerId,
+      title: "Plan offline",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      sortKey: 1024,
+      positionKey: "0000000000000000000000001024000000000000",
+      completedAt: new Date("2026-07-28T09:00:00.000Z"),
+      rolloverCount: 2,
+      revision: 17n,
+      createdAt: new Date("2026-07-27T08:00:00.000Z"),
+      updatedAt: new Date("2026-07-28T09:00:00.000Z")
+    };
+
+    expect(serializeSyncTask(task)).toEqual({
+      id: taskId,
+      title: "Plan offline",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      positionKey: "0000000000000000000000001024000000000000",
+      completedAt: "2026-07-28T09:00:00.000Z",
+      rolloverCount: 2,
+      revision: "17",
+      createdAt: "2026-07-27T08:00:00.000Z",
+      updatedAt: "2026-07-28T09:00:00.000Z"
+    });
+  });
+
+  it("normalizes a legacy position key after sync reconciliation", () => {
+    const task: Task = {
+      id: taskId,
+      ownerId,
+      title: "Plan offline",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      backlogWeekStart: null,
+      sortKey: 2048,
+      positionKey: null,
+      completedAt: null,
+      rolloverCount: 0,
+      revision: 18n,
+      createdAt: new Date("2026-07-27T08:00:00.000Z"),
+      updatedAt: new Date("2026-07-28T09:00:00.000Z")
+    };
+
+    expect(serializeSyncTask(task).positionKey).toBe(positionKeyFromLegacySortKey(task.sortKey));
+  });
+
+  it("refuses to serialize a task whose sync revision has not been reconciled", () => {
+    const task: Task = {
+      id: taskId,
+      ownerId,
+      title: "Plan offline",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      plannedDate: null,
+      backlogWeekStart: null,
+      sortKey: 1024,
+      positionKey: null,
+      completedAt: null,
+      rolloverCount: 0,
+      revision: null,
+      createdAt: new Date("2026-07-27T08:00:00.000Z"),
+      updatedAt: new Date("2026-07-28T09:00:00.000Z")
+    };
+
+    expect(() => serializeSyncTask(task)).toThrow(
+      "Task sync metadata was not reconciled before serialization."
+    );
+  });
+
+  it("maps authoritative entitlement expiry to the offline write boundary", () => {
+    const entitlement: Entitlement = {
+      state: "past_due_grace",
+      canRead: true,
+      canWrite: true,
+      plan: "weekly_eur",
+      reason: "payment_grace",
+      expiresAt: now,
+      millisecondsRemaining: 1
+    };
+
+    expect(serializeSyncEntitlement(entitlement)).toEqual({
+      state: "past_due",
+      canWrite: true,
+      writeEndsAt: now.toISOString()
+    });
+  });
+
+  it("processes permanent mutation outcomes independently before pulling changes", async () => {
+    const first = mutation("44444444-4444-4444-8444-444444444444", "First", "1");
+    const second = mutation("55555555-5555-4555-8555-555555555555", "Second", "2");
+    const applyMutation = vi
+      .fn<PlannerSyncPersistence["applyMutation"]>()
+      .mockResolvedValueOnce({
+        mutationId: first.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["title"],
+        serverTask: null
+      })
+      .mockResolvedValueOnce({
+        mutationId: second.mutationId,
+        status: "rejected",
+        reason: "read-only"
+      });
+    const pullChanges = vi.fn<PlannerSyncPersistence["pullChanges"]>().mockResolvedValue({
+      changes: [
+        {
+          kind: "delete",
+          revision: "9",
+          taskId
+        }
+      ],
+      cursor: "9",
+      continuation: null,
+      hasMore: false
+    });
+    const persistence: PlannerSyncPersistence = { applyMutation, pullChanges };
+    const context: PlannerSyncContext = {
+      ownerId,
+      entitlement: {
+        state: "expired",
+        canWrite: false,
+        writeEndsAt: now.toISOString()
+      },
+      now
+    };
+
+    const response = await syncPlanner(
+      context,
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [first, second]
+      },
+      persistence
+    );
+
+    expect(applyMutation).toHaveBeenNthCalledWith(1, {
+      ownerId,
+      mutation: first,
+      canWrite: false,
+      now
+    });
+    expect(applyMutation).toHaveBeenNthCalledWith(2, {
+      ownerId,
+      mutation: second,
+      canWrite: false,
+      now
+    });
+    expect(pullChanges).toHaveBeenCalledWith({ ownerId, cursor: "8", continuation: null });
+    expect(response).toEqual({
+      schemaVersion: 1,
+      results: [
+        {
+          mutationId: first.mutationId,
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["title"],
+          serverTask: null
+        },
+        {
+          mutationId: second.mutationId,
+          status: "rejected",
+          reason: "read-only"
+        }
+      ],
+      changes: [{ kind: "delete", revision: "9", taskId }],
+      cursor: "9",
+      continuation: null,
+      hasMore: false,
+      serverNow: now.toISOString(),
+      entitlement: context.entitlement
+    });
+  });
+
+  it("performs a pull without requiring a writable entitlement", async () => {
+    const persistence: PlannerSyncPersistence = {
+      applyMutation: vi.fn(),
+      pullChanges: vi.fn().mockResolvedValue({
+        changes: [],
+        cursor: "12",
+        continuation: null,
+        hasMore: false
+      })
+    };
+
+    const response = await syncPlanner(
+      {
+        ownerId,
+        entitlement: {
+          state: "read_only",
+          canWrite: false,
+          writeEndsAt: null
+        },
+        now
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "12",
+        continuation: null,
+        mutations: []
+      },
+      persistence
+    );
+
+    expect(persistence.applyMutation).not.toHaveBeenCalled();
+    expect(persistence.pullChanges).toHaveBeenCalledWith({
+      ownerId,
+      cursor: "12",
+      continuation: null
+    });
+    expect(response.entitlement).toEqual({
+      state: "read_only",
+      canWrite: false,
+      writeEndsAt: null
+    });
+  });
+});

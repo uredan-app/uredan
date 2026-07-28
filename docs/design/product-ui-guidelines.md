@@ -253,6 +253,28 @@ Every async surface defines:
 
 Do not replace application content with a spinner after initial load.
 
+### Offline and synchronization
+
+The planner is automatically available offline after its first authenticated
+bootstrap. Offline behavior does not add a setup flow, download control,
+navigation destination, or step to an ordinary task command.
+
+- Keep normal synchronized state visually quiet.
+- Use the existing planner notice region only for offline, delayed, rejected,
+  conflicted, or unsafe-storage states.
+- “Saved on this device” means the local task and pending command are durable.
+  Reserve “Synced” for server acknowledgement.
+- Never announce each queued command or queue decrement. Announce connectivity
+  loss, recovery, and actionable rejection once.
+- A true unresolved conflict may use one Review dialog. Keep routine retries
+  inline and allow unrelated planner work to continue.
+- Connectivity changes never move focus or cover planner controls.
+- Cached entitlement cannot grant write access. Preserve server-rejected local
+  work for review instead of silently deleting it.
+
+The complete interaction and recovery contract is recorded in
+`docs/research/offline-sync-ux.md`.
+
 ## Focus and accessibility
 
 - Meet WCAG 2.2 AA contrast.

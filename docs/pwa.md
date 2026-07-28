@@ -10,8 +10,8 @@ Every app and website visit should feel visually continuous with mobile browser
 chrome while controls remain clear of cutouts and home indicators. A user may
 install the authenticated planner once and then launch it like an app. Success
 means the normal online journey is unchanged, the installed launch opens the
-planner, and an unavailable network produces an honest, non-mutating recovery
-state.
+planner, and a device that has completed one online bootstrap can reopen and
+edit its saved planner without a connection.
 
 ## Existing journey and regression surface
 
@@ -28,7 +28,9 @@ The adjacent regression surface is:
   service-worker updates.
 
 Task creation, editing, movement, focus restoration, billing, and account
-deletion retain their existing interactions and server authority.
+deletion retain their existing interactions and server authority. Offline task
+durability and synchronization follow
+[ADR 0010](./adr/0010-offline-first-task-sync.md).
 
 ## Current pattern evidence
 
@@ -57,14 +59,16 @@ repository’s Chromium/WebKit viewport suite; no external account was needed.
 
 1. Theme metadata only was rejected because it would not protect controls in
    landscape or standalone safe areas and would not make the app installable.
-2. A broad offline shell or API/task cache was rejected because stale
-   cross-account data, optimistic replay, entitlements, and conflict handling
-   need a separate server-authoritative design.
+2. Caching authenticated planner HTML or API responses was rejected because it
+   would place stale, cross-account customer data in Cache Storage without
+   durable replay or conflict handling. ADR 0010 instead uses a data-free shell
+   plus a user-partitioned IndexedDB replica.
 3. Making the marketing website a second installable product was rejected
    because it would create duplicate Nunc app identities and the wrong launch
    destination.
-4. A standalone app manifest plus a single static offline explanation was
-   chosen as the smallest packaging-ready, privacy-safe integration.
+4. A standalone app manifest, generic recovery page, and data-free planner
+   shell were chosen as the privacy-safe packaging layer. The planner shell
+   opens only a previously validated local replica.
 
 ## Recommended integration and before/after steps
 
@@ -74,9 +78,10 @@ for a safe area.
 
 After: the same online steps render edge-to-edge with safe content insets. An
 optional browser-owned install action launches `/planner` in standalone mode.
-If that installed navigation cannot reach the network, the worker shows the
-offline explanation and “Try again”; reconnecting restores the unchanged
-online journey.
+If that navigation cannot reach the network, the worker opens a cached,
+data-free planner shell. The shell hydrates a known user's tasks and durable
+outbox from IndexedDB; a device without a completed online bootstrap receives
+an explicit recovery explanation.
 
 ## State, responsive, accessibility, and data contract
 
@@ -84,14 +89,17 @@ online journey.
   fill the viewport; interactive content uses all four safe-area insets.
 - Installation adds no Nunc-owned focus transition, keyboard command, touch
   target, animation, loading state, or destructive action.
-- The offline page has a named heading, readable recovery copy, one standard
-  link, safe-area padding, and no motion. Empty, disabled, read-only, rollback,
-  and destructive states do not apply because no task data or mutation UI is
-  exposed offline.
-- Navigations remain network-first. Task pages, APIs, auth state, billing data,
-  and customer content are never stored in service-worker caches.
-- Server responses remain authoritative, and failed mutations are never queued
-  or represented as saved.
+- Generic offline recovery has a named heading, readable copy, one standard
+  link, safe-area padding, and no motion.
+- Planner navigations remain network-first, then fall back to the cached
+  data-free planner shell. APIs, authenticated HTML, auth state, billing
+  records, and customer content are never stored in service-worker caches.
+- Task records and the semantic outbox live in owner-partitioned IndexedDB.
+  An exact owner-and-login activation marker controls which completed
+  bootstrap the offline shell may open; sign-out clears it atomically with the
+  product partition and leaves a data-free cross-tab fence. Server responses
+  remain authoritative, while offline mutations are marked as saved on this
+  device until acknowledged.
 
 ## Verification plan
 
@@ -125,20 +133,24 @@ Store or Play Store package by themselves.
 
 ## Service-worker policy
 
-The service worker is deliberately small:
+The service worker is deliberately narrow:
 
 - navigations remain network-first;
-- only the static `/offline` explanation is precached;
-- task pages, React assets, API responses, authentication state, billing data,
-  and webhook data are never written to service-worker storage;
-- failed mutations are not queued in the background;
+- the static `/offline` explanation, data-free `/offline/planner` shell, and
+  their content-hashed Next.js assets are cached;
+- authenticated pages, API responses, task records, authentication state,
+  billing records, and webhook data are never written to Cache Storage;
+- task mutations are queued transactionally in the browser replica, not by
+  request interception or Background Sync;
 - the worker script itself is served with no-store headers so updates are
-  checked promptly.
+  checked promptly, and a successful planner navigation refreshes the cached
+  shell for the current application build.
 
-This avoids stale or cross-account planner data and preserves the server as the
-authority. A future offline-task feature requires a separate accepted design
-for encrypted local data, session changes, ownership, conflicts, replay,
-entitlements, and deletion.
+This avoids stale or cross-account response caches and preserves the server as
+the authority. IndexedDB ownership, conflicts, replay, entitlements, deletion,
+and sign-out recovery are defined in
+[ADR 0010](./adr/0010-offline-first-task-sync.md) and
+`docs/research/offline-sync-ux.md`.
 
 ## Future store packaging checklist
 

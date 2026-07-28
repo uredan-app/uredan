@@ -1,0 +1,279 @@
+import { z } from "zod";
+
+import { POSITION_KEY_PATTERN } from "./planner-position";
+
+export const PLANNER_SYNC_SCHEMA_VERSION = 1 as const;
+export const PLANNER_SYNC_BATCH_LIMIT = 25;
+export const PLANNER_SYNC_CHANGE_LIMIT = 100;
+export const PLANNER_SYNC_MAX_REQUEST_BYTES = 384 * 1024;
+const POSTGRES_BIGINT_MAX = 9_223_372_036_854_775_807n;
+
+const revisionSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d*)$/)
+  .max(19)
+  .refine((value) => BigInt(value) <= POSTGRES_BIGINT_MAX, "Revision exceeds BIGINT.");
+const dateOnlySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(Date.UTC(year!, month! - 1, day));
+    return (
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month! - 1 &&
+      date.getUTCDate() === day
+    );
+  }, "Expected a valid date in YYYY-MM-DD format.");
+const backlogWeekStartSchema = dateOnlySchema.refine(
+  (value) => new Date(`${value}T00:00:00.000Z`).getUTCDay() === 1,
+  "A weekly backlog must start on Monday."
+);
+const instantSchema = z.iso.datetime({ offset: true });
+const nullableNotesSchema = z.string().max(10_000).nullable();
+const nullableMinutesSchema = z.number().int().min(1).max(1_440).nullable();
+const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
+const positionKeySchema = z.string().regex(POSITION_KEY_PATTERN);
+const syncContinuationSchema = z
+  .object({
+    revision: revisionSchema,
+    afterTaskId: z.uuid()
+  })
+  .strict();
+
+function hasExclusivePlacement(value: {
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+}): boolean {
+  return !(value.plannedDate && value.backlogWeekStart);
+}
+
+export const syncTaskPlacementSchema = z
+  .object({
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: backlogWeekStartSchema.nullable()
+  })
+  .strict()
+  .refine(hasExclusivePlacement, {
+    message: "A task cannot have both a planned day and a weekly backlog.",
+    path: ["backlogWeekStart"]
+  });
+
+const syncTaskObjectSchema = z
+  .object({
+    id: z.uuid(),
+    title: z.string().trim().min(1).max(500),
+    notes: nullableNotesSchema,
+    plannedMinutes: nullableMinutesSchema,
+    priority: taskPrioritySchema,
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: backlogWeekStartSchema.nullable(),
+    positionKey: positionKeySchema,
+    completedAt: instantSchema.nullable(),
+    rolloverCount: z.number().int().nonnegative(),
+    revision: revisionSchema,
+    createdAt: instantSchema,
+    updatedAt: instantSchema
+  })
+  .strict();
+
+export const syncTaskSchema = syncTaskObjectSchema.refine(hasExclusivePlacement, {
+  message: "A task cannot have both a planned day and a weekly backlog.",
+  path: ["backlogWeekStart"]
+});
+
+const syncTaskCreateSchema = syncTaskObjectSchema
+  .pick({
+    id: true,
+    title: true,
+    notes: true,
+    plannedMinutes: true,
+    priority: true,
+    plannedDate: true,
+    backlogWeekStart: true,
+    positionKey: true
+  })
+  .strict()
+  .refine(hasExclusivePlacement, {
+    message: "A task cannot have both a planned day and a weekly backlog.",
+    path: ["backlogWeekStart"]
+  });
+
+const taskPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    notes: nullableNotesSchema.optional(),
+    plannedMinutes: nullableMinutesSchema.optional(),
+    priority: taskPrioritySchema.optional()
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, "At least one task field is required.");
+
+const taskPatchBaseSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    notes: nullableNotesSchema.optional(),
+    plannedMinutes: nullableMinutesSchema.optional(),
+    priority: taskPrioritySchema.optional()
+  })
+  .strict();
+
+const mutationBase = {
+  schemaVersion: z.literal(PLANNER_SYNC_SCHEMA_VERSION),
+  mutationId: z.uuid(),
+  clientId: z.uuid(),
+  clientSequence: revisionSchema,
+  taskId: z.uuid(),
+  baseRevision: revisionSchema.nullable()
+} as const;
+
+export const syncMutationSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("create"),
+      baseRevision: z.null(),
+      task: syncTaskCreateSchema
+    })
+    .strict(),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("patch"),
+      values: taskPatchSchema,
+      expected: taskPatchBaseSchema
+    })
+    .strict()
+    .refine(
+      ({ values, expected }) =>
+        Object.keys(values).every((field) => Object.prototype.hasOwnProperty.call(expected, field)),
+      "Every changed field requires its expected base value."
+    ),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("set-completion"),
+      completed: z.boolean()
+    })
+    .strict(),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("place"),
+      plannedDate: dateOnlySchema.nullable(),
+      backlogWeekStart: backlogWeekStartSchema.nullable(),
+      positionKey: positionKeySchema,
+      previousPlannedDate: dateOnlySchema.nullable(),
+      previousBacklogWeekStart: backlogWeekStartSchema.nullable(),
+      previousPositionKey: positionKeySchema,
+      beforeId: z.uuid().nullable(),
+      afterId: z.uuid().nullable()
+    })
+    .strict()
+    .refine(hasExclusivePlacement, {
+      message: "A task cannot have both a planned day and a weekly backlog.",
+      path: ["backlogWeekStart"]
+    })
+    .refine(
+      ({ previousPlannedDate, previousBacklogWeekStart }) =>
+        hasExclusivePlacement({
+          plannedDate: previousPlannedDate,
+          backlogWeekStart: previousBacklogWeekStart
+        }),
+      {
+        message: "A task cannot previously have both a planned day and a weekly backlog.",
+        path: ["previousBacklogWeekStart"]
+      }
+    ),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("delete")
+    })
+    .strict()
+]);
+
+export const plannerSyncRequestSchema = z
+  .object({
+    schemaVersion: z.literal(PLANNER_SYNC_SCHEMA_VERSION),
+    scopeToken: z.string().regex(/^[a-f0-9]{64}$/),
+    cursor: revisionSchema.nullable(),
+    continuation: syncContinuationSchema.nullable(),
+    mutations: z.array(syncMutationSchema).max(PLANNER_SYNC_BATCH_LIMIT)
+  })
+  .strict()
+  .refine(
+    ({ continuation, mutations }) => continuation === null || mutations.length === 0,
+    "A continued pull cannot upload mutations."
+  );
+
+export const syncChangeSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("upsert"),
+      revision: revisionSchema,
+      task: syncTaskSchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("delete"),
+      revision: revisionSchema,
+      taskId: z.uuid()
+    })
+    .strict()
+]);
+
+export const syncMutationResultSchema = z.discriminatedUnion("status", [
+  z
+    .object({
+      mutationId: z.uuid(),
+      status: z.enum(["applied", "duplicate"]),
+      revision: revisionSchema.nullable()
+    })
+    .strict(),
+  z
+    .object({
+      mutationId: z.uuid(),
+      status: z.literal("conflict"),
+      reason: z.enum(["changed-field", "deleted", "already-exists"]),
+      fields: z.array(z.string().min(1).max(50)).max(10),
+      serverTask: syncTaskSchema.nullable()
+    })
+    .strict(),
+  z
+    .object({
+      mutationId: z.uuid(),
+      status: z.literal("rejected"),
+      reason: z.enum(["read-only", "not-found", "invalid"])
+    })
+    .strict()
+]);
+
+export const plannerSyncResponseSchema = z
+  .object({
+    schemaVersion: z.literal(PLANNER_SYNC_SCHEMA_VERSION),
+    results: z.array(syncMutationResultSchema),
+    changes: z.array(syncChangeSchema).max(PLANNER_SYNC_CHANGE_LIMIT),
+    cursor: revisionSchema,
+    continuation: syncContinuationSchema.nullable(),
+    hasMore: z.boolean(),
+    serverNow: instantSchema,
+    entitlement: z
+      .object({
+        state: z.enum(["trialing", "active", "past_due", "expired", "read_only"]),
+        canWrite: z.boolean(),
+        writeEndsAt: instantSchema.nullable()
+      })
+      .strict()
+  })
+  .strict();
+
+export type SyncTask = z.infer<typeof syncTaskSchema>;
+export type SyncMutation = z.infer<typeof syncMutationSchema>;
+export type PlannerSyncRequest = z.infer<typeof plannerSyncRequestSchema>;
+export type SyncChange = z.infer<typeof syncChangeSchema>;
+export type SyncMutationResult = z.infer<typeof syncMutationResultSchema>;
+export type PlannerSyncResponse = z.infer<typeof plannerSyncResponseSchema>;
+export type SyncContinuation = z.infer<typeof syncContinuationSchema>;
+export type SyncRevision = z.infer<typeof revisionSchema>;

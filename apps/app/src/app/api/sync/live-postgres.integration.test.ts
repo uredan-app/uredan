@@ -1,0 +1,1258 @@
+import { createHmac } from "node:crypto";
+
+import {
+  allocateOwnerTaskRevision,
+  createProfileRepository,
+  createTaskRepository,
+  lockTaskSyncOwner,
+  recordOwnerTaskChanges,
+  tasks
+} from "@nunc/db";
+import { createPostgresTestHarness, type PostgresTestHarness } from "@nunc/db/testing";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TEST_NOW_HEADER } from "@/lib/clock";
+import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
+import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { PLANNER_SYNC_CHANGE_LIMIT } from "@/lib/planner-sync-protocol";
+
+import { POST } from "./route";
+
+const integrationEnabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
+const applicationOrigin = "https://app.nunc.test";
+const authSecret = "sync-integration-auth-secret-at-least-32-characters";
+const rateLimitSecret = "sync-integration-rate-limit-secret-at-least-32-characters";
+const ownerId = "10000000-0000-4000-8000-000000000001";
+const sessionId = "session-sync-owner";
+const taskId = "20000000-0000-4000-8000-000000000002";
+const clientId = "30000000-0000-4000-8000-000000000003";
+const initialNow = new Date("2026-07-28T10:00:00.000Z");
+const positionKey = "0000000000000000000000001024000000000000";
+const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, rateLimitSecret);
+
+let harness: PostgresTestHarness;
+
+function signedHeaders(now = initialNow): Headers {
+  const payload = Buffer.from(
+    JSON.stringify({
+      userId: ownerId,
+      email: "sync-owner@example.test",
+      name: null,
+      sessionId,
+      expiresAt: "2027-01-01T00:00:00.000Z"
+    })
+  ).toString("base64url");
+  const signature = createHmac("sha256", authSecret).update(payload).digest("hex");
+
+  return new Headers({
+    "content-type": "application/json",
+    cookie: "nunc_timezone=UTC",
+    origin: applicationOrigin,
+    [TEST_NOW_HEADER]: now.toISOString(),
+    [TEST_SESSION_HEADER]: payload,
+    [TEST_SESSION_SIGNATURE_HEADER]: signature
+  });
+}
+
+function request(body: unknown, now = initialNow): Request {
+  return new Request(`${applicationOrigin}/api/sync`, {
+    method: "POST",
+    headers: signedHeaders(now),
+    body: JSON.stringify({
+      schemaVersion: 1,
+      scopeToken,
+      continuation: null,
+      ...(body as object)
+    })
+  });
+}
+
+function mutationBase(mutationId: string, clientSequence: string, baseRevision: string | null) {
+  return {
+    schemaVersion: 1,
+    mutationId,
+    clientId,
+    clientSequence,
+    taskId,
+    baseRevision
+  };
+}
+
+describePostgres("planner sync route with disposable PostgreSQL", () => {
+  beforeAll(async () => {
+    vi.stubEnv("NUNC_AUTH_MODE", "test");
+    vi.stubEnv("NUNC_BILLING_MODE", "live");
+    vi.stubEnv("NUNC_TEST_AUTH_SECRET", authSecret);
+    vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
+    harness = await createPostgresTestHarness();
+    await harness.assertMigrationsApplied();
+  }, 30_000);
+
+  afterAll(async () => {
+    if (harness) {
+      try {
+        await harness.reset();
+      } finally {
+        await harness.close();
+      }
+    }
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await harness.reset();
+    await harness.seedAuthUsers([ownerId]);
+  });
+
+  it("applies once, returns duplicates, preserves conflicts, and still pulls when read-only", async () => {
+    const createMutation = {
+      ...mutationBase("40000000-0000-4000-8000-000000000004", "1", null),
+      kind: "create",
+      task: {
+        id: taskId,
+        title: "Original",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null,
+        positionKey
+      }
+    };
+    const createResponse = await POST(
+      request({
+        cursor: null,
+        mutations: [createMutation]
+      })
+    );
+    expect(createResponse.status).toBe(200);
+    expect(createResponse.headers.get("cache-control")).toBe("no-store");
+    const created = (await createResponse.json()) as {
+      cursor: string;
+      results: Array<{ status: string; revision?: string }>;
+      changes: Array<{ kind: string; task?: { title: string; revision: string } }>;
+    };
+    expect(created.results).toEqual([
+      expect.objectContaining({ status: "applied", revision: expect.any(String) })
+    ]);
+    expect(created.changes).toEqual([
+      expect.objectContaining({
+        kind: "upsert",
+        task: expect.objectContaining({ title: "Original" })
+      })
+    ]);
+    const createdRevision = created.results[0]!.revision!;
+
+    const duplicateResponse = await POST(
+      request({
+        cursor: created.cursor,
+        mutations: [createMutation]
+      })
+    );
+    await expect(duplicateResponse.json()).resolves.toMatchObject({
+      results: [{ status: "duplicate", revision: createdRevision }],
+      changes: []
+    });
+
+    const firstPatch = {
+      ...mutationBase("50000000-0000-4000-8000-000000000005", "2", createdRevision),
+      kind: "patch",
+      values: { title: "Accepted" },
+      expected: { title: "Original" }
+    };
+    const acceptedResponse = await POST(
+      request({
+        cursor: created.cursor,
+        mutations: [firstPatch]
+      })
+    );
+    const accepted = (await acceptedResponse.json()) as {
+      cursor: string;
+      results: Array<{ status: string; revision?: string }>;
+    };
+    expect(accepted.results[0]).toMatchObject({ status: "applied" });
+    const acceptedRevision = accepted.results[0]!.revision!;
+
+    const conflictingPatch = {
+      ...mutationBase("60000000-0000-4000-8000-000000000006", "3", createdRevision),
+      kind: "patch",
+      values: { title: "Conflicting" },
+      expected: { title: "Original" }
+    };
+    const conflictResponse = await POST(
+      request({
+        cursor: accepted.cursor,
+        mutations: [conflictingPatch]
+      })
+    );
+    await expect(conflictResponse.json()).resolves.toMatchObject({
+      results: [
+        {
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["title"],
+          serverTask: { title: "Accepted" }
+        }
+      ]
+    });
+
+    const deleteMutation = {
+      ...mutationBase("70000000-0000-4000-8000-000000000007", "4", acceptedRevision),
+      kind: "delete"
+    };
+    const deleteResponse = await POST(
+      request({
+        cursor: accepted.cursor,
+        mutations: [deleteMutation]
+      })
+    );
+    const deleted = (await deleteResponse.json()) as {
+      cursor: string;
+      results: Array<{ status: string; revision?: string }>;
+      changes: Array<{ kind: string; revision: string; taskId: string }>;
+    };
+    expect(deleted.results[0]).toMatchObject({
+      status: "applied",
+      revision: expect.any(String)
+    });
+    expect(deleted.changes).toEqual([expect.objectContaining({ kind: "delete", taskId })]);
+
+    const duplicateDeleteResponse = await POST(
+      request({
+        cursor: deleted.cursor,
+        mutations: [deleteMutation]
+      })
+    );
+    await expect(duplicateDeleteResponse.json()).resolves.toMatchObject({
+      results: [{ status: "duplicate", revision: deleted.results[0]!.revision }],
+      changes: []
+    });
+
+    const staleAfterDelete = {
+      ...mutationBase("80000000-0000-4000-8000-000000000008", "5", acceptedRevision),
+      kind: "patch",
+      values: { notes: "Stale note" },
+      expected: { notes: null }
+    };
+    const staleResponse = await POST(
+      request({
+        cursor: deleted.cursor,
+        mutations: [staleAfterDelete]
+      })
+    );
+    await expect(staleResponse.json()).resolves.toMatchObject({
+      results: [
+        {
+          status: "conflict",
+          reason: "deleted",
+          serverTask: null
+        }
+      ]
+    });
+
+    const expiredNow = new Date(initialNow.getTime() + 72 * 60 * 60 * 1000);
+    const readOnlyResponse = await POST(
+      request(
+        {
+          cursor: accepted.cursor,
+          mutations: []
+        },
+        expiredNow
+      )
+    );
+    expect(readOnlyResponse.status).toBe(200);
+    await expect(readOnlyResponse.json()).resolves.toMatchObject({
+      changes: [{ kind: "delete", taskId }],
+      entitlement: { state: "expired", canWrite: false }
+    });
+
+    const rows = await harness.queryRows<{
+      receiptCount: number;
+      taskCount: number;
+      ownerHeadRevision: string;
+      latestChangeRevision: string;
+      deleteChangeCount: number;
+    }>(
+      `select
+         (select count(*)::int from sync_mutation_receipts where owner_id = $1) as "receiptCount",
+         (select count(*)::int from tasks where owner_id = $1) as "taskCount",
+         (select max(revision)::text from task_changes where owner_id = $1) as "ownerHeadRevision",
+         (select max(revision)::text from task_changes where owner_id = $1) as "latestChangeRevision",
+         (
+           select count(*)::int
+           from task_changes
+           where owner_id = $1 and task_id = $2 and change_kind = 'delete'
+         ) as "deleteChangeCount"`,
+      [ownerId, taskId]
+    );
+    expect(rows[0]).toEqual({
+      receiptCount: 5,
+      taskCount: 0,
+      ownerHeadRevision: deleted.results[0]!.revision,
+      latestChangeRevision: deleted.results[0]!.revision,
+      deleteChangeCount: 1
+    });
+  });
+
+  it("moves durably among a weekly backlog, a day, and Braindump", async () => {
+    const createMutation = {
+      ...mutationBase("94000000-0000-4000-8000-000000000001", "1", null),
+      kind: "create",
+      task: {
+        id: taskId,
+        title: "Place through every planning level",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: "2026-07-27",
+        positionKey
+      }
+    };
+    const createResponse = await POST(
+      request({
+        cursor: null,
+        mutations: [createMutation]
+      })
+    );
+    expect(createResponse.status).toBe(200);
+    const created = (await createResponse.json()) as {
+      cursor: string;
+      results: Array<{ status: string; revision?: string }>;
+      changes: Array<{
+        kind: string;
+        task?: {
+          id: string;
+          plannedDate: string | null;
+          backlogWeekStart: string | null;
+        };
+      }>;
+    };
+    expect(created.results[0]).toMatchObject({
+      status: "applied",
+      revision: expect.any(String)
+    });
+    expect(created.changes).toEqual([
+      expect.objectContaining({
+        kind: "upsert",
+        task: expect.objectContaining({
+          id: taskId,
+          plannedDate: null,
+          backlogWeekStart: "2026-07-27"
+        })
+      })
+    ]);
+
+    const dayMutation = {
+      ...mutationBase("94000000-0000-4000-8000-000000000002", "2", created.results[0]!.revision!),
+      kind: "place",
+      plannedDate: "2026-07-30",
+      backlogWeekStart: null,
+      positionKey,
+      previousPlannedDate: null,
+      previousBacklogWeekStart: "2026-07-27",
+      previousPositionKey: positionKey,
+      beforeId: null,
+      afterId: null
+    };
+    const dayResponse = await POST(
+      request({
+        cursor: created.cursor,
+        mutations: [dayMutation]
+      })
+    );
+    expect(dayResponse.status).toBe(200);
+    const movedToDay = (await dayResponse.json()) as {
+      cursor: string;
+      results: Array<{ status: string; revision?: string }>;
+      changes: Array<{
+        kind: string;
+        task?: {
+          plannedDate: string | null;
+          backlogWeekStart: string | null;
+        };
+      }>;
+    };
+    expect(movedToDay.results[0]).toMatchObject({
+      status: "applied",
+      revision: expect.any(String)
+    });
+    expect(movedToDay.changes[0]?.task).toMatchObject({
+      plannedDate: "2026-07-30",
+      backlogWeekStart: null
+    });
+
+    const duplicateDayResponse = await POST(
+      request({
+        cursor: movedToDay.cursor,
+        mutations: [dayMutation]
+      })
+    );
+    await expect(duplicateDayResponse.json()).resolves.toMatchObject({
+      results: [
+        {
+          status: "duplicate",
+          revision: movedToDay.results[0]!.revision
+        }
+      ],
+      changes: []
+    });
+
+    const braindumpMutation = {
+      ...mutationBase(
+        "94000000-0000-4000-8000-000000000003",
+        "3",
+        movedToDay.results[0]!.revision!
+      ),
+      kind: "place",
+      plannedDate: null,
+      backlogWeekStart: null,
+      positionKey,
+      previousPlannedDate: "2026-07-30",
+      previousBacklogWeekStart: null,
+      previousPositionKey: positionKey,
+      beforeId: null,
+      afterId: null
+    };
+    const braindumpResponse = await POST(
+      request({
+        cursor: movedToDay.cursor,
+        mutations: [braindumpMutation]
+      })
+    );
+    expect(braindumpResponse.status).toBe(200);
+    const movedToBraindump = (await braindumpResponse.json()) as {
+      results: Array<{ status: string; revision?: string }>;
+      changes: Array<{
+        kind: string;
+        task?: {
+          plannedDate: string | null;
+          backlogWeekStart: string | null;
+        };
+      }>;
+    };
+    expect(movedToBraindump.results[0]).toMatchObject({
+      status: "applied",
+      revision: expect.any(String)
+    });
+    expect(movedToBraindump.changes[0]?.task).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+
+    await expect(
+      harness.queryRows<{
+        plannedDate: string | null;
+        backlogWeekStart: string | null;
+      }>(
+        `select
+           planned_date::text as "plannedDate",
+           backlog_week_start::text as "backlogWeekStart"
+         from tasks
+         where owner_id = $1 and id = $2`,
+        [ownerId, taskId]
+      )
+    ).resolves.toEqual([{ plannedDate: null, backlogWeekStart: null }]);
+  });
+
+  it("reconciles rollback-compatible writes repeatedly without crossing owner boundaries", async () => {
+    const bootstrapResponse = await POST(
+      request({
+        cursor: null,
+        mutations: []
+      })
+    );
+    expect(bootstrapResponse.status).toBe(200);
+    await expect(bootstrapResponse.json()).resolves.toMatchObject({
+      changes: [],
+      cursor: "0"
+    });
+
+    const priorWriter = async (
+      writerOwnerId: string,
+      statement: string,
+      values: readonly (Date | number | string | null)[]
+    ) => {
+      const connection = await harness.connect();
+      try {
+        await connection.queryRows("begin");
+        await connection.queryRows("select pg_advisory_xact_lock(hashtextextended($1::text, 0))", [
+          writerOwnerId
+        ]);
+        await connection.queryRows(statement, values);
+        await connection.queryRows("commit");
+      } finally {
+        await connection.queryRows("rollback").catch(() => undefined);
+        await connection.close();
+      }
+    };
+    const legacyTaskId = "95000000-0000-4000-8000-000000000001";
+    const foreignOwnerId = "10000000-0000-4000-8000-000000000009";
+    const foreignTaskId = "95000000-0000-4000-8000-000000000002";
+    await harness.seedAuthUsers([foreignOwnerId]);
+    await createProfileRepository(harness.database).ensureWithTrial({
+      userId: foreignOwnerId,
+      timezone: "UTC",
+      now: initialNow
+    });
+    await priorWriter(
+      ownerId,
+      `insert into tasks (
+         id, owner_id, title, planned_date, sort_key, created_at, updated_at
+       )
+       values ($1::uuid, $2::uuid, $3, '2030-01-01'::date, 1024, $4, $4)`,
+      [legacyTaskId, ownerId, "Rollback-compatible task", initialNow]
+    );
+    await priorWriter(
+      foreignOwnerId,
+      `insert into tasks (
+         id, owner_id, title, planned_date, sort_key, created_at, updated_at
+       )
+       values ($1::uuid, $2::uuid, $3, '2030-01-01'::date, 1024, $4, $4)`,
+      [foreignTaskId, foreignOwnerId, "Another owner's task", initialNow]
+    );
+
+    await expect(
+      harness.queryRows<{
+        ownerId: string;
+        positionKey: string | null;
+        revision: string | null;
+      }>(
+        `select
+           owner_id::text as "ownerId",
+           position_key as "positionKey",
+           revision::text as revision
+         from tasks
+         where id in ($1::uuid, $2::uuid)
+         order by owner_id`,
+        [legacyTaskId, foreignTaskId]
+      )
+    ).resolves.toEqual([
+      { ownerId, positionKey: null, revision: null },
+      { ownerId: foreignOwnerId, positionKey: null, revision: null }
+    ]);
+
+    type ReconciliationPull = {
+      changes: Array<{
+        kind: "delete" | "upsert";
+        revision: string;
+        task?: {
+          id: string;
+          title: string;
+          plannedDate: string | null;
+          backlogWeekStart: string | null;
+          positionKey: string;
+          revision: string;
+        };
+        taskId?: string;
+      }>;
+      cursor: string;
+    };
+    const initialPullResponse = await POST(
+      request({
+        cursor: "0",
+        mutations: []
+      })
+    );
+    expect(initialPullResponse.status).toBe(200);
+    const initialPull = (await initialPullResponse.json()) as ReconciliationPull;
+    expect(initialPull).toMatchObject({
+      changes: [
+        {
+          kind: "upsert",
+          revision: expect.any(String),
+          task: {
+            id: legacyTaskId,
+            title: "Rollback-compatible task",
+            plannedDate: "2030-01-01",
+            backlogWeekStart: null,
+            positionKey: expect.any(String),
+            revision: expect.any(String)
+          }
+        }
+      ],
+      cursor: expect.any(String)
+    });
+    const initialRevision = initialPull.cursor;
+
+    await expect(
+      harness.queryRows<{
+        changeCount: number;
+        foreignPositionKey: string | null;
+        foreignRevision: string | null;
+        ownerPositionKey: string | null;
+        ownerRevision: string | null;
+      }>(
+        `select
+           (
+             select count(*)::int
+             from task_changes
+             where owner_id = $1
+           ) as "changeCount",
+           (
+             select position_key
+             from tasks
+             where owner_id = $1 and id = $2
+           ) as "ownerPositionKey",
+           (
+             select revision::text
+             from tasks
+             where owner_id = $1 and id = $2
+           ) as "ownerRevision",
+           (
+             select position_key
+             from tasks
+             where owner_id = $3 and id = $4
+           ) as "foreignPositionKey",
+           (
+             select revision::text
+             from tasks
+             where owner_id = $3 and id = $4
+           ) as "foreignRevision"`,
+        [ownerId, legacyTaskId, foreignOwnerId, foreignTaskId]
+      )
+    ).resolves.toEqual([
+      {
+        changeCount: 1,
+        foreignPositionKey: null,
+        foreignRevision: null,
+        ownerPositionKey: positionKey,
+        ownerRevision: initialRevision
+      }
+    ]);
+
+    const unchangedResponse = await POST(
+      request({
+        cursor: initialRevision,
+        mutations: []
+      })
+    );
+    await expect(unchangedResponse.json()).resolves.toMatchObject({
+      changes: [],
+      cursor: initialRevision
+    });
+    await expect(
+      harness.queryRows<{ changeCount: number }>(
+        `select count(*)::int as "changeCount"
+         from task_changes
+         where owner_id = $1`,
+        [ownerId]
+      )
+    ).resolves.toEqual([{ changeCount: 1 }]);
+
+    await priorWriter(
+      ownerId,
+      `update tasks
+       set title = $3, updated_at = $4
+       where owner_id = $1 and id = $2`,
+      [
+        ownerId,
+        legacyTaskId,
+        "First rollback-compatible update",
+        new Date("2026-07-27T09:00:00.000Z")
+      ]
+    );
+    const firstUpdateResponse = await POST(
+      request({
+        cursor: initialRevision,
+        mutations: []
+      })
+    );
+    const firstUpdate = (await firstUpdateResponse.json()) as ReconciliationPull;
+    expect(firstUpdate).toMatchObject({
+      changes: [
+        {
+          kind: "upsert",
+          task: {
+            id: legacyTaskId,
+            title: "First rollback-compatible update",
+            backlogWeekStart: null
+          }
+        }
+      ],
+      cursor: expect.any(String)
+    });
+    expect(BigInt(firstUpdate.cursor)).toBeGreaterThan(BigInt(initialRevision));
+
+    await priorWriter(
+      ownerId,
+      `update tasks
+       set title = $3, updated_at = $4
+       where owner_id = $1 and id = $2`,
+      [
+        ownerId,
+        legacyTaskId,
+        "Second rollback-compatible update",
+        new Date("2026-07-27T08:00:00.000Z")
+      ]
+    );
+    const secondUpdateResponse = await POST(
+      request({
+        cursor: firstUpdate.cursor,
+        mutations: []
+      })
+    );
+    const secondUpdate = (await secondUpdateResponse.json()) as ReconciliationPull;
+    expect(secondUpdate).toMatchObject({
+      changes: [
+        {
+          kind: "upsert",
+          task: {
+            id: legacyTaskId,
+            title: "Second rollback-compatible update",
+            backlogWeekStart: null
+          }
+        }
+      ],
+      cursor: expect.any(String)
+    });
+    expect(BigInt(secondUpdate.cursor)).toBeGreaterThan(BigInt(firstUpdate.cursor));
+
+    await priorWriter(ownerId, "delete from tasks where owner_id = $1 and id = $2", [
+      ownerId,
+      legacyTaskId
+    ]);
+    const deleteResponse = await POST(
+      request({
+        cursor: secondUpdate.cursor,
+        mutations: []
+      })
+    );
+    const deletion = (await deleteResponse.json()) as ReconciliationPull;
+    expect(deletion).toMatchObject({
+      changes: [
+        {
+          kind: "delete",
+          revision: expect.any(String),
+          taskId: legacyTaskId
+        }
+      ],
+      cursor: expect.any(String)
+    });
+    expect(BigInt(deletion.cursor)).toBeGreaterThan(BigInt(secondUpdate.cursor));
+
+    const afterDeleteNoOp = await POST(
+      request({
+        cursor: deletion.cursor,
+        mutations: []
+      })
+    );
+    await expect(afterDeleteNoOp.json()).resolves.toMatchObject({
+      changes: [],
+      cursor: deletion.cursor
+    });
+    await expect(
+      harness.queryRows<{
+        foreignChangeCount: number;
+        foreignPositionKey: string | null;
+        foreignRevision: string | null;
+        ownerChangeCount: number;
+      }>(
+        `select
+           (
+             select count(*)::int
+             from task_changes
+             where owner_id = $1
+           ) as "ownerChangeCount",
+           (
+             select count(*)::int
+             from task_changes
+             where owner_id = $2
+           ) as "foreignChangeCount",
+           (
+             select position_key
+             from tasks
+             where owner_id = $2 and id = $3
+           ) as "foreignPositionKey",
+           (
+             select revision::text
+             from tasks
+             where owner_id = $2 and id = $3
+           ) as "foreignRevision"`,
+        [ownerId, foreignOwnerId, foreignTaskId]
+      )
+    ).resolves.toEqual([
+      {
+        foreignChangeCount: 0,
+        foreignPositionKey: null,
+        foreignRevision: null,
+        ownerChangeCount: 4
+      }
+    ]);
+  });
+
+  it("allocates app-owned revisions in commit order behind the owner lock", async () => {
+    const bootstrapResponse = await POST(
+      request({
+        cursor: null,
+        mutations: []
+      })
+    );
+    expect(bootstrapResponse.status).toBe(200);
+
+    const firstTaskId = "92000000-0000-4000-8000-000000000001";
+    let releaseFirstWriter!: () => void;
+    const firstWriterHold = new Promise<void>((resolve) => {
+      releaseFirstWriter = resolve;
+    });
+    let signalFirstWriterReady!: () => void;
+    const firstWriterReady = new Promise<void>((resolve) => {
+      signalFirstWriterReady = resolve;
+    });
+    const firstWriter = harness.database.transaction(
+      async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
+        const revision = await allocateOwnerTaskRevision(transaction, ownerId);
+        const changedAt = new Date("2026-07-28T10:01:00.000Z");
+        const [created] = await transaction
+          .insert(tasks)
+          .values({
+            id: firstTaskId,
+            ownerId,
+            title: "First committing writer",
+            plannedDate: "2026-07-28",
+            backlogWeekStart: null,
+            sortKey: 1024,
+            positionKey,
+            revision,
+            createdAt: changedAt,
+            updatedAt: changedAt
+          })
+          .returning();
+        if (!created) throw new Error("The first writer did not create its task.");
+        await recordOwnerTaskChanges(transaction, ownerId, revision, [
+          {
+            taskId: created.id,
+            changeKind: "upsert",
+            changedAt: created.updatedAt
+          }
+        ]);
+        signalFirstWriterReady();
+        await firstWriterHold;
+        return { revision, taskId: created.id };
+      },
+      {
+        isolationLevel: "serializable",
+        accessMode: "read write"
+      }
+    );
+    let secondWriter: ReturnType<ReturnType<typeof createTaskRepository>["create"]> | null = null;
+
+    try {
+      await Promise.race([
+        firstWriterReady,
+        firstWriter.then(() => {
+          throw new Error("The first writer committed before the test released it.");
+        })
+      ]);
+
+      secondWriter = createTaskRepository(harness.database).create(ownerId, {
+        title: "Second committing writer",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null,
+        sortKey: 2048
+      });
+
+      let waitingForOwnerLock = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const [state] = await harness.queryRows<{ waiting: boolean }>(
+          `select exists (
+             select 1
+             from pg_locks
+             where locktype = 'advisory' and not granted
+           ) as waiting`
+        );
+        waitingForOwnerLock = state?.waiting ?? false;
+        if (waitingForOwnerLock) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waitingForOwnerLock).toBe(true);
+
+      await expect(
+        harness.queryRows<{ changeCount: number }>(
+          `select count(*)::int as "changeCount"
+           from task_changes
+           where owner_id = $1`,
+          [ownerId]
+        )
+      ).resolves.toEqual([{ changeCount: 0 }]);
+
+      releaseFirstWriter();
+      const [firstResult, secondTask] = await Promise.all([firstWriter, secondWriter]);
+      expect(BigInt(secondTask.revision!)).toBeGreaterThan(firstResult.revision);
+
+      const pullResponse = await POST(
+        request({
+          cursor: "0",
+          mutations: []
+        })
+      );
+      expect(pullResponse.status).toBe(200);
+      await expect(pullResponse.json()).resolves.toMatchObject({
+        changes: [
+          {
+            kind: "upsert",
+            revision: firstResult.revision.toString(),
+            task: { id: firstTaskId, backlogWeekStart: null }
+          },
+          {
+            kind: "upsert",
+            revision: secondTask.revision!.toString(),
+            task: { id: secondTask.id, backlogWeekStart: null }
+          }
+        ],
+        cursor: secondTask.revision!.toString()
+      });
+    } finally {
+      releaseFirstWriter();
+      await firstWriter.catch(() => undefined);
+      await secondWriter?.catch(() => undefined);
+    }
+  });
+
+  it("groups upgraded reorder and rollover writes into atomic pull revisions", async () => {
+    const bootstrapResponse = await POST(
+      request({
+        cursor: null,
+        mutations: []
+      })
+    );
+    expect(bootstrapResponse.status).toBe(200);
+
+    const taskRepository = createTaskRepository(harness.database);
+    const seededTasks = [];
+    for (let index = 0; index < 3; index += 1) {
+      seededTasks.push(
+        await taskRepository.create(ownerId, {
+          title: `Upgraded task ${index + 1}`,
+          plannedDate: "2026-07-27",
+          backlogWeekStart: null,
+          sortKey: (index + 1) * 1024
+        })
+      );
+    }
+    const taskIds = seededTasks.map((task) => task.id);
+    const [seedHead] = await harness.queryRows<{ revision: string }>(
+      `select max(revision)::text as revision
+       from task_changes
+       where owner_id = $1`,
+      [ownerId]
+    );
+
+    await taskRepository.reorder(ownerId, {
+      lists: [
+        {
+          plannedDate: "2026-07-27",
+          backlogWeekStart: null,
+          taskIds: [...taskIds].reverse()
+        }
+      ]
+    });
+
+    const [reorderGroup] = await harness.queryRows<{
+      changeCount: number;
+      distinctRevisionCount: number;
+      revision: string;
+    }>(
+      `select
+         count(*)::int as "changeCount",
+         count(distinct revision)::int as "distinctRevisionCount",
+         min(revision)::text as revision
+       from task_changes
+       where owner_id = $1
+         and revision > $2::bigint`,
+      [ownerId, seedHead!.revision]
+    );
+    expect(reorderGroup).toEqual({
+      changeCount: taskIds.length,
+      distinctRevisionCount: 1,
+      revision: expect.any(String)
+    });
+
+    const reorderPull = await POST(
+      request({
+        cursor: seedHead!.revision,
+        mutations: []
+      })
+    );
+    const reordered = (await reorderPull.json()) as {
+      changes: Array<{
+        revision: string;
+        task?: { id: string; backlogWeekStart: string | null };
+      }>;
+      cursor: string;
+    };
+    expect(reordered.cursor).toBe(reorderGroup!.revision);
+    expect(reordered.changes).toHaveLength(taskIds.length);
+    expect(reordered.changes.every(({ revision }) => revision === reorderGroup!.revision)).toBe(
+      true
+    );
+    expect(new Set(reordered.changes.map(({ task }) => task?.id))).toEqual(new Set(taskIds));
+    expect(reordered.changes.every(({ task }) => task?.backlogWeekStart === null)).toBe(true);
+
+    await harness.queryRows(
+      `update profiles
+       set rollover_checkpoint = '2026-07-27'::date
+       where user_id = $1`,
+      [ownerId]
+    );
+    const profileRepository = createProfileRepository(harness.database);
+    await expect(
+      profileRepository.rolloverIncompleteTasks(
+        ownerId,
+        "2026-07-28",
+        new Date("2026-07-28T12:00:00.000Z")
+      )
+    ).resolves.toBe(taskIds.length);
+
+    const [rolloverGroup] = await harness.queryRows<{
+      changeCount: number;
+      distinctRevisionCount: number;
+      revision: string;
+    }>(
+      `select
+         count(*)::int as "changeCount",
+         count(distinct revision)::int as "distinctRevisionCount",
+         min(revision)::text as revision
+       from task_changes
+       where owner_id = $1
+         and revision > $2::bigint`,
+      [ownerId, reorderGroup!.revision]
+    );
+    expect(rolloverGroup).toEqual({
+      changeCount: taskIds.length,
+      distinctRevisionCount: 1,
+      revision: expect.any(String)
+    });
+
+    const rolloverPull = await POST(
+      request({
+        cursor: reorderGroup!.revision,
+        mutations: []
+      })
+    );
+    const rolledOver = (await rolloverPull.json()) as {
+      changes: Array<{
+        revision: string;
+        task?: {
+          id: string;
+          plannedDate: string;
+          backlogWeekStart: string | null;
+          rolloverCount: number;
+        };
+      }>;
+      cursor: string;
+    };
+    expect(rolledOver.cursor).toBe(rolloverGroup!.revision);
+    expect(rolledOver.changes).toHaveLength(taskIds.length);
+    expect(rolledOver.changes).toEqual(
+      expect.arrayContaining(
+        taskIds.map((id) =>
+          expect.objectContaining({
+            revision: rolloverGroup!.revision,
+            task: expect.objectContaining({
+              id,
+              plannedDate: "2026-07-28",
+              backlogWeekStart: null,
+              rolloverCount: 1
+            })
+          })
+        )
+      )
+    );
+  });
+
+  it("continues a large atomic revision without advancing its cursor early", async () => {
+    const bootstrapResponse = await POST(
+      request({
+        cursor: null,
+        mutations: []
+      })
+    );
+    expect(bootstrapResponse.status).toBe(200);
+
+    await harness.queryRows(
+      `insert into tasks (
+         id,
+         owner_id,
+         title,
+         planned_date,
+         sort_key
+       )
+       select
+         ('90000000-0000-4000-8000-' || lpad(series::text, 12, '0'))::uuid,
+         $1::uuid,
+         'Bulk task ' || series::text,
+         '2026-07-28'::date,
+         series * 1024
+       from generate_series(1, 501) as series`,
+      [ownerId]
+    );
+
+    type PullPage = {
+      changes: Array<{
+        kind: string;
+        revision: string;
+        task?: { id: string; backlogWeekStart: string | null };
+      }>;
+      continuation: { revision: string; afterTaskId: string } | null;
+      cursor: string;
+      hasMore: boolean;
+    };
+    const pages: PullPage[] = [];
+    let cursor = "0";
+    let continuation: PullPage["continuation"] = null;
+    for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+      const pageResponse = await POST(
+        request({
+          cursor,
+          continuation,
+          mutations: []
+        })
+      );
+      expect(pageResponse.status).toBe(200);
+      const page = (await pageResponse.json()) as PullPage;
+      pages.push(page);
+      cursor = page.cursor;
+      continuation = page.continuation;
+      if (continuation === null) break;
+    }
+
+    const first = pages[0]!;
+    const reconciliationRevision = first.continuation?.revision;
+    if (!reconciliationRevision) {
+      throw new Error("The reconciliation revision did not require continuation.");
+    }
+    expect(first).toMatchObject({
+      cursor: "0",
+      continuation: {
+        revision: reconciliationRevision,
+        afterTaskId: expect.any(String)
+      },
+      hasMore: true
+    });
+    expect(first.changes).toHaveLength(PLANNER_SYNC_CHANGE_LIMIT);
+    expect(new Set(first.changes.map((change) => change.task?.id)).size).toBe(
+      PLANNER_SYNC_CHANGE_LIMIT
+    );
+    expect(first.changes.every((change) => change.task?.backlogWeekStart === null)).toBe(true);
+    await expect(
+      harness.queryRows<{
+        changeCount: number;
+        distinctRevisionCount: number;
+        nullMetadataCount: number;
+        revision: string;
+      }>(
+        `select
+           (
+             select count(*)::int
+             from task_changes
+             where owner_id = $1
+           ) as "changeCount",
+           (
+             select count(distinct revision)::int
+             from task_changes
+             where owner_id = $1
+           ) as "distinctRevisionCount",
+           (
+             select count(*)::int
+             from tasks
+             where owner_id = $1
+               and (position_key is null or revision is null)
+           ) as "nullMetadataCount",
+           (
+             select min(revision)::text
+             from task_changes
+             where owner_id = $1
+           ) as revision`,
+        [ownerId]
+      )
+    ).resolves.toEqual([
+      {
+        changeCount: 501,
+        distinctRevisionCount: 1,
+        nullMetadataCount: 0,
+        revision: reconciliationRevision
+      }
+    ]);
+
+    expect(pages).toHaveLength(Math.ceil(501 / PLANNER_SYNC_CHANGE_LIMIT));
+    for (const page of pages.slice(0, -1)) {
+      expect(page).toMatchObject({
+        cursor: "0",
+        continuation: {
+          revision: reconciliationRevision,
+          afterTaskId: expect.any(String)
+        },
+        hasMore: true
+      });
+      expect(page.changes).toHaveLength(PLANNER_SYNC_CHANGE_LIMIT);
+    }
+    const finalPage = pages.at(-1)!;
+    expect(finalPage).toMatchObject({
+      cursor: reconciliationRevision,
+      continuation: null,
+      hasMore: false
+    });
+    expect(finalPage.changes).toHaveLength(501 % PLANNER_SYNC_CHANGE_LIMIT);
+    expect(
+      new Set(pages.flatMap((page) => page.changes.map((change) => change.task?.id))).size
+    ).toBe(501);
+  });
+
+  it("packs multiple complete revision groups into one bounded pull", async () => {
+    const bootstrapResponse = await POST(
+      request({
+        cursor: null,
+        mutations: []
+      })
+    );
+    expect(bootstrapResponse.status).toBe(200);
+
+    const taskRepository = createTaskRepository(harness.database);
+    const createdTasks = [];
+    for (let index = 0; index < 3; index += 1) {
+      createdTasks.push(
+        await taskRepository.create(ownerId, {
+          title: `Backlog task ${index + 1}`,
+          plannedDate: "2026-07-28",
+          backlogWeekStart: null,
+          sortKey: (index + 1) * 1024
+        })
+      );
+    }
+    const taskIds = createdTasks.map((task) => task.id);
+
+    const [revisionSummary] = await harness.queryRows<{
+      distinctRevisionCount: number;
+      head: string;
+    }>(
+      `select
+         count(distinct revision)::int as "distinctRevisionCount",
+         max(revision)::text as "head"
+       from task_changes
+       where owner_id = $1`,
+      [ownerId]
+    );
+    expect(revisionSummary).toMatchObject({ distinctRevisionCount: 3 });
+
+    const response = await POST(
+      request({
+        cursor: "0",
+        mutations: []
+      })
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      changes: taskIds.map((id) => ({
+        kind: "upsert",
+        task: { id, backlogWeekStart: null }
+      })),
+      cursor: revisionSummary!.head,
+      continuation: null,
+      hasMore: false
+    });
+  });
+});

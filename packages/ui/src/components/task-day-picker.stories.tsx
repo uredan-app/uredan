@@ -92,6 +92,9 @@ export const WeeklyBacklog: Story = {
     await userEvent.click(documentBody.getByRole("button", { name: "This week’s backlog" }));
 
     await expect(args.onSelect).toHaveBeenCalledWith("backlog:2026-07-27");
+    await waitFor(() => {
+      expect(documentBody.queryByRole("dialog", { name: "Move task" })).not.toBeInTheDocument();
+    });
   }
 };
 

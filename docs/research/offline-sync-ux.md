@@ -1,0 +1,251 @@
+# Offline sync UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-07-28
+
+## User outcome and frequency
+
+An authenticated Nunc user who has opened the planner online at least once can
+continue creating, editing, completing, moving, reordering, and deleting tasks
+without a network connection. Their work survives reloads and restarts on that
+device and synchronizes automatically after reconnection.
+
+Offline tolerance is continuous infrastructure, not a destination or setup
+flow. Every task mutation uses it, but ordinary successful synchronization
+should be invisible. Success means that the current task interaction completes
+locally without waiting for the network, queued work is durable, and all of the
+user's devices converge after the server accepts or explicitly rejects each
+change.
+
+First sign-in and the first planner bootstrap still require a network
+connection. The server remains authoritative for authentication, ownership,
+entitlement, rollover, validation, and final conflict outcomes.
+
+## Existing journey and regression surface
+
+The current planner is optimistic-online. Its standard task journeys are:
+
+- Create: focus the inline composer, enter a title, and press Enter.
+- Complete: activate the task's completion control.
+- Edit: open the existing inspector and save an individual field inline.
+- Change date: open the anchored date control and select a destination.
+- Reorder or move: use the dedicated pointer, touch-hold, or keyboard handle.
+- Delete: open task details, choose Delete, and accept the single named
+  confirmation.
+
+Offline sync adds zero steps to all six journeys. It does not add an offline
+setup screen, per-day download action, top-level destination, recurring modal,
+or duplicate task command. Existing focus restoration, Undo, keyboard and
+touch parity, selected task context, and read-only controls remain unchanged.
+
+The affected regression surface includes:
+
+- the inline composer, task controls, date picker, drag handle, inspector, and
+  deletion confirmation on desktop and compact layouts;
+- optimistic rollback and late-response protection;
+- arbitrary date navigation and Braindump availability;
+- exact focus restoration after a move, delete, range change, or failed save;
+- the entitlement boundary, timezone rollover, sign-out, and account switching;
+- storage initialization, schema upgrades, eviction, and multi-tab access.
+
+The investigation reviewed the current code, Playwright journeys, and approved
+Chromium desktop and 375 px mobile screenshots. A live authenticated planner
+was not used because this worktree does not contain a disposable authenticated
+Neon environment; server behavior is covered through mock auth and disposable
+PostgreSQL integration tests.
+
+## Current pattern evidence
+
+### Todoist
+
+Todoist enables offline mode automatically after a user has signed in and
+opened the app online. Edits synchronize automatically after reconnection. It
+shows a warning only when synchronization fails and offers manual
+synchronization from secondary account/settings surfaces.
+
+This supports automatic preparation, automatic retry, and degraded-state-only
+visibility. Nunc should improve on Todoist's support advice to manually copy
+unsynced data by retaining rejected work in a built-in recovery record.
+
+- [Use Todoist while offline](https://www.todoist.com/help/articles/use-todoist-while-offline-4rbaZw)
+- [Troubleshoot syncing issues in Todoist](https://www.todoist.com/help/articles/troubleshoot-syncing-issues-in-todoist-d6dDzzpF)
+- [Troubleshoot browser storage issues in Todoist](https://www.todoist.com/help/articles/troubleshoot-browser-storage-issues-in-todoist-TIOWbHDBy)
+
+### Linear
+
+Linear retains failed changes locally, retries after reconnection, and restores
+the queue after restart. It reveals a pending count only when changes
+accumulate or transmission is slow. Its documented last-writer behavior can
+overwrite later work, so Nunc adopts its quiet pending-state pattern but not
+raw whole-record last-write-wins merging.
+
+- [Linear download, real-time sync, and offline mode](https://linear.app/docs/get-the-app)
+
+### Notion
+
+Notion exposes offline readiness and visibly disables unavailable behavior, but
+its manual page-download model, browser limitation, and partial database
+coverage are inappropriate for a small daily planner. Nunc makes the complete
+owned task set and Braindump available automatically.
+
+- [Use Notion pages offline](https://www.notion.com/help/use-pages-offline)
+
+Research used current first-party public documentation. The products were not
+opened in authenticated accounts, so undocumented visual placement,
+screen-reader announcements, and conflict dialogs were not independently
+exercised.
+
+## Options and rejected alternatives
+
+### Selected: automatic local-first planner with degraded-state notices
+
+The browser database is the immediate planner read/write surface. Normal sync
+has no persistent indicator. Offline, delayed, rejected, and unsafe-storage
+states reuse the planner's existing notice region. A true unresolved conflict
+may open one explicit Review dialog, because it is an exceptional decision
+that cannot be resolved safely in the standard flow.
+
+This option adds no normal-flow steps or permanent navigation and keeps task
+commands at their current point of use.
+
+### Rejected: manual offline preparation
+
+Per-day or per-range downloads make users predict connectivity loss and make
+Braindump coverage ambiguous. Nunc's task set is small enough to bootstrap
+automatically.
+
+### Rejected: permanently visible sync status
+
+A constant “Synced” badge adds noise to a quiet planner, competes with the
+trial banner, and does not help with routine decisions. Mobile header space is
+already constrained at 375 px.
+
+### Rejected: network-first with cached request responses
+
+Caching authenticated task responses does not produce durable mutations,
+idempotent replay, merging, or deletion propagation. Product records belong in
+a user-partitioned browser database, not the service-worker response cache.
+
+### Rejected for the MVP: a general CRDT or managed replication service
+
+Nunc has scalar task fields and a small single-user domain. Semantic task
+commands and server revisions are easier to explain and validate than a
+document CRDT. A managed replication service remains a future option if the
+domain expands enough to justify another operational dependency.
+
+## Recommended integration and before/after steps
+
+Before:
+
+1. The user performs an existing task action.
+2. React shows an optimistic change.
+3. The browser waits for an HTTP mutation.
+4. Success confirms the change; a network failure rolls it back.
+
+After:
+
+1. The user performs the same task action.
+2. One browser transaction updates the local task and durable outbox.
+3. The UI confirms “Saved on this device” when acknowledgement is delayed.
+4. Synchronization runs automatically; no additional action is required.
+5. A permanent server rejection preserves the attempted change and exposes
+   Review without blocking unrelated planner work.
+
+The normal-flow step delta is zero. Retry and Review appear only during
+degraded recovery.
+
+## State, responsive, accessibility, and data contract
+
+### Visibility and copy
+
+| State                            | Treatment                                               |
+| -------------------------------- | ------------------------------------------------------- |
+| Synced                           | No persistent UI or announcement                        |
+| Saving locally                   | Existing inline saving treatment                        |
+| Offline without pending work     | Quiet “Offline” notice                                  |
+| Offline with pending work        | “Offline · N changes saved on this device”              |
+| Reconnected and delayed          | “Syncing N changes…” after a short delay                |
+| Recovered                        | One polite confirmation, then remove it                 |
+| Retryable server/network failure | Persistent amber notice with Retry                      |
+| Permanent rejection or conflict  | Persistent “N changes need attention” with Review       |
+| Browser storage failure          | Immediate alert; do not claim that work is safely saved |
+
+“Saved” means durable on this device. “Synced” means acknowledged by the
+server. Rejected work is “Not synced,” never “Unsaved.”
+
+The notice stays in normal document flow and never covers a composer, date
+strip, inspector, or bottom navigation. Desktop and compact layouts use the
+same existing notice position. There is no sync spinner under reduced motion.
+
+### Input and focus
+
+- Connectivity changes never move focus.
+- Passive transitions use one polite live-region announcement; individual
+  queue decrements are not announced.
+- Rejection and unsafe-storage failures use an alert.
+- Retry and Review are keyboard reachable and have a 44 by 44 px effective
+  touch target.
+- Review uses the existing accessible dialog primitive only for an explicit
+  conflict and returns focus to its trigger.
+- Pointer, touch, and keyboard task commands all write the same semantic local
+  mutation.
+
+### Loading, empty, disabled, read-only, rollback, and destructive behavior
+
+- Initial local hydration preserves the planner layout; it does not replace
+  the page with a spinner.
+- An empty local database is bootstrapped online, then empty task lists behave
+  exactly as today.
+- Offline availability does not override read-only entitlement. The client
+  stops new mutations at the last known entitlement end instant.
+- The server re-evaluates entitlement for every upload. Rejected work remains
+  reviewable instead of disappearing.
+- A failed local transaction rolls back the visible optimistic layer
+  immediately because the change is not durable.
+- A permanent server conflict rebases the task to server state while retaining
+  the local command and recoverable values.
+- Deletion remains one guarded action. A stale edit cannot resurrect a
+  server-deleted task without an explicit restore.
+- Sign-out with pending work first attempts sync. If it cannot safely finish,
+  sign-out presents an explicit discard-or-cancel decision before local data
+  is purged.
+
+### Data ownership
+
+The local database is partitioned by the validated session's user ID, but the
+sync request never supplies an owner ID. Instead, the online page supplies an
+opaque server-issued binding for that owner and login session. A same-origin
+verification endpoint must install the exact owner-and-session activation
+marker before a live replica opens. Account switching immediately quarantines
+the previously active partition, and sign-in return URLs cannot jump directly
+to the offline shell. The binding is omitted from the offline bootstrap, and
+reconnecting the cached shell hard-loads the authenticated planner before
+synchronization.
+
+Sign-out and account deletion perform pending-work handling, product-data
+clearing, and a cross-tab session-ending fence atomically. Late tab writes stay
+blocked; an ambiguous sign-out response can remove the fence only after the
+same current session is verified online. Task titles and notes are never logged
+as sync diagnostics.
+
+## Verification plan
+
+- Unit-test local entity-plus-outbox atomicity, replay order, duplicate
+  acknowledgement, conflict rebase, rank generation, and browser schema
+  upgrades.
+- Integration-test authenticated owner isolation, strict payload bounds,
+  response loss after commit, receipt idempotency, cursor pagination without
+  gaps, change tombstones, and exact entitlement rejection.
+- Exercise create, edit, complete, move, reorder, and delete while offline,
+  reload offline, reconnect, and verify convergence in Chromium and WebKit.
+- Test two tabs and two devices for different-field edits, same-field edits,
+  move/move, and delete/edit conflicts.
+- Re-run the existing desktop and 375 px mobile standard flows, keyboard drag,
+  touch-hold drag, date Undo, guarded deletion, inspector focus, read-only
+  controls, reduced motion, and accessibility scans.
+- Test timezone and daylight-saving rollover with queued title and placement
+  changes.
+- Test storage denial/quota failure, account switching, sign-out with pending
+  work, old client schema versions, and recovery from a permanently rejected
+  mutation.

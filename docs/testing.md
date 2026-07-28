@@ -97,6 +97,36 @@ identify the regression evidence that supports that claim. Pull requests link
 the UX impact brief and the resulting whole-journey validation rather than
 using a checklist as a substitute for evidence.
 
+## Offline task synchronization
+
+Offline-sync unit tests use a disposable fake IndexedDB implementation. They
+must prove that a task projection and its outbox command commit atomically,
+that reload restores pending work, and that server changes are rebased before
+remaining semantic commands are replayed.
+
+The live PostgreSQL route suite is also the authoritative proof for:
+
+- immutable mutation receipt replay after a lost response;
+- commit-ordered, owner-filtered cursors without skipped commits, including
+  concurrent writers serialized by the owner transaction lock;
+- atomic continuation of a revision containing more than one pull page;
+- one shared revision for upgraded reorder and rollover writes;
+- initial and repeated reconciliation of nullable prior-version rows, explicit
+  deletion tombstones, unchanged no-op pulls, and owner isolation;
+- one shared reconciliation revision for a prior-version multi-row write;
+- different-field merge and same-field conflict behavior;
+- deletion tombstones and rollover-originated pull changes;
+- read-only entitlement rejection without losing pull access.
+
+Browser coverage first completes one online planner bootstrap and service
+worker activation. It then takes the context offline, cold-navigates to the
+planner fallback, performs a normal task journey against IndexedDB, reloads
+offline, and verifies that the work remains durable. Cache inspection permits
+only the two data-free offline documents and content-hashed Next.js assets; it
+also searches cached bodies for owner, email, and task content. The offline
+shell must not call `/api/sync`; reconnect performs a hard authenticated
+planner navigation before uploads resume.
+
 ## Browser quality matrix
 
 `pnpm test:e2e` starts the built planner and website on ports 3000 and 3001.
