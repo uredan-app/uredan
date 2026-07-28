@@ -1014,19 +1014,58 @@ export class VercelProject {
       ["api", `/v9/projects/${this.projectId}?rollbackInfo=true`, "--raw", "--scope", this.scope],
       { capture: true, timeoutMs: API_TIMEOUT_MS }
     );
-    return parseJson(output, `reading ${this.label} promotion state`);
+    const state = parseJson(output, `reading ${this.label} promotion state`);
+    const rollingReleaseConfiguration = this.assertRollingReleaseDisabled(
+      await this.rollingReleaseConfiguration()
+    );
+    return {
+      ...state,
+      rollingRelease: state?.rollingRelease ?? rollingReleaseConfiguration.rollingRelease
+    };
+  }
+
+  async rollingReleaseConfiguration() {
+    const output = this.run(
+      [
+        "api",
+        `/v1/projects/${this.projectId}/rolling-release/config`,
+        "--raw",
+        "--scope",
+        this.scope
+      ],
+      { capture: true, timeoutMs: API_TIMEOUT_MS }
+    );
+    return parseJson(output, `reading ${this.label} rolling release configuration`);
+  }
+
+  assertRollingReleaseDisabled(configuration) {
+    if (
+      !Object.hasOwn(configuration ?? {}, "rollingRelease") ||
+      configuration.rollingRelease !== null
+    ) {
+      throw new ReleaseError(
+        `${this.label} Vercel project configuration no longer matches the reviewed release contract (mismatched: rolling release).`
+      );
+    }
+    return configuration;
   }
 
   assertProjectConfiguration(state, { allowActiveTransition = false } = {}) {
-    if (
-      state?.id !== this.projectId ||
-      state.rootDirectory !== this.rootDirectory ||
-      !Object.hasOwn(state, "rollingRelease") ||
-      state.rollingRelease !== null ||
-      !VERCEL_DEPLOYMENT_ID_PATTERN.test(state.targets?.production?.id)
-    ) {
+    const mismatches = [];
+    if (state?.id !== this.projectId) mismatches.push("project ID");
+    if (state?.rootDirectory !== this.rootDirectory) mismatches.push("root directory");
+    if (!Object.hasOwn(state ?? {}, "rollingRelease") || state.rollingRelease !== null) {
+      mismatches.push("rolling release");
+    }
+
+    const productionDeploymentId = state?.targets?.production?.id;
+    if (!VERCEL_DEPLOYMENT_ID_PATTERN.test(productionDeploymentId)) {
+      mismatches.push("production target");
+    }
+
+    if (mismatches.length > 0) {
       throw new ReleaseError(
-        `${this.label} Vercel project configuration no longer matches the reviewed release contract.`
+        `${this.label} Vercel project configuration no longer matches the reviewed release contract (mismatched: ${mismatches.join(", ")}).`
       );
     }
 

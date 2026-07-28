@@ -671,6 +671,15 @@ describe("production release safeguards", () => {
     };
 
     expect(vercelProject.assertProjectConfiguration(state)).toBe(state);
+    const stateWithoutOptionalVercelFields = {
+      id: state.id,
+      lastAliasRequest: state.lastAliasRequest,
+      rootDirectory: state.rootDirectory,
+      targets: state.targets
+    };
+    expect(() =>
+      vercelProject.assertProjectConfiguration(stateWithoutOptionalVercelFields)
+    ).toThrow("mismatched: rolling release");
     expect(() =>
       vercelProject.assertProjectConfiguration({
         ...state,
@@ -682,7 +691,61 @@ describe("production release safeguards", () => {
         ...state,
         rootDirectory: "apps/web"
       })
-    ).toThrow("configuration no longer matches");
+    ).toThrow("mismatched: root directory");
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        rollingRelease: { target: "production" }
+      })
+    ).toThrow("mismatched: rolling release");
+    expect(() =>
+      vercelProject.assertProjectConfiguration({
+        ...state,
+        targets: { production: { id: "not-a-deployment" } }
+      })
+    ).toThrow("mismatched: production target");
+  });
+
+  it("enriches project state with the authoritative disabled rolling release configuration", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "nunc-app.vercel.app",
+      label: "Nunc app",
+      organizationId: "team_nunc",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "nunc",
+      token: "test-token"
+    });
+    const state = {
+      id: "prj_app",
+      lastAliasRequest: null,
+      rootDirectory: "apps/app",
+      targets: { production: { id: "dpl_current" } }
+    };
+    vercelProject.run = vi.fn(() => JSON.stringify(state));
+    vercelProject.rollingReleaseConfiguration = vi.fn(async () => ({
+      rollingRelease: null
+    }));
+
+    await expect(vercelProject.projectState()).resolves.toEqual({
+      ...state,
+      rollingRelease: null
+    });
+    expect(vercelProject.rollingReleaseConfiguration).toHaveBeenCalledOnce();
+
+    vercelProject.run.mockReturnValue(
+      JSON.stringify({
+        ...state,
+        rollingRelease: { target: "production" }
+      })
+    );
+    const enabledState = await vercelProject.projectState();
+    expect(() => vercelProject.assertProjectConfiguration(enabledState)).toThrow(
+      "mismatched: rolling release"
+    );
+
+    vercelProject.rollingReleaseConfiguration.mockResolvedValue({});
+    await expect(vercelProject.projectState()).rejects.toThrow("mismatched: rolling release");
   });
 
   it("fails when another Vercel transition replaces the requested promotion", async () => {
