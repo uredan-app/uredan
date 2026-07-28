@@ -13,6 +13,12 @@ import {
   runsQualityReferenceChecks
 } from "./helpers";
 
+const denseOverlayScreenshotOptions = {
+  // Keep the strict 1% pixel budget while tolerating Linux/macOS font antialiasing.
+  maxDiffPixelRatio: 0.01,
+  threshold: 0.3
+} as const;
+
 test("honors reduced-motion preferences on app overlays and website actions", async ({
   page
 }, testInfo) => {
@@ -94,12 +100,12 @@ test("matches the approved planner, date picker, task details, and website visua
 
   await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
   await expect(plannerTaskDayPicker(page)).toBeVisible();
-  await expect(page).toHaveScreenshot("task-day-picker.png");
+  await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
   await page.keyboard.press("Escape");
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   await expect(plannerTaskInspector(page)).toBeVisible();
-  await expect(page).toHaveScreenshot("task-details.png");
+  await expect(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);

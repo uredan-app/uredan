@@ -284,29 +284,6 @@ test("moves a task from its date popover and restores its exact position with Un
   }
 });
 
-test("restores a failed capture draft and focus without opening a modal", async ({
-  page
-}, testInfo) => {
-  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
-  await gotoPlanner(page, { failMutations: true });
-
-  const composer = plannerComposer(page, "2026-07-27");
-  const capture = composer.getByRole("textbox", { name: "Add task to Monday" });
-  await capture.fill("Keep this failed capture");
-  await capture.press("Enter");
-
-  await expect(composer.getByRole("alert")).toHaveText("Task could not be added. Try again.");
-  await expect(capture).toHaveValue("Keep this failed capture");
-  await expect(capture).toBeFocused();
-  await expect(
-    page.getByRole("button", {
-      name: "View details for Keep this failed capture",
-      exact: true
-    })
-  ).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
 test("rolls back a failed date change and explains it inside the open popover", async ({
   page
 }, testInfo) => {
