@@ -80,6 +80,7 @@ describe("task reorder route", () => {
         plannedMinutes: null,
         priority: "none",
         plannedDate: "2026-07-28",
+        backlogWeekStart: null,
         sortKey: 1024,
         completedAt: null,
         rolloverCount: 0,
@@ -94,6 +95,7 @@ describe("task reorder route", () => {
         plannedMinutes: null,
         priority: "none",
         plannedDate: "2026-07-28",
+        backlogWeekStart: null,
         sortKey: 2048,
         completedAt: null,
         rolloverCount: 0,
@@ -102,8 +104,12 @@ describe("task reorder route", () => {
       }
     ]);
     const lists = [
-      { plannedDate: null, taskIds: [] },
-      { plannedDate: "2026-07-28", taskIds: [secondTaskId, firstTaskId] }
+      { plannedDate: null, backlogWeekStart: null, taskIds: [] },
+      {
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null,
+        taskIds: [secondTaskId, firstTaskId]
+      }
     ];
 
     const response = await PUT(request({ lists }));

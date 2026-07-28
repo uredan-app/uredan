@@ -256,7 +256,7 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
-  const calendar = dayPicker.getByRole("group", { name: "Choose another date" });
+  const calendar = dayPicker.getByRole("group", { name: "Choose a date" });
   await calendar.getByRole("button", { name: /next month/i }).click();
   await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
   await expect(dayPicker).toBeHidden();
@@ -285,6 +285,45 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await expect(
     plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-08-20")
   ).toBeVisible();
+});
+
+test("keeps each weekly backlog isolated while preserving it across navigation", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  await plannerTaskDate(page, "demo-focus", title, "2026-07-27").click();
+  const dayPicker = plannerTaskDayPicker(page);
+  await dayPicker.getByRole("button", { name: "This week’s backlog" }).click();
+
+  const firstWeekBacklog = "backlog:2026-07-27";
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
+      .click();
+  }
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Weekly backlog for August 3, 2026 tasks" })
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
+
+  await page.reload();
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
+      .click();
+  }
+  await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
 });
 
 test("moves a task from its date popover and restores its exact position with Undo", async ({

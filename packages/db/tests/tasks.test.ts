@@ -21,6 +21,7 @@ function task(id: string, plannedDate: string | null, sortKey: number): Task {
     plannedMinutes: null,
     priority: "none",
     plannedDate,
+    backlogWeekStart: null,
     sortKey,
     completedAt: null,
     rolloverCount: 0,
@@ -94,9 +95,10 @@ describe("task repository reorder validation", () => {
       assertExactAffectedTaskUnion(
         [{ id: firstTaskId }, { id: secondTaskId }],
         [
-          { plannedDate: null, taskIds: [] },
+          { plannedDate: null, backlogWeekStart: null, taskIds: [] },
           {
             plannedDate: "2026-07-28",
+            backlogWeekStart: null,
             taskIds: [secondTaskId, firstTaskId]
           }
         ]
@@ -108,12 +110,18 @@ describe("task repository reorder validation", () => {
     {
       label: "omits a task currently in an affected list",
       currentTasks: [{ id: firstTaskId }, { id: secondTaskId }],
-      lists: [{ plannedDate: null, taskIds: [firstTaskId] }]
+      lists: [{ plannedDate: null, backlogWeekStart: null, taskIds: [firstTaskId] }]
     },
     {
       label: "supplies a task outside the affected lists",
       currentTasks: [{ id: firstTaskId }],
-      lists: [{ plannedDate: null, taskIds: [firstTaskId, secondTaskId] }]
+      lists: [
+        {
+          plannedDate: null,
+          backlogWeekStart: null,
+          taskIds: [firstTaskId, secondTaskId]
+        }
+      ]
     }
   ])("rejects a request that $label before any writes", ({ currentTasks, lists }) => {
     expect(() => assertExactAffectedTaskUnion(currentTasks, lists)).toThrow(
@@ -193,6 +201,33 @@ describe("task repository reorder validation", () => {
       id: firstTaskId,
       title: "Plan the launch",
       plannedDate: "2026-07-28",
+      sortKey: 3072
+    });
+  });
+
+  it("moves a dated task into a Monday weekly backlog and clears its day", async () => {
+    const existing = task(firstTaskId, "2026-07-28", 1024);
+    const fake = fakeDatabase({
+      selectedTasks: [existing],
+      lastSortKey: 2048
+    });
+    const repository = createTaskRepository(fake.database);
+
+    const updated = await repository.update(ownerId, firstTaskId, {
+      backlogWeekStart: "2026-07-27"
+    });
+
+    expect(fake.updateSets).toEqual([
+      expect.objectContaining({
+        plannedDate: null,
+        backlogWeekStart: "2026-07-27",
+        sortKey: 3072
+      })
+    ]);
+    expect(updated).toMatchObject({
+      id: firstTaskId,
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
       sortKey: 3072
     });
   });

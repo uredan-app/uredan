@@ -1,9 +1,19 @@
-import { BRAINDUMP_GROUP, flattenTaskGroups, groupTasks, type PlannerTask } from "./planner";
+import {
+  BRAINDUMP_GROUP,
+  flattenTaskGroups,
+  groupTasks,
+  isWeeklyBacklogGroup,
+  placementForGroup,
+  taskGroup,
+  weeklyBacklogGroup,
+  type PlannerTask
+} from "./planner";
 
 export type PlannerTaskGroups = Record<string, PlannerTask[]>;
 
 export type PlannerReorderList = {
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   taskIds: string[];
 };
 
@@ -24,19 +34,24 @@ export type PlannerMutationState = {
   pending: PlannerMutationLayer[];
 };
 
-function groupForDate(plannedDate: string | null): string {
-  return plannedDate ?? BRAINDUMP_GROUP;
+function groupForPlacement(plannedDate: string | null, backlogWeekStart: string | null): string {
+  if (plannedDate) return plannedDate;
+  if (backlogWeekStart) return weeklyBacklogGroup(backlogWeekStart);
+  return BRAINDUMP_GROUP;
 }
 
 function normalizeGroups(groups: PlannerTaskGroups): PlannerTaskGroups {
   return Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
-      tasks.map((task, index) => ({
-        ...task,
-        plannedDate: group === BRAINDUMP_GROUP ? null : group,
-        sortKey: (index + 1) * 1024
-      }))
+      tasks.map((task, index) => {
+        const placement = placementForGroup(group);
+        return {
+          ...task,
+          ...placement,
+          sortKey: (index + 1) * 1024
+        };
+      })
     ])
   );
 }
@@ -52,7 +67,7 @@ function replaceTask(
       tasks.filter((candidate) => candidate.id !== taskId && candidate.id !== task.id)
     ])
   ) as PlannerTaskGroups;
-  const destination = groupForDate(task.plannedDate);
+  const destination = taskGroup(task);
   next[destination] = [...(next[destination] ?? []), task].sort(
     (left, right) => left.sortKey - right.sortKey || left.id.localeCompare(right.id)
   );
@@ -81,7 +96,7 @@ function updateTask(
   if (!existing || existingGroup === undefined) return groups;
 
   const task = { ...existing, ...values };
-  const destination = groupForDate(task.plannedDate);
+  const destination = taskGroup(task);
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
@@ -124,7 +139,7 @@ function reorderLists(groups: PlannerTaskGroups, lists: PlannerReorderList[]): P
   ) as PlannerTaskGroups;
 
   for (const list of lists) {
-    const group = groupForDate(list.plannedDate);
+    const group = groupForPlacement(list.plannedDate, list.backlogWeekStart);
     const ordered = list.taskIds.flatMap((taskId) => {
       const task = taskById.get(taskId);
       return task ? [task] : [];
@@ -252,12 +267,15 @@ export function mergePlannerRange(
   dates: string[]
 ): PlannerMutationState {
   const replacedGroups = new Set([BRAINDUMP_GROUP, ...dates]);
+  for (const date of dates) replacedGroups.add(weeklyBacklogGroup(date));
   const outsideRange = flattenTaskGroups(state.authoritative).filter(
-    (task) => !replacedGroups.has(groupForDate(task.plannedDate))
+    (task) => !replacedGroups.has(taskGroup(task))
   );
   const allDates = Array.from(
     new Set([
-      ...Object.keys(state.authoritative).filter((group) => group !== BRAINDUMP_GROUP),
+      ...Object.keys(state.authoritative).filter(
+        (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+      ),
       ...dates
     ])
   );
@@ -272,8 +290,11 @@ export function plannerTaskKey(taskId: string): string {
   return `task:${taskId}`;
 }
 
-export function plannerListKey(plannedDate: string | null): string {
-  return `list:${groupForDate(plannedDate)}`;
+export function plannerListKey(
+  plannedDate: string | null,
+  backlogWeekStart: string | null = null
+): string {
+  return `list:${groupForPlacement(plannedDate, backlogWeekStart)}`;
 }
 
 export function resolvePlannerTaskId(

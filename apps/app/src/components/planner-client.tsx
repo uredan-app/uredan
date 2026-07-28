@@ -7,6 +7,10 @@ import {
   getPlannerWeekDates,
   getPlannerWeekLabel,
   getPlannerWeekStart,
+  isWeeklyBacklogGroup,
+  placementForGroup,
+  taskGroup,
+  weeklyBacklogGroup,
   type PlannerTask
 } from "@/lib/planner";
 import {
@@ -81,7 +85,7 @@ type MobileView = "planner" | "braindump";
 
 type MoveUndo = {
   task: PlannerTask;
-  plannedDate: string | null;
+  group: string;
   index: number;
 };
 
@@ -101,28 +105,34 @@ function initials(name: string | null | undefined, email: string): string {
 }
 
 function taskGroupLabel(group: string): string {
-  return group === BRAINDUMP_GROUP ? "Braindump" : format(parseISO(group), "EEEE, MMMM d, yyyy");
+  if (group === BRAINDUMP_GROUP) return "Braindump";
+  if (isWeeklyBacklogGroup(group)) {
+    const { backlogWeekStart } = placementForGroup(group);
+    return `Backlog for the week of ${format(parseISO(backlogWeekStart!), "MMMM d")}`;
+  }
+  return format(parseISO(group), "EEEE, MMMM d, yyyy");
 }
 
 function createTaskDayOptions(dates: string[], today: string): TaskDayOption[] {
   const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-  const plannedDates = Array.from(new Set([today, tomorrow, ...dates]));
+  const nextWeek = format(addDays(parseISO(today), 7), "yyyy-MM-dd");
+  const weekStart = getPlannerWeekStart(dates[0] ?? today);
+  const currentWeekStart = getPlannerWeekStart(today);
 
   return [
-    ...plannedDates.map((date) => ({
-      value: date,
+    { value: today, label: "Today" },
+    { value: tomorrow, label: "Tomorrow" },
+    { value: nextWeek, label: "In one week" },
+    {
+      value: weeklyBacklogGroup(weekStart),
       label:
-        date === today
-          ? "Today"
-          : date === tomorrow
-            ? "Tomorrow"
-            : format(parseISO(date), "EEE, MMM d"),
-      description: format(parseISO(date), "EEEE, MMMM d, yyyy")
-    })),
+        weekStart === currentWeekStart
+          ? "This week’s backlog"
+          : `${format(parseISO(weekStart), "MMM d")} backlog`
+    },
     {
       value: null,
-      label: "Braindump",
-      description: "Keep it unscheduled"
+      label: "Braindump"
     }
   ];
 }
@@ -141,6 +151,10 @@ function findTask(groups: TaskGroups, taskId: string): PlannerTask | undefined {
 function addEmptyDateGroups(groups: TaskGroups, dates: string[]): TaskGroups {
   const next = { ...groups };
   if (!next[BRAINDUMP_GROUP]) next[BRAINDUMP_GROUP] = [];
+  for (const weekStart of new Set(dates.map(getPlannerWeekStart))) {
+    const backlogGroup = weeklyBacklogGroup(weekStart);
+    if (!next[backlogGroup]) next[backlogGroup] = [];
+  }
   for (const date of dates) {
     if (!next[date]) next[date] = [];
   }
@@ -168,10 +182,13 @@ function removeDates(current: ReadonlySet<string>, dates: string[]): ReadonlySet
 }
 
 function toReorderLists(groups: TaskGroups, groupNames: string[]): PlannerReorderList[] {
-  return Array.from(new Set(groupNames)).map((group) => ({
-    plannedDate: group === BRAINDUMP_GROUP ? null : group,
-    taskIds: (groups[group] ?? []).map((task) => task.id)
-  }));
+  return Array.from(new Set(groupNames)).map((group) => {
+    const placement = placementForGroup(group);
+    return {
+      ...placement,
+      taskIds: (groups[group] ?? []).map((task) => task.id)
+    };
+  });
 }
 
 function normalizeMovedGroups(groups: TaskGroups): TaskGroups {
@@ -180,7 +197,7 @@ function normalizeMovedGroups(groups: TaskGroups): TaskGroups {
       group,
       tasks.map((task, index) => ({
         ...task,
-        plannedDate: group === BRAINDUMP_GROUP ? null : group,
+        ...placementForGroup(group),
         sortKey: (index + 1) * 1024
       }))
     ])
@@ -190,10 +207,9 @@ function normalizeMovedGroups(groups: TaskGroups): TaskGroups {
 function placeTaskInGroup(
   groups: TaskGroups,
   task: PlannerTask,
-  plannedDate: string | null,
+  destinationGroup: string,
   requestedIndex?: number
 ): TaskGroups {
-  const destinationGroup = plannedDate ?? BRAINDUMP_GROUP;
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
@@ -206,7 +222,10 @@ function placeTaskInGroup(
       ? destinationTasks.length
       : Math.max(0, Math.min(requestedIndex, destinationTasks.length));
 
-  destinationTasks.splice(insertionIndex, 0, { ...task, plannedDate });
+  destinationTasks.splice(insertionIndex, 0, {
+    ...task,
+    ...placementForGroup(destinationGroup)
+  });
   next[destinationGroup] = destinationTasks;
   return normalizeMovedGroups(next);
 }
@@ -217,6 +236,9 @@ function toOptimisticTaskUpdate(values: UpdateTaskInput): Partial<PlannerTask> {
   if (values.title !== undefined) update.title = values.title;
   if (values.priority !== undefined) update.priority = values.priority;
   if (values.plannedDate !== undefined) update.plannedDate = values.plannedDate;
+  if (values.backlogWeekStart !== undefined) {
+    update.backlogWeekStart = values.backlogWeekStart;
+  }
   if (values.completed !== undefined) update.completed = values.completed;
   if ("notes" in values) update.notes = values.notes ?? undefined;
   if ("plannedMinutes" in values) {
@@ -236,6 +258,9 @@ function isStoredTask(value: unknown): value is PlannerTask {
     typeof candidate.rolloverCount === "number" &&
     typeof candidate.sortKey === "number" &&
     (candidate.plannedDate === null || typeof candidate.plannedDate === "string") &&
+    (candidate.backlogWeekStart === undefined ||
+      candidate.backlogWeekStart === null ||
+      typeof candidate.backlogWeekStart === "string") &&
     ["none", "low", "medium", "high"].includes(candidate.priority ?? "")
   );
 }
@@ -341,7 +366,7 @@ type SortableTaskProps = {
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
   onEdit: (task: PlannerTask) => void;
-  onMove: (task: PlannerTask, plannedDate: string | null) => void | Promise<void>;
+  onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
 };
 
 function SortableTask({
@@ -385,14 +410,12 @@ function SortableTask({
         onEdit={() => onEdit(task)}
         planningControl={
           <TaskDayPicker
-            value={task.plannedDate}
+            value={group === BRAINDUMP_GROUP ? null : group}
             options={dayOptions}
             trigger="icon"
             triggerLabel={`Change date for ${task.title}`}
-            title="Choose a day"
-            description={`Move “${task.title}” without leaving your current view.`}
             disabled={readOnly || selected || placementPending}
-            onSelect={(plannedDate) => onMove(task, plannedDate)}
+            onSelect={(destination) => onMove(task, destination)}
           />
         }
         dragHandleRef={handleRef}
@@ -424,7 +447,9 @@ export function PlannerClient({
   const [selectedDate, setSelectedDate] = useState(() =>
     initialDates.includes(initialToday) ? initialToday : initialWeekStart
   );
+  const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const dates = useMemo(() => getPlannerWeekDates(startDate), [startDate]);
+  const backlogGroup = weeklyBacklogGroup(startDate);
   const dateKey = dates.join(",");
   const dateLabels = useMemo(
     () => Object.fromEntries(dates.map((date) => [date, formatAccessibleDate(date)])),
@@ -476,6 +501,9 @@ export function PlannerClient({
   const today = initialToday;
   const readOnly = !entitlement.canWrite;
   const selectedDateLoaded = mode !== "live" || loadedDates.has(selectedDate);
+  const backlogLoaded = mode !== "live" || loadedDates.has(startDate);
+  const selectedPlannerGroup = showWeeklyBacklog ? backlogGroup : selectedDate;
+  const selectedPlannerGroupLoaded = showWeeklyBacklog ? backlogLoaded : selectedDateLoaded;
   const instructionsId = "nunc-planner-drag-instructions";
   const localStorageKey = `nunc:planner:v${LOCAL_STORAGE_VERSION}:${
     persistenceKey ?? user.id ?? user.email
@@ -609,7 +637,13 @@ export function PlannerClient({
       if (stored) {
         const parsed: unknown = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.every(isStoredTask)) {
-          restoredGroups = createPlannerMutationState(parsed, dates).authoritative;
+          restoredGroups = createPlannerMutationState(
+            parsed.map((task) => ({
+              ...task,
+              backlogWeekStart: task.backlogWeekStart ?? null
+            })),
+            dates
+          ).authoritative;
         }
       }
     } catch {
@@ -712,26 +746,33 @@ export function PlannerClient({
     setPlacementPending(false);
   }
 
-  function focusTaskComposer(plannedDate: string | null) {
+  function focusTaskComposer(destination: string | null) {
     if (!ensureWritable()) return;
-    if (mode === "live" && plannedDate !== null && !loadedDatesRef.current.has(plannedDate)) {
+    const destinationGroup = destination ?? BRAINDUMP_GROUP;
+    const placement = placementForGroup(destinationGroup);
+    const placementDate = placement.plannedDate ?? placement.backlogWeekStart;
+    if (mode === "live" && placementDate && !loadedDatesRef.current.has(placementDate)) {
       setNotice("That date is still loading. Wait for its tasks before adding another.");
       return;
     }
     setInspectedTask(null);
-    if (plannedDate) {
-      setSelectedDate(plannedDate);
+    if (placement.plannedDate) {
+      setSelectedDate(placement.plannedDate);
+      setShowWeeklyBacklog(false);
+      setMobileView("planner");
+    } else if (placement.backlogWeekStart) {
+      setStartDate(placement.backlogWeekStart);
+      setShowWeeklyBacklog(true);
       setMobileView("planner");
     } else {
       setMobileView("braindump");
     }
 
-    const destination = plannedDate ?? BRAINDUMP_GROUP;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         document
           .querySelector<HTMLInputElement>(
-            `[data-task-composer="${destination}"] input:not([disabled])`
+            `[data-task-composer="${destinationGroup}"] input:not([disabled])`
           )
           ?.focus();
       });
@@ -749,7 +790,7 @@ export function PlannerClient({
 
   function closeInspector() {
     const taskId = activeInspectedTask?.id ?? inspectedTask?.id;
-    const fallbackGroup = inspectedTask?.plannedDate ?? BRAINDUMP_GROUP;
+    const fallbackGroup = inspectedTask ? taskGroup(inspectedTask) : BRAINDUMP_GROUP;
     setInspectedTask(null);
     focusTask(taskId, fallbackGroup);
   }
@@ -815,7 +856,9 @@ export function PlannerClient({
   ): Promise<void> {
     if (!ensureWritable()) return;
 
-    const group = input.plannedDate ?? BRAINDUMP_GROUP;
+    const group =
+      input.plannedDate ??
+      (input.backlogWeekStart ? weeklyBacklogGroup(input.backlogWeekStart) : BRAINDUMP_GROUP);
     const destination = groupsRef.current[group] ?? [];
     const optimisticTask: PlannerTask = {
       id: createTaskId(),
@@ -824,11 +867,15 @@ export function PlannerClient({
       plannedMinutes: input.plannedMinutes,
       priority: input.priority,
       plannedDate: input.plannedDate,
+      backlogWeekStart: input.backlogWeekStart,
       completed: false,
       rolloverCount: 0,
       sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024
     };
-    const keys = [taskQueueKey(optimisticTask.id), plannerListKey(input.plannedDate)];
+    const keys = [
+      taskQueueKey(optimisticTask.id),
+      plannerListKey(input.plannedDate, input.backlogWeekStart)
+    ];
     const mutationId = beginMutation({ kind: "create", task: optimisticTask }, keys);
 
     try {
@@ -845,14 +892,12 @@ export function PlannerClient({
       }
       confirmMutation(mutationId, saved ? [saved] : []);
       setNotice(null);
-      setActionAnnouncement(
-        `Created ${input.title} in ${taskGroupLabel(input.plannedDate ?? BRAINDUMP_GROUP)}.`
-      );
+      setActionAnnouncement(`Created ${input.title} in ${taskGroupLabel(group)}.`);
       if (options.openDetails) openInspectTask(saved ?? optimisticTask);
     } catch {
       failMutation(mutationId);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
-        focusTaskComposer(input.plannedDate);
+        focusTaskComposer(group === BRAINDUMP_GROUP ? null : group);
       }
       setNotice("The task was not created. Other planner changes were kept.");
       throw new Error("Task creation failed");
@@ -863,7 +908,10 @@ export function PlannerClient({
     if (!ensureWritable()) return;
     const selectedTask = currentTask(task);
     const taskId = selectedTask.id;
-    const keys = [taskQueueKey(taskId), plannerListKey(selectedTask.plannedDate)];
+    const keys = [
+      taskQueueKey(taskId),
+      plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
+    ];
     const mutationId = beginMutation(
       {
         kind: "update",
@@ -949,9 +997,9 @@ export function PlannerClient({
       const unavailableDate = lists.find(
         (list) =>
           mode === "live" &&
-          list.plannedDate !== null &&
-          !loadedDatesRef.current.has(list.plannedDate)
-      )?.plannedDate;
+          (list.plannedDate !== null || list.backlogWeekStart !== null) &&
+          !loadedDatesRef.current.has(list.plannedDate ?? list.backlogWeekStart!)
+      );
       if (unavailableDate) {
         const message = "That date is still loading. The task has not moved.";
         setNotice(message);
@@ -965,7 +1013,7 @@ export function PlannerClient({
       }));
       const taskIds = canonicalLists.flatMap((list) => list.taskIds);
       const keys = [
-        ...canonicalLists.map((list) => plannerListKey(list.plannedDate)),
+        ...canonicalLists.map((list) => plannerListKey(list.plannedDate, list.backlogWeekStart)),
         ...taskIds.map(taskQueueKey)
       ];
       const optimistic = options.optimistic !== false;
@@ -1001,14 +1049,22 @@ export function PlannerClient({
     }
   }
 
-  async function loadDestinationGroup(plannedDate: string | null): Promise<boolean> {
-    if (plannedDate === null || mode !== "live" || loadedDatesRef.current.has(plannedDate)) {
+  async function loadDestinationGroup(destinationGroup: string): Promise<boolean> {
+    const placement = placementForGroup(destinationGroup);
+    const placementDate = placement.plannedDate ?? placement.backlogWeekStart;
+    if (placementDate === null || mode !== "live" || loadedDatesRef.current.has(placementDate)) {
       return true;
     }
 
-    markDatesLoading([plannedDate]);
+    const destinationDates = placement.backlogWeekStart
+      ? getPlannerWeekDates(placement.backlogWeekStart)
+      : [placementDate];
+    markDatesLoading(destinationDates);
     try {
-      const query = new URLSearchParams({ startDate: plannedDate, days: "1" });
+      const query = new URLSearchParams({
+        startDate: placementDate,
+        days: String(destinationDates.length)
+      });
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const mutationRevision = mutationRevisionRef.current;
         const { tasks } = await readJson<{ tasks: PlannerTask[] }>(
@@ -1016,13 +1072,13 @@ export function PlannerClient({
         );
         if (mutationRevision !== mutationRevisionRef.current) continue;
 
-        setMutationState((current) => mergePlannerRange(current, tasks, [plannedDate]));
-        markDatesLoaded([plannedDate]);
+        setMutationState((current) => mergePlannerRange(current, tasks, destinationDates));
+        markDatesLoaded(destinationDates);
         return true;
       }
       throw new Error("The planner changed while the destination was loading.");
     } catch {
-      markDatesFailed([plannedDate]);
+      markDatesFailed(destinationDates);
       setNotice("That destination could not be loaded. The task has not moved.");
       setActionAnnouncement("The destination could not be loaded. The task has not moved.");
       return false;
@@ -1032,7 +1088,7 @@ export function PlannerClient({
   async function deleteSelectedTask(task: PlannerTask) {
     if (!ensureWritable()) return;
     const selectedTask = currentTask(task);
-    const group = selectedTask.plannedDate ?? BRAINDUMP_GROUP;
+    const group = taskGroup(selectedTask);
     const groupTasks = groupsRef.current[group] ?? [];
     const index = groupTasks.findIndex((candidate) => candidate.id === selectedTask.id);
     const focusAfterDelete =
@@ -1041,9 +1097,14 @@ export function PlannerClient({
       activeInspectedTask?.id === selectedTask.id ||
       resolveTaskId(inspectedTask?.id ?? "") === selectedTask.id;
     const focusFallbackGroup = deletingInspectedTask
-      ? (inspectedTask?.plannedDate ?? BRAINDUMP_GROUP)
+      ? inspectedTask
+        ? taskGroup(inspectedTask)
+        : BRAINDUMP_GROUP
       : group;
-    const keys = [taskQueueKey(selectedTask.id), plannerListKey(selectedTask.plannedDate)];
+    const keys = [
+      taskQueueKey(selectedTask.id),
+      plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart)
+    ];
     const mutationId = beginMutation({ kind: "delete", taskId: selectedTask.id }, keys);
     setDeletingTask(true);
 
@@ -1092,7 +1153,7 @@ export function PlannerClient({
     const taskId = event.operation.source?.id;
     const task = taskId ? findTask(next, String(taskId)) : undefined;
     if (!task) return;
-    const group = task.plannedDate ?? BRAINDUMP_GROUP;
+    const group = taskGroup(task);
     const position = (next[group]?.findIndex((candidate) => candidate.id === task.id) ?? 0) + 1;
     setDragAnnouncement(
       `${task.title}, ${taskGroupLabel(group)}, position ${position} of ${next[group]?.length ?? 1}.`
@@ -1113,8 +1174,8 @@ export function PlannerClient({
     const finalGroups = normalizeMovedGroups(addEmptyDateGroups(groupsRef.current, dates));
     const sourceTask = findTask(previous, sourceId);
     const movedTask = findTask(finalGroups, sourceId);
-    const sourceGroup = sourceTask?.plannedDate ?? BRAINDUMP_GROUP;
-    const destinationGroup = movedTask?.plannedDate ?? BRAINDUMP_GROUP;
+    const sourceGroup = sourceTask ? taskGroup(sourceTask) : BRAINDUMP_GROUP;
+    const destinationGroup = movedTask ? taskGroup(movedTask) : BRAINDUMP_GROUP;
     const sourceIndex = (previous[sourceGroup] ?? []).findIndex(
       (candidate) => candidate.id === sourceId
     );
@@ -1132,21 +1193,22 @@ export function PlannerClient({
       if (saved && sourceTask && sourceGroup !== destinationGroup) {
         setMoveUndo({
           task: sourceTask,
-          plannedDate: sourceTask.plannedDate,
+          group: sourceGroup,
           index: Math.max(0, sourceIndex)
         });
       }
     });
   }
 
-  async function moveTaskToDate(
+  async function moveTaskToGroup(
     task: PlannerTask,
-    plannedDate: string | null,
+    destination: string | null,
     options: { recordUndo?: boolean; requestedIndex?: number } = {}
   ): Promise<void> {
     if (!ensureWritable()) return;
     const initialTask = currentTask(task);
-    if (initialTask.plannedDate === plannedDate) return;
+    const destinationGroup = destination ?? BRAINDUMP_GROUP;
+    if (taskGroup(initialTask) === destinationGroup) return;
     if (!acquirePlacementLock()) {
       const message = "Another task move is still saving. Try again when it finishes.";
       setNotice(message);
@@ -1155,26 +1217,26 @@ export function PlannerClient({
     }
 
     try {
-      if (!(await loadDestinationGroup(plannedDate))) {
+      if (!(await loadDestinationGroup(destinationGroup))) {
         throw new Error("The destination could not be loaded. Try again.");
       }
 
       const current = groupsRef.current;
       const selectedTask = currentTask(task);
-      if (selectedTask.plannedDate === plannedDate) return;
+      if (taskGroup(selectedTask) === destinationGroup) return;
 
-      const sourceGroup = selectedTask.plannedDate ?? BRAINDUMP_GROUP;
+      const sourceGroup = taskGroup(selectedTask);
       const sourceIndex = (current[sourceGroup] ?? []).findIndex(
         (candidate) => candidate.id === selectedTask.id
       );
-      const destinationGroup = plannedDate ?? BRAINDUMP_GROUP;
+      const destinationPlacement = placementForGroup(destinationGroup);
       let moved = false;
 
       if (options.requestedIndex !== undefined) {
         const normalized = placeTaskInGroup(
           current,
           selectedTask,
-          plannedDate,
+          destinationGroup,
           options.requestedIndex
         );
         const lists = toReorderLists(normalized, [sourceGroup, destinationGroup]);
@@ -1187,19 +1249,19 @@ export function PlannerClient({
       } else {
         const keys = [
           taskQueueKey(selectedTask.id),
-          plannerListKey(selectedTask.plannedDate),
-          plannerListKey(plannedDate)
+          plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart),
+          plannerListKey(destinationPlacement.plannedDate, destinationPlacement.backlogWeekStart)
         ];
 
         try {
           const savedTask = await enqueueMutationRef.current(keys, async () => {
             const persistedTaskId = resolveTaskId(selectedTask.id);
             return mutations?.onUpdateTask
-              ? mutations.onUpdateTask(persistedTaskId, { plannedDate })
+              ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
               : mode === "live"
                 ? patchTask(persistedTaskId, {
                     action: "move",
-                    values: { plannedDate }
+                    values: destinationPlacement
                   })
                 : undefined;
           });
@@ -1208,7 +1270,7 @@ export function PlannerClient({
             {
               kind: "update",
               taskId: movedTaskId,
-              values: { plannedDate }
+              values: destinationPlacement
             },
             keys
           );
@@ -1232,7 +1294,7 @@ export function PlannerClient({
       if (options.recordUndo !== false) {
         setMoveUndo({
           task: selectedTask,
-          plannedDate: selectedTask.plannedDate,
+          group: sourceGroup,
           index: Math.max(0, sourceIndex)
         });
       }
@@ -1247,14 +1309,18 @@ export function PlannerClient({
     const closesInspector = activeInspectedTask?.id === resolveTaskId(moveUndo.task.id);
     setUndoingMove(true);
     try {
-      await moveTaskToDate(moveUndo.task, moveUndo.plannedDate, {
-        recordUndo: false,
-        requestedIndex: moveUndo.index
-      });
+      await moveTaskToGroup(
+        moveUndo.task,
+        moveUndo.group === BRAINDUMP_GROUP ? null : moveUndo.group,
+        {
+          recordUndo: false,
+          requestedIndex: moveUndo.index
+        }
+      );
       setMoveUndo(null);
       if (closesInspector) {
         setInspectedTask(null);
-        focusTask(moveUndo.task.id, moveUndo.plannedDate ?? BRAINDUMP_GROUP);
+        focusTask(moveUndo.task.id, moveUndo.group);
       }
     } finally {
       setUndoingMove(false);
@@ -1272,6 +1338,7 @@ export function PlannerClient({
   function returnToToday() {
     setStartDate(getPlannerWeekStart(today));
     setSelectedDate(today);
+    setShowWeeklyBacklog(false);
     setMobileView("planner");
   }
 
@@ -1329,6 +1396,7 @@ export function PlannerClient({
   const weekLabel = getPlannerWeekLabel(startDate, today);
   const userInitials = initials(user.name, user.email);
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
+  const backlogTasks = groups[backlogGroup] ?? [];
 
   return (
     <DragDropProvider
@@ -1411,8 +1479,8 @@ export function PlannerClient({
             <Button
               type="button"
               size="sm"
-              onClick={() => focusTaskComposer(selectedDate)}
-              disabled={readOnly || !selectedDateLoaded}
+              onClick={() => focusTaskComposer(selectedPlannerGroup)}
+              disabled={readOnly || !selectedPlannerGroupLoaded}
               className="hidden sm:inline-flex"
             >
               <PlusIcon />
@@ -1510,14 +1578,31 @@ export function PlannerClient({
           ) : null}
 
           <nav
-            aria-label="Choose a day"
+            aria-label="Choose a planning list"
             className={cn(
               "scrollbar-none -mx-2 flex snap-x gap-1 overflow-x-auto border-y border-border bg-background px-2 py-2 md:hidden",
               (mobileView !== "planner" || activeInspectedTask) && "hidden"
             )}
           >
+            <button
+              type="button"
+              aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+              aria-current={showWeeklyBacklog ? "page" : undefined}
+              onClick={() => {
+                setShowWeeklyBacklog(true);
+                setMobileView("planner");
+              }}
+              className={cn(
+                "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                showWeeklyBacklog
+                  ? "bg-stone-900 text-white"
+                  : "bg-transparent text-muted-foreground hover:bg-stone-100"
+              )}
+            >
+              <span className="block text-xs font-semibold">Backlog</span>
+            </button>
             {dates.map((date) => {
-              const active = date === selectedDate;
+              const active = !showWeeklyBacklog && date === selectedDate;
               return (
                 <button
                   key={date}
@@ -1526,6 +1611,7 @@ export function PlannerClient({
                   aria-current={active ? "date" : undefined}
                   onClick={() => {
                     setSelectedDate(date);
+                    setShowWeeklyBacklog(false);
                     setMobileView("planner");
                   }}
                   className={cn(
@@ -1552,6 +1638,81 @@ export function PlannerClient({
               )}
             >
               <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 max-w-full gap-3 overflow-x-auto pb-2 [contain:layout] md:snap-x">
+                <DropZone
+                  id={backlogGroup}
+                  label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+                  busy={!backlogLoaded && loadingDates.has(startDate)}
+                  disabled={
+                    placementPending ||
+                    !backlogLoaded ||
+                    (isNarrowViewport &&
+                      (Boolean(activeInspectedTask) ||
+                        mobileView !== "planner" ||
+                        !showWeeklyBacklog))
+                  }
+                  className={cn(
+                    "min-h-0 w-full max-w-full shrink-0 md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
+                    showWeeklyBacklog ? "block" : "hidden md:block"
+                  )}
+                >
+                  <DayColumn
+                    destinationId={backlogGroup}
+                    dateLabel="Backlog"
+                    dateAccessibleLabel={`Weekly backlog for ${format(
+                      parseISO(startDate),
+                      "MMMM d, yyyy"
+                    )}`}
+                    tasks={backlogTasks}
+                    readOnly={readOnly || !backlogLoaded}
+                    emptyTitle="Nothing waiting this week"
+                    emptyDescription="Keep flexible work here until it belongs on a day."
+                    onAddTask={
+                      backlogLoaded
+                        ? (title, options) =>
+                            createTask(
+                              {
+                                title,
+                                priority: "none",
+                                plannedDate: null,
+                                backlogWeekStart: startDate
+                              },
+                              options
+                            )
+                        : undefined
+                    }
+                    renderTask={(task, index) => (
+                      <SortableTask
+                        key={task.id}
+                        task={task as PlannerTask}
+                        index={index}
+                        group={backlogGroup}
+                        readOnly={readOnly || !backlogLoaded}
+                        selected={activeInspectedTask?.id === task.id}
+                        placementPending={placementPending}
+                        dayOptions={taskDayOptions}
+                        instructionsId={instructionsId}
+                        onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
+                        onEdit={(selectedTask) => openInspectTask(selectedTask as PlannerTask)}
+                        onMove={(selectedTask, destination) =>
+                          moveTaskToGroup(selectedTask as PlannerTask, destination)
+                        }
+                      />
+                    )}
+                    className="h-full min-h-[calc(100dvh-12rem)]"
+                  >
+                    {!backlogLoaded ? (
+                      <div
+                        className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
+                        role={failedDates.has(startDate) ? "alert" : "status"}
+                        aria-live="polite"
+                      >
+                        {failedDates.has(startDate)
+                          ? "This backlog could not be loaded. Change weeks to retry."
+                          : "Loading backlog…"}
+                      </div>
+                    ) : null}
+                  </DayColumn>
+                </DropZone>
                 {dates.map((date) => {
                   const dayTasks = groups[date] ?? [];
                   const dateLoaded = mode !== "live" || loadedDates.has(date);
@@ -1570,11 +1731,12 @@ export function PlannerClient({
                         (isNarrowViewport &&
                           (Boolean(activeInspectedTask) ||
                             mobileView !== "planner" ||
+                            showWeeklyBacklog ||
                             date !== selectedDate))
                       }
                       className={cn(
                         "min-h-0 w-full max-w-full shrink-0 md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
-                        date === selectedDate ? "block" : "hidden md:block"
+                        !showWeeklyBacklog && date === selectedDate ? "block" : "hidden md:block"
                       )}
                     >
                       <DayColumn
@@ -1591,7 +1753,8 @@ export function PlannerClient({
                                   {
                                     title,
                                     priority: "none",
-                                    plannedDate: date
+                                    plannedDate: date,
+                                    backlogWeekStart: null
                                   },
                                   options
                                 )
@@ -1612,8 +1775,8 @@ export function PlannerClient({
                               void toggleTask(selectedTask as PlannerTask)
                             }
                             onEdit={(selectedTask) => openInspectTask(selectedTask as PlannerTask)}
-                            onMove={(selectedTask, plannedDate) =>
-                              moveTaskToDate(selectedTask as PlannerTask, plannedDate)
+                            onMove={(selectedTask, destination) =>
+                              moveTaskToGroup(selectedTask as PlannerTask, destination)
                             }
                           />
                         )}
@@ -1654,7 +1817,7 @@ export function PlannerClient({
                   planningDisabled={placementPending}
                   onClose={closeInspector}
                   onUpdate={updateTask}
-                  onMove={moveTaskToDate}
+                  onMove={moveTaskToGroup}
                   onDelete={requestDeleteTask}
                 />
               </div>
@@ -1680,7 +1843,8 @@ export function PlannerClient({
                       {
                         title,
                         priority: "none",
-                        plannedDate: null
+                        plannedDate: null,
+                        backlogWeekStart: null
                       },
                       options
                     )
@@ -1698,8 +1862,8 @@ export function PlannerClient({
                       instructionsId={instructionsId}
                       onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
                       onEdit={(selectedTask) => openInspectTask(selectedTask as PlannerTask)}
-                      onMove={(selectedTask, plannedDate) =>
-                        moveTaskToDate(selectedTask as PlannerTask, plannedDate)
+                      onMove={(selectedTask, destination) =>
+                        moveTaskToGroup(selectedTask as PlannerTask, destination)
                       }
                     />
                   )}
@@ -1766,8 +1930,10 @@ export function PlannerClient({
             type="button"
             size="icon-lg"
             aria-label="Create a task"
-            onClick={() => focusTaskComposer(mobileView === "planner" ? selectedDate : null)}
-            disabled={readOnly || (mobileView === "planner" && !selectedDateLoaded)}
+            onClick={() =>
+              focusTaskComposer(mobileView === "planner" ? selectedPlannerGroup : null)
+            }
+            disabled={readOnly || (mobileView === "planner" && !selectedPlannerGroupLoaded)}
             className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg md:hidden"
           >
             <PlusIcon className="size-5" />

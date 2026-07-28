@@ -66,6 +66,17 @@ export const Today: Story = {
 };
 
 export const Empty: Story = { args: { tasks: [] } };
+export const WeeklyBacklog: Story = {
+  args: {
+    dateLabel: "Backlog",
+    dateAccessibleLabel: "Weekly backlog for July 27, 2026",
+    destinationId: "backlog:2026-07-27",
+    tasks: [],
+    isToday: false,
+    emptyTitle: "Nothing waiting this week",
+    emptyDescription: "Keep flexible work here until it belongs on a day."
+  }
+};
 export const ReadOnly: Story = { args: { readOnly: true } };
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }

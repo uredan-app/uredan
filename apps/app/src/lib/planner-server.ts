@@ -79,6 +79,7 @@ function serializeTask(task: Task): PlannerTask {
     plannedMinutes: task.plannedMinutes ?? undefined,
     priority: task.priority,
     plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
     completed: task.completedAt !== null,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey

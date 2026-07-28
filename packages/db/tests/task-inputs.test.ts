@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTaskInputSchema,
   dateOnlySchema,
+  moveTaskInputSchema,
   reorderTasksInputSchema,
   updateTaskInputSchema
 } from "../src/task-inputs";
@@ -17,7 +18,8 @@ describe("task inputs", () => {
       notes: null,
       plannedMinutes: null,
       priority: "none",
-      plannedDate: null
+      plannedDate: null,
+      backlogWeekStart: null
     });
   });
 
@@ -48,13 +50,39 @@ describe("task inputs", () => {
       })
     ).toEqual({
       lists: [
-        { plannedDate: null, taskIds: [] },
+        { plannedDate: null, backlogWeekStart: null, taskIds: [] },
         {
           plannedDate: "2026-07-28",
+          backlogWeekStart: null,
           taskIds: [secondTaskId, firstTaskId]
         }
       ]
     });
+  });
+
+  it("accepts a Monday weekly backlog and rejects ambiguous or non-Monday placement", () => {
+    expect(
+      createTaskInputSchema.parse({
+        title: "Weekly task",
+        plannedDate: null,
+        backlogWeekStart: "2026-07-27"
+      })
+    ).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+    expect(
+      moveTaskInputSchema.safeParse({
+        plannedDate: "2026-07-28",
+        backlogWeekStart: "2026-07-27"
+      }).success
+    ).toBe(false);
+    expect(
+      moveTaskInputSchema.safeParse({
+        plannedDate: null,
+        backlogWeekStart: "2026-07-28"
+      }).success
+    ).toBe(false);
   });
 
   it("rejects duplicate reorder lists, duplicate task IDs, and unknown fields", () => {

@@ -46,10 +46,21 @@ export class TaskReorderConflictError extends TaskConflictError {
   }
 }
 
-function listCondition(ownerId: string, plannedDate: string | null) {
-  return plannedDate === null
-    ? and(eq(tasks.ownerId, ownerId), isNull(tasks.plannedDate))
-    : and(eq(tasks.ownerId, ownerId), eq(tasks.plannedDate, plannedDate));
+type TaskPlacement = {
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+};
+
+function listCondition(ownerId: string, placement: TaskPlacement) {
+  return and(
+    eq(tasks.ownerId, ownerId),
+    placement.plannedDate === null
+      ? isNull(tasks.plannedDate)
+      : eq(tasks.plannedDate, placement.plannedDate),
+    placement.backlogWeekStart === null
+      ? isNull(tasks.backlogWeekStart)
+      : eq(tasks.backlogWeekStart, placement.backlogWeekStart)
+  );
 }
 
 function requireTask(task: Task | undefined, taskId: string): Task {
@@ -68,12 +79,11 @@ function errorCode(error: unknown): string | undefined {
 }
 
 function affectedListsCondition(ownerId: string, lists: ReorderTaskList[]) {
-  const affectedDates = or(
-    ...lists.map(({ plannedDate }) =>
-      plannedDate === null ? isNull(tasks.plannedDate) : eq(tasks.plannedDate, plannedDate)
+  return or(
+    ...lists.map(({ plannedDate, backlogWeekStart }) =>
+      listCondition(ownerId, { plannedDate, backlogWeekStart })
     )
   );
-  return and(eq(tasks.ownerId, ownerId), affectedDates);
 }
 
 export function assertExactAffectedTaskUnion(
@@ -97,12 +107,12 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   async function nextSortKey(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
     ownerId: string,
-    plannedDate: string | null
+    placement: TaskPlacement
   ): Promise<number> {
     const [lastTask] = await taskDatabase
       .select({ sortKey: tasks.sortKey })
       .from(tasks)
-      .where(listCondition(ownerId, plannedDate))
+      .where(listCondition(ownerId, placement))
       .orderBy(desc(tasks.sortKey))
       .limit(1);
 
@@ -145,10 +155,20 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         .where(
           and(
             eq(tasks.ownerId, ownerId),
-            or(isNull(tasks.plannedDate), between(tasks.plannedDate, range.startDate, endDate))
+            or(
+              and(isNull(tasks.plannedDate), isNull(tasks.backlogWeekStart)),
+              between(tasks.plannedDate, range.startDate, endDate),
+              between(tasks.backlogWeekStart, range.startDate, endDate)
+            )
           )
         )
-        .orderBy(asc(tasks.plannedDate), asc(tasks.sortKey), asc(tasks.createdAt), asc(tasks.id));
+        .orderBy(
+          asc(tasks.plannedDate),
+          asc(tasks.backlogWeekStart),
+          asc(tasks.sortKey),
+          asc(tasks.createdAt),
+          asc(tasks.id)
+        );
     },
 
     async getById(ownerId: string, taskId: string): Promise<Task | null> {
@@ -166,7 +186,11 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       return runPlacementTransaction(async (taskDatabase) => {
         await lockOwner(taskDatabase, ownerId);
         const sortKey =
-          parsed.sortKey ?? (await nextSortKey(taskDatabase, ownerId, parsed.plannedDate));
+          parsed.sortKey ??
+          (await nextSortKey(taskDatabase, ownerId, {
+            plannedDate: parsed.plannedDate,
+            backlogWeekStart: parsed.backlogWeekStart
+          }));
         const [created] = await taskDatabase
           .insert(tasks)
           .values({
@@ -176,6 +200,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             plannedMinutes: parsed.plannedMinutes,
             priority: parsed.priority,
             plannedDate: parsed.plannedDate,
+            backlogWeekStart: parsed.backlogWeekStart,
             sortKey
           })
           .returning();
@@ -195,15 +220,29 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           .for("update")
           .limit(1);
         const existing = requireTask(current, taskId);
+        const changesPlannedDate = Object.prototype.hasOwnProperty.call(parsed, "plannedDate");
+        const changesBacklogWeek = Object.prototype.hasOwnProperty.call(parsed, "backlogWeekStart");
+        const placementChanges = changesPlannedDate || changesBacklogWeek;
+        const plannedDate = changesBacklogWeek
+          ? (parsed.plannedDate ?? null)
+          : changesPlannedDate
+            ? (parsed.plannedDate ?? null)
+            : existing.plannedDate;
+        const backlogWeekStart = changesPlannedDate
+          ? (parsed.backlogWeekStart ?? null)
+          : changesBacklogWeek
+            ? (parsed.backlogWeekStart ?? null)
+            : existing.backlogWeekStart;
         const movesToAnotherList =
-          Object.prototype.hasOwnProperty.call(parsed, "plannedDate") &&
-          parsed.plannedDate !== existing.plannedDate;
+          placementChanges &&
+          (plannedDate !== existing.plannedDate || backlogWeekStart !== existing.backlogWeekStart);
         const sortKey = movesToAnotherList
-          ? await nextSortKey(taskDatabase, ownerId, parsed.plannedDate ?? null)
+          ? await nextSortKey(taskDatabase, ownerId, { plannedDate, backlogWeekStart })
           : existing.sortKey;
+        const placementUpdate = placementChanges ? { plannedDate, backlogWeekStart } : {};
         const [updated] = await taskDatabase
           .update(tasks)
-          .set({ ...parsed, sortKey, updatedAt: new Date() })
+          .set({ ...parsed, ...placementUpdate, sortKey, updatedAt: new Date() })
           .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
           .returning();
 
@@ -216,11 +255,16 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       return runPlacementTransaction(async (taskDatabase) => {
         await lockOwner(taskDatabase, ownerId);
         const sortKey =
-          parsed.sortKey ?? (await nextSortKey(taskDatabase, ownerId, parsed.plannedDate));
+          parsed.sortKey ??
+          (await nextSortKey(taskDatabase, ownerId, {
+            plannedDate: parsed.plannedDate,
+            backlogWeekStart: parsed.backlogWeekStart
+          }));
         const [updated] = await taskDatabase
           .update(tasks)
           .set({
             plannedDate: parsed.plannedDate,
+            backlogWeekStart: parsed.backlogWeekStart,
             sortKey,
             updatedAt: new Date()
           })
@@ -251,6 +295,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
                 .update(tasks)
                 .set({
                   plannedDate: list.plannedDate,
+                  backlogWeekStart: list.backlogWeekStart,
                   sortKey: (index + 1) * SORT_KEY_STEP,
                   updatedAt
                 })

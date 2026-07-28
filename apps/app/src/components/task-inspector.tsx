@@ -1,7 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/lib/error-message";
-import type { PlannerTask, TaskPriority } from "@/lib/planner";
+import { BRAINDUMP_GROUP, taskGroup, type PlannerTask, type TaskPriority } from "@/lib/planner";
 import {
   Button,
   InlineError,
@@ -29,7 +29,7 @@ type TaskInspectorProps = {
   planningDisabled?: boolean;
   onClose: () => void;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
-  onMove: (task: PlannerTask, plannedDate: string | null) => Promise<void>;
+  onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
   onDelete: (task: PlannerTask) => void;
 };
 
@@ -38,7 +38,7 @@ type TaskInspectorDraft = {
   notes: string;
   plannedMinutes: string;
   priority: TaskPriority;
-  plannedDate: string | null;
+  placementGroup: string | null;
 };
 
 type TaskInspectorField = keyof TaskInspectorDraft;
@@ -57,7 +57,7 @@ function createDraft(task: PlannerTask): TaskInspectorDraft {
         ? ""
         : String(task.plannedMinutes),
     priority: task.priority,
-    plannedDate: task.plannedDate
+    placementGroup: taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)
   };
 }
 
@@ -89,7 +89,7 @@ function TaskInspector({
     draft.notes !== committedDraft.notes ||
     draft.plannedMinutes !== committedDraft.plannedMinutes ||
     draft.priority !== committedDraft.priority ||
-    draft.plannedDate !== committedDraft.plannedDate;
+    draft.placementGroup !== committedDraft.placementGroup;
 
   function clearFieldError(field: TaskInspectorField) {
     setSaveError((current) => (current?.field === field ? null : current));
@@ -205,28 +205,28 @@ function TaskInspector({
     }
   }
 
-  async function moveTask(plannedDate: string | null) {
-    if (readOnly || plannedDate === committedDraftRef.current.plannedDate) return;
+  async function moveTask(destination: string | null) {
+    if (readOnly || destination === committedDraftRef.current.placementGroup) return;
 
-    const previousPlannedDate = committedDraftRef.current.plannedDate;
-    setDraft((current) => ({ ...current, plannedDate }));
-    beginSave("plannedDate");
+    const previousDestination = committedDraftRef.current.placementGroup;
+    setDraft((current) => ({ ...current, placementGroup: destination }));
+    beginSave("placementGroup");
 
     try {
-      await onMove(task, plannedDate);
-      const nextCommittedDraft = { ...committedDraftRef.current, plannedDate };
+      await onMove(task, destination);
+      const nextCommittedDraft = { ...committedDraftRef.current, placementGroup: destination };
       committedDraftRef.current = nextCommittedDraft;
       setCommittedDraft(nextCommittedDraft);
-      clearFieldError("plannedDate");
+      clearFieldError("placementGroup");
       setHasSaved(true);
     } catch (moveFailure) {
       setDraft((current) =>
-        current.plannedDate === plannedDate
-          ? { ...current, plannedDate: previousPlannedDate }
+        current.placementGroup === destination
+          ? { ...current, placementGroup: previousDestination }
           : current
       );
       setSaveError({
-        field: "plannedDate",
+        field: "placementGroup",
         message: errorMessage(moveFailure, "The task date could not be changed. Try again.")
       });
       throw moveFailure;
@@ -391,7 +391,7 @@ function TaskInspector({
         <div className="space-y-2">
           <span className="block text-sm font-medium">Plan for</span>
           <TaskDayPicker
-            value={draft.plannedDate}
+            value={draft.placementGroup}
             options={dayOptions}
             disabled={readOnly || planningDisabled}
             triggerLabel="Change task date"

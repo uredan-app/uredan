@@ -26,6 +26,7 @@ type RouteTask = {
   id: string;
   title: string;
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   completed: boolean;
   rolloverCount: number;
   sortKey: number;
@@ -36,6 +37,7 @@ type PersistedTask = {
   ownerId: string;
   title: string;
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   completedAt: Date | null;
   rolloverCount: number;
   sortKey: number;
@@ -92,6 +94,7 @@ async function createTask(
   values: {
     title: string;
     plannedDate: string | null;
+    backlogWeekStart?: string | null;
   },
   now = initialNow
 ): Promise<RouteTask> {
@@ -108,11 +111,12 @@ async function persistedTasks(): Promise<PersistedTask[]> {
        owner_id as "ownerId",
        title,
        planned_date::text as "plannedDate",
+       backlog_week_start::text as "backlogWeekStart",
        completed_at as "completedAt",
        rollover_count as "rolloverCount",
        sort_key as "sortKey"
      from tasks
-     order by owner_id, planned_date nulls first, sort_key, id`
+     order by owner_id, planned_date nulls first, backlog_week_start nulls first, sort_key, id`
   );
 }
 
@@ -152,6 +156,11 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
       title: "fixture-02",
       plannedDate: currentDay
     });
+    const weeklyBacklog = await createTask(ownerA, {
+      title: "fixture-weekly-backlog",
+      plannedDate: null,
+      backlogWeekStart: currentDay
+    });
     const outsideRange = await createTask(ownerA, {
       title: "fixture-03",
       plannedDate: "2026-09-01"
@@ -166,7 +175,13 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
     );
     expect(initialRange.status).toBe(200);
     const initialTasks = ((await initialRange.json()) as { tasks: RouteTask[] }).tasks;
-    expect(new Set(initialTasks.map(({ id }) => id))).toEqual(new Set([capture.id, scheduled.id]));
+    expect(new Set(initialTasks.map(({ id }) => id))).toEqual(
+      new Set([capture.id, scheduled.id, weeklyBacklog.id])
+    );
+    expect(initialTasks.find(({ id }) => id === weeklyBacklog.id)).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: currentDay
+    });
     expect(initialTasks.map(({ id }) => id)).not.toContain(outsideRange.id);
     expect(initialTasks.map(({ id }) => id)).not.toContain(foreignTask.id);
 
@@ -190,6 +205,25 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
       }
     });
 
+    const moveFromBacklog = await PATCH(
+      routeRequest(`/api/tasks/${weeklyBacklog.id}`, "PATCH", ownerA, {
+        action: "move",
+        values: {
+          plannedDate: currentDay,
+          backlogWeekStart: null
+        }
+      }),
+      { params: Promise.resolve({ taskId: weeklyBacklog.id }) }
+    );
+    expect(moveFromBacklog.status).toBe(200);
+    await expect(moveFromBacklog.json()).resolves.toMatchObject({
+      task: {
+        id: weeklyBacklog.id,
+        plannedDate: currentDay,
+        backlogWeekStart: null
+      }
+    });
+
     const completion = await PATCH(
       routeRequest(`/api/tasks/${scheduled.id}`, "PATCH", ownerA, {
         action: "complete",
@@ -207,7 +241,7 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
         lists: [
           {
             plannedDate: currentDay,
-            taskIds: [capture.id, scheduled.id]
+            taskIds: [capture.id, weeklyBacklog.id, scheduled.id]
           }
         ]
       })
@@ -223,7 +257,8 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
       }))
     ).toEqual([
       { id: capture.id, sortKey: 1024 },
-      { id: scheduled.id, sortKey: 2048 }
+      { id: weeklyBacklog.id, sortKey: 2048 },
+      { id: scheduled.id, sortKey: 3072 }
     ]);
     expect(currentDayRows.find(({ id }) => id === capture.id)).toMatchObject({
       ownerId: ownerA,
@@ -242,6 +277,7 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
     expect(finalRows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: capture.id, ownerId: ownerA }),
+        expect.objectContaining({ id: weeklyBacklog.id, ownerId: ownerA }),
         expect.objectContaining({ id: outsideRange.id, ownerId: ownerA }),
         expect.objectContaining({ id: foreignTask.id, ownerId: ownerB })
       ])
