@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { brandTokens } from "@nunc/brand";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   expectNoDocumentOverflow,
@@ -12,6 +13,24 @@ import {
   plannerTaskInspector,
   runsQualityReferenceChecks
 } from "./helpers";
+
+async function stabilizeTimeAdaptiveLogo(page: Page) {
+  const logo = page.getByRole("img", { name: "Nunc" });
+  await expect(logo).toBeVisible();
+  await logo.evaluate((element, stops) => {
+    const gradient = element.querySelector("linearGradient");
+    if (!gradient) throw new Error("The time-adaptive Nunc gradient is missing.");
+
+    gradient.replaceChildren(
+      ...stops.map(({ offset, color }) => {
+        const stop = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+        stop.setAttribute("offset", String(offset));
+        stop.setAttribute("stop-color", color);
+        return stop;
+      })
+    );
+  }, brandTokens.gradient.day);
+}
 
 test("honors reduced-motion preferences on app overlays and website actions", async ({
   page
@@ -89,6 +108,7 @@ test("matches the approved planner, date picker, task details, and website visua
   );
 
   await gotoPlanner(page);
+  await stabilizeTimeAdaptiveLogo(page);
   await page.evaluate(async () => document.fonts.ready);
   await expect(page).toHaveScreenshot("planner.png");
 
