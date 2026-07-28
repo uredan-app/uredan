@@ -1,0 +1,196 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { ArrowRight, CheckCircle2 } from "lucide-react";
+
+import {
+  COMPARISON_REVIEWED_LABEL,
+  comparisonGroups,
+  competitors,
+  getCompetitorsForGroup
+} from "@/content/comparisons";
+import { buildSeoMetadata, serializeJsonLd } from "@/lib/seo";
+import { getAppUrl, getSiteUrl } from "@/lib/site-url";
+
+const description =
+  "Compare Nunc with 20 daily planners, task managers, calendar schedulers, and workspace tools using balanced, source-checked decision guides.";
+
+export const metadata: Metadata = buildSeoMetadata({
+  title: "Daily planner app comparisons",
+  description,
+  pathname: "/compare",
+  keywords: [
+    "daily planner comparison",
+    "planner app alternatives",
+    "task manager comparison",
+    "Nunc alternatives"
+  ]
+});
+
+export default function ComparePage() {
+  const appUrl = getAppUrl();
+  const siteUrl = getSiteUrl();
+  const directCount = competitors.filter(
+    ({ relationship }) => relationship === "Direct alternative"
+  ).length;
+  const indirectCount = competitors.length - directCount;
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: "Nunc daily planner app comparisons",
+    description,
+    url: `${siteUrl}/compare`,
+    dateModified: "2026-07-28",
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: competitors.length,
+      itemListElement: competitors.map((competitor, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: `Nunc vs ${competitor.name}`,
+        url: `${siteUrl}/compare/${competitor.slug}`
+      }))
+    }
+  };
+
+  return (
+    <main className="comparison-main" id="main-content">
+      <script
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+        type="application/ld+json"
+      />
+
+      <section className="comparison-hero">
+        <div className="site-shell comparison-hero__inner">
+          <p className="section-kicker">Independent planner comparisons</p>
+          <h1>Compare Nunc with 20 ways to plan your work.</h1>
+          <p className="comparison-hero__lede">
+            The useful question is not which app has the longest feature list. It is which planning
+            model asks you to maintain the right amount of structure. Start with a type, then open a
+            balanced head-to-head guide.
+          </p>
+
+          <dl className="comparison-stats" aria-label="Comparison catalog summary">
+            <div>
+              <dt>Direct</dt>
+              <dd>{directCount}</dd>
+            </div>
+            <div>
+              <dt>Adjacent and indirect</dt>
+              <dd>{indirectCount}</dd>
+            </div>
+            <div>
+              <dt>Planning types</dt>
+              <dd>{comparisonGroups.length}</dd>
+            </div>
+            <div>
+              <dt>Last reviewed</dt>
+              <dd>{COMPARISON_REVIEWED_LABEL}</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section className="comparison-method-section section--tinted">
+        <div className="site-shell comparison-method">
+          <div>
+            <p className="section-kicker">How to use these guides</p>
+            <h2>Compare the workflow, not the marketing category.</h2>
+          </div>
+          <ol>
+            <li>
+              <CheckCircle2 aria-hidden="true" size={19} />
+              <span>Pick the group that matches the way you already think about work.</span>
+            </li>
+            <li>
+              <CheckCircle2 aria-hidden="true" size={19} />
+              <span>Read who each product fits before comparing individual capabilities.</span>
+            </li>
+            <li>
+              <CheckCircle2 aria-hidden="true" size={19} />
+              <span>Verify important details at the official source linked on every page.</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <div className="site-shell comparison-catalog">
+        {comparisonGroups.map((group) => {
+          const groupCompetitors = getCompetitorsForGroup(group.slug);
+
+          return (
+            <section
+              aria-labelledby={`${group.slug}-heading`}
+              className="comparison-group"
+              key={group.slug}
+            >
+              <header className="comparison-group__header">
+                <div>
+                  <p className="section-kicker">{group.eyebrow}</p>
+                  <h2 id={`${group.slug}-heading`}>{group.name}</h2>
+                  <p>{group.introduction}</p>
+                </div>
+                <Link className="text-cta" href={`/compare/${group.slug}`}>
+                  Compare all {groupCompetitors.length}
+                  <ArrowRight aria-hidden="true" size={16} />
+                </Link>
+              </header>
+
+              <div className="competitor-card-grid">
+                {groupCompetitors.map((competitor) => (
+                  <article className="competitor-card" key={competitor.slug}>
+                    <p className="comparison-label">{competitor.relationship}</p>
+                    <h3>Nunc vs {competitor.name}</h3>
+                    <p>{competitor.summary}</p>
+                    <dl>
+                      <div>
+                        <dt>Best for</dt>
+                        <dd>{competitor.bestFor}</dd>
+                      </div>
+                    </dl>
+                    <Link className="competitor-card__link" href={`/compare/${competitor.slug}`}>
+                      Read the comparison
+                      <ArrowRight aria-hidden="true" size={15} />
+                    </Link>
+                  </article>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      <section className="comparison-disclosure">
+        <div className="site-shell comparison-disclosure__inner">
+          <div>
+            <p className="section-kicker">Methodology</p>
+            <h2>Source-checked and deliberately independent.</h2>
+          </div>
+          <div>
+            <p>
+              We classify products by the planning job they perform, review their official product
+              or help pages, and compare the resulting workflow with Nunc’s current MVP. We do not
+              use affiliate rankings, scraped star ratings, or pretend that more features always
+              means a better fit.
+            </p>
+            <p>
+              Product details change. Every guide names its official source and review date so you
+              can confirm any decision-critical capability before switching.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="final-cta comparison-final-cta">
+        <div className="site-shell final-cta__inner">
+          <h2>Prefer the quieter planning model?</h2>
+          <p>Try Nunc for three days without a card. Your tasks stay visible if you stop.</p>
+          <a className="button button--primary" href={appUrl}>
+            Start planning
+            <ArrowRight aria-hidden="true" size={17} />
+          </a>
+        </div>
+      </section>
+    </main>
+  );
+}

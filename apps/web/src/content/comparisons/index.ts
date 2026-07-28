@@ -1,0 +1,88 @@
+import { calendarPlannerCompetitors } from "@/content/comparisons/competitors/calendar-planners";
+import { dailyPlannerCompetitors } from "@/content/comparisons/competitors/daily-planners";
+import { taskManagerCompetitors } from "@/content/comparisons/competitors/task-managers";
+import { workspaceCompetitors } from "@/content/comparisons/competitors/workspaces";
+import { comparisonGroups } from "@/content/comparisons/groups";
+import type {
+  ComparisonGroup,
+  ComparisonRecord,
+  CompetitorComparison
+} from "@/content/comparisons/model";
+
+export { COMPARISON_REVIEWED_AT, COMPARISON_REVIEWED_LABEL } from "@/content/comparisons/model";
+export type {
+  ComparisonFaq,
+  ComparisonGroup,
+  ComparisonGroupSlug,
+  ComparisonRecord,
+  CompetitorComparison,
+  CompetitorDifference
+} from "@/content/comparisons/model";
+
+export { comparisonGroups };
+
+export const competitors = [
+  ...dailyPlannerCompetitors,
+  ...taskManagerCompetitors,
+  ...calendarPlannerCompetitors,
+  ...workspaceCompetitors
+] as const satisfies readonly CompetitorComparison[];
+
+export const comparisonSlugs = [
+  ...comparisonGroups.map(({ slug }) => slug),
+  ...competitors.map(({ slug }) => slug)
+] as const;
+
+export function getComparisonGroup(slug: string): ComparisonGroup | undefined {
+  return comparisonGroups.find((group) => group.slug === slug);
+}
+
+export function getCompetitor(slug: string): CompetitorComparison | undefined {
+  return competitors.find((competitor) => competitor.slug === slug);
+}
+
+export function getComparisonRecord(slug: string): ComparisonRecord | undefined {
+  const group = getComparisonGroup(slug);
+  if (group) return { kind: "group", group };
+
+  const competitor = getCompetitor(slug);
+  if (competitor) return { kind: "competitor", competitor };
+
+  return undefined;
+}
+
+export function getCompetitorsForGroup(
+  groupSlug: ComparisonGroup["slug"]
+): readonly CompetitorComparison[] {
+  return competitors.filter((competitor) => competitor.group === groupSlug);
+}
+
+export function getRelatedCompetitors(
+  competitor: CompetitorComparison,
+  limit = 3
+): readonly CompetitorComparison[] {
+  return competitors
+    .filter(
+      (candidate) =>
+        candidate.slug !== competitor.slug &&
+        (candidate.group === competitor.group || candidate.relationship === competitor.relationship)
+    )
+    .slice(0, limit);
+}
+
+export function getCompetitorFaq(competitor: CompetitorComparison) {
+  return [
+    {
+      question: `Is Nunc a good ${competitor.name} alternative?`,
+      answer: competitor.bottomLine
+    },
+    {
+      question: `What is the biggest difference between Nunc and ${competitor.name}?`,
+      answer: `${competitor.name} focuses on ${competitor.productFocus.toLowerCase()} Nunc focuses on a calm, manually arranged daily plan with rolling day columns, planned-minute estimates, Braindump, and unfinished-task rollover.`
+    },
+    {
+      question: `Who should choose ${competitor.name} instead of Nunc?`,
+      answer: `${competitor.bestFor} ${competitor.watchFor}`
+    }
+  ] as const;
+}
