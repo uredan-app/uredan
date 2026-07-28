@@ -49,6 +49,74 @@ for (const path of files) {
   }
 }
 
+for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
+  try {
+    const config = JSON.parse(await readFile(join(root, name), "utf8"));
+    if (config.git?.deploymentEnabled?.main !== false) {
+      violations.push(
+        `${name}: git.deploymentEnabled.main must remain false; automatic main deployments bypass migration-first production releases.`
+      );
+    }
+  } catch {
+    violations.push(
+      `${name}: must contain valid JSON with git.deploymentEnabled.main set to false for migration-first production releases.`
+    );
+  }
+}
+
+const productionReleaseWorkflowPath = ".github/workflows/release-production.yml";
+try {
+  const workflow = await readFile(join(root, productionReleaseWorkflowPath), "utf8");
+  const requiredFragments = [
+    "cancel-in-progress: false",
+    "deployments: write",
+    'cron: "*/15 * * * *"',
+    "--reconcile",
+    "steps.preflight.outputs.already_released != 'true'"
+  ];
+  for (const fragment of requiredFragments) {
+    if (!workflow.includes(fragment)) {
+      violations.push(
+        `${productionReleaseWorkflowPath}: missing automatic release invariant ${fragment}.`
+      );
+    }
+  }
+
+  const reconcileIndex = workflow.indexOf("--reconcile");
+  const emergencyStopIndex = workflow.indexOf("PRODUCTION_MIGRATIONS_ENABLED");
+  const migrationIndex = workflow.indexOf("db:migrate");
+  if (
+    reconcileIndex < 0 ||
+    emergencyStopIndex < 0 ||
+    migrationIndex < 0 ||
+    reconcileIndex > emergencyStopIndex ||
+    emergencyStopIndex > migrationIndex
+  ) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: pending alias recovery must run before the emergency stop and migrations.`
+    );
+  }
+  if (workflow.match(/steps\.preflight\.outputs\.already_released != 'true'/g)?.length !== 4) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: provenance, policy, migration, and release must all skip a verified replay.`
+    );
+  }
+} catch {
+  violations.push(`${productionReleaseWorkflowPath}: automatic production release is required.`);
+}
+
+for (const name of files
+  .map((path) => relative(root, path))
+  .filter((path) => /^\.github\/workflows\/.+\.ya?ml$/.test(path))) {
+  const workflow = await readFile(join(root, name), "utf8");
+  for (const match of workflow.matchAll(/^\s*uses:\s+([^\s#]+)/gm)) {
+    const action = match[1];
+    if (!action.startsWith("./") && !/@[a-f0-9]{40}$/.test(action)) {
+      violations.push(`${name}: ${action} must be pinned to an immutable 40-character commit SHA.`);
+    }
+  }
+}
+
 const uiDirectory = join(root, "packages", "ui", "src");
 try {
   const uiFiles = (await walk(uiDirectory)).filter(
@@ -77,4 +145,6 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log("Architecture checks passed: Base UI only and shared stories are present.");
+console.log(
+  "Architecture checks passed: Base UI only, shared stories, and release invariants are present."
+);

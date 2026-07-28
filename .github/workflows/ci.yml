@@ -55,20 +55,23 @@ jobs:
       NUNC_AUTH_MODE: mock
       NUNC_BILLING_MODE: mock
       NUNC_RUN_DB_INTEGRATION: "1"
+      NUNC_RUN_MIGRATION_INTEGRATION: "1"
+      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_migration_test
+      MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: 10.34.5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -100,7 +103,19 @@ jobs:
           -c 'create schema if not exists neon_auth'
           -c 'create table if not exists neon_auth."user" (id uuid primary key)'
 
+      - name: Prepare isolated migration test database
+        run: |
+          psql postgresql://postgres:postgres@localhost:5432/postgres \
+            -v ON_ERROR_STOP=1 \
+            -c 'create database nunc_migration_test'
+          psql "$MIGRATION_TEST_DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 \
+            -c 'create schema if not exists neon_auth' \
+            -c 'create table if not exists neon_auth."user" (id uuid primary key)'
+
       - name: Apply complete migration chain
+        run: pnpm --filter @nunc/db db:migrate
+
+      - name: Prove migration idempotence
         run: pnpm --filter @nunc/db db:migrate
 
       - name: Run unit and integration tests
@@ -120,7 +135,7 @@ jobs:
 
       - name: Upload Playwright diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-${{ github.run_id }}
           path: |
@@ -131,7 +146,7 @@ jobs:
 
       - name: Upload Storybook
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: storybook-${{ github.run_id }}
           path: apps/storybook/storybook-static

@@ -83,44 +83,167 @@ Leave that flag absent until a Preview deployment has been proven to receive
 its own Neon database branch and branchable Auth endpoint. This makes an
 accidental Preview fail before it can mutate the shared development database.
 
-Production builds never run migrations. Production migration uses
-`.github/workflows/migrate-production.yml`, which:
+Every migration command uses
+`packages/db/scripts/migrations.mjs`. Before connecting, it requires an exact,
+contiguous Drizzle journal and applies a fail-closed SQL allowlist. The
+automatic path allows:
 
-1. runs only from `main`;
-2. requires the exact typed confirmation;
-3. requires repository variable `PRODUCTION_MIGRATIONS_ENABLED=true`;
-4. targets the `production-database` GitHub Environment;
-5. reads only its `PRODUCTION_DATABASE_URL_UNPOOLED` environment secret;
-6. verifies the managed Neon Auth table before applying Drizzle migrations.
+- new public enums and tables;
+- constraints and indexes only for a table created in that migration;
+- nullable columns without defaults or constraints on an existing table.
 
-The workflow is intentionally inactive until both the environment secret and
-repository variable exist. Configure required reviewers on the
-`production-database` environment before enabling the repository variable. If
-the repository plan cannot protect a private environment and `main`, keep the
-variable absent and upgrade the GitHub plan or make the repository public.
+It rejects destructive DDL, data changes, schema drift masking, managed Auth
+targets, edited applied migrations, existing-table indexes, non-null/defaulted
+columns, and nontransactional operations. A migration outside that subset
+needs a separately accepted online-migration ADR; do not bypass the checker.
 
-Automatic Git deployment from `main` is disabled in both Vercel project
-configuration files. After merge and after the approved migration, create
-Production builds with `vercel deploy --prod --skip-domain`, verify the staged
-deployment URLs and logs, then assign traffic with `vercel promote`. Do not
-enable automatic production deployment: a merge could otherwise release
-schema-dependent code before its migration.
+`pnpm db:check` also compares `packages/db/src/schema.ts` with the latest
+checked-in Drizzle snapshot on a temporary migration-tree copy. Migration SQL
+and snapshots already present on the CI base commit are immutable, the journal
+is append-only, and each appended journal entry must include its generated
+snapshot. This prevents an application schema edit from deploying while the
+database chain remains unchanged.
 
-## Promotion checklist
+Migration execution requires `DATABASE_URL_UNPOOLED`. One PostgreSQL session
+verifies Neon Auth, takes the fixed Nunc advisory lock, compares every stored
+timestamp and SHA-256 hash with the checked-in chain, and applies pending
+migrations transactionally. Short DDL lock timeouts protect live requests.
+Retries are safe because a failed migration transaction does not advance the
+ledger.
 
-1. Review all migration SQL and its forward-fix notes.
-2. Open a pull request from the feature branch.
-3. Wait for GitHub CI and both Vercel Previews.
-4. Verify desktop, mobile, authentication, task persistence, rate limits, and
-   disabled-billing behavior against the isolated Preview branch.
-5. Merge the reviewed commit into protected `main`; automatic Vercel deployment
-   for `main` remains disabled.
-6. Run and approve the production migration workflow.
-7. Build both apps from that exact merge commit with
-   `vercel deploy --prod --skip-domain`.
-8. Verify both staged Production deployments, then promote them.
-9. Inspect deployment status, runtime errors, and the health of auth/database
-   calls without logging customer content or credentials.
+## Automatic production release
+
+Production builds never run migrations. `.github/workflows/release-production.yml`
+is triggered when `CI` succeeds for a push to `main`. The workflow is
+serialized with `cancel-in-progress: false`, checks out the exact successful
+CI SHA, and ignores a release if a newer `main` commit has superseded it. A
+15-minute watchdog and a manual recovery trigger use the same concurrency
+group. The watchdog retries only the current `main` SHA after confirming its
+successful CI push run.
+
+Keep automatic Git deployment from `main` disabled in both project
+`vercel.json` files. The release workflow is the only normal production path:
+
+1. reconcile any unfinished release ledger before evaluating the release stop
+   or current commit's CI state;
+2. re-run the migration policy and apply the locked, hash-verified chain;
+3. record both currently promoted Vercel deployments;
+4. create exact-SHA app and website Production builds with
+   `vercel deploy --prod --skip-domain`;
+5. require both builds to be Ready and match their expected project and Git
+   SHA;
+6. smoke-test the app's checked-in migration-ledger prefix, unauthenticated
+   task boundary, and website;
+7. create a versioned GitHub Deployment recovery record containing the exact
+   SHA and the previous and staged app and website deployment IDs;
+8. confirm the SHA is still current, then promote both projects;
+9. verify both canonical domains and repeat the health checks;
+10. mark the GitHub Deployment successful only after the final current-SHA,
+    canonical-alias, and health checks;
+11. use `vercel rollback` for every project whose promotion started if
+    promotion or post-promotion verification fails, poll the alias job to a
+    terminal state, and verify both recorded deployments are current and
+    healthy again.
+
+The database migration is never reversed during restoration. The previous
+application remains compatible because the automated migration policy is
+expand-only.
+
+`PRODUCTION_DATABASE_URL_UNPOOLED` must use Neon's direct hostname. The runner
+parses the URL, rejects known pooled endpoint shapes, pins the PostgreSQL
+`search_path` to `public`, pins standard-conforming SQL strings on, and keeps
+the advisory lock, ledger checks, and DDL on one direct session.
+
+The release walks GitHub's associated pull requests from the exact CI-verified
+SHA back through every `base.sha` to the previous successful
+`nunc-production` GitHub Deployment. Any direct-push gap, ambiguous
+association, or wrong base repository fails before the database is used. The
+immutable `PRODUCTION_RELEASE_BASE_SHA` supplies the one-time trusted bootstrap
+until the controller has a prior successful record. A same-SHA replay skips
+that SHA's success record and uses the preceding successful release, so it
+still verifies the complete merge chain. Created, pending, failed, inactive,
+malformed, or wrong-environment records never advance provenance.
+
+GitHub has no idempotency key for Deployment or status creation. The
+controller therefore reads the exact SHA, task, environment, schema version,
+run identity, and Vercel target IDs after any ambiguous response before
+retrying a POST. It paginates and sorts both resources and treats only a
+deployment's latest status as authoritative.
+
+This provenance walk prevents an accidental direct-push history from reaching
+production, but an in-repository workflow cannot defend against a writer who
+can change the workflow itself. The current private-repository GitHub plan
+does not provide branch or Environment deployment-branch protection. Upgrade
+to GitHub Pro (or move release control to a separately protected repository)
+if the release must be isolated from other repository writers.
+
+Configure the `production-database` GitHub Environment as a secret boundary
+without required reviewers or a wait timer:
+
+| Secret                             | Purpose                                     |
+| ---------------------------------- | ------------------------------------------- |
+| `PRODUCTION_DATABASE_URL_UNPOOLED` | Direct production Neon migration connection |
+| `VERCEL_TOKEN`                     | Owning-team token for staged releases       |
+
+Set these repository variables:
+
+| Variable                        | Purpose                                                                |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `PRODUCTION_MIGRATIONS_ENABLED` | Must equal `true`; any other value stops new migration/build/promotion |
+| `PRODUCTION_RELEASE_BASE_SHA`   | Immutable trusted `main` bootstrap for the first ledger record         |
+
+The Vercel organization, project IDs, scope, and canonical hosts are
+non-secret constants in the workflow.
+
+Before touching the database, the workflow first reconciles a pending recovery
+record. If both staged aliases are healthy and still match current `main`, it
+finishes the release; if neither alias changed, it closes the attempt; and if
+only one changed or the SHA was superseded, it restores and verifies both
+previous aliases. Unexpected projects, hosts, IDs, or aliases fail closed. The
+recovery step deliberately runs before `PRODUCTION_MIGRATIONS_ENABLED` is
+checked: setting that variable to another value stops new mutations but does
+not strand an already-started cross-project transition.
+
+After recovery, the workflow verifies that the Vercel credential
+can inspect both expected current Production deployments and that each is a
+valid rollback target. It also pins the app and website project roots, rejects
+rolling-release configuration, and waits for any earlier alias transition to
+finish. Promotion and rollback requests return immediately, then the release
+polls the matching Vercel alias job; it never treats an unrelated later job as
+success and does not blindly retry a promotion whose result is unknown.
+
+The job has a six-hour hard bound and refuses to begin or continue promotion
+after its four-hour cutoff, reserving two hours for automatic restoration.
+The pending GitHub Deployment exists before the first alias mutation, so the
+watchdog can deterministically complete or restore a release after runner loss
+without capturing a mixed alias pair as a new rollback target.
+
+The code path never sends Vercel project environment values or secrets to
+GitHub. The recovery payload contains only public hosts, project IDs,
+deployment IDs, SHA, schema version, and workflow run identity. Vercel CLI
+children receive only their selected Vercel token; GitHub, database, and other
+token/secret/password variables are removed from the child environment. Both
+projects build remotely against their Vercel Production configuration. The
+current Vercel plan scopes access tokens to the owning account/team rather than
+an individual project; the script therefore supplies and verifies an explicit
+project ID on every operation. Rotate the token immediately if exposed, and
+never make it available to pull-request workflows. If project-restricted
+machine identities become available, move this credential to one without
+changing the workflow contract.
+
+## Merge-to-production checklist
+
+1. Review migration SQL, tests, and forward-fix notes in the pull request.
+2. Let GitHub CI and both isolated Vercel Previews finish.
+3. Verify affected desktop, mobile, authentication, persistence, rate-limit,
+   and billing behavior in Preview.
+4. Merge the reviewed commit into `main`.
+5. No release action is required. Follow the automatically created
+   `Release production` run through migration, staging, verification, and
+   promotion.
+6. Treat a failed release as a fail-closed incident. Production traffic stays
+   on, or is restored to, the prior application; fix the cause in source and
+   merge a new CI-validated commit.
 
 Stripe is a separate rollout. Add production-only Managed Payments keys,
 prices, and webhook configuration, verify signed webhook entitlement changes,

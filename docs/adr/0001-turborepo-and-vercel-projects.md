@@ -17,7 +17,12 @@ packages. Shared tool configuration remains at the repository root.
 
 Deploy `apps/app` and `apps/web` as separate Vercel projects through Vercel Git
 integration. Only the app project receives database, auth, billing, and cron
-secrets. GitHub Actions validates source; it does not deploy.
+secrets.
+
+The statement that GitHub Actions does not deploy production is superseded by
+[ADR 0009](./0009-automatic-production-releases.md). Vercel Git integration
+continues to create previews, while the exact-SHA production release is owned
+by the serialized GitHub Actions workflow.
 
 ## Consequences
 

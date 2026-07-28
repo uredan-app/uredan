@@ -1,9 +1,11 @@
 import { neon } from "@neondatabase/serverless";
 
-const databaseUrl = process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL_UNPOOLED;
 
 if (!databaseUrl) {
-  throw new Error("DATABASE_URL_UNPOOLED or DATABASE_URL is required.");
+  throw new Error(
+    "DATABASE_URL_UNPOOLED is required; schema verification must not use a transaction pooler."
+  );
 }
 
 const sql = neon(databaseUrl);

@@ -42,13 +42,18 @@ Change the Drizzle schema and generate a migration as one reviewed unit:
 
 - inspect generated SQL before committing;
 - use additive, backward-compatible changes;
+- stay within the automatic expand-only SQL policy;
+- commit the generated Drizzle snapshot with every appended migration;
 - include forward-fix or rollback notes in the pull request;
 - validate the full migration sequence with `pnpm db:check`;
 - do not mutate shared Neon branches manually;
 - never mix production seed data with a schema migration.
 
-Destructive cleanup is a separate release after the old application version is
-no longer running.
+The normal automatic path permits new tables/types, constraints and indexes on
+a table created in that migration, and nullable metadata-only columns on
+existing tables. Destructive cleanup, backfills, existing-table indexes, and
+nontransactional changes require a separately accepted online-migration ADR;
+do not weaken or bypass the checker.
 
 ## Validation
 
@@ -81,12 +86,14 @@ signed webhook. Test the 72-hour trial boundary with a controlled clock.
 
 Complete the pull-request template. Keep a pull request focused enough to
 review safely. Vercel Git integration creates independent `app` and `web`
-previews; GitHub Actions validates the source but does not deploy it.
+previews. After a current `main` push passes CI, the serialized production
+workflow migrates, stages, verifies, and promotes that exact SHA automatically.
 
-Production promotion requires:
+Merging toward production requires:
 
-- protected `main`;
+- an unbroken pull-request merge chain from the prior successful production
+  ledger (or its immutable first-release bootstrap);
 - all required checks passing;
-- approved schema migration, if present;
+- reviewed expand-only schema migration, if present;
 - review of the relevant Vercel previews;
 - a documented rollback or forward-fix path for risky changes.

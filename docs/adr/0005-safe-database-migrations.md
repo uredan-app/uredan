@@ -1,6 +1,6 @@
 # ADR 0005: Safe database migrations
 
-- Status: Accepted
+- Status: Superseded by [ADR 0009](./0009-automatic-production-releases.md)
 - Date: 2026-07-27
 
 ## Context

@@ -1,0 +1,183 @@
+name: Release production
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+  schedule:
+    - cron: "*/15 * * * *"
+
+concurrency:
+  group: nunc-production
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+  deployments: write
+  pull-requests: read
+
+jobs:
+  release:
+    name: Migrate, stage, verify, and promote
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment: production-database
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      TURBO_TELEMETRY_DISABLED: "1"
+      RELEASE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      VERCEL_ORG_ID: team_XyLgiTm5GaDAawgqIg02ekN2
+      VERCEL_SCOPE: aleksandar-topleks-projects-4b9e08cb
+      VERCEL_APP_PROJECT_ID: prj_exb017A7Rp37EaDjgkk6jFoQu69r
+      VERCEL_WEB_PROJECT_ID: prj_D7xGuHGKYbS8I8XcJ7HKMuKz1zDZ
+      NUNC_APP_PRODUCTION_HOST: nunc-app.vercel.app
+      NUNC_WEB_PRODUCTION_HOST: nunc-web.vercel.app
+
+    steps:
+      - name: Keep the final two hours available for automatic restoration
+        run: echo "RELEASE_PROMOTION_DEADLINE_MS=$(( ($(date +%s) + 14400) * 1000 ))" >> "$GITHUB_ENV"
+
+      - name: Check out the CI-verified main commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          ref: ${{ env.RELEASE_SHA }}
+
+      - name: Set up watchdog Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Detect watchdog recovery work
+        id: watchdog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            node scripts/release-production.mjs --needs-work
+          else
+            echo "needs_work=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install pnpm
+        if: steps.watchdog.outputs.needs_work == 'true'
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Install dependencies
+        if: steps.watchdog.outputs.needs_work == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Reconcile any interrupted alias transition
+        if: steps.watchdog.outputs.needs_work == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: pnpm exec node scripts/release-production.mjs --reconcile
+
+      - name: Require production automation to be enabled
+        if: steps.watchdog.outputs.needs_work == 'true'
+        env:
+          PRODUCTION_MIGRATIONS_ENABLED: ${{ vars.PRODUCTION_MIGRATIONS_ENABLED }}
+        run: |
+          if [ "$PRODUCTION_MIGRATIONS_ENABLED" != "true" ]; then
+            echo "::error::Set repository variable PRODUCTION_MIGRATIONS_ENABLED=true."
+            exit 1
+          fi
+
+      - name: Require successful CI for scheduled or manual release
+        if: steps.watchdog.outputs.needs_work == 'true' && github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          successful_runs="$(
+            gh api --method GET \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f branch=main \
+              -f per_page=100 \
+              -f status=success \
+              --jq ".workflow_runs | map(select(.head_sha == \"$RELEASE_SHA\" and .event == \"push\")) | length"
+          )"
+          if [ "$successful_runs" -lt 1 ]; then
+            echo "::error::The current main commit has no successful CI push run yet."
+            exit 1
+          fi
+
+      - name: Ignore a superseded release before migration
+        id: freshness
+        if: steps.watchdog.outputs.needs_work == 'true'
+        run: |
+          git fetch origin main
+          current_main_sha="$(git rev-parse origin/main)"
+          if [ "$current_main_sha" = "$RELEASE_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $RELEASE_SHA was superseded by $current_main_sha."
+          fi
+
+      - name: Preflight Vercel credentials and rollback targets
+        id: preflight
+        if: steps.freshness.outputs.current == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: pnpm exec node scripts/release-production.mjs --preflight
+
+      - name: Require an unbroken merged pull-request history
+        id: provenance
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_PROVENANCE_BOOTSTRAP_SHA: ${{ vars.PRODUCTION_RELEASE_BASE_SHA }}
+        run: pnpm exec node scripts/release-production.mjs --verify-pr
+
+      - name: Verify migration policy again
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          MIGRATION_BASE_SHA: ${{ steps.provenance.outputs.base_sha }}
+        run: pnpm --filter @nunc/db db:check
+
+      - name: Apply locked, hash-verified production migrations
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}
+          NUNC_MIGRATION_ADVISORY_LOCK_WAIT_MS: "120000"
+          NUNC_MIGRATION_DDL_LOCK_TIMEOUT: 5s
+          NUNC_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min
+          NUNC_MIGRATION_MAX_ATTEMPTS: "3"
+          NUNC_MIGRATION_STATEMENT_TIMEOUT: 5min
+        run: >-
+          timeout --signal=TERM --kill-after=30s 30m
+          pnpm --filter @nunc/db db:migrate
+
+      - name: Stage, verify, and promote both Vercel projects
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: pnpm exec node scripts/release-production.mjs
