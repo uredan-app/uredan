@@ -45,6 +45,7 @@ import { Logo } from "@nunc/brand";
 import {
   BraindumpPanel,
   Button,
+  calculateRemainingMinutes,
   DayColumn,
   DropdownMenu,
   DropdownMenuContent,
@@ -1335,6 +1336,18 @@ export function PlannerClient({
     setSelectedDate(nextSelected);
   }
 
+  function shiftSelectedDay(daysToAdd: number) {
+    const nextSelected = format(addDays(parseISO(selectedDate), daysToAdd), "yyyy-MM-dd");
+    const nextStart = getPlannerWeekStart(nextSelected);
+    if (nextStart !== startDate) {
+      setStartDate(nextStart);
+    }
+    setSelectedDate(nextSelected);
+    setShowWeeklyBacklog(false);
+    setMobileView("planner");
+    setActionAnnouncement(`Showing ${formatAccessibleDate(nextSelected)}.`);
+  }
+
   function returnToToday() {
     setStartDate(getPlannerWeekStart(today));
     setSelectedDate(today);
@@ -1603,11 +1616,20 @@ export function PlannerClient({
             </button>
             {dates.map((date) => {
               const active = !showWeeklyBacklog && date === selectedDate;
+              const dateLoaded = mode !== "live" || loadedDates.has(date);
+              const remainingMinutes = dateLoaded
+                ? calculateRemainingMinutes(groups[date] ?? [])
+                : null;
               return (
                 <button
                   key={date}
                   type="button"
                   aria-label={dateLabels[date] ?? date}
+                  aria-description={
+                    remainingMinutes === null
+                      ? "Planned time loading"
+                      : `${remainingMinutes} remaining planned minutes`
+                  }
                   aria-current={active ? "date" : undefined}
                   onClick={() => {
                     setSelectedDate(date);
@@ -1623,6 +1645,15 @@ export function PlannerClient({
                 >
                   <span className="block text-xs font-semibold">
                     {getPlannerDayLabel(date, today)}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "mt-0.5 block text-[0.6875rem] tabular-nums",
+                      active ? "text-white/75" : "text-muted-foreground"
+                    )}
+                  >
+                    {remainingMinutes === null ? "—" : `${remainingMinutes}m`}
                   </span>
                 </button>
               );
@@ -1746,6 +1777,8 @@ export function PlannerClient({
                         tasks={dayTasks}
                         isToday={date === today}
                         readOnly={readOnly || !dateLoaded}
+                        onSwipePrevious={isNarrowViewport ? () => shiftSelectedDay(-1) : undefined}
+                        onSwipeNext={isNarrowViewport ? () => shiftSelectedDay(1) : undefined}
                         onAddTask={
                           dateLoaded
                             ? (title, options) =>

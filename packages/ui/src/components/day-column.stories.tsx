@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import { DayColumn } from "./day-column";
 
@@ -23,6 +23,27 @@ const tasks = [
   }
 ];
 
+function firePointerSwipe(
+  target: Element,
+  start: { x: number; y: number },
+  end: { x: number; y: number }
+) {
+  fireEvent.pointerDown(target, {
+    pointerId: 1,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: start.x,
+    clientY: start.y
+  });
+  fireEvent.pointerUp(target, {
+    pointerId: 1,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: end.x,
+    clientY: end.y
+  });
+}
+
 const meta = {
   title: "Product/DayColumn",
   component: DayColumn,
@@ -39,7 +60,9 @@ const meta = {
     destinationId: "2026-07-27",
     tasks,
     isToday: true,
-    onAddTask: fn()
+    onAddTask: fn(),
+    onSwipePrevious: fn(),
+    onSwipeNext: fn()
   }
 } satisfies Meta<typeof DayColumn>;
 
@@ -78,6 +101,27 @@ export const WeeklyBacklog: Story = {
   }
 };
 export const ReadOnly: Story = { args: { readOnly: true } };
+export const SwipeNavigation: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const day = canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" });
+    const task = canvas.getAllByRole("article")[0];
+
+    firePointerSwipe(day, { x: 260, y: 220 }, { x: 180, y: 225 });
+    await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
+
+    firePointerSwipe(day, { x: 180, y: 220 }, { x: 260, y: 218 });
+    await expect(args.onSwipePrevious).toHaveBeenCalledTimes(1);
+
+    firePointerSwipe(day, { x: 220, y: 200 }, { x: 230, y: 290 });
+    await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
+
+    if (task) {
+      firePointerSwipe(task, { x: 260, y: 220 }, { x: 180, y: 220 });
+    }
+    await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
+  }
+};
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
 };

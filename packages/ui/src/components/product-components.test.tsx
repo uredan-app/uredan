@@ -91,4 +91,22 @@ describe("shared product components", () => {
     expect(html).toContain('data-selected="true"');
     expect(html).toContain('aria-pressed="true"');
   });
+
+  it("renders task details before completion and secondary actions", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={task}
+        onEdit={() => undefined}
+        onToggle={() => undefined}
+        planningControl={<button type="button">Plan</button>}
+        dragHandleProps={{}}
+      />
+    );
+
+    expect(html.indexOf(`View details for ${task.title}`)).toBeLessThan(
+      html.indexOf(`Complete: ${task.title}`)
+    );
+    expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
+    expect(html.indexOf(">Plan<")).toBeLessThan(html.indexOf(`Reorder ${task.title}`));
+  });
 });

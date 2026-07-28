@@ -78,36 +78,21 @@ function TaskCard({
       data-completed={task.completed || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "group relative flex min-h-16 items-start gap-2 rounded-lg border border-border bg-card p-2.5 text-card-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-[border-color,background-color,box-shadow] hover:border-stone-300 motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-stone-400 data-[selected]:bg-stone-50 data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
+        "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-[0_1px_2px_rgba(28,25,23,0.08),0_5px_14px_rgba(28,25,23,0.07)] transition-[border-color,background-color,box-shadow] hover:border-stone-200 hover:shadow-[0_2px_4px_rgba(28,25,23,0.09),0_7px_18px_rgba(28,25,23,0.08)] motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-stone-400 data-[selected]:bg-stone-50 data-[selected]:shadow-[0_0_0_1px_var(--ring),0_5px_14px_rgba(28,25,23,0.07)]",
         className
       )}
     >
-      <div className="flex size-11 items-center justify-center sm:h-9 sm:w-6">
-        <Checkbox
-          checked={task.completed}
-          disabled={readOnly || !onToggle}
-          aria-label={`${task.completed ? "Mark incomplete" : "Complete"}: ${task.title}`}
-          onCheckedChange={
-            onToggle
-              ? () => {
-                  void onToggle(task);
-                }
-              : undefined
-          }
-        />
-      </div>
-
       <button
         type="button"
         disabled={!onEdit}
         aria-label={`View details for ${task.title}`}
         aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
-        className="min-h-11 min-w-0 flex-1 rounded-md px-1 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-0"
+        className="min-h-11 w-full min-w-0 rounded-md px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
       >
         <span
           className={cn(
-            "block truncate text-sm font-medium leading-5",
+            "block truncate text-[0.9375rem] font-semibold leading-5",
             task.completed && "text-muted-foreground line-through"
           )}
         >
@@ -118,7 +103,25 @@ function TaskCard({
             {task.notes}
           </span>
         ) : null}
-        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      </button>
+
+      <div className="flex min-h-11 w-full min-w-0 items-center gap-1">
+        <div className="flex size-11 shrink-0 items-center justify-center">
+          <Checkbox
+            checked={task.completed}
+            disabled={readOnly || !onToggle}
+            aria-label={`${task.completed ? "Mark incomplete" : "Complete"}: ${task.title}`}
+            onCheckedChange={
+              onToggle
+                ? () => {
+                    void onToggle(task);
+                  }
+                : undefined
+            }
+          />
+        </div>
+
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-1">
           {task.plannedMinutes ? (
             <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
               <Clock3Icon className="size-3" aria-hidden="true" />
@@ -143,31 +146,32 @@ function TaskCard({
             </span>
           ) : null}
         </span>
-      </button>
 
-      {planningControl ? (
-        <div data-slot="task-card-planning-control" className="mt-0.5 shrink-0">
-          {planningControl}
-        </div>
-      ) : null}
+        {planningControl ? (
+          <div data-slot="task-card-planning-control" data-no-day-swipe className="shrink-0">
+            {planningControl}
+          </div>
+        ) : null}
 
-      {hasDragHandle ? (
-        <Button
-          {...handleProps}
-          ref={dragHandleRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={readOnly || handleProps.disabled}
-          aria-label={handleProps["aria-label"] ?? `Reorder ${task.title}`}
-          className={cn(
-            "mt-0.5 cursor-grab touch-none text-muted-foreground active:cursor-grabbing",
-            dragHandleClassName
-          )}
-        >
-          <GripVerticalIcon />
-        </Button>
-      ) : null}
+        {hasDragHandle ? (
+          <Button
+            {...handleProps}
+            ref={dragHandleRef}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={readOnly || handleProps.disabled}
+            aria-label={handleProps["aria-label"] ?? `Reorder ${task.title}`}
+            data-no-day-swipe
+            className={cn(
+              "shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing",
+              dragHandleClassName
+            )}
+          >
+            <GripVerticalIcon />
+          </Button>
+        ) : null}
+      </div>
     </article>
   );
 }
