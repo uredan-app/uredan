@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BRAINDUMP_GROUP, groupTasks, type PlannerTask } from "./planner";
+import { BRAINDUMP_GROUP, groupTasks, weeklyBacklogGroup, type PlannerTask } from "./planner";
 import {
   beginPlannerMutation,
   confirmPlannerMutation,
@@ -23,6 +23,7 @@ function task(id: string, plannedDate: string | null, title = id): PlannerTask {
     title,
     priority: "none",
     plannedDate,
+    backlogWeekStart: null,
     completed: false,
     rolloverCount: 0,
     sortKey: 1024
@@ -84,8 +85,8 @@ describe("planner optimistic mutation ledger", () => {
       change: {
         kind: "reorder",
         lists: [
-          { plannedDate: dates[0]!, taskIds: [] },
-          { plannedDate: dates[1]!, taskIds: ["two", "one"] }
+          { plannedDate: dates[0]!, backlogWeekStart: null, taskIds: [] },
+          { plannedDate: dates[1]!, backlogWeekStart: null, taskIds: ["two", "one"] }
         ]
       }
     });
@@ -97,6 +98,30 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
+  it("materializes a weekly backlog move as a distinct optimistic list", () => {
+    let state = createPlannerMutationState([task("one", dates[0]!)], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: {
+        kind: "update",
+        taskId: "one",
+        values: { plannedDate: null, backlogWeekStart: "2026-07-27" }
+      }
+    });
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]).toEqual([]);
+    expect(visible[weeklyBacklogGroup("2026-07-27")]).toEqual([
+      expect.objectContaining({
+        id: "one",
+        plannedDate: null,
+        backlogWeekStart: "2026-07-27"
+      })
+    ]);
+    expect(visible[BRAINDUMP_GROUP]).toEqual([]);
+  });
+
   it("removes a failed move without resurrecting a newer deletion", () => {
     let state = createPlannerMutationState([task("one", dates[0]!)], dates);
     state = beginPlannerMutation(state, {
@@ -105,8 +130,8 @@ describe("planner optimistic mutation ledger", () => {
       change: {
         kind: "reorder",
         lists: [
-          { plannedDate: dates[0]!, taskIds: [] },
-          { plannedDate: dates[1]!, taskIds: ["one"] }
+          { plannedDate: dates[0]!, backlogWeekStart: null, taskIds: [] },
+          { plannedDate: dates[1]!, backlogWeekStart: null, taskIds: ["one"] }
         ]
       }
     });
@@ -209,7 +234,7 @@ describe("planner optimistic mutation ledger", () => {
       keys: [plannerListKey(dates[0]!)],
       change: {
         kind: "reorder",
-        lists: [{ plannedDate: dates[0]!, taskIds: ["three", "one"] }]
+        lists: [{ plannedDate: dates[0]!, backlogWeekStart: null, taskIds: ["three", "one"] }]
       }
     });
     state = failPlannerMutation(state, 1);
@@ -231,7 +256,7 @@ describe("planner optimistic mutation ledger", () => {
       keys: [plannerListKey(dates[0]!)],
       change: {
         kind: "reorder",
-        lists: [{ plannedDate: dates[0]!, taskIds: ["two", "one"] }]
+        lists: [{ plannedDate: dates[0]!, backlogWeekStart: null, taskIds: ["two", "one"] }]
       }
     });
     state = confirmPlannerMutation(state, 1, [

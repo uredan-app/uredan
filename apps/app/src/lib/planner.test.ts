@@ -10,7 +10,9 @@ import {
   getPlannerWeekLabel,
   getPlannerWeekStart,
   groupTasks,
-  moveTaskToGroup
+  moveTaskToGroup,
+  taskGroup,
+  weeklyBacklogGroup
 } from "./planner";
 
 describe("planner view helpers", () => {
@@ -51,14 +53,19 @@ describe("planner view helpers", () => {
     expect(getPlannerDayLabel("2026-07-31", "2026-07-29")).toBe("Friday");
   });
 
-  it("groups and flattens scheduled and Braindump tasks", () => {
+  it("groups and flattens dated, weekly backlog, and Braindump tasks", () => {
     const tasks = createDemoTasks("2026-07-27");
     const groups = groupTasks(tasks, getPlannerDates("2026-07-27"));
     expect(groups[BRAINDUMP_GROUP]).toHaveLength(2);
+    expect(groups[weeklyBacklogGroup("2026-07-27")]).toHaveLength(1);
 
     const flattened = flattenTaskGroups(groups);
     expect(flattened).toHaveLength(tasks.length);
     expect(flattened.find((task) => task.id === "demo-book")?.plannedDate).toBeNull();
+    expect(flattened.find((task) => task.id === "demo-week")).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
   });
 
   it("moves a task to a day without changing other tasks", () => {
@@ -66,5 +73,18 @@ describe("planner view helpers", () => {
     const moved = moveTaskToGroup(tasks, "demo-book", "2026-07-28");
     expect(moved.find((task) => task.id === "demo-book")?.plannedDate).toBe("2026-07-28");
     expect(moved.find((task) => task.id === "demo-focus")?.plannedDate).toBe("2026-07-27");
+  });
+
+  it("moves a task into one week backlog without turning it into Braindump", () => {
+    const tasks = createDemoTasks("2026-07-27");
+    const backlogGroup = weeklyBacklogGroup("2026-07-27");
+    const moved = moveTaskToGroup(tasks, "demo-book", backlogGroup);
+    const movedTask = moved.find((task) => task.id === "demo-book")!;
+
+    expect(movedTask).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27"
+    });
+    expect(taskGroup(movedTask)).toBe(backlogGroup);
   });
 });

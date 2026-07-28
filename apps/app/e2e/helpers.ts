@@ -65,7 +65,7 @@ export function plannerComposer(page: Page, destinationId: string): Locator {
 }
 
 export function plannerTaskDayPicker(page: Page): Locator {
-  return page.getByRole("dialog", { name: "Choose a day" });
+  return page.getByRole("dialog", { name: "Move task" });
 }
 
 export function plannerTaskInspector(page: Page): Locator {

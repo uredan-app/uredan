@@ -9,6 +9,7 @@ export interface PlannerTask {
   plannedMinutes?: number;
   priority: TaskPriority;
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   completed: boolean;
   rolloverCount: number;
   sortKey: number;
@@ -22,6 +23,12 @@ export interface EntitlementView {
 }
 
 export const BRAINDUMP_GROUP = "braindump";
+export const WEEKLY_BACKLOG_PREFIX = "backlog:";
+
+export type TaskPlacement = {
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+};
 
 export function getDateOnly(date: Date): string {
   return format(date, "yyyy-MM-dd");
@@ -38,6 +45,27 @@ export function getPlannerWeekStart(date: string): string {
 
 export function getPlannerWeekDates(date: string): string[] {
   return getPlannerDates(getPlannerWeekStart(date));
+}
+
+export function weeklyBacklogGroup(weekStart: string): string {
+  return `${WEEKLY_BACKLOG_PREFIX}${getPlannerWeekStart(weekStart)}`;
+}
+
+export function isWeeklyBacklogGroup(group: string): boolean {
+  return group.startsWith(WEEKLY_BACKLOG_PREFIX);
+}
+
+export function placementForGroup(group: string): TaskPlacement {
+  if (group === BRAINDUMP_GROUP) {
+    return { plannedDate: null, backlogWeekStart: null };
+  }
+  if (isWeeklyBacklogGroup(group)) {
+    return {
+      plannedDate: null,
+      backlogWeekStart: getPlannerWeekStart(group.slice(WEEKLY_BACKLOG_PREFIX.length))
+    };
+  }
+  return { plannedDate: group, backlogWeekStart: null };
 }
 
 export function getPlannerWeekLabel(weekDate: string, today: string): string {
@@ -61,7 +89,9 @@ export function getPlannerDayLabel(date: string, today: string): string {
 }
 
 export function taskGroup(task: PlannerTask): string {
-  return task.plannedDate ?? BRAINDUMP_GROUP;
+  if (task.plannedDate) return task.plannedDate;
+  if (task.backlogWeekStart) return weeklyBacklogGroup(task.backlogWeekStart);
+  return BRAINDUMP_GROUP;
 }
 
 export function groupTasks(
@@ -73,6 +103,9 @@ export function groupTasks(
   };
 
   for (const date of dateRange) groups[date] = [];
+  for (const weekStart of new Set(dateRange.map(getPlannerWeekStart))) {
+    groups[weeklyBacklogGroup(weekStart)] = [];
+  }
 
   for (const task of tasks) {
     const group = taskGroup(task);
@@ -89,11 +122,14 @@ export function groupTasks(
 
 export function flattenTaskGroups(groups: Record<string, PlannerTask[]>): PlannerTask[] {
   return Object.entries(groups).flatMap(([group, tasks]) =>
-    tasks.map((task, index) => ({
-      ...task,
-      plannedDate: group === BRAINDUMP_GROUP ? null : group,
-      sortKey: (index + 1) * 1024
-    }))
+    tasks.map((task, index) => {
+      const placement = placementForGroup(group);
+      return {
+        ...task,
+        ...placement,
+        sortKey: (index + 1) * 1024
+      };
+    })
   );
 }
 
@@ -111,7 +147,7 @@ export function moveTaskToGroup(
     task.id === taskId
       ? {
           ...task,
-          plannedDate: destination === BRAINDUMP_GROUP ? null : destination,
+          ...placementForGroup(destination),
           sortKey: nextSortKey
         }
       : task
@@ -119,7 +155,7 @@ export function moveTaskToGroup(
 }
 
 export function createDemoTasks(today: string): PlannerTask[] {
-  const [tomorrow, later] = getPlannerDates(today, 3).slice(1);
+  const [tomorrow] = getPlannerDates(today, 2).slice(1);
 
   return [
     {
@@ -129,6 +165,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       plannedMinutes: 45,
       priority: "high",
       plannedDate: today,
+      backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
       sortKey: 1024
@@ -139,6 +176,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       plannedMinutes: 25,
       priority: "medium",
       plannedDate: today,
+      backlogWeekStart: null,
       completed: false,
       rolloverCount: 1,
       sortKey: 2048
@@ -149,6 +187,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       plannedMinutes: 30,
       priority: "low",
       plannedDate: tomorrow ?? today,
+      backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
       sortKey: 1024
@@ -158,7 +197,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Outline next week",
       plannedMinutes: 20,
       priority: "none",
-      plannedDate: later ?? today,
+      plannedDate: null,
+      backlogWeekStart: getPlannerWeekStart(today),
       completed: false,
       rolloverCount: 0,
       sortKey: 1024
@@ -168,6 +208,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Book the dentist appointment",
       priority: "none",
       plannedDate: null,
+      backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
       sortKey: 1024
@@ -178,6 +219,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       notes: "Keep this loose until there is a day for it.",
       priority: "low",
       plannedDate: null,
+      backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
       sortKey: 2048

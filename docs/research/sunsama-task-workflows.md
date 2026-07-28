@@ -46,28 +46,30 @@ but are not necessary to test Nunc’s core promise.
 
 ## Nunc translation
 
-| Sunsama behavior                    | Nunc MVP decision                                             |
-| ----------------------------------- | ------------------------------------------------------------- |
-| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels  |
-| Backlog panel                       | A simpler unscheduled **Braindump** rail                      |
-| Drag between backlog and days       | Drag between Braindump and any visible day                    |
-| Date picker as a drag alternative   | Card popover provides quick days, any date, and Braindump     |
-| Mobile backlog navigation           | Planner, Braindump, and Settings bottom navigation            |
-| Planned-time workload               | Each day header sums remaining planned minutes                |
-| Unfinished-task review              | Incomplete past tasks roll to the local current day           |
-| Rollover awareness                  | Task rows show a neutral rollover count                       |
-| Task ordering                       | Pointer, touch-hold, and keyboard reordering                  |
-| Overload reduction                  | Moving work forward or back to Braindump is always available  |
-| Guided daily ritual                 | Deferred; the open planner itself is the MVP planning surface |
-| Calendar and tool imports           | Deferred                                                      |
-| Channels, contexts, objectives      | Deferred                                                      |
-| Timers, actual time, and timeboxing | Deferred                                                      |
-| AI/voice Braindump                  | Deferred                                                      |
+| Sunsama behavior                    | Nunc MVP decision                                              |
+| ----------------------------------- | -------------------------------------------------------------- |
+| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels   |
+| Backlog panel                       | Separate **Braindump** capture and week-scoped planner backlog |
+| Drag between backlog and days       | Drag among weekly Backlog, Braindump, and visible days         |
+| Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Braindump  |
+| Mobile backlog navigation           | Planner, Braindump, and Settings bottom navigation             |
+| Planned-time workload               | Each day header sums remaining planned minutes                 |
+| Unfinished-task review              | Incomplete past tasks roll to the local current day            |
+| Rollover awareness                  | Task rows show a neutral rollover count                        |
+| Task ordering                       | Pointer, touch-hold, and keyboard reordering                   |
+| Overload reduction                  | Weekly Backlog holds rough intent; Braindump removes intent    |
+| Guided daily ritual                 | Deferred; the open planner itself is the MVP planning surface  |
+| Calendar and tool imports           | Deferred                                                       |
+| Channels, contexts, objectives      | Deferred                                                       |
+| Timers, actual time, and timeboxing | Deferred                                                       |
+| AI/voice Braindump                  | Deferred                                                       |
 
 ## Interaction rules carried into implementation
 
 - The day is the primary unit. Projects and taxonomies do not compete with the
   daily plan in the MVP.
+- Weekly Backlog records intent for the visible week without inventing a day;
+  Braindump remains genuinely unplanned capture.
 - Braindump is visible beside the week on desktop and immediately reachable on
   mobile.
 - A task can move without opening its details, but opening details remains

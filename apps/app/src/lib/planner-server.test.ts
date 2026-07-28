@@ -150,6 +150,7 @@ beforeEach(() => {
       plannedMinutes: null,
       priority: "none",
       plannedDate: null,
+      backlogWeekStart: null,
       sortKey: 1024,
       completedAt: null,
       rolloverCount: 0,

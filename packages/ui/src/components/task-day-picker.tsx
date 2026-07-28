@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDaysIcon, CheckIcon, ChevronDownIcon, LoaderCircleIcon } from "lucide-react";
+import { CalendarDaysIcon, ChevronDownIcon, LoaderCircleIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type { Matcher } from "react-day-picker";
 
@@ -70,9 +70,9 @@ function TaskDayPicker({
   onSelect,
   trigger = "field",
   triggerLabel = "Change task date",
-  title = "Choose a day",
-  description = "Move this task without leaving your current view.",
-  customDateLabel = "Choose another date",
+  title = "Move task",
+  description,
+  customDateLabel = "Choose a date",
   minDate,
   maxDate,
   selectionErrorMessage = "Task date could not be changed. Try again.",
@@ -84,6 +84,7 @@ function TaskDayPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedOption = options.find((option) => option.value === value);
+  const actionOptions = options.filter((option) => option.value !== value);
   const fieldLabel = selectedOption?.label ?? (typeof value === "string" ? value : triggerLabel);
   const accessibleTriggerLabel =
     trigger === "field" && fieldLabel !== triggerLabel
@@ -151,39 +152,27 @@ function TaskDayPicker({
       <PopoverContent
         align="start"
         aria-busy={busy || undefined}
-        className="max-h-[var(--available-height)] w-[min(22rem,calc(100vw-0.5rem))] overscroll-contain overflow-y-auto p-0"
+        className="max-h-[var(--available-height)] w-[min(20rem,calc(100vw-0.5rem))] overscroll-contain overflow-y-auto p-0"
       >
-        <div className="p-3">
+        <div className="p-3 pb-2">
           <PopoverHeader>
             <PopoverTitle>{title}</PopoverTitle>
-            <PopoverDescription>{description}</PopoverDescription>
+            {description ? <PopoverDescription>{description}</PopoverDescription> : null}
           </PopoverHeader>
 
           <div className="grid gap-1">
-            {options.map((option) => {
-              const selected = option.value === value;
-              return (
-                <Button
-                  key={`${option.value ?? "unscheduled"}-${option.label}`}
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-pressed={selected}
-                  onClick={() => void selectDay(option.value)}
-                  className="h-auto w-full justify-start px-2.5 py-2 text-left"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{option.label}</span>
-                    {option.description ? (
-                      <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                        {option.description}
-                      </span>
-                    ) : null}
-                  </span>
-                  {selected ? <CheckIcon aria-hidden="true" /> : null}
-                </Button>
-              );
-            })}
+            {actionOptions.map((option) => (
+              <Button
+                key={`${option.value ?? "unscheduled"}-${option.label}`}
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void selectDay(option.value)}
+                className="h-10 w-full justify-start px-2.5 text-left text-sm font-medium"
+              >
+                <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              </Button>
+            ))}
           </div>
         </div>
 
@@ -193,6 +182,7 @@ function TaskDayPicker({
           </p>
           <Calendar
             mode="single"
+            weekStartsOn={1}
             selected={selectedDate}
             defaultMonth={initialCalendarMonth}
             disabled={disabled || busy ? true : disabledDates}

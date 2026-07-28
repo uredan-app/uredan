@@ -4,9 +4,11 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 
 const options: TaskDayOption[] = [
-  { label: "Today", value: "2026-07-28", description: "Tuesday, July 28" },
-  { label: "Tomorrow", value: "2026-07-29", description: "Wednesday, July 29" },
-  { label: "Braindump", value: null, description: "Leave it unscheduled" }
+  { label: "Today", value: "2026-07-28" },
+  { label: "Tomorrow", value: "2026-07-29" },
+  { label: "In one week", value: "2026-08-04" },
+  { label: "This week’s backlog", value: "backlog:2026-07-27" },
+  { label: "Braindump", value: null }
 ];
 
 const meta = {
@@ -42,13 +44,13 @@ export const Field: Story = {
       })
     );
     await waitFor(() => {
-      expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+      expect(documentBody.getByRole("dialog", { name: "Move task" })).toBeVisible();
     });
     await userEvent.click(documentBody.getByRole("button", { name: /^Tomorrow/ }));
 
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-29");
     await waitFor(() => {
-      expect(documentBody.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+      expect(documentBody.queryByRole("dialog", { name: "Move task" })).not.toBeInTheDocument();
     });
   }
 };
@@ -63,7 +65,7 @@ export const CustomDate: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
-    const calendar = documentBody.getByRole("group", { name: "Choose another date" });
+    const calendar = documentBody.getByRole("group", { name: "Choose a date" });
     await userEvent.click(
       within(calendar).getByRole("button", {
         name: /Thursday, July 30/
@@ -72,8 +74,24 @@ export const CustomDate: Story = {
 
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-30");
     await waitFor(() => {
-      expect(documentBody.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+      expect(documentBody.queryByRole("dialog", { name: "Move task" })).not.toBeInTheDocument();
     });
+  }
+};
+
+export const WeeklyBacklog: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: /^Change date for Prepare weekly review/
+      })
+    );
+    await userEvent.click(documentBody.getByRole("button", { name: "This week’s backlog" }));
+
+    await expect(args.onSelect).toHaveBeenCalledWith("backlog:2026-07-27");
   }
 };
 
@@ -97,7 +115,7 @@ export const RejectedSelection: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
-    const dialog = await documentBody.findByRole("dialog", { name: "Choose a day" });
+    const dialog = await documentBody.findByRole("dialog", { name: "Move task" });
     await waitFor(() => {
       expect(dialog).toBeVisible();
     });
@@ -125,7 +143,7 @@ export const PendingSelection: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
-    const dialog = await documentBody.findByRole("dialog", { name: "Choose a day" });
+    const dialog = await documentBody.findByRole("dialog", { name: "Move task" });
     await waitFor(() => {
       expect(dialog).toBeVisible();
     });
@@ -134,7 +152,7 @@ export const PendingSelection: Story = {
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-29");
     await expect(documentBody.getByText("Saving date…")).toBeVisible();
     await expect(dialog).toBeVisible();
-    await expect(documentBody.getAllByRole("button", { name: /^Today/ })[0]).toBeDisabled();
+    await expect(documentBody.getByRole("button", { name: "Tomorrow" })).toBeDisabled();
   }
 };
 
@@ -149,11 +167,11 @@ export const KeyboardFocusReturn: Story = {
     trigger.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => {
-      expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+      expect(documentBody.getByRole("dialog", { name: "Move task" })).toBeVisible();
     });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => {
-      expect(documentBody.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+      expect(documentBody.queryByRole("dialog", { name: "Move task" })).not.toBeInTheDocument();
     });
     await expect(trigger).toHaveFocus();
   }

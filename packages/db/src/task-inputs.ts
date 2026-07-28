@@ -19,14 +19,33 @@ export const dateOnlySchema = z
 
 export const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
 
+export const backlogWeekStartSchema = dateOnlySchema.refine(
+  (value) => parseDateOnly(value).getUTCDay() === 1,
+  { message: "A weekly backlog must start on Monday." }
+);
+
 const taskFields = {
   title: z.string().trim().min(1).max(500),
   notes: z.string().max(10_000).nullable(),
   plannedMinutes: z.number().int().min(1).max(1440).nullable(),
   priority: taskPrioritySchema,
   plannedDate: dateOnlySchema.nullable(),
+  backlogWeekStart: backlogWeekStartSchema.nullable(),
   sortKey: z.number().finite()
 };
+
+function validatePlacement(
+  value: { plannedDate?: string | null; backlogWeekStart?: string | null },
+  context: z.RefinementCtx
+) {
+  if (value.plannedDate && value.backlogWeekStart) {
+    context.addIssue({
+      code: "custom",
+      message: "A task cannot have both a planned day and a weekly backlog.",
+      path: ["backlogWeekStart"]
+    });
+  }
+}
 
 export const createTaskInputSchema = z
   .object({
@@ -35,9 +54,11 @@ export const createTaskInputSchema = z
     plannedMinutes: taskFields.plannedMinutes.optional().default(null),
     priority: taskFields.priority.optional().default("none"),
     plannedDate: taskFields.plannedDate.optional().default(null),
+    backlogWeekStart: taskFields.backlogWeekStart.optional().default(null),
     sortKey: taskFields.sortKey.optional()
   })
-  .strict();
+  .strict()
+  .superRefine(validatePlacement);
 
 export const updateTaskInputSchema = z
   .object({
@@ -45,19 +66,23 @@ export const updateTaskInputSchema = z
     notes: taskFields.notes.optional(),
     plannedMinutes: taskFields.plannedMinutes.optional(),
     priority: taskFields.priority.optional(),
-    plannedDate: taskFields.plannedDate.optional()
+    plannedDate: taskFields.plannedDate.optional(),
+    backlogWeekStart: taskFields.backlogWeekStart.optional()
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one task field must be supplied."
-  });
+  })
+  .superRefine(validatePlacement);
 
 export const moveTaskInputSchema = z
   .object({
     plannedDate: taskFields.plannedDate,
+    backlogWeekStart: taskFields.backlogWeekStart.optional().default(null),
     sortKey: taskFields.sortKey.optional()
   })
-  .strict();
+  .strict()
+  .superRefine(validatePlacement);
 
 export const plannerRangeInputSchema = z.object({
   startDate: dateOnlySchema,
@@ -67,9 +92,11 @@ export const plannerRangeInputSchema = z.object({
 export const reorderTaskListSchema = z
   .object({
     plannedDate: taskFields.plannedDate,
+    backlogWeekStart: taskFields.backlogWeekStart.optional().default(null),
     taskIds: z.array(z.uuid()).max(10_000)
   })
-  .strict();
+  .strict()
+  .superRefine(validatePlacement);
 
 export const reorderTasksInputSchema = z
   .object({
@@ -77,18 +104,19 @@ export const reorderTasksInputSchema = z
   })
   .strict()
   .superRefine(({ lists }, context) => {
-    const plannedDates = new Set<string | null>();
+    const placements = new Set<string>();
     const taskIds = new Set<string>();
 
     for (const [listIndex, list] of lists.entries()) {
-      if (plannedDates.has(list.plannedDate)) {
+      const placement = `${list.plannedDate ?? ""}|${list.backlogWeekStart ?? ""}`;
+      if (placements.has(placement)) {
         context.addIssue({
           code: "custom",
           message: "Each affected task list must appear exactly once.",
-          path: ["lists", listIndex, "plannedDate"]
+          path: ["lists", listIndex]
         });
       }
-      plannedDates.add(list.plannedDate);
+      placements.add(placement);
 
       for (const [taskIndex, taskId] of list.taskIds.entries()) {
         if (taskIds.has(taskId)) {

@@ -69,6 +69,7 @@ export const tasks = pgTable(
     plannedMinutes: integer("planned_minutes"),
     priority: taskPriority("priority").notNull().default("none"),
     plannedDate: date("planned_date", { mode: "string" }),
+    backlogWeekStart: date("backlog_week_start", { mode: "string" }),
     sortKey: doublePrecision("sort_key").notNull().default(1024),
     completedAt: timestamp("completed_at", {
       withTimezone: true,

@@ -16,6 +16,7 @@ export type CreateTaskInput = {
   plannedMinutes?: number;
   priority: TaskPriority;
   plannedDate: string | null;
+  backlogWeekStart: string | null;
 };
 
 export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "notes" | "plannedMinutes">> & {
@@ -26,11 +27,15 @@ export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "notes" | "plannedMi
 
 export type ReorderList = {
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   taskIds: string[];
 };
 
 /** @deprecated Use ReorderList. */
-export type ReorderedTask = Pick<PlannerTask, "id" | "plannedDate" | "sortKey">;
+export type ReorderedTask = Pick<
+  PlannerTask,
+  "id" | "plannedDate" | "backlogWeekStart" | "sortKey"
+>;
 
 type MaybePromise<T> = T | Promise<T>;
 

@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "backlog_week_start" date;

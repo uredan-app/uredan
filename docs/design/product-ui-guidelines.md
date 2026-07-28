@@ -36,6 +36,9 @@ Desktop planner:
 
 - A horizontally scrollable Monday–Sunday calendar week keeps work in one
   stable weekly context rather than a rolling seven-day window.
+- The visible week's Backlog is the first planner column before Monday. It
+  holds tasks intended for that week without a committed day and scrolls with
+  the day columns.
 - Day columns are 288–320 px wide and separated by Stone-200 borders.
 - Braindump is a pinned 320 px rail on wide viewports and a toggleable sheet
   when horizontal space is constrained.
@@ -48,8 +51,8 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- Use a horizontally scrollable weekday strip and bottom navigation for
-  Planner, Braindump, and Settings.
+- Use a horizontally scrollable strip with the visible week's Backlog followed
+  by its weekdays, and bottom navigation for Planner, Braindump, and Settings.
 - Task details use a dedicated in-app view with an explicit Back action, not a
   centered dialog over the planner.
 - Avoid page-level horizontal overflow.
@@ -116,6 +119,11 @@ minutes. A title-first quick-add composer sits immediately beneath each day
 header and the Braindump header. Braindump uses the same task anatomy without a
 date.
 
+Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
+Monday–Sunday week and means "intend to place this week, day not chosen."
+Braindump remains the unplanned capture home. Do not merge the two concepts or
+add Weekly Backlog as a permanent navigation destination.
+
 ## Interaction
 
 Use this escalation order for every user-facing interaction:
@@ -137,12 +145,13 @@ composer. The global New task control and mobile add control focus the composer
 for the currently selected destination instead of opening a separate form.
 
 Every pointer drag action has a keyboard equivalent on the same dedicated
-handle. A task's date popover provides the non-drag destination shortcuts:
+handle. A task's date popover provides a compact non-drag destination list:
 
 - Move to Today or Tomorrow.
-- Choose any valid calendar date.
-- Move to day.
+- Move to one week from Today.
+- Move to the visible week's Backlog.
 - Send to Braindump.
+- Choose any valid calendar date.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
 hold before touch dragging. Pointer and keyboard reordering use the same atomic
@@ -150,14 +159,15 @@ command, including exact placement before or after another item. Persist only
 on drop, update optimistically, and remove only the failed optimistic change if
 persistence fails; a late response must never overwrite a newer edit or move.
 
-Task planning dates are date-only values. The task calendar action opens an
-anchored popover with Today, Tomorrow, visible upcoming days, Braindump, and an
-explicit shared shadcn Calendar. User-facing date inputs must compose that
-Calendar rather than use a native `input[type="date"]`, so keyboard, touch,
-focus, and visual behavior stay consistent across browsers. Selecting a
-destination commits immediately, appends to that destination by default, keeps
-the user in the current view, and offers Undo. Exact ordering remains a
-separate drag or keyboard action.
+Task planning dates and weekly backlog keys are date-only values. The task
+calendar action opens an anchored popover with a short single-line destination
+list, a divider, and the explicit shared shadcn Calendar. Do not duplicate the
+visible week's seven days as verbose action rows above the calendar.
+User-facing date inputs must compose that Calendar rather than use a native
+`input[type="date"]`, so keyboard, touch, focus, and visual behavior stay
+consistent across browsers. Selecting a destination commits immediately,
+appends to that destination by default, keeps the user in the current view, and
+offers Undo. Exact ordering remains a separate drag or keyboard action.
 
 The task inspector saves title, notes, planned minutes, and priority as
 independent field changes. Title saves on Enter or blur and reverts on Escape.
