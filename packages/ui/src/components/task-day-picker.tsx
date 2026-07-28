@@ -2,11 +2,12 @@
 
 import { CalendarDaysIcon, CheckIcon, ChevronDownIcon, LoaderCircleIcon } from "lucide-react";
 import { useId, useState } from "react";
+import type { Matcher } from "react-day-picker";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
+import { Calendar } from "./calendar";
 import { InlineError } from "./inline-error";
-import { Input } from "./input";
 import {
   Popover,
   PopoverContent,
@@ -42,6 +43,27 @@ export type TaskDayPickerProps = {
 
 const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
 
+function parseDateOnly(value: string | null | undefined): Date | undefined {
+  if (!value || !dateOnlyPattern.test(value)) return undefined;
+
+  const [year, month, day] = value.split("-").map(Number);
+  if (year === undefined || month === undefined || day === undefined) return undefined;
+
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(year, month - 1, day);
+
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? date
+    : undefined;
+}
+
+function formatDateOnly(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function TaskDayPicker({
   value,
   options,
@@ -57,7 +79,7 @@ function TaskDayPicker({
   disabled = false,
   className
 }: TaskDayPickerProps) {
-  const dateInputId = useId();
+  const calendarLabelId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +89,19 @@ function TaskDayPicker({
     trigger === "field" && fieldLabel !== triggerLabel
       ? `${triggerLabel}: ${fieldLabel}`
       : triggerLabel;
-  const customDateValue = typeof value === "string" && dateOnlyPattern.test(value) ? value : "";
+  const selectedDate = parseDateOnly(value);
+  const initialCalendarMonth =
+    selectedDate ??
+    options.reduce<Date | undefined>(
+      (date, option) => date ?? parseDateOnly(option.value),
+      undefined
+    );
+  const minCalendarDate = parseDateOnly(minDate);
+  const maxCalendarDate = parseDateOnly(maxDate);
+  const disabledDates: Matcher[] = [
+    ...(minCalendarDate ? [{ before: minCalendarDate }] : []),
+    ...(maxCalendarDate ? [{ after: maxCalendarDate }] : [])
+  ];
 
   async function selectDay(nextValue: TaskDayValue) {
     if (disabled || busy) return;
@@ -116,68 +150,75 @@ function TaskDayPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="max-h-[var(--available-height)] w-[min(20rem,calc(100vw-1.5rem))] overscroll-contain overflow-y-auto p-3"
+        aria-busy={busy || undefined}
+        className="max-h-[var(--available-height)] w-[min(22rem,calc(100vw-0.5rem))] overscroll-contain overflow-y-auto p-0"
       >
-        <PopoverHeader>
-          <PopoverTitle>{title}</PopoverTitle>
-          <PopoverDescription>{description}</PopoverDescription>
-        </PopoverHeader>
+        <div className="p-3">
+          <PopoverHeader>
+            <PopoverTitle>{title}</PopoverTitle>
+            <PopoverDescription>{description}</PopoverDescription>
+          </PopoverHeader>
 
-        <div className="grid gap-1" aria-busy={busy || undefined}>
-          {options.map((option) => {
-            const selected = option.value === value;
-            return (
-              <Button
-                key={`${option.value ?? "unscheduled"}-${option.label}`}
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                aria-pressed={selected}
-                onClick={() => void selectDay(option.value)}
-                className="h-auto w-full justify-start px-2.5 py-2 text-left"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{option.label}</span>
-                  {option.description ? (
-                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                      {option.description}
-                    </span>
-                  ) : null}
-                </span>
-                {selected ? <CheckIcon aria-hidden="true" /> : null}
-              </Button>
-            );
-          })}
+          <div className="grid gap-1">
+            {options.map((option) => {
+              const selected = option.value === value;
+              return (
+                <Button
+                  key={`${option.value ?? "unscheduled"}-${option.label}`}
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  aria-pressed={selected}
+                  onClick={() => void selectDay(option.value)}
+                  className="h-auto w-full justify-start px-2.5 py-2 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{option.label}</span>
+                    {option.description ? (
+                      <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                        {option.description}
+                      </span>
+                    ) : null}
+                  </span>
+                  {selected ? <CheckIcon aria-hidden="true" /> : null}
+                </Button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="mt-3 border-t border-border pt-3">
-          <label htmlFor={dateInputId} className="mb-1.5 block text-xs font-medium">
+        <div role="group" aria-labelledby={calendarLabelId} className="border-t border-border py-3">
+          <p id={calendarLabelId} className="px-3 text-xs font-medium">
             {customDateLabel}
-          </label>
-          <Input
-            id={dateInputId}
-            type="date"
-            value={customDateValue}
-            min={minDate}
-            max={maxDate}
-            disabled={disabled || busy}
-            onChange={(event) => {
-              const nextValue = event.currentTarget.value;
-              if (nextValue) void selectDay(nextValue);
+          </p>
+          <Calendar
+            mode="single"
+            selected={selectedDate}
+            defaultMonth={initialCalendarMonth}
+            disabled={disabled || busy ? true : disabledDates}
+            onSelect={(date) => {
+              if (date) void selectDay(formatDateOnly(date));
             }}
+            className="mx-auto bg-transparent p-0 pt-3 [--cell-size:2.75rem]"
           />
         </div>
 
-        {busy ? (
-          <p role="status" className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-            <LoaderCircleIcon
-              className="size-3.5 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            Saving date…
-          </p>
+        {busy || error ? (
+          <div className="px-3 pb-3">
+            {busy ? (
+              <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                <LoaderCircleIcon
+                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+                Saving date…
+              </p>
+            ) : null}
+            {error ? (
+              <InlineError className={cn("text-xs", busy && "mt-3")}>{error}</InlineError>
+            ) : null}
+          </div>
         ) : null}
-        {error ? <InlineError className="mt-3 text-xs">{error}</InlineError> : null}
       </PopoverContent>
     </Popover>
   );

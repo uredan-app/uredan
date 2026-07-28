@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 
@@ -63,11 +63,14 @@ export const CustomDate: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
-    fireEvent.change(documentBody.getByLabelText("Choose another date"), {
-      target: { value: "2026-08-04" }
-    });
+    const calendar = documentBody.getByRole("group", { name: "Choose another date" });
+    await userEvent.click(
+      within(calendar).getByRole("button", {
+        name: /Thursday, July 30/
+      })
+    );
 
-    await expect(args.onSelect).toHaveBeenCalledWith("2026-08-04");
+    await expect(args.onSelect).toHaveBeenCalledWith("2026-07-30");
     await waitFor(() => {
       expect(documentBody.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
     });
@@ -129,9 +132,9 @@ export const PendingSelection: Story = {
     await userEvent.click(documentBody.getByRole("button", { name: /^Tomorrow/ }));
 
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-29");
-    await expect(documentBody.getByRole("status")).toHaveTextContent("Saving date…");
+    await expect(documentBody.getByText("Saving date…")).toBeVisible();
     await expect(dialog).toBeVisible();
-    await expect(documentBody.getByRole("button", { name: /^Today/ })).toBeDisabled();
+    await expect(documentBody.getAllByRole("button", { name: /^Today/ })[0]).toBeDisabled();
   }
 };
 

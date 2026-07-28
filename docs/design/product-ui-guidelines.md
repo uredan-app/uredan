@@ -152,9 +152,12 @@ persistence fails; a late response must never overwrite a newer edit or move.
 
 Task planning dates are date-only values. The task calendar action opens an
 anchored popover with Today, Tomorrow, visible upcoming days, Braindump, and an
-explicit calendar-date input. Selecting a destination commits immediately,
-appends to that destination by default, keeps the user in the current view, and
-offers Undo. Exact ordering remains a separate drag or keyboard action.
+explicit shared shadcn Calendar. User-facing date inputs must compose that
+Calendar rather than use a native `input[type="date"]`, so keyboard, touch,
+focus, and visual behavior stay consistent across browsers. Selecting a
+destination commits immediately, appends to that destination by default, keeps
+the user in the current view, and offers Undo. Exact ordering remains a
+separate drag or keyboard action.
 
 The task inspector saves title, notes, planned minutes, and priority as
 independent field changes. Title saves on Enter or blur and reverts on Escape.
