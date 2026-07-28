@@ -4,14 +4,13 @@ import { CalendarPlusIcon } from "lucide-react";
 import { type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
-import { Badge } from "./badge";
 import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 
 export type DayColumnProps = {
   dateLabel: string;
-  dateDescription?: string;
+  dateAccessibleLabel?: string;
   destinationId?: string;
   tasks: TaskCardTask[];
   remainingMinutes?: number;
@@ -34,7 +33,7 @@ function calculateRemainingMinutes(tasks: TaskCardTask[]): number {
 
 function DayColumn({
   dateLabel,
-  dateDescription,
+  dateAccessibleLabel = dateLabel,
   destinationId = dateLabel,
   tasks,
   remainingMinutes = calculateRemainingMinutes(tasks),
@@ -56,7 +55,7 @@ function DayColumn({
   return (
     <section
       data-slot="day-column"
-      aria-label={`${dateLabel} tasks`}
+      aria-label={`${dateAccessibleLabel} tasks`}
       className={cn(
         "flex min-h-[30rem] w-full min-w-0 flex-col rounded-xl border border-border bg-stone-50/70 sm:min-w-72",
         isToday && "border-stone-300 bg-background",
@@ -65,13 +64,7 @@ function DayColumn({
     >
       <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
-            {isToday ? <Badge variant="secondary">Today</Badge> : null}
-          </div>
-          {dateDescription ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">{dateDescription}</p>
-          ) : null}
+          <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
         </div>
         <span
           className="shrink-0 text-xs tabular-nums text-muted-foreground"
@@ -84,7 +77,7 @@ function DayColumn({
       {onAddTask ? (
         <TaskComposer
           destinationId={destinationId}
-          destinationLabel={dateLabel}
+          destinationLabel={dateAccessibleLabel}
           onSubmit={onAddTask}
           readOnly={readOnly}
           className="border-b border-border p-2.5"

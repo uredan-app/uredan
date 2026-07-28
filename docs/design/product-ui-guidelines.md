@@ -34,24 +34,36 @@ Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
 
 Desktop planner:
 
-- A horizontally scrollable seven-day range begins with today.
+- A horizontally scrollable Monday–Sunday calendar week keeps work in one
+  stable weekly context rather than a rolling seven-day window.
 - Day columns are 288–320 px wide and separated by Stone-200 borders.
 - Braindump is a pinned 320 px rail on wide viewports and a toggleable sheet
   when horizontal space is constrained.
 - Opening task details replaces the right rail with a non-modal inspector. The
   planner remains interactive, and closing the inspector restores Braindump.
-- The header remains visually light and shows range navigation, Today, and
-  account controls.
+- The header remains visually light and shows previous/next week navigation,
+  a relative week label, and account controls. Selecting the week label returns
+  to the current week and Today.
 
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- Use a horizontally scrollable date strip and bottom navigation for Planner,
-  Braindump, and Settings.
+- Use a horizontally scrollable weekday strip and bottom navigation for
+  Planner, Braindump, and Settings.
 - Task details use a dedicated in-app view with an explicit Back action, not a
   centered dialog over the planner.
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
+
+Week and day labels:
+
+- Weeks start on Monday and end on Sunday in the user's saved timezone.
+- Use `This week`, `Last week`, and `Next week` for adjacent weeks, then
+  relative labels such as `2 weeks ago` or `In 2 weeks`.
+- Whenever visible, label the current local day `Today` and the following local
+  day `Tomorrow`. Use weekday labels for every other column.
+- Keep the full weekday, month, day, and year in accessible names even when
+  the visible label is relative.
 
 ## Browser chrome and installed surfaces
 
@@ -99,9 +111,10 @@ independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
 
-Day headers display the local date and total remaining planned minutes. A
-title-first quick-add composer sits immediately beneath each day header and the
-Braindump header. Braindump uses the same task anatomy without a date.
+Day headers display the relative day or weekday and total remaining planned
+minutes. A title-first quick-add composer sits immediately beneath each day
+header and the Braindump header. Braindump uses the same task anatomy without a
+date.
 
 ## Interaction
 

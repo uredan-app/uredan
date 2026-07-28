@@ -12,7 +12,7 @@ import {
 } from "@nunc/ui";
 
 const sharedFeatures = [
-  "Seven-day planner and Braindump",
+  "Weekly planner and Braindump",
   "Unlimited tasks and rollover",
   "Responsive desktop and mobile planning"
 ];

@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Planner",
-  description: "Plan the days ahead and keep everything else in your Braindump."
+  description: "Plan one week at a time and keep everything else in your Braindump."
 };
 
 export default async function PlannerPage({

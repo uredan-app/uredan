@@ -48,7 +48,7 @@ but are not necessary to test Nunc’s core promise.
 
 | Sunsama behavior                    | Nunc MVP decision                                             |
 | ----------------------------------- | ------------------------------------------------------------- |
-| Ordered daily columns               | Today plus six upcoming days on desktop                       |
+| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels  |
 | Backlog panel                       | A simpler unscheduled **Braindump** rail                      |
 | Drag between backlog and days       | Drag between Braindump and any visible day                    |
 | Date picker as a drag alternative   | Card popover provides quick days, any date, and Braindump     |

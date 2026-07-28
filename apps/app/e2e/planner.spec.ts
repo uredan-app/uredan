@@ -49,6 +49,41 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
 });
 
+test("keeps the planner on calendar weeks and supports reviewing earlier days", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  if (isCompactLayout(page)) {
+    await expect(page.getByRole("button", { name: "Tuesday, July 28, 2026" })).toContainText(
+      "Tomorrow"
+    );
+    await expect(page.getByRole("button", { name: "Wednesday, July 29, 2026" })).toContainText(
+      "Wednesday"
+    );
+  } else {
+    await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Wednesday" })).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  await expect(page.getByRole("button", { name: "Last week" })).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-20"]')).toBeAttached();
+  await expect(page.locator('[data-task-group="2026-07-26"]')).toBeAttached();
+
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Monday, July 20, 2026", exact: true }).click();
+    await expect(page.locator('[data-task-group="2026-07-20"]')).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Last week" }).click();
+  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
+  await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+});
+
 test("persists a Braindump capture in the isolated mock planner", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
@@ -79,7 +114,9 @@ test("focuses contextual capture and opens created task details without a modal"
   await gotoPlanner(page);
 
   const composer = plannerComposer(page, "2026-07-27");
-  const title = composer.getByRole("textbox", { name: "Add task to Monday" });
+  const title = composer.getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
   await page
     .getByRole("button", { name: isCompactLayout(page) ? "Create a task" : "New task" })
     .click();
@@ -197,13 +234,13 @@ test("restores focus inside the visible range after navigating with details open
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
-  await page.getByRole("button", { name: "Next seven days" }).click();
-  await expect(page.getByText("August 3–9, 2026", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect(page.getByRole("button", { name: "Next week", exact: true })).toBeVisible();
 
   await inspector.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
 
   const visibleComposer = plannerComposer(page, "2026-08-03").getByRole("textbox", {
-    name: "Add task to Monday"
+    name: "Add task to Monday, August 3, 2026"
   });
   await expect(visibleComposer).toBeFocused();
 });
@@ -222,12 +259,12 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await dayPicker.getByLabel("Choose another date").fill("2026-08-20");
   await expect(dayPicker).toBeHidden();
   await expect(taskCard).toHaveCount(0);
-  await expect(page.getByText("Jul 27 – Aug 2, 2026", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
 
   async function openDestinationRange() {
     for (let offset = 0; offset < 3; offset += 1) {
-      await page.getByRole("button", { name: "Next seven days" }).click();
+      await page.getByRole("button", { name: "Go to next week" }).click();
     }
     if (isCompactLayout(page)) {
       await page.getByRole("button", { name: "Thursday, August 20, 2026" }).click();
@@ -280,7 +317,7 @@ test("moves a task from its date popover and restores its exact position with Un
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "braindump")).toHaveCount(1);
   if (isCompactLayout(page)) {
-    await expect(page.getByRole("region", { name: "Seven-day planner" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
 });
 
@@ -377,8 +414,12 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await gotoPlanner(page, { readOnly: true });
 
   const composer = plannerComposer(page, "2026-07-27");
-  await expect(composer.getByRole("textbox", { name: "Add task to Monday" })).toBeDisabled();
-  await expect(composer.getByRole("button", { name: "Add task to Monday" })).toBeDisabled();
+  await expect(
+    composer.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" })
+  ).toBeDisabled();
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toBeDisabled();
 
   const taskCard = page.locator('[data-task-id="demo-focus"]');
   await expect(taskCard.getByRole("checkbox")).toBeDisabled();
@@ -545,7 +586,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
   await mobileNavigation.getByRole("button", { name: "Planner" }).click();
-  await expect(page.getByRole("region", { name: "Seven-day planner" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
 
   testInfo.annotations.push({
     type: "viewport",

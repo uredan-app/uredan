@@ -308,9 +308,13 @@ describe("planner local calendar dates", () => {
     );
 
     expect(payload).toMatchObject({
-      startDate: "2026-08-20",
+      startDate: "2026-08-17",
       today: "2026-07-26",
       timezone: "America/Los_Angeles"
+    });
+    expect(repositoryMocks.getPlannerRange).toHaveBeenLastCalledWith(ownerId, {
+      startDate: "2026-08-17",
+      days: 7
     });
   });
 
@@ -324,6 +328,6 @@ describe("planner local calendar dates", () => {
     const current = await loadPlanner(requestHeaders(new Date("2030-01-15T12:00:00.000Z")));
 
     expect(fixed).toMatchObject({ startDate: "2026-07-27", today: "2026-07-27" });
-    expect(current).toMatchObject({ startDate: "2030-01-15", today: "2030-01-15" });
+    expect(current).toMatchObject({ startDate: "2030-01-14", today: "2030-01-15" });
   });
 });

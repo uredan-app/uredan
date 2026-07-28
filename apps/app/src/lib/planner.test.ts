@@ -4,7 +4,11 @@ import {
   BRAINDUMP_GROUP,
   createDemoTasks,
   flattenTaskGroups,
+  getPlannerDayLabel,
   getPlannerDates,
+  getPlannerWeekDates,
+  getPlannerWeekLabel,
+  getPlannerWeekStart,
   groupTasks,
   moveTaskToGroup
 } from "./planner";
@@ -20,6 +24,31 @@ describe("planner view helpers", () => {
       "2026-08-01",
       "2026-08-02"
     ]);
+  });
+
+  it("anchors planner weeks to Monday through Sunday", () => {
+    expect(getPlannerWeekStart("2026-07-30")).toBe("2026-07-27");
+    expect(getPlannerWeekDates("2026-07-30")).toEqual([
+      "2026-07-27",
+      "2026-07-28",
+      "2026-07-29",
+      "2026-07-30",
+      "2026-07-31",
+      "2026-08-01",
+      "2026-08-02"
+    ]);
+  });
+
+  it("uses relative week and day labels without losing the weekly structure", () => {
+    expect(getPlannerWeekLabel("2026-07-27", "2026-07-29")).toBe("This week");
+    expect(getPlannerWeekLabel("2026-07-20", "2026-07-29")).toBe("Last week");
+    expect(getPlannerWeekLabel("2026-08-03", "2026-07-29")).toBe("Next week");
+    expect(getPlannerWeekLabel("2026-07-13", "2026-07-29")).toBe("2 weeks ago");
+    expect(getPlannerWeekLabel("2026-08-10", "2026-07-29")).toBe("In 2 weeks");
+
+    expect(getPlannerDayLabel("2026-07-29", "2026-07-29")).toBe("Today");
+    expect(getPlannerDayLabel("2026-07-30", "2026-07-29")).toBe("Tomorrow");
+    expect(getPlannerDayLabel("2026-07-31", "2026-07-29")).toBe("Friday");
   });
 
   it("groups and flattens scheduled and Braindump tasks", () => {
