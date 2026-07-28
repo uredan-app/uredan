@@ -9,6 +9,7 @@ import {
   defaultMigrationsDirectory,
   migrateDatabase,
   migrationLockKeys,
+  postgresErrorCode,
   readUnpooledDatabaseUrl
 } from "../scripts/migrations.mjs";
 
@@ -261,9 +262,13 @@ ALTER TABLE "tasks" ADD COLUMN "id" text;
 `
     );
 
-    await expect(migrateDatabase({ databaseUrl, migrationsDirectory })).rejects.toMatchObject({
-      code: "42701"
-    });
+    let migrationFailure;
+    try {
+      await migrateDatabase({ databaseUrl, migrationsDirectory });
+    } catch (error) {
+      migrationFailure = error;
+    }
+    expect(postgresErrorCode(migrationFailure)).toBe("42701");
     expect(await ledgerRows()).toHaveLength(2);
     await withClient(async (client) => {
       const result = await client.query(

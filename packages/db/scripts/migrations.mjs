@@ -817,8 +817,22 @@ async function releaseMigrationLock(client) {
   ]);
 }
 
-function isRetryableLockFailure(error) {
-  return error && typeof error === "object" && error.code === "55P03";
+export function postgresErrorCode(error) {
+  const seen = new Set();
+  let current = error;
+
+  for (let depth = 0; depth < 8 && current && typeof current === "object"; depth += 1) {
+    if (seen.has(current)) return null;
+    seen.add(current);
+    if (typeof current.code === "string") return current.code;
+    current = current.cause;
+  }
+
+  return null;
+}
+
+export function isRetryableLockFailure(error) {
+  return postgresErrorCode(error) === "55P03";
 }
 
 async function runDrizzleMigrations(client, migrationsDirectory, attempts) {
@@ -936,7 +950,8 @@ function describeFailure(error) {
   if (error instanceof MigrationSafetyError) return error.message;
   if (error && typeof error === "object") {
     const name = typeof error.name === "string" ? error.name : "DatabaseError";
-    const code = typeof error.code === "string" ? ` ${error.code}` : "";
+    const postgresCode = postgresErrorCode(error);
+    const code = postgresCode ? ` ${postgresCode}` : "";
     const message = typeof error.message === "string" ? `: ${error.message}` : "";
     return `${name}${code}${message}`;
   }

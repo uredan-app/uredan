@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   assertLedgerPrefix,
+  isRetryableLockFailure,
   loadMigrationPlan,
   migrateDatabase,
   MigrationSafetyError,
+  postgresErrorCode,
   readUnpooledDatabaseUrl,
   tokenizeSql,
   validateMigrationStatement
@@ -367,5 +369,21 @@ describe("migration journal integrity", () => {
         databaseUrl: "postgresql://ep-example-pooler.eu-central-1.aws.neon.tech/nunc_migration_test"
       })
     ).rejects.toThrow("points to a pooled endpoint");
+  });
+
+  it("unwraps database causes without retrying unrelated failures", () => {
+    const lockFailure = Object.assign(new Error("lock timeout"), { code: "55P03" });
+    const wrappedLockFailure = new Error("Failed query", { cause: lockFailure });
+    const duplicateColumnFailure = new Error("Failed query", {
+      cause: Object.assign(new Error("duplicate column"), { code: "42701" })
+    });
+    const cyclicFailure = {};
+    cyclicFailure.cause = cyclicFailure;
+
+    expect(postgresErrorCode(wrappedLockFailure)).toBe("55P03");
+    expect(isRetryableLockFailure(wrappedLockFailure)).toBe(true);
+    expect(postgresErrorCode(duplicateColumnFailure)).toBe("42701");
+    expect(isRetryableLockFailure(duplicateColumnFailure)).toBe(false);
+    expect(postgresErrorCode(cyclicFailure)).toBeNull();
   });
 });
