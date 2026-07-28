@@ -338,6 +338,76 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(taskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("browser Back closes task details before leaving the planner", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/offline`);
+  await gotoPlanner(page);
+
+  const plannerUrl = page.url();
+  const historyBeforeOpen = await page.evaluate(() => ({
+    length: window.history.length,
+    state: window.history.state as unknown
+  }));
+  const taskCard = plannerTask(page, "demo-focus", "2026-07-27");
+  const taskBody = plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  );
+  await taskBody.click();
+
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+  const historyAfterOpen = await page.evaluate(() => ({
+    length: window.history.length,
+    state: window.history.state as unknown
+  }));
+  expect({ historyAfterOpen, historyBeforeOpen }).toMatchObject({
+    historyAfterOpen: {
+      length: historyBeforeOpen.length + 1,
+      state: { __nuncTaskInspector: { taskId: "demo-focus" } }
+    }
+  });
+  const title = inspector.getByRole("textbox", { name: "Task", exact: true });
+  await title.fill("Shape the day without losing the draft");
+  await page.evaluate(() => window.history.back());
+
+  await expect(page).toHaveURL(plannerUrl);
+  await expect(inspector).toBeHidden();
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day without losing the draft")
+  ).toBeVisible();
+  await expect(taskCard.locator(":focus")).toHaveCount(1);
+
+  await page.evaluate(() => window.history.forward());
+  await expect(page).toHaveURL(plannerUrl);
+  await expect(inspector).toBeVisible();
+  const close = inspector.getByRole("button", {
+    name: isCompactLayout(page) ? "Back" : "Close"
+  });
+  await expect(close).toBeFocused();
+
+  await close.click();
+  await expect(inspector).toBeHidden();
+  await expect(page).toHaveURL(plannerUrl);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window.history.state as {
+              __nuncTaskInspector?: unknown;
+            } | null
+          )?.__nuncTaskInspector ?? null
+      )
+    )
+    .toBeNull();
+
+  await page.evaluate(() => window.history.back());
+  await expect(page).toHaveURL(`${APP_URL}/offline`);
+});
+
 test("restores focus inside the visible range after navigating with details open", async ({
   page
 }, testInfo) => {
@@ -530,6 +600,34 @@ test("guards deletion with a named confirmation dialog", async ({ page }, testIn
   await expect(inspector).toBeHidden();
   await expect(taskCard).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus").locator(":focus")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window.history.state as {
+              __nuncTaskInspector?: unknown;
+            } | null
+          )?.__nuncTaskInspector ?? null
+      )
+    )
+    .toBeNull();
+
+  await page.evaluate(() => window.history.forward());
+  await expect(inspector).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window.history.state as {
+              __nuncTaskInspector?: unknown;
+            } | null
+          )?.__nuncTaskInspector ?? null
+      )
+    )
+    .toBeNull();
+  await expect(taskCard).toHaveCount(0);
 });
 
 test("restores a failed deletion and explains the failure inside the confirmation", async ({

@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## Product principle
 
@@ -189,6 +189,94 @@ The task inspector saves title, notes, planned minutes, and priority as
 independent field changes. Title saves on Enter or blur and reverts on Escape.
 Notes and minutes save on blur; discrete choices save immediately. Show saving
 and inline failure state without blocking unrelated planner interaction.
+
+## Task detail Back behavior UX impact
+
+### User outcome and frequency
+
+People should be able to inspect a task and use the browser, system, or in-app
+Back action to return to the same planner context. Opening and dismissing task
+details is a high-frequency, reversible action. Success means the first Back
+action closes details without navigating away from the planner, while a
+subsequent Back action retains its ordinary browser meaning.
+
+### Existing journey and regression surface
+
+The task body opens the existing non-modal inspector. On desktop it replaces
+Braindump in the right rail; on mobile it becomes the dedicated in-app task
+view. The inspector already has an explicit Close or Back action and restores
+focus to the originating task or visible-list fallback. Before this behavior,
+opening details did not create an in-document history entry, so browser or
+system Back could leave `/planner` while details were still visible.
+
+The adjacent regression surface is the explicit Close/Back action, focus
+return, switching directly between inspected tasks on desktop, task deletion,
+opening a freshly created task, week navigation while details remain open,
+browser Forward, query parameters, and ordinary browser navigation when no
+inspector is open. The standard pointer and keyboard flow keeps the same number
+of steps.
+
+### Current pattern evidence
+
+This is a narrow correction to the accepted Nunc inspector pattern already
+defined in this guide: mobile details are an in-app view with an explicit Back
+action, desktop details are a non-modal inspector, and both return focus when
+closed. The existing planner interaction and end-to-end coverage establish the
+same dismissal contract, so additional product research would not change the
+decision.
+
+### Options and rejected alternatives
+
+1. **Leave browser history unchanged and rely only on the visible action.**
+   Rejected because system Back is a standard mobile recovery path and leaving
+   the planner contradicts the dedicated in-app detail view.
+2. **Navigate task details to a new route.** Rejected because it would replace
+   the accepted contextual inspector, add loading and routing states, and
+   disrupt desktop planning.
+3. **Add one same-document history entry while details are open.** Chosen
+   because it gives browser, system, and visible Back the same result without
+   changing the URL, data model, or planner layout.
+
+### Recommended integration and before/after steps
+
+- Before, browser/system Back: open task details → Back leaves the planner.
+- After, browser/system Back: open task details → Back closes details and
+  restores planner context.
+- Explicit Close/Back consumes the same temporary history entry, closes details
+  immediately, and returns focus using the existing rules.
+- Switching from one inspected task to another replaces the current temporary
+  entry rather than stacking task details.
+- Browser Forward may restore the still-existing task details. If the task no
+  longer exists, the planner stays closed and removes the stale marker.
+- Once details are closed, the next browser Back action navigates normally.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, touch, and keyboard:** behavior is identical for browser
+  controls, system gestures/buttons, and the inspector's labelled action.
+- **Focus:** dismissal returns focus to the originating task, then the existing
+  visible-list fallback. Forward restoration focuses the inspector action.
+- **Loading, error, disabled, and read-only:** task details remain dismissible
+  in every state. History handling performs no request and cannot block task
+  saves or their inline errors.
+- **Empty and destructive:** empty lists do not expose task details. Successful
+  deletion closes details and uses the established next/previous/composer focus
+  order; a stale Forward entry must not revive a deleted task.
+- **Rollback and reduced motion:** not applicable. Dismissal changes client
+  presentation only and adds no animation or task mutation.
+- **URL and data:** preserve the current planner URL, including week query
+  parameters. The temporary namespaced history state contains only a task ID;
+  it changes no owner-scoped or server-authoritative data.
+
+### Verification plan
+
+- Add cross-browser desktop and 375 px coverage proving browser Back closes
+  details while the URL and planner remain, Forward restores details, explicit
+  Back consumes its entry, and Back navigates normally afterward.
+- Re-run existing inspector edit, focus return, creation, deletion, week
+  navigation, read-only, accessibility, and layout coverage.
+- Verify no new shared component, route, modal, loading state, or narrow-layout
+  change is introduced.
 
 Deleting a task requires a destructive confirmation that names the task.
 Deletion is invoked from the inspector or task actions and uses exactly one

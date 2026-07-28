@@ -38,6 +38,11 @@ import {
   type PlannerReplicaPatch,
   type PlannerReplicaSnapshot
 } from "@/lib/planner-replica";
+import {
+  taskInspectorHistoryTaskId,
+  withTaskInspectorHistory,
+  withoutTaskInspectorHistory
+} from "@/lib/task-inspector-history";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { move } from "@dnd-kit/helpers";
 import {
@@ -474,6 +479,8 @@ export function PlannerClient({
   const [selectedDate, setSelectedDate] = useState(() =>
     initialDates.includes(initialToday) ? initialToday : initialWeekStart
   );
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const dates = useMemo(() => getPlannerWeekDates(startDate), [startDate]);
   const backlogGroup = weeklyBacklogGroup(startDate);
@@ -586,10 +593,18 @@ export function PlannerClient({
     [groups, inspectedTask, resolvedTaskIds]
   );
 
-  function setInspectedTask(task: PlannerTask | null) {
+  const setInspectedTask = useCallback((task: PlannerTask | null) => {
     inspectedTaskRef.current = task;
     setInspectedTaskValue(task);
-  }
+  }, []);
+
+  const focusInspectorClose = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
+      });
+    });
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -980,7 +995,7 @@ export function PlannerClient({
       setNotice("That date is still loading. Wait for its tasks before adding another.");
       return;
     }
-    setInspectedTask(null);
+    dismissInspector(false);
     if (placement.plannedDate) {
       setSelectedDate(placement.plannedDate);
       setShowWeeklyBacklog(false);
@@ -1005,19 +1020,33 @@ export function PlannerClient({
   }
 
   function openInspectTask(task: PlannerTask) {
+    const currentHistoryTaskId = taskInspectorHistoryTaskId(window.history.state);
+    const nextState = withTaskInspectorHistory(window.history.state, task.id);
+    if (currentHistoryTaskId) {
+      window.history.replaceState(nextState, "", window.location.href);
+    } else {
+      window.history.pushState(nextState, "", window.location.href);
+    }
     setInspectedTask(task);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
-      });
-    });
+    focusInspectorClose();
+  }
+
+  function dismissInspector(restoreFocus = true) {
+    const currentInspector = inspectedTaskRef.current;
+    const taskId = currentInspector?.id;
+    const fallbackGroup = currentInspector ? taskGroup(currentInspector) : BRAINDUMP_GROUP;
+    const consumesHistoryEntry = Boolean(taskInspectorHistoryTaskId(window.history.state));
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
+      activeElement.blur();
+    }
+    setInspectedTask(null);
+    if (consumesHistoryEntry) window.history.back();
+    if (restoreFocus) focusTask(taskId, fallbackGroup);
   }
 
   function closeInspector() {
-    const taskId = activeInspectedTask?.id ?? inspectedTask?.id;
-    const fallbackGroup = inspectedTask ? taskGroup(inspectedTask) : BRAINDUMP_GROUP;
-    setInspectedTask(null);
-    focusTask(taskId, fallbackGroup);
+    dismissInspector();
   }
 
   function requestDeleteTask(task: PlannerTask) {
@@ -1044,27 +1073,7 @@ export function PlannerClient({
     return replica;
   }
 
-  function focusTask(taskId: string | undefined, fallbackGroup?: string) {
-    if (!taskId) {
-      if (fallbackGroup) focusGroupFallback(fallbackGroup);
-      return;
-    }
-    const currentTaskId = resolveTaskId(taskId);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const taskControl = document.querySelector<HTMLElement>(
-          `[data-task-id="${currentTaskId}"] button:not([disabled])`
-        );
-        if (taskControl?.getClientRects().length) {
-          taskControl.focus();
-          return;
-        }
-        if (fallbackGroup) focusGroupFallback(fallbackGroup);
-      });
-    });
-  }
-
-  function focusGroupFallback(group: string) {
+  const focusGroupFallback = useCallback((group: string) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const candidates = [
@@ -1072,14 +1081,91 @@ export function PlannerClient({
             `[data-task-group="${group}"] input:not([disabled]), [data-task-group="${group}"] button:not([disabled])`
           ),
           document.querySelector<HTMLElement>(
-            `[data-task-composer="${selectedDate}"] input:not([disabled])`
+            `[data-task-composer="${selectedDateRef.current}"] input:not([disabled])`
           ),
           document.querySelector<HTMLElement>("[data-planner-range-control]")
         ];
         candidates.find((candidate) => candidate?.getClientRects().length)?.focus();
       });
     });
-  }
+  }, []);
+
+  const focusTask = useCallback(
+    (taskId: string | undefined, fallbackGroup?: string) => {
+      if (!taskId) {
+        if (fallbackGroup) focusGroupFallback(fallbackGroup);
+        return;
+      }
+      const currentTaskId = resolveTaskId(taskId);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const taskControl = document.querySelector<HTMLElement>(
+            `[data-task-id="${currentTaskId}"] button:not([disabled])`
+          );
+          if (taskControl?.getClientRects().length) {
+            taskControl.focus();
+            return;
+          }
+          if (fallbackGroup) focusGroupFallback(fallbackGroup);
+        });
+      });
+    },
+    [focusGroupFallback, resolveTaskId]
+  );
+
+  useEffect(() => {
+    function restoreInspectorFromHistory(taskId: string): boolean {
+      const resolvedTaskId = resolvePlannerTaskId(taskId, resolvedTaskIdsRef.current);
+      const task = findTask(groupsRef.current, resolvedTaskId);
+      if (!task) return false;
+      setInspectedTask(task);
+      focusInspectorClose();
+      return true;
+    }
+
+    function handlePopState(event: PopStateEvent) {
+      const historyTaskId = taskInspectorHistoryTaskId(event.state);
+      if (historyTaskId) {
+        if (restoreInspectorFromHistory(historyTaskId)) return;
+        window.history.replaceState(
+          withoutTaskInspectorHistory(event.state),
+          "",
+          window.location.href
+        );
+      }
+
+      const closingTask = inspectedTaskRef.current;
+      if (!closingTask) return;
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
+        activeElement.blur();
+      }
+      setInspectedTask(null);
+      focusTask(closingTask.id, taskGroup(closingTask));
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    const initialTaskId = taskInspectorHistoryTaskId(window.history.state);
+    if (initialTaskId && !restoreInspectorFromHistory(initialTaskId)) {
+      window.history.replaceState(
+        withoutTaskInspectorHistory(window.history.state),
+        "",
+        window.location.href
+      );
+    }
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [focusInspectorClose, focusTask, setInspectedTask]);
+
+  useEffect(() => {
+    const activeTaskId = activeInspectedTask?.id;
+    const historyTaskId = taskInspectorHistoryTaskId(window.history.state);
+    if (!activeTaskId || !historyTaskId || activeTaskId === historyTaskId) return;
+    window.history.replaceState(
+      withTaskInspectorHistory(window.history.state, activeTaskId),
+      "",
+      window.location.href
+    );
+  }, [activeInspectedTask?.id]);
 
   async function createTask(
     input: CreateTaskInput,
@@ -1392,7 +1478,7 @@ export function PlannerClient({
       setDeleteDialogOpen(false);
       setDeleteTaskCandidate(null);
       if (deletingInspectedTask) {
-        setInspectedTask(null);
+        dismissInspector(false);
       }
       setNotice(null);
       setActionAnnouncement(`Deleted ${selectedTask.title}.`);
@@ -1616,7 +1702,7 @@ export function PlannerClient({
       );
       setMoveUndo(null);
       if (closesInspector) {
-        setInspectedTask(null);
+        dismissInspector(false);
         focusTask(moveUndo.task.id, moveUndo.group);
       }
     } finally {
