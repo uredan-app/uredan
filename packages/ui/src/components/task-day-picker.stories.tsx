@@ -99,7 +99,9 @@ export const RejectedSelection: Story = {
     await expect(await documentBody.findByRole("alert")).toHaveTextContent(
       "Task date could not be changed. Try again."
     );
-    await expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+    await waitFor(() => {
+      expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+    });
   }
 };
 
