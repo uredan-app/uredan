@@ -1,6 +1,7 @@
 export * from "./components/badge";
 export * from "./components/braindump-panel";
 export * from "./components/button";
+export * from "./components/calendar";
 export * from "./components/checkbox";
 export * from "./components/day-column";
 export * from "./components/dialog";

@@ -256,7 +256,9 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
-  await dayPicker.getByLabel("Choose another date").fill("2026-08-20");
+  const calendar = dayPicker.getByRole("group", { name: "Choose another date" });
+  await calendar.getByRole("button", { name: /next month/i }).click();
+  await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
   await expect(dayPicker).toBeHidden();
   await expect(taskCard).toHaveCount(0);
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
