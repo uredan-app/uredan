@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import {
   APP_URL,
@@ -15,6 +15,24 @@ import {
   plannerTaskInspector,
   runsInteractionChecks
 } from "./helpers";
+
+async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void> {
+  const start = { x: 240, y: 320 };
+  await locator.dispatchEvent("pointerdown", {
+    pointerId: 1,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: start.x,
+    clientY: start.y
+  });
+  await locator.dispatchEvent("pointerup", {
+    pointerId: 1,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: start.x + deltaX,
+    clientY: start.y + deltaY
+  });
+}
 
 test("updates an explicit saved timezone from the nonblocking device mismatch prompt", async ({
   page,
@@ -56,15 +74,19 @@ test("keeps the planner on calendar weeks and supports reviewing earlier days", 
   await gotoPlanner(page);
 
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   if (isCompactLayout(page)) {
-    await expect(page.getByRole("button", { name: "Tuesday, July 28, 2026" })).toContainText(
-      "Tomorrow"
-    );
-    await expect(page.getByRole("button", { name: "Wednesday, July 29, 2026" })).toContainText(
-      "Wednesday"
-    );
+    await expect(page.getByRole("heading", { name: "Today" })).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+    ).toContainText("70m");
+    await expect(
+      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
+    ).toContainText("Tomorrow");
+    await expect(
+      page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true })
+    ).toContainText("Wednesday");
   } else {
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Wednesday" })).toBeVisible();
   }
@@ -82,6 +104,57 @@ test("keeps the planner on calendar weeks and supports reviewing earlier days", 
   await page.getByRole("button", { name: "Last week" }).click();
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+});
+
+test("swipes empty mobile day space across days and week boundaries", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsInteractionChecks(testInfo) || !isCompactLayout(page),
+    "Runs on the mobile browser references."
+  );
+  await gotoPlanner(page);
+
+  const mondayButton = page.getByRole("button", {
+    name: "Monday, July 27, 2026",
+    exact: true
+  });
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+  const monday = page.locator('[data-task-group="2026-07-27"] [data-slot="day-column"]');
+
+  await swipe(monday, -80);
+  const tuesdayButton = page.getByRole("button", {
+    name: "Tuesday, July 28, 2026",
+    exact: true
+  });
+  await expect(tuesdayButton).toHaveAttribute("aria-current", "date");
+
+  const tuesday = page.locator('[data-task-group="2026-07-28"] [data-slot="day-column"]');
+  await swipe(tuesday, 80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await swipe(plannerTask(page, "demo-focus").getByRole("article"), -80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await swipe(monday, 10, 90);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
+  await page.getByRole("button", { name: "Sunday, August 2, 2026", exact: true }).click();
+  const sunday = page.locator('[data-task-group="2026-08-02"] [data-slot="day-column"]');
+  await swipe(sunday, -80);
+  const nextMondayButton = page.getByRole("button", {
+    name: "Monday, August 3, 2026",
+    exact: true
+  });
+  await expect(nextMondayButton).toHaveAttribute("aria-current", "date");
+  await expect(page.getByRole("button", { name: "Next week", exact: true })).toBeVisible();
+
+  const nextMonday = page.locator('[data-task-group="2026-08-03"] [data-slot="day-column"]');
+  await swipe(nextMonday, 80);
+  await expect(
+    page.getByRole("button", { name: "Sunday, August 2, 2026", exact: true })
+  ).toHaveAttribute("aria-current", "date");
+  await expect(page.getByRole("button", { name: "This week", exact: true })).toBeVisible();
 });
 
 test("persists a Braindump capture in the isolated mock planner", async ({ page }, testInfo) => {
@@ -582,8 +655,8 @@ test("activates touch dragging only after the handle hold delay", async ({ page 
     y: sourceBox!.y + sourceBox!.height / 2
   };
   const end = {
-    x: targetBox!.x + targetBox!.width / 2,
-    y: targetBox!.y + targetBox!.height - 8
+    x: targetBox!.x + targetBox!.width - 36,
+    y: targetBox!.y + targetBox!.height + 56
   };
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -603,6 +676,9 @@ test("activates touch dragging only after the handle hold delay", async ({ page 
     type: "touchMove",
     touchPoints: [{ ...end, id: 1 }]
   });
+  await expect(plannerDragStatus(page)).toHaveText(
+    /Shape the day before it shapes you, Monday, July 27, 2026, position 2 of 2\./
+  );
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchEnd",
     touchPoints: []

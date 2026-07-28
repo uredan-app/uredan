@@ -8,7 +8,9 @@ Last updated: 2026-07-28
 
 The planner should make the current day feel finite and understandable. It is
 quiet infrastructure for decisions, not a dashboard competing for attention.
-Use whitespace, alignment, and borders before color, shadows, or decoration.
+Use whitespace and alignment before color or decoration. The flat day surface
+may use restrained elevation to distinguish individual task actions without
+turning the planner into a stack of ornamental cards.
 
 ## Foundation
 
@@ -39,7 +41,10 @@ Desktop planner:
 - The visible week's Backlog is the first planner column before Monday. It
   holds tasks intended for that week without a committed day and scrolls with
   the day columns.
-- Day columns are 288–320 px wide and separated by Stone-200 borders.
+- Day columns are 288–320 px wide and separated by open gutters rather than
+  enclosing borders.
+- Each visible desktop column keeps a compact date label because several days
+  remain visible at once.
 - Braindump is a pinned 320 px rail on wide viewports and a toggleable sheet
   when horizontal space is constrained.
 - Opening task details replaces the right rail with a non-modal inspector. The
@@ -53,6 +58,11 @@ Mobile planner:
 - Under 768 px, show one selected day rather than compressed columns.
 - Use a horizontally scrollable strip with the visible week's Backlog followed
   by its weekdays, and bottom navigation for Planner, Braindump, and Settings.
+- Show each day's remaining planned minutes in the weekday strip. Do not repeat
+  the selected date or its total in a second header above the task list.
+- A horizontal swipe that begins on non-interactive empty day space moves one
+  day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
+  controls, popovers, and drag handles never initiate day navigation.
 - Task details use a dedicated in-app view with an explicit Back action, not a
   centered dialog over the planner.
 - Avoid page-level horizontal overflow.
@@ -87,37 +97,36 @@ reconciliation, ownership enforcement, conflict behavior, and error recovery.
 ## Surface and elevation
 
 - Page canvas: white.
-- Planner regions: white with Stone-200 borders.
+- Planner day regions: flat and borderless.
 - Hover/selected rows: Stone-50.
 - Muted or completed regions: Stone-50/100.
+- Task rows: white with one restrained, low soft shadow; no default visible
+  outline. Selection, focus, and drag states may add a border or ring.
 - Overlays only: a soft two-part shadow.
 
-Do not put ordinary task cards inside elevated cards. Task rows should read as
-items in a list. Shadows are reserved for dialogs, sheets, popovers, menus,
-drag overlays, and toasts.
+Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
+overlays, and toasts. The day remains the flat organizing surface.
 
 ## Task anatomy
 
 A compact task row contains:
 
-1. Drag handle.
-2. Completion control.
-3. Flexible title.
-4. Optional planned-minute estimate.
-5. Optional priority indicator.
-6. Optional rollover count.
-7. A calendar action for changing the planned day.
-8. Overflow actions when additional commands are needed.
+1. A flexible title as the first focusable and visual item.
+2. Optional notes and planned-minute, priority, or rollover metadata.
+3. A second action row with completion first.
+4. A calendar action for changing the planned day.
+5. A drag handle.
+6. Overflow actions when additional commands are needed.
 
 The entire non-control body opens the non-modal task inspector. Controls remain
 independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
 
-Day headers display the relative day or weekday and total remaining planned
-minutes. A title-first quick-add composer sits immediately beneath each day
-header and the Braindump header. Braindump uses the same task anatomy without a
-date.
+Desktop day labels display the relative day or weekday. On mobile, the weekday
+strip owns both the selected-day context and total remaining planned minutes.
+A title-first quick-add composer sits immediately before the task list.
+Braindump uses the same task anatomy without a date.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
@@ -158,6 +167,13 @@ hold before touch dragging. Pointer and keyboard reordering use the same atomic
 command, including exact placement before or after another item. Persist only
 on drop, update optimistically, and remove only the failed optimistic change if
 persistence fails; a late response must never overwrite a newer edit or move.
+
+On mobile, horizontal day swiping is an optional shortcut over the existing
+weekday buttons and week arrows. It begins only on empty, non-interactive day
+space, requires a clearly horizontal gesture, preserves vertical page
+scrolling, and does not animate under reduced motion. A swipe left advances one
+day and a swipe right returns one day; week boundaries retain the same selected
+weekday context by loading the adjacent calendar week.
 
 Task planning dates and weekly backlog keys are date-only values. The task
 calendar action opens an anchored popover with a short single-line destination

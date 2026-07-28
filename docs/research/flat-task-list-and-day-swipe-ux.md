@@ -1,0 +1,176 @@
+# Flat task list and day swipe UX impact
+
+Status: accepted product direction
+
+Reviewed: 2026-07-28
+
+## User outcome and frequency
+
+The single Nunc user should be able to scan the selected day's work with the
+task title first, read the daily workload without duplicated date chrome, and
+move to an adjacent day with a direct touch gesture. Task scanning and day
+navigation are high-frequency planner actions.
+
+The entry point remains the existing planner. Success means:
+
+- the selected day stays clear in the mobile planning-list strip, which also
+  shows remaining planned minutes for each dated day;
+- the task list is one flat day surface with individually raised task rows;
+- the title is the first visual and focusable item in a task;
+- completion, date, and reorder controls sit together below the title;
+- a horizontal swipe beginning on empty day space selects the previous or next
+  day, including across a week boundary.
+
+This does not expand the MVP contract. It changes the presentation and adds a
+touch shortcut to the existing day-selection journey.
+
+## Existing journey and regression surface
+
+The current journey was traced in `PlannerClient`, `DayColumn`, `TaskCard`,
+their Storybook stories, and planner, layout, and accessibility end-to-end
+tests. The mock-auth planner was also run at the 375 px mobile reference width
+and inspected through the repository's Playwright browser. The optional
+`agent-browser` helper was unavailable in this checkout.
+
+Before this change:
+
+1. A mobile user taps a dated day in the planning-list strip to select it.
+2. The day column repeats the selected date and shows remaining minutes in a
+   bordered header.
+3. The quick-add composer appears in a second bordered row.
+4. Each task begins with completion, then title/details, date, and drag.
+5. Previous/next week requires one header-arrow tap; there is no day swipe.
+
+The Backlog, weekday buttons, and week arrows remain available, so the standard
+flow does not gain a step. The swipe shortcut removes one tap for adjacent-day
+navigation. Keyboard users retain the same labelled controls and focus order.
+
+Adjacent regression surfaces are task opening, completion, date planning,
+pointer and keyboard drag, quick add, vertical mobile scrolling, desktop
+horizontal week scrolling, Braindump, loading/failure days, read-only
+entitlements, long titles, dense days, and inspector focus return.
+
+## Current pattern evidence
+
+- Nunc's accepted
+  [Sunsama task workflow research](./sunsama-task-workflows.md) and Sunsama's
+  current
+  [planned and actual time guide](https://help.sunsama.com/docs/usage-guides/tasks/planned-and-actual-times/)
+  support presenting the sum of incomplete task estimates as the day's
+  workload. The total belongs with day selection because it describes the day,
+  not an individual task.
+- Google Calendar's current mobile guidance uses horizontal swiping to move
+  through calendar ranges while retaining explicit date selection and a
+  return-to-today control:
+  [View your day, week, or month](https://support.google.com/calendar/answer/6110849?co=GENIE.Platform%3DAndroid&hl=en).
+  Nunc should likewise treat swiping as a shortcut, not the only navigation
+  path.
+- Todoist's current mobile guidance scopes swipe actions to the task row:
+  [How to change your swipe actions](https://www.todoist.com/help/articles/how-to-change-your-swipe-actions-D5DQOQz6).
+  Nunc therefore reserves task-originated gestures for task interaction and
+  starts day navigation only from empty space.
+
+These sources were reviewed through official help material because authenticated
+competitor application state was not available. They establish workload
+placement, redundant navigation, and gesture-conflict boundaries; Nunc retains
+its own light visual language and day-first model.
+
+## Options and rejected alternatives
+
+### 1. Swipe anywhere in the day
+
+Rejected. It conflicts with task selection, date controls, quick add, long-press
+drag, and vertical scrolling.
+
+### 2. Swipe only on the weekday strip
+
+Rejected as the primary gesture target. The strip already scrolls horizontally,
+so a second horizontal meaning there is ambiguous and the target is narrow.
+
+### 3. Swipe from empty task-list space with explicit controls retained
+
+Chosen. It adds direct manipulation without relocating or hiding any control.
+A clear horizontal threshold prevents taps and vertical scrolling from
+navigating. Crossing the first or last visible day moves one day into the
+adjacent week rather than adding a separate week-swipe mode.
+
+### 4. Remove every desktop day label
+
+Rejected. The mobile strip provides a single selected-day context, but desktop
+shows several columns simultaneously. Desktop keeps a compact label while the
+duplicated mobile header is removed.
+
+### 5. Keep bordered day columns and add stronger task shadows
+
+Rejected. Competing containers preserve the current visual nesting. The chosen
+hierarchy makes the day flat and each task the actionable raised surface.
+
+## Recommended integration and before/after steps
+
+Mobile before: tap day -> read repeated date and total -> scan task beginning
+with checkbox.
+
+Mobile after: tap day or swipe empty space -> read date and total once in the
+planning-list strip -> scan title-first task -> use
+completion/date/reorder in the second row.
+
+Desktop before: identify bordered day header -> scan checkbox-first cards.
+
+Desktop after: identify the compact column label on a flat day -> scan
+title-first raised task rows.
+
+Entry, completion, and cancellation behavior:
+
+- a swipe begins on one-finger touch only when the target is not a task or
+  interactive control;
+- at least 56 px of horizontal travel, with horizontal travel greater than
+  vertical travel, commits the navigation;
+- a shorter, vertical, multi-touch, cancelled, or interactive-origin gesture
+  does nothing;
+- navigation closes no inspector and changes no task data;
+- the Backlog and weekday buttons plus week arrows remain the explicit recovery
+  and keyboard paths;
+- the gesture moves no focus because touch navigation does not create a new
+  focus target.
+
+## State, responsive, accessibility, and data contract
+
+- Desktop and tablet: bordered day containers become flat; desktop date labels
+  remain. Existing horizontal column scrolling and week arrows are unchanged.
+- Under 768 px: the day header is omitted, remaining planned minutes appear in
+  every dated option after the weekly Backlog, and empty-space swiping selects
+  one adjacent date.
+- Touch: task cards, quick-add controls, planning controls, drag handles,
+  popovers, and dialogs never start day navigation. Vertical scrolling remains
+  available with `touch-action: pan-y`.
+- Keyboard: DOM and focus order become title/details, completion, date, then
+  reorder. Week arrows and weekday buttons remain labelled and operable.
+- Reduced motion: no swipe animation is introduced.
+- Loading and error: totals derive from currently authoritative visible task
+  groups. An unloaded day remains disabled for mutation and keeps the existing
+  loading/error message.
+- Empty: the empty-state copy remains visible and its non-interactive area may
+  start a day swipe.
+- Disabled and read-only: day navigation remains available; task mutations
+  remain disabled with their existing semantics.
+- Rollback and destructive behavior: not applicable because the gesture changes
+  client navigation only and persists no task data. Existing optimistic task
+  rollback and destructive confirmation remain unchanged.
+- Ownership and server authority: unchanged. Planned-time totals are derived
+  from owner-scoped tasks already loaded for the visible week.
+
+## Verification plan
+
+- Storybook: verify flat populated, empty, read-only, narrow, long-title,
+  completed, selected, and title-first task states; add touch interaction
+  coverage for qualifying and rejected swipes.
+- Unit/component: preserve remaining-minute calculation and metadata behavior.
+- End to end at 375 px: verify totals in the weekday strip; one-day left/right
+  navigation; Sunday-to-Monday and Monday-to-Sunday week boundaries; ignored
+  swipes on tasks and quick add; vertical gesture cancellation; task opening,
+  completion, planning, and drag controls.
+- End to end at 1280 px: verify compact date labels remain and horizontal week
+  columns remain usable.
+- Whole journey: rerun planner, layout, accessibility, reduced-motion,
+  read-only, long-title, dense-day, and rollback coverage; inspect mobile and
+  desktop screenshots for hierarchy and overflow.
