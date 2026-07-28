@@ -9,6 +9,9 @@ export const phaseRanges = {
   night: { startHour: 21, endHour: 5 }
 } as const satisfies Record<LogoPhase, { readonly startHour: number; readonly endHour: number }>;
 
+const phaseSearchStepMilliseconds = 30 * 60 * 1000;
+const maximumPhaseSearchMilliseconds = 48 * 60 * 60 * 1000;
+
 export function getLogoPhaseForHour(hour: number): LogoPhase {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
     throw new RangeError("hour must be an integer from 0 through 23");
@@ -64,4 +67,41 @@ export function getLogoPhase(
 
 export function getSystemTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/**
+ * Returns the exact delay until the phase changes in the supplied IANA
+ * timezone. Probing real instants and then narrowing the first transition
+ * keeps skipped and repeated daylight-saving hours out of application code.
+ */
+export function millisecondsUntilNextLogoPhase(date: Date, timeZone: string): number {
+  const start = date.getTime();
+  if (Number.isNaN(start)) {
+    throw new RangeError("date must be valid");
+  }
+
+  const currentPhase = getLogoPhase(date, timeZone);
+  let previous = start;
+  let next = start + phaseSearchStepMilliseconds;
+  const searchLimit = start + maximumPhaseSearchMilliseconds;
+
+  while (next <= searchLimit && getLogoPhase(new Date(next), timeZone) === currentPhase) {
+    previous = next;
+    next += phaseSearchStepMilliseconds;
+  }
+
+  if (next > searchLimit) {
+    throw new RangeError(`could not resolve the next logo phase for ${timeZone}`);
+  }
+
+  while (next - previous > 1) {
+    const midpoint = previous + Math.floor((next - previous) / 2);
+    if (getLogoPhase(new Date(midpoint), timeZone) === currentPhase) {
+      previous = midpoint;
+    } else {
+      next = midpoint;
+    }
+  }
+
+  return next - start;
 }

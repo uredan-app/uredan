@@ -1,0 +1,71 @@
+# ADR 0011: Appearance modes and ambient themes
+
+- Status: Accepted
+- Date: 2026-07-28
+- Extends: [ADR 0002](./0002-base-ui-and-design-governance.md)
+
+## Context
+
+Nunc began with a light-only product surface so its foundational neutral system
+could stabilize before visual variants multiplied. Users now need standard
+light, dark, and device-following appearance behavior plus a small curated set
+of colored themes. The themes must keep the planner calm, preserve semantic
+contrast, and avoid turning tasks or controls into decoration.
+
+This is an explicit product expansion. It changes the previous MVP exclusion
+of dark product surfaces and the previous restriction that kept gradients
+inside the identity mark and very small accents.
+
+## Decision
+
+The authenticated product supports two independent, account-owned preferences:
+
+- color mode: `system`, `light`, or `dark`, defaulting to `system`;
+- visual theme: `neutral`, `ocean`, `violet`, `aurora`, `ember`, or `time`,
+  defaulting to `neutral`.
+
+`ocean` and `violet` are single-hue themes. `aurora` and `ember` are multi-hue
+themes. `time` selects dawn, day, sunset, or night from the user's saved IANA
+timezone and the existing brand phase boundaries. Every visual theme has
+separate light and dark treatments. Color mode always has authority over
+lightness: a time-based theme never changes an explicit light surface to dark
+or an explicit dark surface to light.
+
+Themes may add a low-chroma, low-opacity ambient gradient to the authenticated
+app canvas and edge-to-edge page backdrop. Ordinary cards, task rows, inputs, menus,
+dialogs, semantic states, and text remain token-driven neutral surfaces.
+Gradients do not carry selection, priority, success, warning, error, or
+destructive meaning. They do not continuously animate.
+
+Preferences live in the existing Settings route and save immediately as
+discrete, reversible choices. They do not add a top-level destination, modal,
+planner step, or duplicate command. PostgreSQL is authoritative for signed-in
+accounts; validated non-sensitive cookies mirror the values for first paint and
+mock-mode testing. Invalid or absent stored values fall back to
+`system` + `neutral`.
+
+The public website remains independently governed and light-only in this
+change. Static manifest splash colors and install icons remain deterministic;
+runtime browser theme color resolves to the current neutral app canvas, never
+to a gradient.
+
+The device-stored offline planner uses validated local appearance mirrors and
+its cached saved timezone. Appearance changes remain server-authoritative and
+online-only; they are not task mutations and never enter the offline task
+synchronization queue.
+
+## Consequences
+
+- Brand tokens now define paired light/dark neutrals and curated ambient
+  palettes while retaining Stone as the product's neutral family.
+- Shared UI must use semantic tokens instead of fixed light-only Stone,
+  warning, or error utilities where those values would lose contrast.
+- System mode responds to live `prefers-color-scheme` changes. The time theme
+  re-evaluates at 05:00, 09:00, 17:00, and 21:00 in the saved timezone and when
+  the page resumes visibility.
+- Reduced motion makes appearance changes immediate. Other users may receive
+  the existing 180 ms phase transition, but no gradient drifts or loops.
+- The profile migration is expand-only: nullable metadata columns are added,
+  with application fallbacks rather than database defaults or constraints.
+- Theme additions or arbitrary custom colors require a new review of contrast,
+  performance, Storybook coverage, and the calm-product constraint.

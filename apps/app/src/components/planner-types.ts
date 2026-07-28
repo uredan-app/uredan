@@ -1,5 +1,6 @@
 import type { EntitlementView, PlannerTask, TaskPriority } from "@/lib/planner";
 import type { BillingMode } from "@/lib/billing-mode";
+import type { AppearancePreferences } from "@nunc/brand";
 import type { PricingPlanKey } from "@nunc/ui";
 
 export type PlannerUser = {
@@ -54,6 +55,11 @@ export type PlannerClientProps = {
   initialTasks: PlannerTask[];
   initialStartDate: string;
   initialToday: string;
+  /**
+   * Server-authoritative appearance for online renders. The offline restore
+   * shell omits it and uses ThemeRuntime's validated cookie-backed value.
+   */
+  appearance?: AppearancePreferences;
   offlineAccessEndsAt: string;
   /**
    * Opaque server-issued binding between this page and its authenticated

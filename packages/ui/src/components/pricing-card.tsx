@@ -48,7 +48,7 @@ function PricingCard({
       data-slot="pricing-card"
       data-selected={selected || undefined}
       className={cn(
-        "relative flex h-full flex-col rounded-xl border border-border bg-card p-5 text-card-foreground transition-[border-color,box-shadow] data-[selected]:border-stone-500 data-[selected]:shadow-[0_0_0_1px_var(--foreground)]",
+        "relative flex h-full flex-col rounded-xl border border-border bg-card p-5 text-card-foreground transition-[border-color,box-shadow] data-[selected]:border-border-strong data-[selected]:shadow-[0_0_0_1px_var(--foreground)]",
         className
       )}
     >
@@ -73,7 +73,7 @@ function PricingCard({
       <ul className="my-6 space-y-2.5 text-sm">
         {plan.features.map((feature) => (
           <li key={feature} className="flex items-start gap-2">
-            <CheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-stone-700" />
+            <CheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-foreground" />
             <span>{feature}</span>
           </li>
         ))}

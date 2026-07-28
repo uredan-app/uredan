@@ -1,4 +1,5 @@
 import { evaluateEntitlement, type Entitlement } from "@nunc/billing";
+import { normalizeAppearancePreferences, type AppearancePreferences } from "@nunc/brand";
 import {
   createProfileRepository,
   createSubscriptionRepository,
@@ -35,6 +36,7 @@ export type PlannerPayload = {
   user: PlannerViewer;
   tasks: PlannerTask[];
   entitlement: EntitlementView;
+  appearance: AppearancePreferences;
   timezone: string;
   startDate: string;
   today: string;
@@ -82,6 +84,29 @@ function requestedTimezone(requestHeaders: Headers): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
+  const cookie = requestHeaders.get("cookie");
+  const cookieValue = (name: string) => {
+    const encodedValue = cookie
+      ?.split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${name}=`))
+      ?.slice(name.length + 1);
+    if (!encodedValue) return undefined;
+
+    try {
+      return decodeURIComponent(encodedValue);
+    } catch {
+      return undefined;
+    }
+  };
+
+  return normalizeAppearancePreferences({
+    colorMode: cookieValue("nunc_color_mode"),
+    visualTheme: cookieValue("nunc_visual_theme")
+  });
 }
 
 function serializeTask(task: Task): PlannerTask {
@@ -215,6 +240,7 @@ export async function loadPlanner(
     const requestDate = localDate(now, timezone);
     const today = requestedStartDate ?? requestDate;
     const startDate = getPlannerWeekStart(today);
+    const appearance = requestedAppearance(requestHeaders);
 
     return {
       mode: "mock",
@@ -231,6 +257,7 @@ export async function loadPlanner(
         canWrite: true,
         trialEndsAt: new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()
       },
+      appearance,
       timezone,
       startDate,
       today,
@@ -244,6 +271,10 @@ export async function loadPlanner(
     startDate,
     days: 7
   });
+  const appearance = normalizeAppearancePreferences({
+    colorMode: context.profile.colorMode,
+    visualTheme: context.profile.visualTheme
+  });
 
   return {
     mode: "live",
@@ -256,6 +287,7 @@ export async function loadPlanner(
     },
     tasks: tasks.map(serializeTask),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
+    appearance,
     timezone: context.profile.timezone,
     startDate,
     today: context.today,
@@ -284,4 +316,11 @@ export async function getReadablePlannerContext(
   return getLiveContext(requestHeaders, now, true);
 }
 
-export { localDate, requestedTimezone, serializeSyncEntitlement, serializeSyncTask, serializeTask };
+export {
+  localDate,
+  requestedAppearance,
+  requestedTimezone,
+  serializeSyncEntitlement,
+  serializeSyncTask,
+  serializeTask
+};

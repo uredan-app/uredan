@@ -1,10 +1,17 @@
 import "@fontsource-variable/figtree";
 import "./globals.css";
 
+import {
+  getLogoPhase,
+  normalizeAppearancePreferences,
+  type AppearancePreferences
+} from "@nunc/brand";
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
 import { PwaRegistration } from "@/components/pwa-registration";
+import { ThemeRuntime } from "@/components/theme-runtime";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
@@ -35,20 +42,85 @@ export const metadata: Metadata = {
   }
 };
 
-export const viewport: Viewport = {
-  colorScheme: "light",
-  themeColor: "#ffffff",
-  width: "device-width",
-  initialScale: 1,
-  viewportFit: "cover"
-};
+function decodedCookie(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+function safeTimeZone(value: string | undefined): string {
+  const candidate = decodedCookie(value) ?? "UTC";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: candidate }).format();
+    return candidate;
+  } catch {
+    return "UTC";
+  }
+}
+
+async function renderPreferences(): Promise<{
+  appearance: AppearancePreferences;
+  timeZone: string;
+}> {
+  const cookieStore = await cookies();
+  return {
+    appearance: normalizeAppearancePreferences({
+      colorMode: decodedCookie(cookieStore.get("nunc_color_mode")?.value),
+      visualTheme: decodedCookie(cookieStore.get("nunc_visual_theme")?.value)
+    }),
+    timeZone: safeTimeZone(cookieStore.get("nunc_timezone")?.value)
+  };
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const { appearance } = await renderPreferences();
+  const themeColor =
+    appearance.colorMode === "light"
+      ? "#fafaf9"
+      : appearance.colorMode === "dark"
+        ? "#1c1917"
+        : [
+            { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
+            { media: "(prefers-color-scheme: dark)", color: "#1c1917" }
+          ];
+
+  return {
+    colorScheme: appearance.colorMode === "system" ? "light dark" : appearance.colorMode,
+    themeColor,
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover"
+  };
+}
+
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const { appearance, timeZone } = await renderPreferences();
+  const phase = getLogoPhase(new Date(), timeZone);
+
   return (
-    <html lang="en" className="font-sans">
+    <html
+      lang="en"
+      className={`font-sans${appearance.colorMode === "dark" ? " dark" : ""}`}
+      data-color-mode={appearance.colorMode}
+      data-resolved-color-mode={
+        appearance.colorMode === "system" ? undefined : appearance.colorMode
+      }
+      data-visual-theme={appearance.visualTheme}
+      data-logo-phase={phase}
+      suppressHydrationWarning
+    >
       <body className="bg-background text-foreground antialiased">
-        <PwaRegistration />
-        {children}
+        <ThemeRuntime
+          initialAppearance={appearance}
+          initialPhase={phase}
+          initialTimeZone={timeZone}
+        >
+          <PwaRegistration />
+          {children}
+        </ThemeRuntime>
       </body>
     </html>
   );

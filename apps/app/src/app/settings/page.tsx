@@ -1,7 +1,12 @@
-import { redirect } from "next/navigation";
+import { normalizeAppearancePreferences } from "@nunc/brand";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
-import { getReadablePlannerContext, requestedTimezone } from "@/lib/planner-server";
+import {
+  getReadablePlannerContext,
+  requestedAppearance,
+  requestedTimezone
+} from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
@@ -16,11 +21,14 @@ export default async function SettingsPage() {
   const billingMode = getBillingMode();
 
   if (isMockAuthMode()) {
+    const timezone = requestedTimezone(requestHeaders) ?? "UTC";
+    const appearance = requestedAppearance(requestHeaders);
     return (
       <SettingsClient
+        appearance={appearance}
         billingMode={billingMode}
         replicaSessionBinding={null}
-        timezone={requestedTimezone(requestHeaders) ?? "UTC"}
+        timezone={timezone}
         user={{
           id: session.user.id,
           name: session.user.name ?? session.user.email,
@@ -37,8 +45,13 @@ export default async function SettingsPage() {
   }
 
   const context = await getReadablePlannerContext(requestHeaders);
+  const appearance = normalizeAppearancePreferences({
+    colorMode: context.profile.colorMode,
+    visualTheme: context.profile.visualTheme
+  });
   return (
     <SettingsClient
+      appearance={appearance}
       billingMode={billingMode}
       replicaSessionBinding={createPlannerSyncScopeToken(
         context.session.user.id,

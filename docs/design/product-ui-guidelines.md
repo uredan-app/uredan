@@ -80,15 +80,19 @@ Week and day labels:
 
 ## Browser chrome and installed surfaces
 
-The website and app opt into `viewport-fit=cover` and use the white canvas as
-their browser theme color. Page backgrounds extend to every device edge while
-interactive content, sticky headers, bottom navigation, and legal/footer
-content remain inside `env(safe-area-inset-*)`.
+The website and app opt into `viewport-fit=cover`. The public website uses its
+white canvas as browser theme color. The authenticated app resolves browser
+theme color to its current neutral light or dark canvas; browser metadata never
+uses a gradient. Page backgrounds extend to every device edge while interactive
+content, sticky headers, bottom navigation, and legal/footer content remain
+inside `env(safe-area-inset-*)`.
 
 The public website remains a browser-first marketing surface. The
 authenticated planner may run in standalone display mode when installed. An
 installed launch starts at `/planner`, uses the static day-phase app icon, and
-keeps the same light-only visual contract as the browser experience.
+applies the same saved runtime appearance as the browser after launch. Manifest
+splash color remains a deterministic light neutral because a static manifest
+cannot reliably encode a per-user preference.
 
 Offline state is explicit and read-only. Never imply that a task mutation was
 queued or saved unless a later accepted data-sync design provides server
@@ -96,16 +100,22 @@ reconciliation, ownership enforcement, conflict behavior, and error recovery.
 
 ## Surface and elevation
 
-- Page canvas: white.
+- Page canvas: Stone-50 in light mode and Stone-900 in dark mode, optionally
+  with the selected low-chroma ambient gradient.
 - Planner day regions: flat and borderless.
-- Hover/selected rows: Stone-50.
-- Muted or completed regions: Stone-50/100.
-- Task rows: white with one restrained, low soft shadow; no default visible
-  outline. Selection, focus, and drag states may add a border or ring.
+- Hover/selected rows: the paired semantic accent surface.
+- Muted or completed regions: the paired semantic muted surface.
+- Task rows: an opaque semantic card surface with one restrained, low soft
+  shadow and no strong default outline. Selection, focus, and drag states may
+  add a border or ring.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
-overlays, and toasts. The day remains the flat organizing surface.
+overlays, and toasts. The day remains the flat organizing surface, and task
+rows should read as actions in a list rather than ornamental cards nested
+inside another elevated container. Ambient gradients stay behind these
+surfaces; they never fill ordinary task rows, controls, dialogs, or semantic
+messages.
 
 ## Task anatomy
 
@@ -313,7 +323,14 @@ Semantic color must remain restrained:
 - Red is reserved for destructive actions and errors.
 - Amber may indicate high priority or trial urgency.
 - Green may confirm success, but completion should not depend on green alone.
-- The time gradient is identity, not a generic selection or button fill.
+- Selected theme gradients color only the authenticated app's ambient canvas
+  and identity moments. They are not generic selection or button fills.
+- Every theme supplies separate light and dark treatments. `system` resolves
+  from the live device preference, while an explicit mode always wins.
+- `time` uses the saved timezone and the existing dawn/day/sunset/night phase
+  boundaries. Phase never overrides the selected lightness.
+- Theme changes do not continuously animate. Use at most the 180 ms phase
+  transition, and make the change immediate under reduced motion.
 
 Priority must include a text label or accessible name, never color alone.
 
@@ -352,6 +369,9 @@ navigation destination, or step to an ordinary task command.
   conflicted, or unsafe-storage states.
 - “Saved on this device” means the local task and pending command are durable.
   Reserve “Synced” for server acknowledgement.
+- The offline planner follows the latest validated device-local appearance
+  mirror and cached saved timezone. Appearance changes remain online-only and
+  never enter the task mutation queue.
 - Never announce each queued command or queue decrement. Announce connectivity
   loss, recovery, and actionable rejection once.
 - A true unresolved conflict may use one Review dialog. Keep routine retries
@@ -366,7 +386,8 @@ The complete interaction and recovery contract is recorded in
 ## Focus and accessibility
 
 - Meet WCAG 2.2 AA contrast.
-- Use a 2 px Stone-900 focus ring with a 2 px white offset.
+- Use the paired 2 px semantic focus ring with a 2 px semantic background
+  offset.
 - Preserve logical DOM order when columns scroll horizontally.
 - Announce drag pickup, destination, drop, and cancellation.
 - Announce the destination list and one-based position while moving.

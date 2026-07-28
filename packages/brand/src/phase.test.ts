@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { getLocalHour, getLogoPhase, getLogoPhaseForHour } from "./phase";
+import {
+  getLocalHour,
+  getLogoPhase,
+  getLogoPhaseForHour,
+  millisecondsUntilNextLogoPhase
+} from "./phase";
 
 describe("getLogoPhaseForHour", () => {
   it.each([
@@ -42,5 +47,32 @@ describe("getLogoPhase", () => {
     expect(() => getLocalHour(new Date("2026-07-27T00:00:00.000Z"), "Mars/Olympus")).toThrow(
       "invalid IANA timezone"
     );
+  });
+});
+
+describe("millisecondsUntilNextLogoPhase", () => {
+  it("finds the exact next boundary from an arbitrary millisecond", () => {
+    expect(millisecondsUntilNextLogoPhase(new Date("2026-07-28T04:59:59.250Z"), "UTC")).toBe(750);
+    expect(millisecondsUntilNextLogoPhase(new Date("2026-07-28T05:00:00.000Z"), "UTC")).toBe(
+      4 * 60 * 60 * 1000
+    );
+  });
+
+  it("uses real elapsed time across Zagreb daylight-saving transitions", () => {
+    expect(
+      millisecondsUntilNextLogoPhase(new Date("2026-03-29T00:30:00.000Z"), "Europe/Zagreb")
+    ).toBe(2.5 * 60 * 60 * 1000);
+    expect(
+      millisecondsUntilNextLogoPhase(new Date("2026-10-25T00:30:00.000Z"), "Europe/Zagreb")
+    ).toBe(3.5 * 60 * 60 * 1000);
+  });
+
+  it("rejects invalid inputs", () => {
+    expect(() => millisecondsUntilNextLogoPhase(new Date("invalid"), "Europe/Zagreb")).toThrow(
+      "date must be valid"
+    );
+    expect(() =>
+      millisecondsUntilNextLogoPhase(new Date("2026-07-28T00:00:00.000Z"), "Mars/Olympus")
+    ).toThrow("invalid IANA timezone");
   });
 });

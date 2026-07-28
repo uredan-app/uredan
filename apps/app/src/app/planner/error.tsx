@@ -9,8 +9,11 @@ export default function PlannerError({
   reset: () => void;
 }) {
   return (
-    <main className="grid min-h-dvh place-items-center bg-stone-50 pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(1.25rem,env(safe-area-inset-top))]">
-      <section className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
+    <main
+      className="nunc-app-canvas grid min-h-dvh place-items-center pb-[max(1.25rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(1.25rem,env(safe-area-inset-top))]"
+      data-nunc-theme-scope
+    >
+      <section className="max-w-md rounded-xl border bg-card p-8 text-center text-card-foreground shadow-sm">
         <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
           Planner unavailable
         </p>

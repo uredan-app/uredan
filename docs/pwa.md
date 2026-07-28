@@ -123,9 +123,15 @@ not presented as a separate installable product.
 The app manifest defines:
 
 - `/planner` as the launch URL and `/` as its navigation scope;
-- standalone display on a white background;
+- standalone display with a deterministic light neutral splash background;
 - fixed day-phase 192 px, 512 px, maskable, and Apple touch icons;
 - productivity categorization and English metadata.
+
+The static manifest and checked-in icons do not derive color mode or phase from
+the current user or build-machine clock. After runtime starts, the app applies
+the validated saved appearance and resolves browser theme color to its current
+neutral light or dark canvas. Theme gradients stay in page content and are not
+placed in browser metadata.
 
 The manifest and icon set are intentionally suitable inputs for a later
 Android Trusted Web Activity or native web-view wrapper. They are not an App
@@ -138,6 +144,10 @@ The service worker is deliberately narrow:
 - navigations remain network-first;
 - the static `/offline` explanation, data-free `/offline/planner` shell, and
   their content-hashed Next.js assets are cached;
+- those cached documents resolve live non-sensitive appearance mirror cookies
+  at display time: both follow Light, Dark, or System, while the planner shell
+  also restores its ambient theme and timezone-driven phase, so later changes
+  do not freeze at the worker installation value;
 - authenticated pages, API responses, task records, authentication state,
   billing records, and webhook data are never written to Cache Storage;
 - task mutations are queued transactionally in the browser replica, not by

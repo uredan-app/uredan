@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  APP_URL,
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
@@ -36,6 +37,17 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   await expect(inspector).toBeVisible();
   await expect(inspector).toHaveAccessibleName("Task details");
   await expect(page.getByRole("dialog", { name: /^(?:Edit|Move) task$/ })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+});
+
+test("appearance settings have no WCAG A/AA violations", async ({ page }, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+
+  await page.goto(`${APP_URL}/settings`);
+  await page.getByRole("heading", { level: 2, name: "Appearance" }).waitFor();
   await expectNoAxeViolations(page);
 });
 

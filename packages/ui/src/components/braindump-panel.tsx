@@ -76,7 +76,7 @@ function BraindumpPanel({
           onSubmit={onAddTask}
           placeholder="Capture anything"
           readOnly={readOnly}
-          inputClassName="border-input bg-stone-50"
+          inputClassName="border-input bg-muted/50"
           className="border-b border-border p-2.5"
         />
       ) : null}

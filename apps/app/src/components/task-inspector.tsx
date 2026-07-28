@@ -429,7 +429,7 @@ function TaskInspector({
           variant="ghost"
           disabled={readOnly}
           onClick={() => onDelete(task)}
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
         >
           <Trash2Icon aria-hidden="true" />
           Delete task

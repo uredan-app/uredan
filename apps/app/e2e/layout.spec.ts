@@ -19,6 +19,21 @@ const MOCK_USER_ID = "nunc-local-user";
 const MOCK_USER_EMAIL = "hello@nunc.local";
 const OFFLINE_CREATED_TASK_TITLE = "Survives a cold offline reload";
 
+function logoPhaseForTimeZone(timeZone: string, at = new Date()) {
+  const hourPart = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    hourCycle: "h23",
+    timeZone
+  })
+    .formatToParts(at)
+    .find((part) => part.type === "hour");
+  const hour = Number.parseInt(hourPart?.value ?? "0", 10);
+  if (hour >= 5 && hour < 9) return "dawn";
+  if (hour >= 9 && hour < 17) return "day";
+  if (hour >= 17 && hour < 21) return "sunset";
+  return "night";
+}
+
 test("planner contains page-level overflow at every supported viewport", async ({
   page
 }, testInfo) => {
@@ -114,7 +129,10 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   });
   await gotoPlanner(page);
 
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
+  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
+    "content",
+    "#fafaf9"
+  );
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
     "content",
     /viewport-fit=cover/
@@ -233,6 +251,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
   expect(workerResponse.ok()).toBe(true);
   expect(workerResponse.headers()["cache-control"]).toBe("no-cache, no-store, must-revalidate");
   expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
+  expect(await workerResponse.text()).toContain("nunc-offline-v3");
 
   await expect
     .poll(
@@ -272,6 +291,25 @@ test("app exposes an installable manifest and a private offline planner shell", 
   };
   page.on("request", recordSyncRequest);
 
+  const appearanceChangedAt = new Date();
+  const cachedUtcPhase = logoPhaseForTimeZone("UTC", appearanceChangedAt);
+  const mirrorTimeZone =
+    [
+      "Pacific/Pago_Pago",
+      "America/Los_Angeles",
+      "America/New_York",
+      "Europe/Zagreb",
+      "Asia/Kolkata",
+      "Asia/Tokyo",
+      "Pacific/Auckland"
+    ].find((timeZone) => logoPhaseForTimeZone(timeZone, appearanceChangedAt) !== cachedUtcPhase) ??
+    "Pacific/Honolulu";
+  await context.addCookies([
+    { name: "nunc_color_mode", value: "dark", url: APP_URL },
+    { name: "nunc_visual_theme", value: "time", url: APP_URL },
+    { name: "nunc_timezone", value: mirrorTimeZone, url: APP_URL }
+  ]);
+
   await context.setOffline(true);
   try {
     await page.goto(`${APP_URL}${PLANNER_PATH}`);
@@ -288,6 +326,21 @@ test("app exposes an installable manifest and a private offline planner shell", 
     await expect(
       page.getByText("Offline · Your saved tasks are available on this device.")
     ).toBeVisible();
+    const mirrorPhase = logoPhaseForTimeZone(mirrorTimeZone);
+    const offlineRoot = page.locator("html");
+    await expect(offlineRoot).toHaveAttribute("data-color-mode", "dark");
+    await expect(offlineRoot).toHaveAttribute("data-resolved-color-mode", "dark");
+    await expect(offlineRoot).toHaveAttribute("data-visual-theme", "time");
+    await expect(offlineRoot).toHaveAttribute("data-logo-phase", mirrorPhase);
+    await expect(offlineRoot).toHaveCSS("color-scheme", "dark");
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(28, 25, 23)");
+    const offlinePlannerCanvas = page.locator("[data-nunc-theme-scope]").first();
+    await expect(offlinePlannerCanvas).toHaveAttribute("data-color-mode", "dark");
+    await expect(offlinePlannerCanvas).toHaveAttribute("data-visual-theme", "time");
+    await expect(offlinePlannerCanvas).toHaveAttribute("data-logo-phase", mirrorPhase);
+    expect(
+      await offlinePlannerCanvas.evaluate((element) => getComputedStyle(element).backgroundImage)
+    ).not.toBe("none");
 
     const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
       name: "Add task to Monday"
@@ -362,6 +415,10 @@ test("app exposes an installable manifest and a private offline planner shell", 
     await page.goto(`${APP_URL}/settings`);
     await expect(page.getByRole("heading", { name: "You’re offline." })).toBeVisible();
     await expect(page.getByText("This page needs a connection.")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-offline-color-mode", "dark");
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(28, 25, 23)");
+    await expect(page.locator("main")).toHaveCSS("background-color", "rgb(28, 25, 23)");
   } finally {
     page.off("request", recordSyncRequest);
     await context.setOffline(false);

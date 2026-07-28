@@ -6,40 +6,45 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.147 0.004 49.25);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.147 0.004 49.25);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.147 0.004 49.25);
-  --primary: oklch(0.216 0.006 56.043);
-  --primary-foreground: oklch(0.985 0.001 106.423);
-  --secondary: oklch(0.97 0.001 106.424);
-  --secondary-foreground: oklch(0.216 0.006 56.043);
-  --muted: oklch(0.97 0.001 106.424);
-  --muted-foreground: oklch(0.5 0.013 58.071);
-  --accent: oklch(0.97 0.001 106.424);
-  --accent-foreground: oklch(0.216 0.006 56.043);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0.001 106.423);
-  --border: oklch(0.923 0.003 48.717);
-  --input: oklch(0.923 0.003 48.717);
-  --ring: oklch(0.709 0.01 56.259);
-  --radius: 0.625rem;
-  --nunc-dawn-a: #4338ca;
-  --nunc-dawn-b: #f472b6;
-  --nunc-dawn-c: #fdba74;
-  --nunc-day-a: #0284c7;
-  --nunc-day-b: #22d3ee;
-  --nunc-day-c: #fde68a;
-  --nunc-sunset-a: #7c3aed;
-  --nunc-sunset-b: #db2777;
-  --nunc-sunset-c: #f97316;
-  --nunc-sunset-d: #fde68a;
-  --nunc-night-a: #020617;
-  --nunc-night-b: #312e81;
-  --nunc-night-c: #7c3aed;
+:root,
+[data-nunc-theme-scope] {
+  --background: var(--nunc-canvas);
+  --foreground: var(--nunc-text-primary);
+  --card: var(--nunc-surface-raised);
+  --card-foreground: var(--nunc-text-primary);
+  --popover: var(--nunc-surface-raised);
+  --popover-foreground: var(--nunc-text-primary);
+  --primary: var(--nunc-text-strong);
+  --primary-foreground: var(--nunc-on-strong);
+  --secondary: var(--nunc-surface-muted);
+  --secondary-foreground: var(--nunc-text-primary);
+  --muted: var(--nunc-surface-muted);
+  --muted-foreground: var(--nunc-app-text-secondary);
+  --accent: var(--nunc-surface-subtle);
+  --accent-foreground: var(--nunc-text-primary);
+  --destructive: var(--nunc-destructive);
+  --destructive-foreground: var(--nunc-on-destructive);
+  --border: var(--nunc-border);
+  --border-strong: var(--nunc-border-strong);
+  --input: var(--nunc-input);
+  --ring: var(--nunc-focus);
+  --overlay: var(--nunc-overlay);
+  --error-foreground: var(--nunc-error-text);
+  --error-surface: var(--nunc-error-surface);
+  --error-border: var(--nunc-error-border);
+  --warning: var(--nunc-warning);
+  --warning-foreground: var(--nunc-warning-text);
+  --warning-surface: var(--nunc-warning-surface);
+  --warning-border: var(--nunc-warning-border);
+  --success: var(--nunc-success);
+  --success-foreground: var(--nunc-success-text);
+  --success-surface: var(--nunc-success-surface);
+  --success-border: var(--nunc-success-border);
+  --info: var(--nunc-info);
+  --info-foreground: var(--nunc-info-text);
+  --info-surface: var(--nunc-info-surface);
+  --info-border: var(--nunc-info-border);
+  --radius: var(--nunc-radius-md);
 }
 
 @theme inline {
@@ -60,8 +65,25 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-error-border: var(--error-border);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-border: var(--warning-border);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-surface: var(--success-surface);
+  --color-success-border: var(--success-border);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-surface: var(--info-surface);
+  --color-info-border: var(--info-border);
   --font-sans: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, sans-serif;
   --radius-xs: calc(var(--radius) * 0.5);
   --radius-sm: calc(var(--radius) * 0.75);
@@ -88,6 +110,6 @@ body {
 }
 
 ::selection {
-  background: oklch(0.923 0.003 48.717);
+  background: var(--accent);
   color: var(--foreground);
 }

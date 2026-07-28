@@ -121,7 +121,7 @@ export function PlannerSyncConflictDialog({
             return (
               <section
                 key={conflict.mutationId}
-                className="grid gap-3 rounded-lg border border-border bg-stone-50 p-4"
+                className="grid gap-3 rounded-lg border border-border bg-muted/50 p-4"
               >
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>

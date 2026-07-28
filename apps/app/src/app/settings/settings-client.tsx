@@ -9,6 +9,14 @@ import {
 } from "@/lib/planner-replica";
 import { getAuthClient } from "@nunc/auth/client";
 import {
+  colorModes,
+  normalizeAppearancePreferences,
+  visualThemes,
+  type AppearancePreferences,
+  type ColorMode,
+  type VisualTheme
+} from "@nunc/brand";
+import {
   Button,
   Dialog,
   DialogClose,
@@ -26,10 +34,22 @@ import {
   buttonVariants,
   cn
 } from "@nunc/ui";
-import { ArrowLeftIcon, ExternalLinkIcon, Globe2Icon, LogOutIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  ExternalLinkIcon,
+  Globe2Icon,
+  LogOutIcon,
+  MonitorIcon,
+  MoonIcon,
+  SunIcon,
+  Trash2Icon
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+import { ThemePreferenceSync, useThemeRuntime } from "@/components/theme-runtime";
 
 const plans: PricingPlan[] = [
   {
@@ -55,6 +75,7 @@ const plans: PricingPlan[] = [
 ];
 
 export type SettingsClientProps = {
+  appearance: AppearancePreferences;
   user: { id: string; name: string; email: string };
   subscription: {
     plan: PricingPlanKey | null;
@@ -66,6 +87,45 @@ export type SettingsClientProps = {
   replicaSessionBinding: string | null;
   timezone: string;
 };
+
+const colorModeOptions: {
+  value: ColorMode;
+  label: string;
+  description: string;
+  icon: typeof MonitorIcon;
+}[] = [
+  {
+    value: "system",
+    label: "System",
+    description: "Match this device",
+    icon: MonitorIcon
+  },
+  {
+    value: "light",
+    label: "Light",
+    description: "Always use light surfaces",
+    icon: SunIcon
+  },
+  {
+    value: "dark",
+    label: "Dark",
+    description: "Always use dark surfaces",
+    icon: MoonIcon
+  }
+];
+
+const visualThemeOptions: {
+  value: VisualTheme;
+  label: string;
+  description: string;
+}[] = [
+  { value: "neutral", label: "Neutral", description: "Quiet Stone surfaces" },
+  { value: "ocean", label: "Ocean", description: "Soft blue atmosphere" },
+  { value: "violet", label: "Violet", description: "Calm violet atmosphere" },
+  { value: "aurora", label: "Aurora", description: "Blue, violet, and mint" },
+  { value: "ember", label: "Ember", description: "Rose, amber, and plum" },
+  { value: "time", label: "Time of day", description: "Hues follow your local day" }
+];
 
 function canonicalBrowserTimezone(timezone: string): string {
   try {
@@ -103,6 +163,7 @@ function getServerTimezone(): null {
 }
 
 export function SettingsClient({
+  appearance,
   user,
   subscription,
   billingMode,
@@ -110,6 +171,8 @@ export function SettingsClient({
   timezone
 }: SettingsClientProps) {
   const router = useRouter();
+  const themeRuntime = useThemeRuntime();
+  const appearancePhase = themeRuntime.phase;
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -119,9 +182,20 @@ export function SettingsClient({
   const [savedTimezone, setSavedTimezone] = useState(timezone);
   const [timezoneInput, setTimezoneInput] = useState(timezone);
   const [timezonePending, setTimezonePending] = useState(false);
+  const timezonePendingRef = useRef(false);
   const [timezoneError, setTimezoneError] = useState<string | null>(null);
   const [timezoneMessage, setTimezoneMessage] = useState<string | null>(null);
   const [mismatchDismissed, setMismatchDismissed] = useState(false);
+  const [savedAppearance, setSavedAppearance] = useState(() =>
+    normalizeAppearancePreferences(appearance)
+  );
+  const [appearanceSelection, setAppearanceSelection] = useState(() =>
+    normalizeAppearancePreferences(appearance)
+  );
+  const [appearancePending, setAppearancePending] = useState(false);
+  const appearancePendingRef = useRef(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [appearanceMessage, setAppearanceMessage] = useState<string | null>(null);
   const browserTimezone = useSyncExternalStore(
     subscribeToBrowserTimezone,
     getBrowserTimezone,
@@ -133,6 +207,7 @@ export function SettingsClient({
     browserTimezone !== null &&
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
+  const preferencePending = appearancePending || timezonePending;
 
   useEffect(() => {
     if (!replicaSessionBinding) return;
@@ -262,8 +337,9 @@ export function SettingsClient({
 
   async function saveTimezone(nextTimezone = timezoneInput) {
     const candidate = nextTimezone.trim();
-    if (!candidate || timezonePending) return;
+    if (!candidate || timezonePendingRef.current || appearancePendingRef.current) return;
 
+    timezonePendingRef.current = true;
     setTimezonePending(true);
     setTimezoneError(null);
     setTimezoneMessage(null);
@@ -272,18 +348,35 @@ export function SettingsClient({
     try {
       const response = await fetch("/api/preferences", {
         method: "PATCH",
+        keepalive: true,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ timezone: candidate })
       });
-      const payload = (await response.json()) as { timezone?: string; error?: string };
-      if (!response.ok || !payload.timezone) {
+      const payload = (await response.json()) as {
+        timezone?: string;
+        colorMode?: string;
+        visualTheme?: string;
+        error?: string;
+      };
+      if (
+        !response.ok ||
+        !payload.timezone ||
+        !payload.colorMode ||
+        !payload.visualTheme ||
+        !colorModes.includes(payload.colorMode as ColorMode) ||
+        !visualThemes.includes(payload.visualTheme as VisualTheme)
+      ) {
         throw new Error(payload.error ?? "The time zone could not be updated.");
       }
 
+      const canonicalAppearance = normalizeAppearancePreferences(payload);
       setSavedTimezone(payload.timezone);
       setTimezoneInput(payload.timezone);
+      setSavedAppearance(canonicalAppearance);
+      setAppearanceSelection(canonicalAppearance);
       setTimezoneMessage(`Time zone updated to ${payload.timezone}.`);
       setMismatchDismissed(false);
+      themeRuntime.commitAppearance(canonicalAppearance, payload.timezone);
       router.refresh();
     } catch (timezoneUpdateError) {
       setTimezoneError(
@@ -292,6 +385,7 @@ export function SettingsClient({
           : "The time zone could not be updated."
       );
     } finally {
+      timezonePendingRef.current = false;
       setTimezonePending(false);
     }
   }
@@ -301,8 +395,82 @@ export function SettingsClient({
     void saveTimezone();
   }
 
+  async function saveAppearance(
+    property: "colorMode" | "visualTheme",
+    value: ColorMode | VisualTheme
+  ) {
+    if (appearancePendingRef.current || timezonePendingRef.current) return;
+    appearancePendingRef.current = true;
+    setAppearancePending(true);
+    setAppearanceError(null);
+    setAppearanceMessage(null);
+
+    const previous = savedAppearance;
+    const candidate = normalizeAppearancePreferences({
+      ...previous,
+      [property]: value
+    });
+    setAppearanceSelection(candidate);
+    themeRuntime.previewAppearance(candidate, savedTimezone);
+
+    try {
+      const response = await fetch("/api/preferences", {
+        method: "PATCH",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ [property]: value })
+      });
+      const payload = (await response.json()) as {
+        timezone?: string;
+        colorMode?: string;
+        visualTheme?: string;
+        error?: string;
+      };
+      if (
+        !response.ok ||
+        !payload.timezone ||
+        !payload.colorMode ||
+        !payload.visualTheme ||
+        !colorModes.includes(payload.colorMode as ColorMode) ||
+        !visualThemes.includes(payload.visualTheme as VisualTheme)
+      ) {
+        throw new Error(payload.error ?? "The appearance preference could not be updated.");
+      }
+
+      const canonical = normalizeAppearancePreferences(payload);
+      setSavedAppearance(canonical);
+      setAppearanceSelection(canonical);
+      setSavedTimezone(payload.timezone);
+      themeRuntime.commitAppearance(canonical, payload.timezone);
+      setAppearanceMessage(
+        property === "colorMode"
+          ? `${colorModeOptions.find((option) => option.value === canonical.colorMode)?.label ?? "Appearance"} mode selected.`
+          : `${visualThemeOptions.find((option) => option.value === canonical.visualTheme)?.label ?? "Theme"} selected.`
+      );
+      router.refresh();
+    } catch (appearanceUpdateError) {
+      setAppearanceSelection(previous);
+      themeRuntime.previewAppearance(previous, savedTimezone);
+      setAppearanceError(
+        appearanceUpdateError instanceof Error
+          ? appearanceUpdateError.message
+          : "The appearance preference could not be updated."
+      );
+    } finally {
+      appearancePendingRef.current = false;
+      setAppearancePending(false);
+    }
+  }
+
   return (
-    <main className="min-h-dvh bg-stone-50">
+    <main
+      className="nunc-app-canvas min-h-dvh"
+      data-nunc-theme-scope
+      data-color-mode={appearanceSelection.colorMode}
+      data-visual-theme={appearanceSelection.visualTheme}
+      data-logo-phase={appearancePhase}
+    >
+      <ThemePreferenceSync appearance={appearance} timeZone={timezone} />
       <div className="mx-auto max-w-5xl pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
         <Link
           href="/planner"
@@ -318,20 +486,20 @@ export function SettingsClient({
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage your profile, plan, and Nunc account.
+            Manage your profile, appearance, plan, and Nunc account.
           </p>
         </header>
 
         {error ? (
           <div
             role="alert"
-            className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            className="mt-6 rounded-lg border border-error-border bg-error-surface px-4 py-3 text-sm text-error-foreground"
           >
             {error}
           </div>
         ) : null}
 
-        <section className="mt-8 rounded-xl border bg-white p-5 sm:p-6">
+        <section className="mt-8 rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
           <h2 className="text-base font-semibold">Profile</h2>
           <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
             <div>
@@ -380,13 +548,13 @@ export function SettingsClient({
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={100}
-                  disabled={timezonePending}
+                  disabled={preferencePending}
                   className="font-mono"
                 />
                 <Button
                   type="submit"
                   disabled={
-                    timezonePending ||
+                    preferencePending ||
                     !timezoneInput.trim() ||
                     timezoneInput.trim() === savedTimezone
                   }
@@ -395,7 +563,11 @@ export function SettingsClient({
                 </Button>
               </div>
               {timezoneError ? (
-                <p id="profile-timezone-error" className="mt-2 text-sm text-red-700" role="alert">
+                <p
+                  id="profile-timezone-error"
+                  className="mt-2 text-sm text-error-foreground"
+                  role="alert"
+                >
                   {timezoneError}
                 </p>
               ) : null}
@@ -412,7 +584,7 @@ export function SettingsClient({
             </form>
 
             {timezoneMismatch && browserTimezone ? (
-              <aside className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <aside className="mt-4 rounded-lg border bg-muted/70 p-4 text-sm text-foreground">
                 <p className="font-medium">Your device time zone differs</p>
                 <p className="mt-1 leading-6">
                   This device reports <span className="font-mono">{browserTimezone}</span>, while
@@ -423,7 +595,7 @@ export function SettingsClient({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={timezonePending}
+                    disabled={preferencePending}
                     onClick={() => void saveTimezone(browserTimezone)}
                   >
                     Use device time zone
@@ -432,7 +604,7 @@ export function SettingsClient({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    disabled={timezonePending}
+                    disabled={preferencePending}
                     onClick={() => setMismatchDismissed(true)}
                   >
                     Keep saved time zone
@@ -447,6 +619,127 @@ export function SettingsClient({
               Sign out
             </Button>
           </div>
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <div>
+            <h2 className="text-base font-semibold">Appearance</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Choose the surface brightness and a calm background atmosphere. Task cards and
+              controls stay neutral and readable.
+            </p>
+          </div>
+
+          <fieldset className="mt-5" aria-busy={preferencePending}>
+            <legend className="text-sm font-medium">Color mode</legend>
+            <p id="color-mode-description" className="mt-1 text-sm text-muted-foreground">
+              System follows this device and updates automatically.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {colorModeOptions.map((option) => {
+                const Icon = option.icon;
+                const selected = appearanceSelection.colorMode === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors motion-reduce:transition-none",
+                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+                      selected
+                        ? "border-primary ring-1 ring-primary"
+                        : "hover:border-foreground/25 hover:bg-accent",
+                      preferencePending && "cursor-wait opacity-60"
+                    )}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="color-mode"
+                      value={option.value}
+                      checked={selected}
+                      disabled={preferencePending && !selected}
+                      aria-describedby="color-mode-description"
+                      onChange={() => void saveAppearance("colorMode", option.value)}
+                    />
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{option.label}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                    {selected ? <CheckIcon className="size-4 shrink-0" aria-hidden="true" /> : null}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5" aria-busy={preferencePending}>
+            <legend className="text-sm font-medium">Theme</legend>
+            <p id="visual-theme-description" className="mt-1 text-sm text-muted-foreground">
+              Ambient color appears behind Nunc surfaces. Time of day uses your saved time zone.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {visualThemeOptions.map((option) => {
+                const selected = appearanceSelection.visualTheme === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "cursor-pointer rounded-xl border bg-background/85 p-3 outline-none transition-colors motion-reduce:transition-none",
+                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+                      selected
+                        ? "border-primary ring-1 ring-primary"
+                        : "hover:border-foreground/25 hover:bg-accent",
+                      preferencePending && "cursor-wait opacity-60"
+                    )}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="visual-theme"
+                      value={option.value}
+                      checked={selected}
+                      disabled={preferencePending && !selected}
+                      aria-describedby="visual-theme-description"
+                      onChange={() => void saveAppearance("visualTheme", option.value)}
+                    />
+                    <span
+                      className="nunc-theme-swatch block h-16 rounded-lg border"
+                      data-theme-swatch={option.value}
+                      aria-hidden="true"
+                    />
+                    <span className="mt-3 flex min-h-10 items-start gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </span>
+                      {selected ? (
+                        <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {appearanceError ? (
+            <p className="mt-4 text-sm text-error-foreground" role="alert">
+              {appearanceError} Your previous appearance has been restored.
+            </p>
+          ) : null}
+          <p
+            className="mt-4 min-h-5 text-sm text-muted-foreground"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {appearancePending ? "Saving appearance…" : appearanceMessage}
+          </p>
         </section>
 
         <section className="mt-6">
@@ -499,8 +792,8 @@ export function SettingsClient({
           </p>
         </section>
 
-        <section className="mt-10 rounded-xl border border-red-200 bg-white p-5 sm:p-6">
-          <h2 className="text-base font-semibold text-red-900">Delete account</h2>
+        <section className="mt-10 rounded-xl border border-error-border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <h2 className="text-base font-semibold text-error-foreground">Delete account</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
             This permanently removes your planner data. An active Stripe subscription is canceled
             before your account is deleted.

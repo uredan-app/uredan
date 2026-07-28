@@ -56,7 +56,7 @@ export function SignInClient({ returnTo, mock }: { returnTo: string; mock: boole
         type="button"
         size="lg"
         variant="outline"
-        className="w-full bg-white shadow-sm"
+        className="w-full bg-card shadow-sm"
         disabled={pending}
         onClick={() => void signIn()}
       >
@@ -64,7 +64,7 @@ export function SignInClient({ returnTo, mock }: { returnTo: string; mock: boole
         {pending ? "Opening Google…" : mock ? "Continue in demo mode" : "Continue with Google"}
       </Button>
       {error ? (
-        <p className="mt-3 text-center text-sm text-destructive" role="alert">
+        <p className="mt-3 text-center text-sm text-error-foreground" role="alert">
           {error}
         </p>
       ) : null}

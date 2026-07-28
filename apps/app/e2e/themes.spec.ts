@@ -1,0 +1,338 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  APP_URL,
+  expectNoAxeViolations,
+  expectNoDocumentOverflow,
+  expectReducedTransition,
+  gotoPlanner
+} from "./helpers";
+
+test.use({ serviceWorkers: "block" });
+
+async function gotoAppearanceSettings(page: Page) {
+  await page.goto(`${APP_URL}/settings`);
+  await expect(page.getByRole("heading", { level: 2, name: "Appearance" })).toBeVisible();
+}
+
+async function chooseRadio(page: Page, name: RegExp) {
+  const radio = page.getByRole("radio", { name });
+  await page.locator("label").filter({ has: radio }).click();
+  await expect(radio).toBeChecked();
+}
+
+test("appearance settings remain usable at every supported viewport", async ({ page }) => {
+  await gotoAppearanceSettings(page);
+
+  await expect(page.getByRole("radio", { name: /^System/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Neutral/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Ocean/ })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Violet/ })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Aurora/ })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Ember/ })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Time of day/ })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
+test("dark mode preserves the active mobile day summary contrast", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One mobile Chromium reference covers the compact day selector."
+  );
+
+  await context.addCookies([{ name: "nunc_color_mode", value: "dark", url: APP_URL }]);
+  await gotoPlanner(page);
+
+  const currentDay = page
+    .getByRole("navigation", { name: "Choose a planning list" })
+    .locator('button[aria-current="date"]');
+  await expect(currentDay).toHaveCSS("background-color", "rgb(250, 250, 249)");
+  const contrastRatio = await currentDay.locator('[aria-hidden="true"]').evaluate((summary) => {
+    const button = summary.closest("button");
+    if (!button) throw new Error("The active-day summary lost its button.");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Canvas color sampling is unavailable.");
+
+    const background = getComputedStyle(button).backgroundColor;
+    const foreground = getComputedStyle(summary).color;
+    const sample = (color: string, backdrop?: string) => {
+      context.clearRect(0, 0, 1, 1);
+      if (backdrop) {
+        context.fillStyle = backdrop;
+        context.fillRect(0, 0, 1, 1);
+      }
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const luminance = ([red, green, blue]: number[]) => {
+      const [r, g, b] = [red, green, blue].map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+
+    const backgroundLuminance = luminance(sample(background));
+    const foregroundLuminance = luminance(sample(foreground, background));
+    return (
+      (Math.max(backgroundLuminance, foregroundLuminance) + 0.05) /
+      (Math.min(backgroundLuminance, foregroundLuminance) + 0.05)
+    );
+  });
+  expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
+});
+
+test("system is the default and explicit modes override the device preference", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers device preference changes and persistence."
+  );
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await gotoAppearanceSettings(page);
+  const root = page.locator("html");
+
+  await expect(root).toHaveAttribute("data-color-mode", "system");
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
+  await expect(root).toHaveClass(/dark/);
+  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
+    "content",
+    "#1c1917"
+  );
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
+  await expect(root).not.toHaveClass(/dark/);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
+
+  const lightMode = page.getByRole("radio", { name: /^Light/ });
+  await chooseRadio(page, /^Light/);
+  await expect(page.getByRole("status")).toContainText("Light mode selected.");
+  await expect(lightMode).toBeFocused();
+  await expect(root).toHaveAttribute("data-color-mode", "light");
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
+  await expect(root).not.toHaveClass(/dark/);
+
+  await page.reload();
+  await expect(page.getByRole("radio", { name: /^Light/ })).toBeChecked();
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("radio", { name: /^Light/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  const darkMode = page.getByRole("radio", { name: /^Dark/ });
+  await expect(darkMode).toBeChecked();
+  await expect(darkMode).toBeFocused();
+  await expect(page.getByRole("status")).toContainText("Dark mode selected.");
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
+});
+
+test("ambient themes persist, pair with dark mode, and time follows the local phase", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the complete theme persistence contract."
+  );
+
+  await gotoAppearanceSettings(page);
+  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  const neutralBackground = await canvas.evaluate(
+    (element) => getComputedStyle(element).backgroundImage
+  );
+
+  const themedBackgrounds = new Set<string>();
+  for (const theme of ["Ocean", "Violet", "Aurora", "Ember"] as const) {
+    await chooseRadio(page, new RegExp(`^${theme}`));
+    await expect(page.getByRole("status")).toContainText(`${theme} selected.`);
+    const background = await canvas.evaluate(
+      (element) => getComputedStyle(element).backgroundImage
+    );
+    expect(background).not.toBe("none");
+    expect(background).not.toBe(neutralBackground);
+    themedBackgrounds.add(background);
+  }
+  expect(themedBackgrounds.size).toBe(4);
+
+  await chooseRadio(page, /^Aurora/);
+  await expect(canvas).toHaveAttribute("data-visual-theme", "aurora");
+  const auroraBackground = await canvas.evaluate(
+    (element) => getComputedStyle(element).backgroundImage
+  );
+  expect(auroraBackground).not.toBe("none");
+  expect(auroraBackground).not.toBe(neutralBackground);
+
+  const inheritedCanvas = page.locator("#inherited-theme-canvas");
+  await page.evaluate(() => {
+    const element = document.createElement("div");
+    element.id = "inherited-theme-canvas";
+    element.dataset.nuncThemeScope = "";
+    document.body.append(element);
+  });
+  expect(
+    await inheritedCanvas.evaluate((element) => getComputedStyle(element).backgroundImage)
+  ).toBe(auroraBackground);
+  await inheritedCanvas.evaluate((element) => element.remove());
+
+  await chooseRadio(page, /^Dark/);
+  await expect(page.getByRole("status")).toContainText("Dark mode selected.");
+  await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
+  await expect(canvas).toHaveAttribute("data-visual-theme", "aurora");
+  const darkAuroraBackground = await canvas.evaluate(
+    (element) => getComputedStyle(element).backgroundImage
+  );
+  expect(darkAuroraBackground).not.toBe("none");
+  expect(darkAuroraBackground).not.toBe(auroraBackground);
+
+  await page.reload();
+  await expect(page.getByRole("radio", { name: /^Aurora/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Dark/ })).toBeChecked();
+
+  await chooseRadio(page, /^Time of day/);
+  await expect(canvas).toHaveAttribute("data-visual-theme", "time");
+  await expect(canvas).toHaveAttribute("data-logo-phase", /^(dawn|day|sunset|night)$/);
+
+  await gotoPlanner(page);
+  await expect(page.locator("[data-nunc-theme-scope]").first()).toHaveAttribute(
+    "data-visual-theme",
+    "time"
+  );
+  await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
+  await expectNoAxeViolations(page);
+});
+
+test("a failed save rolls the preview back to the last authoritative theme", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the deterministic failure path."
+  );
+
+  await gotoAppearanceSettings(page);
+  let rejectPreference: () => void = () => {};
+  const failureGate = new Promise<void>((resolve) => {
+    rejectPreference = resolve;
+  });
+  await page.route("**/api/preferences", async (route) => {
+    if (route.request().method() === "PATCH") {
+      await failureGate;
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Preference service unavailable." })
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await chooseRadio(page, /^Ocean/);
+  const attemptedTheme = page.getByRole("radio", { name: /^Ocean/ });
+  rejectPreference();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Preference service unavailable." })
+  ).toContainText("Preference service unavailable. Your previous appearance has been restored.");
+  await expect(attemptedTheme).toBeFocused();
+  await expect(page.getByRole("radio", { name: /^Neutral/ })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-visual-theme", "neutral");
+});
+
+test("a completed save reconciles the planner after navigating away", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the delayed navigation race."
+  );
+
+  let releasePreference: () => void = () => {};
+  const preferenceGate = new Promise<void>((resolve) => {
+    releasePreference = resolve;
+  });
+  await page.route("**/api/preferences", async (route) => {
+    if (route.request().method() === "PATCH") {
+      await preferenceGate;
+    }
+    await route.continue();
+  });
+
+  await gotoAppearanceSettings(page);
+  await chooseRadio(page, /^Ocean/);
+  await expect(page.locator("html")).toHaveAttribute("data-visual-theme", "ocean");
+  await page.getByRole("link", { name: "Back to planner" }).click();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  const plannerCanvas = page.locator("[data-nunc-theme-scope]").first();
+  await expect(plannerCanvas).toHaveAttribute("data-visual-theme", "neutral");
+  releasePreference();
+  await expect(plannerCanvas).toHaveAttribute("data-visual-theme", "ocean");
+});
+
+test("appearance changes stop transitioning when reduced motion is requested", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the reduced-motion contract."
+  );
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await gotoAppearanceSettings(page);
+  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  await chooseRadio(page, /^Violet/);
+  await expect(canvas).toHaveAttribute("data-visual-theme", "violet");
+  await expectReducedTransition(canvas);
+  await expectReducedTransition(page.getByRole("button", { name: "Sign out" }));
+
+  await gotoPlanner(page);
+  await expectReducedTransition(
+    page.getByRole("checkbox", {
+      name: "Complete: Shape the day before it shapes you"
+    })
+  );
+});
+
+test("time theme and planner identity advance together and survive a client rerender", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the phase-boundary scheduler."
+  );
+
+  await context.addCookies([
+    { name: "nunc_color_mode", value: "light", url: APP_URL },
+    { name: "nunc_visual_theme", value: "time", url: APP_URL },
+    { name: "nunc_timezone", value: "UTC", url: APP_URL }
+  ]);
+  await page.clock.install({ time: new Date("2026-07-28T16:59:50.000Z") });
+  await gotoPlanner(page);
+
+  const root = page.locator("html");
+  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  await expect(root).toHaveAttribute("data-logo-phase", "day");
+  await expect(canvas).toHaveAttribute("data-logo-phase", "day");
+  await expect(page.locator('header [id="nunc-day-gradient"]')).toHaveCount(1);
+
+  await page.clock.fastForward(11_000);
+  await expect(root).toHaveAttribute("data-logo-phase", "sunset");
+  await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
+  await expect(page.locator('header [id="nunc-sunset-gradient"]')).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
+  await expect(page.locator('header [id="nunc-sunset-gradient"]')).toHaveCount(1);
+});

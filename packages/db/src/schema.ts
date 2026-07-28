@@ -28,6 +28,8 @@ export const profiles = pgTable(
     userId: uuid("user_id").primaryKey(),
     timezone: text("timezone").notNull().default("UTC"),
     locale: text("locale").notNull().default("en"),
+    colorMode: text("color_mode"),
+    visualTheme: text("visual_theme"),
     trialStartedAt: timestamp("trial_started_at", {
       withTimezone: true,
       mode: "date"

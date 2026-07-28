@@ -116,10 +116,11 @@ export function Logo({
       height={size}
       role={title ? "img" : undefined}
       style={{
-        color:
-          resolvedAppearance === "mono-white"
-            ? brandTokens.color.canvas
-            : brandTokens.color.textStrong,
+        ...(resolvedAppearance === "mono-white"
+          ? { color: brandTokens.color.light.canvas }
+          : resolvedAppearance === "mono-black"
+            ? { color: brandTokens.color.light.textStrong }
+            : {}),
         display: "block",
         flex: "none",
         ...style

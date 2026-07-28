@@ -1,8 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
-export const APP_URL = "http://localhost:3000";
-export const WEB_URL = "http://localhost:3001";
+const APP_PORT = process.env.NUNC_E2E_APP_PORT ?? "3000";
+const WEB_PORT = process.env.NUNC_E2E_WEB_PORT ?? "3001";
+
+export const APP_URL = `http://localhost:${APP_PORT}`;
+export const WEB_URL = `http://localhost:${WEB_PORT}`;
+export const WEB_METADATA_URL = process.env.NUNC_E2E_WEB_METADATA_URL ?? "http://localhost:3001";
 export const PLANNER_PATH = "/planner?start=2026-07-27";
 
 const interactionProjects = new Set([

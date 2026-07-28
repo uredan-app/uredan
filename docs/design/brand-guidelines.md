@@ -86,23 +86,38 @@ At sizes below 24 px, use the optimized mark export and avoid the lockup.
 The brand color is the changing gradient. There is no single accent color that
 should be spread across the interface.
 
-Product surfaces use the Stone neutral scale:
+Product surfaces use paired Stone neutral scales. Light mode uses white,
+Stone-50/100 surfaces, Stone-200 borders, and Stone-500/900/950 text. Dark mode
+uses Stone-900/800 surfaces, quiet translucent borders, and Stone-400/50 text.
+Small secondary app text uses Stone-600 in light mode and Stone-400 in dark
+mode so it remains legible over every ambient gradient; the public website
+retains its existing Stone-500 secondary token. Semantic red, amber, and green
+tokens also have contrast-reviewed light and dark pairs.
 
-- Canvas: white.
-- Subtle surface: Stone-50.
-- Muted surface: Stone-100.
-- Border: Stone-200.
-- Secondary text: Stone-500.
-- Primary text: Stone-900.
-- Strong text and monochrome mark: Stone-950.
+The authenticated product offers these curated ambient themes:
 
-Browser chrome and install splash surfaces use the white canvas token. The
-time gradient remains inside the identity mark rather than becoming a toolbar
-or status-bar fill.
+| Theme       | Kind       | Ambient direction                       |
+| ----------- | ---------- | --------------------------------------- |
+| Neutral     | None       | Stone canvas only                       |
+| Ocean       | Single hue | Quiet sky and ocean blue                |
+| Violet      | Single hue | Quiet lavender and violet               |
+| Aurora      | Multi hue  | Cyan → blue → violet                    |
+| Ember       | Multi hue  | Rose → orange → amber                   |
+| Time of day | Dynamic    | Dawn, day, sunset, or night brand phase |
 
-Gradients are reserved for the logo, selected identity moments, and small
-status accents. Do not use a full-page gradient, gradient body text, or
-gradient-filled product controls.
+Each theme has a light and dark treatment. The selected color mode controls
+surface lightness; Time of day changes hue placement only. Ambient stops use
+substantially less chroma and opacity than the identity mark and remain behind
+opaque or near-opaque product surfaces.
+
+Browser chrome resolves to the current neutral canvas, never a gradient.
+Install splash surfaces and checked-in icons stay deterministic and use the
+static light/day treatment.
+
+Gradients are reserved for the logo, selected identity moments, small accents,
+and the authenticated app's curated ambient canvas. Do not use gradient body
+text, gradient-filled controls, gradients inside task cards or dialogs,
+arbitrary user-supplied colors, or continuously moving gradients.
 
 ## Typography
 
@@ -140,6 +155,9 @@ Do not:
 - Add shadows, glows, strokes, bevels, or continuous animation.
 - Put a phase mark on a background that compromises its circular edge.
 - Use a runtime-derived phase for static files.
+- Let an ambient theme recolor semantic text, focus, warning, error, success,
+  destructive, priority, or selection meaning.
+- Let Time of day override an explicit Light or Dark appearance choice.
 
 ## Source of truth
 

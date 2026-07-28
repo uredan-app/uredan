@@ -6,13 +6,27 @@ export const metadata: Metadata = {
 };
 export const dynamic = "force-static";
 
+const offlineColorModeScript = `
+(() => {
+  let mode = "system";
+  try {
+    const entry = document.cookie
+      .split("; ")
+      .find((value) => value.startsWith("nunc_color_mode="));
+    const candidate = entry ? decodeURIComponent(entry.slice("nunc_color_mode=".length)) : "";
+    if (candidate === "light" || candidate === "dark") mode = candidate;
+  } catch {}
+  document.documentElement.dataset.offlineColorMode = mode;
+})();
+`;
+
 export default function OfflinePage() {
   return (
     <main
       style={{
         alignItems: "center",
-        background: "#fafaf9",
-        color: "#1c1917",
+        background: "var(--offline-canvas)",
+        color: "var(--offline-foreground)",
         display: "grid",
         fontFamily: "Figtree, ui-sans-serif, system-ui, sans-serif",
         minHeight: "100dvh",
@@ -20,11 +34,67 @@ export default function OfflinePage() {
           "max(2rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left))"
       }}
     >
-      <style>{`html, body { margin: 0; background: #fafaf9; } * { box-sizing: border-box; }`}</style>
+      <script dangerouslySetInnerHTML={{ __html: offlineColorModeScript }} />
+      <style>{`
+        :root {
+          color-scheme: light dark;
+          --offline-canvas: #fafaf9;
+          --offline-card: #ffffff;
+          --offline-foreground: #1c1917;
+          --offline-muted: #78716c;
+          --offline-border: #e7e5e4;
+          --offline-button: #1c1917;
+          --offline-button-text: #ffffff;
+        }
+        /* The live cookie must override a cached ThemeRuntime inline color-scheme. */
+        html:root[data-offline-color-mode="system"] {
+          color-scheme: light !important;
+        }
+        @media (prefers-color-scheme: dark) {
+          :root {
+            --offline-canvas: #1c1917;
+            --offline-card: #292524;
+            --offline-foreground: #fafaf9;
+            --offline-muted: #a8a29e;
+            --offline-border: #44403c;
+            --offline-button: #f5f5f4;
+            --offline-button-text: #1c1917;
+          }
+          html:root[data-offline-color-mode="system"] {
+            color-scheme: dark !important;
+          }
+        }
+        html:root[data-offline-color-mode="light"] {
+          color-scheme: light !important;
+          --offline-canvas: #fafaf9;
+          --offline-card: #ffffff;
+          --offline-foreground: #1c1917;
+          --offline-muted: #78716c;
+          --offline-border: #e7e5e4;
+          --offline-button: #1c1917;
+          --offline-button-text: #ffffff;
+        }
+        html:root[data-offline-color-mode="dark"] {
+          color-scheme: dark !important;
+          --offline-canvas: #1c1917;
+          --offline-card: #292524;
+          --offline-foreground: #fafaf9;
+          --offline-muted: #a8a29e;
+          --offline-border: #44403c;
+          --offline-button: #f5f5f4;
+          --offline-button-text: #1c1917;
+        }
+        html:root[data-offline-color-mode],
+        html:root[data-offline-color-mode] body {
+          background: var(--offline-canvas);
+        }
+        html, body { margin: 0; }
+        * { box-sizing: border-box; }
+      `}</style>
       <section
         style={{
-          background: "#ffffff",
-          border: "1px solid #e7e5e4",
+          background: "var(--offline-card)",
+          border: "1px solid var(--offline-border)",
           borderRadius: "0.875rem",
           margin: "0 auto",
           maxWidth: "25rem",
@@ -46,7 +116,7 @@ export default function OfflinePage() {
         </h1>
         <p
           style={{
-            color: "#78716c",
+            color: "var(--offline-muted)",
             fontSize: "0.95rem",
             lineHeight: 1.6,
             margin: "0.75rem 0 0"
@@ -59,9 +129,9 @@ export default function OfflinePage() {
           href="/planner"
           style={{
             alignItems: "center",
-            background: "#1c1917",
+            background: "var(--offline-button)",
             borderRadius: "0.625rem",
-            color: "#ffffff",
+            color: "var(--offline-button-text)",
             display: "inline-flex",
             fontSize: "0.875rem",
             fontWeight: 600,

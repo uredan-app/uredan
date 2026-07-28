@@ -108,9 +108,9 @@ function TrialBanner({
       data-slot="trial-banner"
       role={urgent ? "alert" : "status"}
       className={cn(
-        "flex w-full self-stretch items-center gap-3 rounded-lg border border-border bg-stone-50 text-foreground",
+        "flex w-full self-stretch items-center gap-3 rounded-lg border border-border bg-muted text-foreground",
         compact ? "px-3 py-2.5" : "px-4 py-3",
-        urgent && "border-amber-200 bg-amber-50/70",
+        urgent && "border-warning-border bg-warning-surface",
         className
       )}
     >
@@ -118,7 +118,7 @@ function TrialBanner({
         aria-hidden="true"
         className={cn(
           "grid size-8 shrink-0 place-content-center rounded-full bg-background text-muted-foreground shadow-sm [&_svg]:size-4",
-          urgent && "text-amber-800"
+          urgent && "text-warning-foreground"
         )}
       >
         <Icon />
@@ -126,7 +126,7 @@ function TrialBanner({
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{content.title}</p>
         {!compact ? (
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{content.description}</p>
+          <p className="mt-0.5 text-xs leading-5 text-foreground">{content.description}</p>
         ) : null}
       </div>
       {content.action && onUpgrade ? (
