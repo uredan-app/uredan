@@ -230,7 +230,7 @@ export function SettingsClient({ user, subscription, billingMode, timezone }: Se
 
   return (
     <main className="min-h-dvh bg-stone-50">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+      <div className="mx-auto max-w-5xl pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
         <Link
           href="/planner"
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}

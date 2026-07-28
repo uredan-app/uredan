@@ -34,6 +34,8 @@ The repository is a pnpm/Turborepo monorepo:
 
 Brand and interaction rules live in [`docs/design`](./docs/design), and
 architectural decisions live in [`docs/adr`](./docs/adr).
+The installable-app boundary, offline cache policy, and future mobile-store
+packaging checklist live in [`docs/pwa.md`](./docs/pwa.md).
 
 ## Local development
 

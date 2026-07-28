@@ -1,9 +1,18 @@
 :root {
   scroll-behavior: smooth;
+  --nunc-page-gutter-left: max(1rem, env(safe-area-inset-left));
+  --nunc-page-gutter-right: max(1rem, env(safe-area-inset-right));
+}
+
+html {
+  min-height: 100%;
+  background: var(--nunc-canvas);
 }
 
 body {
+  min-height: 100dvh;
   margin: 0;
+  background: var(--nunc-canvas);
   overflow-x: hidden;
 }
 
@@ -23,15 +32,15 @@ summary {
 }
 
 .site-shell {
-  width: min(100% - 2rem, 72rem);
+  width: min(calc(100% - var(--nunc-page-gutter-left) - var(--nunc-page-gutter-right)), 72rem);
   margin-inline: auto;
 }
 
 .skip-link {
   position: fixed;
   z-index: 100;
-  top: 0.75rem;
-  left: 0.75rem;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: max(0.75rem, env(safe-area-inset-left));
   padding: 0.75rem 1rem;
   border-radius: var(--nunc-radius-md);
   background: var(--nunc-text-strong);
@@ -48,6 +57,7 @@ summary {
   position: sticky;
   z-index: 30;
   top: 0;
+  padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid color-mix(in srgb, var(--nunc-border) 76%, transparent);
   background: color-mix(in srgb, var(--nunc-canvas) 92%, transparent);
   backdrop-filter: blur(14px);
@@ -765,7 +775,7 @@ summary:focus-visible {
 
 .site-footer {
   border-top: 1px solid var(--nunc-border);
-  padding: 4rem 0 1.5rem;
+  padding: 4rem 0 max(1.5rem, env(safe-area-inset-bottom));
 }
 
 .site-footer__grid {
@@ -997,8 +1007,9 @@ summary:focus-visible {
 }
 
 @media (max-width: 680px) {
-  .site-shell {
-    width: min(100% - 1.5rem, 72rem);
+  :root {
+    --nunc-page-gutter-left: max(0.75rem, env(safe-area-inset-left));
+    --nunc-page-gutter-right: max(0.75rem, env(safe-area-inset-right));
   }
 
   .site-header__inner {
