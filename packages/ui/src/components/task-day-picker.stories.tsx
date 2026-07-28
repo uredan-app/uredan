@@ -94,13 +94,17 @@ export const RejectedSelection: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
+    const dialog = await documentBody.findByRole("dialog", { name: "Choose a day" });
+    await waitFor(() => {
+      expect(dialog).toBeVisible();
+    });
     await userEvent.click(documentBody.getByRole("button", { name: /^Tomorrow/ }));
 
     await expect(await documentBody.findByRole("alert")).toHaveTextContent(
       "Task date could not be changed. Try again."
     );
     await waitFor(() => {
-      expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+      expect(dialog).toBeVisible();
     });
   }
 };
@@ -118,11 +122,15 @@ export const PendingSelection: Story = {
         name: /^Change date for Prepare weekly review/
       })
     );
+    const dialog = await documentBody.findByRole("dialog", { name: "Choose a day" });
+    await waitFor(() => {
+      expect(dialog).toBeVisible();
+    });
     await userEvent.click(documentBody.getByRole("button", { name: /^Tomorrow/ }));
 
     await expect(args.onSelect).toHaveBeenCalledWith("2026-07-29");
     await expect(documentBody.getByRole("status")).toHaveTextContent("Saving date…");
-    await expect(documentBody.getByRole("dialog", { name: "Choose a day" })).toBeVisible();
+    await expect(dialog).toBeVisible();
     await expect(documentBody.getByRole("button", { name: /^Today/ })).toBeDisabled();
   }
 };
