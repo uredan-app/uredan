@@ -13,7 +13,9 @@ import {
   reconcileInterruptedProductionRelease,
   releaseChildEnvironment,
   ReleaseError,
+  stageProjects,
   verifyMergedPullRequest,
+  verifyReleaseCandidate,
   VercelProject
 } from "./release-production.mjs";
 
@@ -447,6 +449,133 @@ describe("production release safeguards", () => {
     );
     expect(url).toContain(`/commits/${releaseSha}/pulls`);
     expect(options.headers.Authorization).toBe("Bearer test-token");
+  });
+
+
+  it("requires successful exact-head PR CI for a tree-identical merge", async () => {
+    const headSha = "d".repeat(40);
+    const treeSha = "e".repeat(40);
+    const mergedPullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: bootstrapSha
+      },
+      head: { sha: headSha },
+      merge_commit_sha: releaseSha,
+      merged_at: "2026-07-29T21:19:06Z",
+      number: 103
+    };
+    const workflowRun = {
+      conclusion: "success",
+      event: "pull_request",
+      head_sha: headSha,
+      id: 30490401734,
+      pull_requests: [
+        {
+          base: { ref: "main" },
+          head: { sha: headSha },
+          number: mergedPullRequest.number
+        }
+      ],
+      repository: { full_name: repository },
+      status: "completed"
+    };
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([mergedPullRequest]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ tree: { sha: treeSha } });
+      }
+      if (url.includes(`/git/commits/${headSha}`)) {
+        return jsonResponse({ tree: { sha: treeSha } });
+      }
+      if (url.includes("/actions/workflows/ci.yml/runs?")) {
+        return jsonResponse({ workflow_runs: [workflowRun] });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      verifyReleaseCandidate(releaseEnvironment(), request, async () => {})
+    ).resolves.toEqual({ pullRequest: mergedPullRequest, workflowRun });
+
+    const ciUrl = request.mock.calls.find(([url]) =>
+      url.includes("/actions/workflows/ci.yml/runs?")
+    )[0];
+    expect(ciUrl).toContain(`head_sha=${headSha}`);
+    expect(ciUrl).toContain("event=pull_request");
+    expect(ciUrl).toContain("status=success");
+  });
+
+  it("rejects PR CI when the merged release tree differs from the tested head", async () => {
+    const headSha = "d".repeat(40);
+    const mergedPullRequest = {
+      base: {
+        ref: "main",
+        repo: { full_name: repository },
+        sha: bootstrapSha
+      },
+      head: { sha: headSha },
+      merge_commit_sha: releaseSha,
+      merged_at: "2026-07-29T21:19:06Z",
+      number: 103
+    };
+    const request = vi.fn(async (url) => {
+      if (url.includes("/deployments?")) return jsonResponse([]);
+      if (url.includes(`/commits/${releaseSha}/pulls`)) {
+        return jsonResponse([mergedPullRequest]);
+      }
+      if (url.includes(`/git/commits/${releaseSha}`)) {
+        return jsonResponse({ tree: { sha: "e".repeat(40) } });
+      }
+      if (url.includes(`/git/commits/${headSha}`)) {
+        return jsonResponse({ tree: { sha: "f".repeat(40) } });
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    await expect(
+      verifyReleaseCandidate(releaseEnvironment(), request, async () => {})
+    ).rejects.toThrow("does not have the same tree");
+    expect(
+      request.mock.calls.some(([url]) => url.includes("/actions/workflows/ci.yml/runs?"))
+    ).toBe(false);
+  });
+
+  it("stages and smokes the app and website concurrently", async () => {
+    let resolveApp;
+    let resolveWeb;
+    const appDeployment = new Promise((resolve) => {
+      resolveApp = resolve;
+    });
+    const webDeployment = new Promise((resolve) => {
+      resolveWeb = resolve;
+    });
+    const app = {
+      deploy: vi.fn(() => appDeployment),
+      smoke: vi.fn(async () => {})
+    };
+    const web = {
+      deploy: vi.fn(() => webDeployment),
+      smoke: vi.fn(async () => {})
+    };
+
+    const staging = stageProjects({ app, releaseSha, web });
+    expect(app.deploy).toHaveBeenCalledWith(releaseSha);
+    expect(web.deploy).toHaveBeenCalledWith(releaseSha);
+
+    resolveApp({ id: "dpl_app", url: "https://app.example" });
+    resolveWeb({ id: "dpl_web", url: "https://web.example" });
+
+    await expect(staging).resolves.toEqual({
+      stagedApp: { id: "dpl_app", url: "https://app.example" },
+      stagedWeb: { id: "dpl_web", url: "https://web.example" }
+    });
+    expect(app.smoke).toHaveBeenCalledWith("https://app.example");
+    expect(web.smoke).toHaveBeenCalledWith("https://web.example");
   });
 
   it("rejects a direct main push and retries transient GitHub API errors", async () => {
