@@ -66,6 +66,7 @@ export function PricingDialog({
           <AppNotificationToaster
             id={PRICING_DIALOG_NOTIFICATION_TOASTER_ID}
             className="pointer-events-auto"
+            position="top-right"
           />
         </div>
         <div className="grid max-h-[min(85vh,48rem)] gap-5 overflow-y-auto p-6">
