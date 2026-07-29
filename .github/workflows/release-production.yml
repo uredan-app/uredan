@@ -41,8 +41,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       TURBO_TELEMETRY_DISABLED: "1"
       RELEASE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-      VERCEL_ORG_ID: team_XyLgiTm5GaDAawgqIg02ekN2
-      VERCEL_SCOPE: aleksandar-topleks-projects-4b9e08cb
+      VERCEL_ORG_ID: team_ph9roIm7OW93u2ySgaOig8Np
+      VERCEL_SCOPE: uredan
       VERCEL_APP_PROJECT_ID: prj_exb017A7Rp37EaDjgkk6jFoQu69r
       VERCEL_WEB_PROJECT_ID: prj_D7xGuHGKYbS8I8XcJ7HKMuKz1zDZ
       UREDAN_APP_PRODUCTION_HOST: uredan-app.vercel.app
