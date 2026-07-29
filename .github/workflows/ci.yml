@@ -136,7 +136,7 @@ jobs:
       - name: Run browser smoke tests
         run: >-
           pnpm --filter @uredan/app exec playwright test e2e/quality.spec.ts
-          --grep "matches the approved" --update-snapshots --workers=1
+          --grep "matches the approved" --update-snapshots=all --workers=1
           --project=chromium-mobile-375 --project=chromium-desktop-1280
           --project=webkit-mobile-375 --project=webkit-desktop-1280
 
