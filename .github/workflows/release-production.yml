@@ -2,11 +2,6 @@ name: Release production
 
 on:
   workflow_dispatch:
-    inputs:
-      provenance_base_override_sha:
-        description: One-time trusted base SHA for a manual provenance repair
-        required: false
-        type: string
   workflow_run:
     workflows:
       - CI
@@ -153,9 +148,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_PROVENANCE_BOOTSTRAP_SHA: ${{ vars.PRODUCTION_RELEASE_BASE_SHA }}
-          RELEASE_PROVENANCE_OVERRIDE_SHA: >-
-            ${{ github.event_name == 'workflow_dispatch' &&
-            inputs.provenance_base_override_sha || '' }}
         run: pnpm exec node scripts/release-production.mjs --verify-pr
 
       - name: Verify migration policy again

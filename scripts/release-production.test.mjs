@@ -221,45 +221,6 @@ describe("production release safeguards", () => {
     expect(lookupUrl).toContain("task=nunc-production");
   });
 
-  it("allows a full-SHA provenance override only for a manual release", async () => {
-    const overrideSha = "d".repeat(40);
-    const request = vi.fn();
-
-    await expect(
-      productionProvenanceBaseline(
-        releaseEnvironment({
-          GITHUB_EVENT_NAME: "workflow_dispatch",
-          RELEASE_PROVENANCE_OVERRIDE_SHA: overrideSha
-        }),
-        request,
-        async () => {}
-      )
-    ).resolves.toBe(overrideSha);
-    expect(request).not.toHaveBeenCalled();
-
-    await expect(
-      productionProvenanceBaseline(
-        releaseEnvironment({
-          GITHUB_EVENT_NAME: "schedule",
-          RELEASE_PROVENANCE_OVERRIDE_SHA: overrideSha
-        }),
-        request,
-        async () => {}
-      )
-    ).rejects.toThrow("permitted only for a manual production release");
-
-    await expect(
-      productionProvenanceBaseline(
-        releaseEnvironment({
-          GITHUB_EVENT_NAME: "workflow_dispatch",
-          RELEASE_PROVENANCE_OVERRIDE_SHA: "main"
-        }),
-        request,
-        async () => {}
-      )
-    ).rejects.toThrow("full lowercase Git commit SHA");
-  });
-
   it("uses the immutable bootstrap only when no prior successful ledger exists", async () => {
     const emptyRequest = vi.fn(async () => jsonResponse([]));
     await expect(

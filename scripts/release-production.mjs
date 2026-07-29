@@ -339,21 +339,6 @@ export async function productionProvenanceBaseline(
   wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs))
 ) {
   const { releaseSha, repository, token } = validateGitHubReleaseContext(environment, request);
-  const overrideSha = environment.RELEASE_PROVENANCE_OVERRIDE_SHA?.trim();
-  if (overrideSha) {
-    if (environment.GITHUB_EVENT_NAME !== "workflow_dispatch") {
-      throw new ReleaseError(
-        "RELEASE_PROVENANCE_OVERRIDE_SHA is permitted only for a manual production release."
-      );
-    }
-    if (!SHA_PATTERN.test(overrideSha)) {
-      throw new ReleaseError(
-        "RELEASE_PROVENANCE_OVERRIDE_SHA must be a full lowercase Git commit SHA."
-      );
-    }
-    return overrideSha;
-  }
-
   const deployments = await productionDeployments({ repository, request, token, wait });
   for (const deployment of deployments) {
     if (deployment.sha === releaseSha) continue;
