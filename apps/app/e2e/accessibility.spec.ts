@@ -13,6 +13,8 @@ import {
   runsQualityReferenceChecks
 } from "./helpers";
 
+test.use({ serviceWorkers: "block" });
+
 test("planner, date popover, and non-modal task details have no WCAG A/AA violations", async ({
   page
 }, testInfo) => {

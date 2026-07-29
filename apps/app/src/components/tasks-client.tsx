@@ -5277,28 +5277,25 @@ export function TasksClient({
                     >
                       <span className="min-w-0 truncate text-sm font-medium">{list.name}</span>
                       <div className="flex shrink-0 items-center gap-1">
-                        <Link
-                          href={`/tasks/${encodeURIComponent(`list:${list.id}`)}`}
-                          aria-label={`Open ${list.name}`}
-                          className={buttonVariants({ variant: "ghost", size: "sm" })}
-                          onClick={(event) => {
-                            if (
-                              mode !== "mock" ||
-                              event.defaultPrevented ||
-                              event.button !== 0 ||
-                              event.metaKey ||
-                              event.ctrlKey ||
-                              event.shiftKey ||
-                              event.altKey
-                            ) {
-                              return;
-                            }
-                            event.preventDefault();
-                            navigateToView(`list:${list.id}`);
-                          }}
-                        >
-                          Open
-                        </Link>
+                        {mode === "mock" ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Open ${list.name}`}
+                            onClick={() => navigateToView(`list:${list.id}`)}
+                          >
+                            Open
+                          </Button>
+                        ) : (
+                          <Link
+                            href={`/tasks/${encodeURIComponent(`list:${list.id}`)}`}
+                            aria-label={`Open ${list.name}`}
+                            className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          >
+                            Open
+                          </Link>
+                        )}
                         <Button
                           type="button"
                           variant="outline"

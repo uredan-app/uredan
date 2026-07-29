@@ -19,6 +19,8 @@ import {
   runsInteractionChecks
 } from "./helpers";
 
+test.use({ serviceWorkers: "block" });
+
 async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void> {
   const start = { x: 240, y: 320 };
   await locator.dispatchEvent("pointerdown", {
@@ -42,10 +44,14 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   context
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  const deviceTimezone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
+  const savedTimezone = deviceTimezone === "Europe/Zagreb" ? "America/New_York" : "Europe/Zagreb";
   await context.addCookies([
     {
       name: "nunc_timezone",
-      value: "Europe/Zagreb",
+      value: savedTimezone,
       domain: "localhost",
       path: "/"
     }
@@ -62,12 +68,12 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   );
   await page.getByRole("button", { name: "Use device time zone" }).click();
   await expect((await preferenceResponse).status()).toBe(200);
-  await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
   await expect(mismatch).toBeHidden();
 
   await page.reload();
   await expect(mismatch).toHaveCount(0);
-  await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
 test("keeps the planner on calendar weeks and supports reviewing earlier days", async ({
@@ -213,6 +219,7 @@ test("keeps planner and global Quick Add captures durable through reconnect and 
     page.getByText("Offline · Your saved tasks are available on this device.")
   ).toBeVisible();
 
+  await capture.press("Tab");
   await page.keyboard.press("q");
   const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
   const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
@@ -596,11 +603,10 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
 
   await inspector.getByRole("button", { name: "Add repeat" }).click();
-  await inspector.getByRole("combobox", { name: "Repeat schedule" }).click();
-  await page.getByRole("option", { name: "Every week" }).click();
-  await expect(inspector.getByRole("combobox", { name: "Repeat schedule" })).toContainText(
-    "Every week"
-  );
+  await inspector.getByRole("combobox", { name: "Repeat pattern", exact: true }).click();
+  await page.getByRole("option", { name: "Selected weekdays" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await expect(inspector.getByText("Every week", { exact: true })).toBeVisible();
   await inspector.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(inspector.getByText("Every week · Paused")).toBeVisible();
   await inspector.getByRole("button", { name: "Resume", exact: true }).click();
@@ -809,7 +815,7 @@ test("does not publish a late planner failure after navigation", async ({ page }
   const mutationSettled = new Promise<void>((resolve) => {
     markMutationSettled = resolve;
   });
-  await page.route("**/api/tasks/demo-focus", async (route) => {
+  await page.route("**/api/task-system/tasks/demo-focus", async (route) => {
     if (route.request().method() !== "PATCH") {
       await route.continue();
       return;
@@ -1089,7 +1095,8 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   const failureGate = new Promise<void>((resolve) => {
     releaseFailure = resolve;
   });
-  await page.route("**/api/tasks/reorder", async (route) => {
+  await page.route("**/api/task-system/planning/reorder", async (route) => {
+    expect(route.request().method()).toBe("PUT");
     await failureGate;
     await route.fulfill({
       status: 500,

@@ -258,7 +258,7 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await page.getByRole("button", { name: "Archive Focus" }).click();
   await selectTaskView(page, "Archived items");
   await expect(page.getByText("Focus", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Open Focus", exact: true }).click();
+  await page.getByRole("button", { name: "Open Focus", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
   await expect(
     page.getByText("This List is archived. Its tasks are read-only until you restore the List.")

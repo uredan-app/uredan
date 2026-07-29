@@ -7,6 +7,8 @@ import {
   runsInteractionChecks
 } from "./helpers";
 
+test.use({ serviceWorkers: "block" });
+
 const IMPORT_APP_URL = process.env.NUNC_E2E_APP_URL ?? APP_URL;
 const batchId = "11111111-1111-4111-8111-111111111111";
 const sourceFingerprint = "a".repeat(64);

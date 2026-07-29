@@ -209,9 +209,12 @@ export function RouteQuickAdd({
       setOpen(true);
     }
     document.addEventListener("keydown", onKeyDown);
-    const frame = window.requestAnimationFrame(() => setKeyboardShortcutReady(true));
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setKeyboardShortcutReady(true);
+    });
     return () => {
-      window.cancelAnimationFrame(frame);
+      active = false;
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [readOnly]);

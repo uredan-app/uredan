@@ -1995,6 +1995,40 @@ export function PlannerClient({
     [focusGroupFallback, resolveTaskId]
   );
 
+  const focusTaskControl = useCallback(
+    (
+      taskId: string,
+      fallbackGroup: string,
+      controlSelector: string,
+      attempts = 8,
+      useGroupFallback = true
+    ) => {
+      const currentTaskId = resolveTaskId(taskId);
+      let remainingAttempts = attempts;
+      const attemptFocus = () => {
+        const preferredView = `[data-task-view="${taskViewId(fallbackGroup, currentTaskId)}"] `;
+        const taskControl = [
+          ...document.querySelectorAll<HTMLElement>(`${preferredView}${controlSelector}`),
+          ...document.querySelectorAll<HTMLElement>(
+            `[data-task-id="${currentTaskId}"] ${controlSelector}`
+          )
+        ].find((candidate) => candidate.getClientRects().length > 0);
+        if (taskControl) {
+          taskControl.focus();
+          return;
+        }
+        remainingAttempts -= 1;
+        if (remainingAttempts > 0) {
+          requestAnimationFrame(attemptFocus);
+        } else if (useGroupFallback) {
+          focusGroupFallback(fallbackGroup);
+        }
+      };
+      requestAnimationFrame(attemptFocus);
+    },
+    [focusGroupFallback, resolveTaskId]
+  );
+
   useEffect(() => {
     function restoreInspectorFromHistory(taskId: string): boolean {
       const resolvedTaskId = resolvePlannerTaskId(taskId, resolvedTaskIdsRef.current);
@@ -2397,6 +2431,11 @@ export function PlannerClient({
           description: conflictMessage ?? "Your latest planner changes were kept. Try again."
         });
       });
+      focusTaskControl(
+        selectedTask.id,
+        taskGroup(selectedTask),
+        '[role="checkbox"]:not([disabled]):not([aria-disabled="true"])'
+      );
     }
   }
 
@@ -2856,14 +2895,20 @@ export function PlannerClient({
       confirmMutation(mutationId, [restored]);
       setNotice(null);
       setActionAnnouncement(`Restored ${restored.title} from Trash.`);
-      focusTask(restored.id, taskGroup(restored));
+      const restoredGroup = taskGroup(restored);
+      const restoredView = `[data-task-view="${taskViewId(restoredGroup, restored.id)}"]`;
+      focusTaskControl(restored.id, restoredGroup, "button:not([disabled])", 12, false);
       window.setTimeout(() => {
         const activeElement = document.activeElement;
-        if (
+        const focusStayedWithRestoredTask =
+          activeElement instanceof HTMLElement && Boolean(activeElement.closest(restoredView));
+        const focusRemainsInPlanner =
           activeElement === document.body ||
-          (activeElement instanceof HTMLElement && activeElement.closest("[data-sonner-toaster]"))
-        ) {
-          focusTask(restored.id, taskGroup(restored));
+          !(activeElement instanceof HTMLElement) ||
+          !activeElement.isConnected ||
+          Boolean(activeElement.closest("[data-sonner-toaster], [data-task-view]"));
+        if (!focusStayedWithRestoredTask && focusRemainsInPlanner) {
+          focusTaskControl(restored.id, restoredGroup, "button:not([disabled])", 12, false);
         }
       }, 250);
     } catch (error) {
