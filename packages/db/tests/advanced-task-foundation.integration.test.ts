@@ -1812,8 +1812,10 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
           result: { resources: [] }
         })
       ).rejects.toMatchObject({
-        code: "23514",
-        constraint: "advanced_mutation_receipts_fingerprint_valid"
+        cause: {
+          code: "23514",
+          constraint: "advanced_mutation_receipts_fingerprint_valid"
+        }
       });
     }
   });
