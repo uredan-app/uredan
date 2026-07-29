@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## Brand idea
 
@@ -143,6 +143,51 @@ Nunc is clear, gentle, and brief.
 - Acknowledge changed plans without judgment.
 - Never shame users for overdue, rolled-over, or incomplete work.
 - Use sentence case for interface copy.
+
+## Personal task system extension
+
+The Tasks destination, Lists, due metadata, smart views, Trash, and global
+Quick Add introduced by
+[ADR 0013](../adr/0013-personal-task-system-and-navigation.md) do not change
+the brand system. They use the existing Figtree type, Stone neutral tokens,
+Lucide icons, radius policy, focus treatment, and motion timings.
+
+Recurring tasks, time-based reminders, one-level checklists, flat labels,
+saved views, previewed import, and offline Quick Add introduced by
+[ADR 0014](../adr/0014-advanced-personal-task-workflows.md) use that same
+system. Labels alone may use the eight small recognition tokens accepted in
+ADR 0014: Stone, blue, teal, green, amber, orange, rose, and violet. They do
+not authorize arbitrary color values, color-only meaning, a general accent
+palette, sync gradients, celebratory recurrence motion, or notification
+illustrations. The logo masters and time-adaptive identity remain unchanged;
+label tokens never appear in the logo.
+
+Quick Add may expose existing labels inside its optional details region. Label
+selection uses the same neutral checkbox and text treatment as task details;
+an optional token dot remains subordinate to the visible label name. It does
+not add chips to the title-first state or another capture step.
+
+Keep task-library hierarchy quiet:
+
+- use whitespace, type weight, and Stone borders before color or elevation;
+- keep the time gradient inside the Nunc identity, never as a selected List,
+  navigation, due-state, search, or Quick Add fill;
+- use restrained red only with explicit `Overdue`, error, or irreversible
+  action text;
+- distinguish List, planned date, weekly Backlog, due date, completion, and
+  Trash with labels and structure rather than reusing label colors as status;
+- render labels as named text chips with at most one small curated token mark,
+  and checklist progress as quiet metadata;
+  never assign user meaning through color alone;
+- say `Saved on this device — waiting to sync` for local captures and reserve
+  `Saved` without qualification for server-authoritative state;
+- describe skipped, missed, paused, unsupported, or undelivered recurrence and
+  reminder states without blame or urgency decoration;
+- call the unlisted task home **Braindump**, not Inbox, and keep nonjudgmental
+  language when work is late, unplanned, or restored.
+
+No new brand token, logo variant, accent family, illustration, or elevated
+ordinary task-card treatment is approved for this feature set.
 
 ## Misuse
 

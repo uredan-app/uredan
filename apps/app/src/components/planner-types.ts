@@ -44,7 +44,13 @@ export type PlannerMutationCallbacks = {
   onCreateTask?: (input: CreateTaskInput) => MaybePromise<PlannerTask | void>;
   onUpdateTask?: (taskId: string, input: UpdateTaskInput) => MaybePromise<PlannerTask | void>;
   onToggleTask?: (taskId: string, completed: boolean) => MaybePromise<PlannerTask | void>;
+  onSetTaskDue?: (
+    taskId: string,
+    dueDate: string | null,
+    dueTime: string | null
+  ) => MaybePromise<PlannerTask | void>;
   onReorderTasks?: (lists: ReorderList[]) => MaybePromise<PlannerTask[] | void>;
+  onReorderOrganization?: (taskIds: string[]) => MaybePromise<PlannerTask[] | void>;
   onDeleteTask?: (taskId: string) => MaybePromise<void>;
   onCheckout?: (plan: PricingPlanKey) => MaybePromise<string | void>;
   onOpenSettings?: () => void;
@@ -53,6 +59,8 @@ export type PlannerMutationCallbacks = {
 
 export type PlannerClientProps = {
   initialTasks: PlannerTask[];
+  /** Opaque cursor for explicitly loading the next bounded server page. */
+  initialNextCursor?: string | null;
   initialStartDate: string;
   initialToday: string;
   /**
@@ -73,6 +81,8 @@ export type PlannerClientProps = {
    * owner-scoped task API when an explicit callback is not supplied.
    */
   mode?: "mock" | "live";
+  /** Opens the requested primary mobile surface without changing planner placement. */
+  initialMobileView?: "planner" | "braindump";
   /**
    * Enables the durable authenticated replica. The explicit flag keeps
    * mock-only failure fixtures on the legacy callback path even when they

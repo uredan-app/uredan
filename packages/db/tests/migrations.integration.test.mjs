@@ -317,4 +317,88 @@ ALTER TABLE "tasks" ADD COLUMN "id" text;
       });
     });
   });
+
+  it("applies the additive personal task foundation without rewriting legacy tasks", async () => {
+    await migrateDatabase({ databaseUrl });
+
+    await withClient(async (client) => {
+      const relations = await client.query(
+        `select
+           to_regclass('public.task_lists')::text as task_lists,
+           to_regclass('public.task_organization')::text as task_organization,
+           to_regclass('public.task_due')::text as task_due,
+           to_regclass('public.task_trash')::text as task_trash,
+           to_regclass('public.mutation_receipts')::text as mutation_receipts,
+           to_regclass('public.task_lists_owner_archive_order_idx')::text as task_lists_index,
+           to_regclass('public.task_organization_owner_list_order_idx')::text as organization_index,
+           to_regclass('public.task_due_owner_date_idx')::text as due_index,
+           to_regclass('public.task_trash_owner_deleted_idx')::text as trash_index`
+      );
+      expect(relations.rows[0]).toEqual({
+        due_index: "task_due_owner_date_idx",
+        mutation_receipts: "mutation_receipts",
+        organization_index: "task_organization_owner_list_order_idx",
+        task_due: "task_due",
+        task_lists: "task_lists",
+        task_lists_index: "task_lists_owner_archive_order_idx",
+        task_organization: "task_organization",
+        task_trash: "task_trash",
+        trash_index: "task_trash_owner_deleted_idx"
+      });
+
+      const versionColumn = await client.query(
+        `select is_nullable, column_default
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'tasks'
+            and column_name = 'version'`
+      );
+      expect(versionColumn.rows).toEqual([
+        {
+          column_default: null,
+          is_nullable: "YES"
+        }
+      ]);
+
+      const trashColumns = await client.query(
+        `select column_name
+           from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'task_trash'
+          order by ordinal_position`
+      );
+      expect(trashColumns.rows.map(({ column_name }) => column_name)).toEqual([
+        "task_id",
+        "owner_id",
+        "deleted_at"
+      ]);
+
+      const ownerId = "10000000-0000-4000-8000-000000000001";
+      const taskId = "11111111-1111-4111-8111-111111111111";
+      await client.query('insert into neon_auth."user" (id) values ($1)', [ownerId]);
+      await client.query("insert into profiles (user_id) values ($1)", [ownerId]);
+      await client.query("insert into tasks (id, owner_id, title) values ($1, $2, 'Legacy task')", [
+        taskId,
+        ownerId
+      ]);
+      const legacy = await client.query(
+        `select version,
+                exists (
+                  select 1
+                    from task_organization
+                   where task_id = tasks.id
+                ) as has_organization
+           from tasks
+          where id = $1
+            and owner_id = $2`,
+        [taskId, ownerId]
+      );
+      expect(legacy.rows).toEqual([
+        {
+          has_organization: false,
+          version: null
+        }
+      ]);
+    });
+  });
 });

@@ -1,0 +1,67 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { TaskChecklist } from "./task-checklist";
+
+const items = [
+  { id: "item-1", title: "Confirm the agenda", completed: true, version: 2 },
+  { id: "item-2", title: "Share the notes", completed: false, version: 1 }
+];
+
+const meta = {
+  title: "Product/TaskChecklist",
+  component: TaskChecklist,
+  args: {
+    items,
+    onAdd: fn(),
+    onToggle: fn(),
+    onRename: fn(),
+    onDelete: fn(),
+    onMove: fn(),
+    onUndo: fn()
+  }
+} satisfies Meta<typeof TaskChecklist>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
+    await expect(args.onToggle).toHaveBeenCalledWith(items[1], true);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Add item" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "New checklist items" }), "First");
+    await userEvent.click(canvas.getByRole("button", { name: "Add 1 item" }));
+    await expect(args.onAdd).toHaveBeenCalledWith(["First"]);
+  }
+};
+
+export const Empty: Story = {
+  args: { items: [] }
+};
+
+export const Loading: Story = {
+  args: { items: [], loading: true }
+};
+
+export const Error: Story = {
+  args: { error: "The checklist could not be saved." }
+};
+
+export const Undo: Story = {
+  args: { items: [items[0]!], undoLabel: "Share the notes" }
+};
+
+export const ReadOnly: Story = {
+  args: { readOnly: true }
+};
+
+export const Offline: Story = {
+  args: { offline: true }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

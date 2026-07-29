@@ -1,0 +1,481 @@
+import { z } from "zod";
+
+import { taskIdSchema, taskVersionSchema } from "../schemas";
+import { checklistCommandSchema, checklistSchema, checklistUndoTokenSchema } from "./checklists";
+import {
+  importBatchStateSchema,
+  importMappingVersionSchema,
+  importPreviewSchema,
+  importSourceSchema
+} from "./imports";
+import {
+  labelCommandSchema,
+  labelSchema,
+  labelsSchema,
+  removeLabelInputSchema,
+  removeLabelOutputSchema,
+  savedTaskViewCommandSchema,
+  savedTaskViewSchema,
+  savedTaskViewsSchema
+} from "./labels-saved-views";
+import {
+  recurrenceAnchorKindSchema,
+  recurrenceEditScopeSchema,
+  recurrenceOccurrenceSchema,
+  recurrenceRuleSchema,
+  recurrenceSeriesSchema,
+  recurrenceTemplateSchema
+} from "./recurrence";
+import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
+import {
+  advancedEntityIdSchema,
+  dateOnlySchema,
+  entityVersionSchema,
+  idempotencyKeySchema,
+  localTimeSchema
+} from "./shared";
+
+const fingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+const recurrenceLookupInputSchema = z
+  .object({
+    seriesId: advancedEntityIdSchema.optional(),
+    taskId: taskIdSchema.optional()
+  })
+  .strict()
+  .refine(({ seriesId, taskId }) => Number(Boolean(seriesId)) + Number(Boolean(taskId)) === 1, {
+    message: "Exactly one recurrence series ID or task ID is required."
+  });
+
+const recurrenceResultSchema = z.object({ series: recurrenceSeriesSchema.nullable() }).strict();
+const recurrenceMutationResultSchema = z.object({ series: recurrenceSeriesSchema }).strict();
+
+const createRecurrenceInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    seriesId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    anchorDate: dateOnlySchema,
+    anchorKind: recurrenceAnchorKindSchema,
+    rule: recurrenceRuleSchema,
+    template: recurrenceTemplateSchema
+  })
+  .strict();
+
+const recurrenceCommandBase = {
+  expectedVersion: entityVersionSchema,
+  idempotencyKey: idempotencyKeySchema
+};
+
+const applyRecurrenceCommandSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.enum(["complete", "skip", "trash"]),
+      expectedVersion: entityVersionSchema,
+      idempotencyKey: idempotencyKeySchema,
+      occurrenceId: taskIdSchema,
+      nextOccurrenceId: taskIdSchema
+    })
+    .strict(),
+  z.object({ kind: z.literal("pause"), ...recurrenceCommandBase }).strict(),
+  z.object({ kind: z.literal("resume"), ...recurrenceCommandBase }).strict(),
+  z.object({ kind: z.literal("stop"), ...recurrenceCommandBase }).strict(),
+  z
+    .object({
+      kind: z.literal("undo_stop"),
+      ...recurrenceCommandBase,
+      occurrence: recurrenceOccurrenceSchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("undo_skip"),
+      ...recurrenceCommandBase,
+      previousOccurrence: recurrenceOccurrenceSchema,
+      generatedOccurrenceId: advancedEntityIdSchema.nullable()
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("update_rule"),
+      ...recurrenceCommandBase,
+      rule: recurrenceRuleSchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("update_template"),
+      ...recurrenceCommandBase,
+      template: recurrenceTemplateSchema,
+      scope: recurrenceEditScopeSchema.optional().default("future"),
+      expectedOccurrenceVersion: taskVersionSchema.nullable().optional().default(null)
+    })
+    .strict()
+    .superRefine((command, context) => {
+      if (
+        (command.scope === "this" || command.scope === "all") &&
+        command.expectedOccurrenceVersion === null
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "This-task and all-task edits require the current occurrence version.",
+          path: ["expectedOccurrenceVersion"]
+        });
+      }
+    })
+]);
+
+const applyRecurrenceInputSchema = z
+  .object({
+    seriesId: advancedEntityIdSchema,
+    command: applyRecurrenceCommandSchema
+  })
+  .strict();
+
+const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
+const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
+const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
+
+const setReminderInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    reminderId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: entityVersionSchema.nullable(),
+    schedule: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("exact"),
+          localDate: dateOnlySchema,
+          localTime: localTimeSchema
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("relative_to_due"),
+          minutesBeforeDue: z.number().int().min(0).max(40_320)
+        })
+        .strict()
+    ])
+  })
+  .strict();
+
+const cancelReminderInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    reminderId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: entityVersionSchema,
+    reason: reminderCancellationReasonSchema
+      .exclude(["expired", "rescheduled", "reminder_dismissed", "due_removed"])
+      .default("reminder_removed")
+  })
+  .strict();
+
+const snoozeReminderInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    reminderId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: entityVersionSchema,
+    localDate: dateOnlySchema,
+    localTime: localTimeSchema
+  })
+  .strict();
+
+const dismissReminderInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    reminderId: advancedEntityIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: entityVersionSchema
+  })
+  .strict();
+
+const getChecklistInputSchema = z.object({ taskId: taskIdSchema }).strict();
+const checklistResultSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    items: checklistSchema,
+    undo: checklistUndoTokenSchema.nullable()
+  })
+  .strict();
+
+const applyChecklistInputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    expectedTaskVersion: taskVersionSchema,
+    command: checklistCommandSchema
+  })
+  .strict();
+
+const listLabelsInputSchema = z
+  .object({
+    archived: z.union([z.boolean(), z.literal("all")]).default(false)
+  })
+  .strict();
+const listLabelsOutputSchema = z.object({ labels: labelsSchema }).strict();
+const getTaskLabelsInputSchema = z.object({ taskId: taskIdSchema }).strict();
+const getTaskLabelsOutputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    labels: z.array(labelSchema).max(100)
+  })
+  .strict();
+const applyLabelInputSchema = z.object({ command: labelCommandSchema }).strict();
+const applyLabelOutputSchema = z.object({ label: labelSchema }).strict();
+
+const assignLabelsInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    expectedTaskVersion: taskVersionSchema,
+    labelIds: z
+      .array(advancedEntityIdSchema)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Label IDs must be unique."
+      })
+  })
+  .strict();
+const assignLabelsOutputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    labels: z.array(labelSchema).max(100)
+  })
+  .strict();
+
+const listSavedViewsInputSchema = z
+  .object({
+    archived: z.union([z.boolean(), z.literal("all")]).default(false)
+  })
+  .strict();
+const listSavedViewsOutputSchema = z.object({ views: savedTaskViewsSchema }).strict();
+const applySavedViewInputSchema = z.object({ command: savedTaskViewCommandSchema }).strict();
+const applySavedViewOutputSchema = z.object({ view: savedTaskViewSchema }).strict();
+
+const boundedImportRowSchema = z.unknown().refine(
+  (value) => {
+    try {
+      const serialized = JSON.stringify(value);
+      return serialized !== undefined && serialized.length <= 64 * 1024;
+    } catch {
+      return false;
+    }
+  },
+  { message: "An import row may contain at most 64 KiB of JSON data." }
+);
+
+const MAX_NORMALIZED_IMPORT_BYTES = 4 * 1024 * 1024;
+
+const previewImportInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    batchId: advancedEntityIdSchema,
+    source: importSourceSchema,
+    sourceFingerprint: fingerprintSchema,
+    mappingVersion: importMappingVersionSchema,
+    fileSizeBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(10 * 1024 * 1024),
+    rows: z.array(boundedImportRowSchema).min(1).max(5000)
+  })
+  .strict()
+  .refine(
+    ({ rows }) => {
+      try {
+        return (
+          new TextEncoder().encode(JSON.stringify(rows)).byteLength <= MAX_NORMALIZED_IMPORT_BYTES
+        );
+      } catch {
+        return false;
+      }
+    },
+    {
+      message: "Import rows may contain at most 4 MiB of normalized JSON data.",
+      path: ["rows"]
+    }
+  );
+const previewImportOutputSchema = z
+  .object({
+    preview: importPreviewSchema,
+    batch: importBatchStateSchema
+  })
+  .strict();
+
+const importBatchInputSchema = z.object({ batchId: advancedEntityIdSchema }).strict();
+const importBatchOutputSchema = z.object({ batch: importBatchStateSchema }).strict();
+
+const commitImportInputSchema = z
+  .object({
+    batchId: advancedEntityIdSchema,
+    expectedPreviewVersion: entityVersionSchema,
+    idempotencyKey: idempotencyKeySchema
+  })
+  .strict();
+
+const cancelImportInputSchema = z
+  .object({
+    batchId: advancedEntityIdSchema,
+    expectedPreviewVersion: entityVersionSchema,
+    idempotencyKey: idempotencyKeySchema
+  })
+  .strict();
+
+const rollbackImportInputSchema = z
+  .object({
+    batchId: advancedEntityIdSchema,
+    idempotencyKey: idempotencyKeySchema,
+    confirmEditedTasks: z.boolean().default(false)
+  })
+  .strict();
+const importRollbackResultSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("needs_confirmation"),
+      batch: importBatchStateSchema,
+      editedTaskIds: z.array(taskIdSchema).max(5000)
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("rolled_back"),
+      batch: importBatchStateSchema,
+      replayed: z.boolean()
+    })
+    .strict()
+]);
+const rollbackImportOutputSchema = z.object({ result: importRollbackResultSchema }).strict();
+
+export const advancedCapabilitySchemasById = {
+  "recurrence.get": {
+    input: recurrenceLookupInputSchema,
+    output: recurrenceResultSchema
+  },
+  "recurrence.create": {
+    input: createRecurrenceInputSchema,
+    output: recurrenceMutationResultSchema
+  },
+  "recurrence.apply": {
+    input: applyRecurrenceInputSchema,
+    output: recurrenceMutationResultSchema
+  },
+  "reminders.get": {
+    input: getReminderInputSchema,
+    output: reminderResultSchema
+  },
+  "reminders.set": {
+    input: setReminderInputSchema,
+    output: reminderMutationResultSchema
+  },
+  "reminders.cancel": {
+    input: cancelReminderInputSchema,
+    output: reminderMutationResultSchema
+  },
+  "reminders.snooze": {
+    input: snoozeReminderInputSchema,
+    output: reminderMutationResultSchema
+  },
+  "reminders.dismiss": {
+    input: dismissReminderInputSchema,
+    output: reminderMutationResultSchema
+  },
+  "checklists.get": {
+    input: getChecklistInputSchema,
+    output: checklistResultSchema
+  },
+  "checklists.apply": {
+    input: applyChecklistInputSchema,
+    output: checklistResultSchema
+  },
+  "labels.list": {
+    input: listLabelsInputSchema,
+    output: listLabelsOutputSchema
+  },
+  "labels.get_for_task": {
+    input: getTaskLabelsInputSchema,
+    output: getTaskLabelsOutputSchema
+  },
+  "labels.apply": {
+    input: applyLabelInputSchema,
+    output: applyLabelOutputSchema
+  },
+  "labels.assign": {
+    input: assignLabelsInputSchema,
+    output: assignLabelsOutputSchema
+  },
+  "labels.remove": {
+    input: removeLabelInputSchema,
+    output: removeLabelOutputSchema
+  },
+  "saved_views.list": {
+    input: listSavedViewsInputSchema,
+    output: listSavedViewsOutputSchema
+  },
+  "saved_views.apply": {
+    input: applySavedViewInputSchema,
+    output: applySavedViewOutputSchema
+  },
+  "imports.preview": {
+    input: previewImportInputSchema,
+    output: previewImportOutputSchema
+  },
+  "imports.commit": {
+    input: commitImportInputSchema,
+    output: importBatchOutputSchema
+  },
+  "imports.status": {
+    input: importBatchInputSchema,
+    output: importBatchOutputSchema
+  },
+  "imports.cancel": {
+    input: cancelImportInputSchema,
+    output: importBatchOutputSchema
+  },
+  "imports.rollback": {
+    input: rollbackImportInputSchema,
+    output: rollbackImportOutputSchema
+  }
+} as const satisfies Record<string, { input: z.ZodType; output: z.ZodType }>;
+
+export type AdvancedTaskCapabilityId = keyof typeof advancedCapabilitySchemasById;
+export type AdvancedTaskReadCapabilityId =
+  | "recurrence.get"
+  | "reminders.get"
+  | "checklists.get"
+  | "labels.list"
+  | "labels.get_for_task"
+  | "saved_views.list"
+  | "imports.status";
+export type AdvancedTaskMutationCapabilityId = Exclude<
+  AdvancedTaskCapabilityId,
+  AdvancedTaskReadCapabilityId
+>;
+
+export {
+  applyChecklistInputSchema,
+  applyLabelInputSchema,
+  applyRecurrenceInputSchema,
+  applySavedViewInputSchema,
+  assignLabelsInputSchema,
+  cancelImportInputSchema,
+  cancelReminderInputSchema,
+  commitImportInputSchema,
+  createRecurrenceInputSchema,
+  getChecklistInputSchema,
+  getReminderInputSchema,
+  getTaskLabelsInputSchema,
+  importBatchInputSchema,
+  listLabelsInputSchema,
+  listSavedViewsInputSchema,
+  previewImportInputSchema,
+  removeLabelInputSchema,
+  rollbackImportInputSchema,
+  snoozeReminderInputSchema,
+  dismissReminderInputSchema
+};

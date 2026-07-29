@@ -5,11 +5,18 @@ import {
   createTrustedApplicationPrincipal,
   mcpCapabilityRegistrations,
   normalizeApplicationError,
+  taskCapabilityIds,
+  taskCapabilityRegistry,
+  type ApplicationPrincipal,
+  type ApplicationErrorCode,
   type CapabilityId,
-  type NuncApplicationService
+  type NuncApplicationService,
+  type TaskApplication,
+  type TaskCapabilityId
 } from "@nunc/application";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
 import { mcpPrincipalFromAuthInfo } from "./auth";
 
@@ -44,6 +51,11 @@ export interface NuncMcpToolDependencies {
   readonly application: NuncApplicationService;
   readonly audit: McpToolAuditSink;
   readonly rateLimiter: McpToolRateLimiter;
+  readonly taskApplicationFor?: (principal: ApplicationPrincipal) => Promise<TaskApplication>;
+  readonly taskMutationLimiter?: (
+    principal: ApplicationPrincipal,
+    capabilityId: TaskCapabilityId
+  ) => Promise<void>;
 }
 
 const toolDescriptions = {
@@ -69,6 +81,236 @@ const toolDescriptions = {
     "Update one or more saved timezone, color mode, or visual-theme preferences. Preference changes remain available when task mutations are read-only."
 } as const satisfies Record<CapabilityId, string>;
 
+const MAX_TEXT_FALLBACK_CHARACTERS = 8 * 1_024 * 1_024;
+
+const safeErrorMessages: Record<ApplicationErrorCode, string> = {
+  AUTHENTICATION_REQUIRED: "A valid OAuth bearer token is required.",
+  PERMISSION_DENIED: "This connection does not grant the required task permission.",
+  INVALID_INPUT: "The task request was not valid.",
+  NOT_FOUND: "The requested item was not found.",
+  READ_ONLY: "The planner is read-only.",
+  CONFLICT: "The requested item changed while the request was being applied.",
+  RATE_LIMITED: "Too many requests. Try again later.",
+  UNAVAILABLE: "The task service is temporarily unavailable.",
+  INTERNAL: "The operation could not be completed."
+};
+
+const taskApplicationDispatch: Record<
+  TaskCapabilityId,
+  (
+    application: TaskApplication,
+    principal: ApplicationPrincipal,
+    input: unknown
+  ) => Promise<unknown>
+> = {
+  "tasks.list_v2": (application, principal, input) => application.list(principal, input),
+  "tasks.query": (application, principal, input) => application.query(principal, input),
+  "tasks.get_v2": (application, principal, input) => application.get(principal, input),
+  "tasks.create_v2": (application, principal, input) => application.create(principal, input),
+  "tasks.update_v2": (application, principal, input) => application.update(principal, input),
+  "tasks.set_completion_v2": (application, principal, input) =>
+    application.setCompleted(principal, input),
+  "tasks.move_v2": (application, principal, input) => application.move(principal, input),
+  "tasks.reorder_v2": (application, principal, input) => application.reorder(principal, input),
+  "tasks.assign_organization": (application, principal, input) =>
+    application.assignOrganization(principal, input),
+  "tasks.reorder_organization": (application, principal, input) =>
+    application.reorderOrganization(principal, input),
+  "tasks.set_due": (application, principal, input) => application.setDue(principal, input),
+  "tasks.clear_due": (application, principal, input) => application.clearDue(principal, input),
+  "tasks.trash": (application, principal, input) => application.trash(principal, input),
+  "tasks.restore": (application, principal, input) => application.restore(principal, input),
+  "tasks.delete_v2": (application, principal, input) => application.delete(principal, input),
+  "lists.list": (application, principal, input) => application.listLists(principal, input),
+  "lists.create": (application, principal, input) => application.createList(principal, input),
+  "lists.update": (application, principal, input) => application.updateList(principal, input),
+  "lists.archive": (application, principal, input) => application.archiveList(principal, input),
+  "lists.restore": (application, principal, input) => application.restoreList(principal, input),
+  "lists.reorder": (application, principal, input) => application.reorderLists(principal, input),
+  "lists.remove": (application, principal, input) => application.removeList(principal, input),
+  "recurrence.get": (application, principal, input) => application.getRecurrence(principal, input),
+  "recurrence.create": (application, principal, input) =>
+    application.createRecurrence(principal, input),
+  "recurrence.apply": (application, principal, input) =>
+    application.applyRecurrence(principal, input),
+  "reminders.get": (application, principal, input) => application.getReminder(principal, input),
+  "reminders.set": (application, principal, input) => application.setReminder(principal, input),
+  "reminders.cancel": (application, principal, input) =>
+    application.cancelReminder(principal, input),
+  "reminders.snooze": (application, principal, input) =>
+    application.snoozeReminder(principal, input),
+  "reminders.dismiss": (application, principal, input) =>
+    application.dismissReminder(principal, input),
+  "checklists.get": (application, principal, input) => application.getChecklist(principal, input),
+  "checklists.apply": (application, principal, input) =>
+    application.applyChecklist(principal, input),
+  "labels.list": (application, principal, input) => application.listLabels(principal, input),
+  "labels.get_for_task": (application, principal, input) =>
+    application.getTaskLabels(principal, input),
+  "labels.apply": (application, principal, input) => application.applyLabel(principal, input),
+  "labels.assign": (application, principal, input) => application.assignLabels(principal, input),
+  "labels.remove": (application, principal, input) => application.removeLabel(principal, input),
+  "saved_views.list": (application, principal, input) =>
+    application.listSavedViews(principal, input),
+  "saved_views.apply": (application, principal, input) =>
+    application.applySavedView(principal, input),
+  "imports.preview": (application, principal, input) => application.previewImport(principal, input),
+  "imports.commit": (application, principal, input) => application.commitImport(principal, input),
+  "imports.status": (application, principal, input) =>
+    application.getImportStatus(principal, input),
+  "imports.cancel": (application, principal, input) => application.cancelImport(principal, input),
+  "imports.rollback": (application, principal, input) =>
+    application.rollbackImport(principal, input)
+};
+
+const taskTitles: Record<TaskCapabilityId, string> = {
+  "tasks.list_v2": "List tasks",
+  "tasks.query": "Query tasks",
+  "tasks.get_v2": "Get task",
+  "tasks.create_v2": "Create task",
+  "tasks.update_v2": "Update task",
+  "tasks.set_completion_v2": "Set task completion",
+  "tasks.move_v2": "Move task",
+  "tasks.reorder_v2": "Reorder planner tasks",
+  "tasks.assign_organization": "Assign task organization",
+  "tasks.reorder_organization": "Reorder organized tasks",
+  "tasks.set_due": "Set task due date",
+  "tasks.clear_due": "Clear task due date",
+  "tasks.trash": "Move task to Trash",
+  "tasks.restore": "Restore task",
+  "tasks.delete_v2": "Permanently delete task",
+  "lists.list": "List Lists",
+  "lists.create": "Create List",
+  "lists.update": "Rename List",
+  "lists.archive": "Archive List",
+  "lists.restore": "Restore List",
+  "lists.reorder": "Reorder Lists",
+  "lists.remove": "Remove List",
+  "recurrence.get": "Get recurring series",
+  "recurrence.create": "Create recurring series",
+  "recurrence.apply": "Apply recurrence command",
+  "reminders.get": "Get task reminder",
+  "reminders.set": "Set task reminder",
+  "reminders.cancel": "Cancel task reminder",
+  "reminders.snooze": "Snooze delivered reminder",
+  "reminders.dismiss": "Dismiss delivered reminder",
+  "checklists.get": "Get task checklist",
+  "checklists.apply": "Apply checklist command",
+  "labels.list": "List labels",
+  "labels.get_for_task": "Get task labels",
+  "labels.apply": "Apply label command",
+  "labels.assign": "Assign task labels",
+  "labels.remove": "Permanently delete label",
+  "saved_views.list": "List saved views",
+  "saved_views.apply": "Apply saved-view command",
+  "imports.preview": "Preview task import",
+  "imports.commit": "Commit task import",
+  "imports.status": "Get import status",
+  "imports.cancel": "Cancel task import",
+  "imports.rollback": "Undo task import"
+};
+
+export function annotationsForCapability(id: TaskCapabilityId): ToolAnnotations {
+  const capability = taskCapabilityRegistry[id];
+  return {
+    title: taskTitles[id],
+    readOnlyHint: capability.mode === "read",
+    destructiveHint: capability.mode === "delete",
+    idempotentHint: true,
+    openWorldHint: false
+  };
+}
+
+async function executeTaskCapability(
+  id: TaskCapabilityId,
+  application: TaskApplication,
+  principal: ApplicationPrincipal,
+  input: unknown
+): Promise<unknown> {
+  const capability = taskCapabilityRegistry[id];
+  const parsedInput = capability.schemas.input.safeParse(input);
+  if (!parsedInput.success) {
+    throw new ApplicationError("INVALID_INPUT", safeErrorMessages.INVALID_INPUT);
+  }
+  return executeTaskCapabilityWithCanonicalInput(id, application, principal, parsedInput.data);
+}
+
+async function executeTaskCapabilityWithCanonicalInput(
+  id: TaskCapabilityId,
+  application: TaskApplication,
+  principal: ApplicationPrincipal,
+  input: unknown
+): Promise<unknown> {
+  const capability = taskCapabilityRegistry[id];
+  const output = await taskApplicationDispatch[id](application, principal, input);
+  const parsedOutput = capability.schemas.output.safeParse(output);
+  if (!parsedOutput.success) {
+    throw new ApplicationError("UNAVAILABLE", safeErrorMessages.UNAVAILABLE);
+  }
+  return parsedOutput.data;
+}
+
+function successfulToolResult(output: unknown): CallToolResult {
+  const text = JSON.stringify(output);
+  if (text.length > MAX_TEXT_FALLBACK_CHARACTERS) {
+    throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+  }
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: output as Record<string, unknown>
+  };
+}
+
+export async function invokeTaskCapability(
+  id: TaskCapabilityId,
+  application: TaskApplication,
+  principal: ApplicationPrincipal,
+  input: unknown
+): Promise<CallToolResult> {
+  try {
+    return successfulToolResult(
+      await executeTaskCapabilityWithCanonicalInput(id, application, principal, input)
+    );
+  } catch (caught) {
+    const error =
+      caught instanceof ApplicationError
+        ? caught
+        : new ApplicationError("UNAVAILABLE", safeErrorMessages.UNAVAILABLE);
+    return safeErrorResult(error);
+  }
+}
+
+export function registerTaskTools(
+  server: McpServer,
+  dependencies: {
+    application: TaskApplication;
+    principal: ApplicationPrincipal;
+  }
+): void {
+  for (const id of taskCapabilityIds) {
+    const capability = taskCapabilityRegistry[id];
+    if (!capability.mcp) continue;
+    server.registerTool(
+      capability.mcp.tool,
+      {
+        title: taskTitles[id],
+        description: capability.description,
+        inputSchema: capability.schemas.input,
+        outputSchema: capability.schemas.output,
+        annotations: annotationsForCapability(id),
+        _meta: {
+          "nunc/capability": id,
+          "nunc/inputSchema": capability.inputSchema,
+          "nunc/outputSchema": capability.outputSchema,
+          "nunc/requiredScope": capability.mcp.scope
+        }
+      } as never,
+      ((input: unknown) =>
+        invokeTaskCapability(id, dependencies.application, dependencies.principal, input)) as never
+    );
+  }
+}
+
 function categoryForScope(scope: string): McpToolCategory {
   if (scope.endsWith(":delete")) return "delete";
   if (scope.endsWith(":write")) return "write";
@@ -85,7 +327,7 @@ function safeErrorResult(error: ApplicationError) {
   const payload = {
     error: {
       code: error.code,
-      message: error.message,
+      message: safeErrorMessages[error.code],
       ...(error.retryAfterSeconds === undefined
         ? {}
         : { retryAfterSeconds: error.retryAfterSeconds })
@@ -194,6 +436,108 @@ export function registerNuncMcpTools(
         inputSchema: registration.inputSchema,
         outputSchema: registration.outputSchema,
         annotations: registration.annotations
+      } as never,
+      handler as never
+    );
+  }
+
+  const taskApplicationFor = dependencies.taskApplicationFor;
+  if (!taskApplicationFor) return;
+
+  for (const id of taskCapabilityIds) {
+    const capability = taskCapabilityRegistry[id];
+    const mapping = capability.mcp;
+    if (!mapping) continue;
+
+    const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+      const requestId = randomUUID();
+      let ownerId: string | null = null;
+      let auditStarted = false;
+      try {
+        if (!extra.authInfo) {
+          throw new ApplicationError(
+            "AUTHENTICATION_REQUIRED",
+            "A valid OAuth bearer token is required."
+          );
+        }
+        const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+        ownerId = verified.ownerId;
+        const principal = createTrustedApplicationPrincipal({
+          subject: verified.ownerId,
+          transport: "mcp",
+          clientId: extra.authInfo.clientId,
+          scopes: verified.scopes
+        });
+        const category = categoryForScope(mapping.scope);
+        await dependencies.audit.start({
+          category,
+          clientId: extra.authInfo.clientId,
+          ownerId,
+          requestId,
+          tool: mapping.tool
+        });
+        auditStarted = true;
+        await consumeRateLimit(dependencies.rateLimiter, {
+          category,
+          clientId: extra.authInfo.clientId,
+          ownerId
+        });
+        principal.requireScope(mapping.scope);
+        if (capability.mode !== "read") {
+          if (!dependencies.taskMutationLimiter) {
+            throw new ApplicationError(
+              "UNAVAILABLE",
+              "The task service is temporarily unavailable."
+            );
+          }
+          await dependencies.taskMutationLimiter(principal, id);
+        }
+
+        const application = await taskApplicationFor(principal);
+        const output = await executeTaskCapability(id, application, principal, input);
+        const result = successfulToolResult(output);
+        try {
+          await dependencies.audit.finish({
+            outcome: "succeeded",
+            ownerId,
+            requestId
+          });
+        } catch {
+          // The durable start record remains available for reconciliation.
+        }
+        return result;
+      } catch (caught) {
+        const error = normalizeApplicationError(caught);
+        if (auditStarted && ownerId) {
+          try {
+            await dependencies.audit.finish({
+              outcome: auditOutcome(error),
+              ownerId,
+              reason: error.code,
+              requestId
+            });
+          } catch {
+            // Preserve the safe domain result; the durable start record remains.
+          }
+        }
+        return safeErrorResult(error);
+      }
+    };
+
+    server.registerTool(
+      mapping.tool,
+      {
+        title: taskTitles[id],
+        description: capability.description,
+        inputSchema: capability.schemas.input,
+        outputSchema: capability.schemas.output,
+        annotations: annotationsForCapability(id),
+        _meta: {
+          "nunc/capability": id,
+          "nunc/inputSchema": capability.inputSchema,
+          "nunc/outputSchema": capability.outputSchema,
+          "nunc/requiredScope": mapping.scope
+        }
       } as never,
       handler as never
     );

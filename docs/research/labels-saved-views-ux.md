@@ -1,0 +1,209 @@
+# Labels and saved views UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-07-29
+
+Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
+
+## User outcome and frequency
+
+The user can connect related tasks across Lists and dates, then save a useful
+task-library filter without changing where work is organized or planned.
+Applying a familiar label or opening a saved view may be daily; managing names
+and filter definitions is occasional.
+
+Entry is the existing task inspector, Tasks filter bar, explicit batch
+selection, and secondary Tasks local navigation. Success means labels remain
+flat and quiet, saved views restore a validated URL-addressable query in one
+action, and neither feature adds planner chrome or a top-level destination.
+
+## Existing journey and regression surface
+
+ADR 0013 defines one List or Braindump for organization, independent
+day/Backlog placement, smart views, search, filters, sorting, URL state, and
+batch List assignment. There is no many-to-many metadata, label lifecycle, or
+named saved filter.
+
+The existing planner capture and movement flows must not gain fields or steps.
+Adjacent regressions include task-row density, smart-view de-duplication,
+search/filter URLs, cursor pagination, archived Lists, completed and Trash
+visibility, batch selection, Quick Add, import, duplicate projections,
+keyboard navigation, and provider-neutral query validation.
+
+The accepted task-library journey and current filter/search design supplied
+the Nunc baseline. The implementation was revalidated on 2026-07-29: saved
+definitions already accept search, List, label, placement, due state, absolute
+planned/due date ranges, multi-priority, completion, and sort, while the
+browser adapter handled only a subset. This narrow completion closes that
+adapter gap without adding another destination or changing the accepted
+pattern, so the previously reviewed product evidence remains applicable.
+
+## Current pattern evidence
+
+[Todoist's labels guide](https://www.todoist.com/help/articles/introduction-to-labels-dSo2eE)
+was reviewed on 2026-07-29. It applies multiple labels across project
+boundaries, exposes them in task creation and details, and supports lifecycle
+management.
+[Todoist's filters guide](https://www.todoist.com/help/articles/introduction-to-filters-V98wIH)
+was reviewed on 2026-07-29. It distinguishes built-in views from user-created
+filters and saves combined date, project, label, priority, and search criteria.
+
+[Things' tags guide](https://culturedcode.com/things/support/articles/2803581/)
+was reviewed on 2026-07-29. It keeps tags independent of date/list context,
+supports multi-item assignment, narrows the current list with a filter bar,
+and exposes a cross-list tag result through search.
+
+[TickTick's tag-management guide](https://help.ticktick.com/articles/7055782255804809216)
+was revalidated on 2026-07-29. It keeps text labels while allowing a tag color
+to be changed, and deleting a tag removes it from tasks without deleting those
+tasks.
+[Asana's tag guide](https://help.asana.com/s/article/tags?language=en_US) and
+[tag API](https://developers.asana.com/reference/tags) were revalidated on
+2026-07-29. They expose rename and delete as explicit lifecycle actions and
+use a bounded color vocabulary while retaining the tag name.
+
+Nunc adopts many-to-many flat metadata, task-library filtering, batch
+assignment, named reusable views, and a small optional visual color token. It
+rejects user-entered color values, color-only meaning, inherited or nested
+tags, custom shortcuts, free-form query syntax, widgets, and additional
+primary navigation.
+
+## Options and rejected alternatives
+
+1. **Use more Lists instead of labels.** Rejected because a task can belong to
+   only one organization home while contexts can overlap.
+2. **Display every label on every planner row.** Rejected because dense columns
+   would become a metadata dashboard and long names would compete with titles.
+3. **Expose a free-form saved-query language.** Rejected because syntax errors,
+   renames, injection boundaries, and inaccessible mobile editing add cost
+   without improving the accepted filter controls.
+4. **Allow arbitrary colors or color-based task semantics.** Rejected because
+   free color values drift across themes and color alone is inaccessible.
+5. **Add flat labels, eight curated color tokens, and the existing structured
+   task-library filters.** Selected. It reuses validated controls, keeps the
+   label name authoritative, and limits color to a quiet recognition aid.
+
+## Recommended integration and before/after steps
+
+Task details add a **Labels** multi-select. Selecting or removing a label saves
+immediately; Create label is an inline option after a unique validated name is
+entered. An explicit task-library selection mode assigns labels in batch.
+Planner rows show no label chips by default. Task-library rows show at most two
+Stone text chips plus `+n`; the accessible name exposes the complete set.
+
+Tasks local navigation adds **Saved views** between smart views and Lists.
+**Save view** appears only when the current search/filter/sort differs from its
+base view. It opens an anchored name field; Enter saves and Escape cancels.
+Selecting a saved view restores its stable structured query and URL. Rename,
+reorder, archive, and restore follow List patterns. Saved views never appear in
+app-level navigation.
+
+The filter bar keeps common filters immediately available and progressively
+discloses the remaining structured criteria. Opening a saved view projects
+every criterion back into those controls; the browser must never reject an
+otherwise valid stored definition. The URL remains an editable representation,
+while `tasks.query` resolves the owner-scoped saved-view ID and executes the
+stored definition as the authority. A direct structured query and the same
+saved-view ID are available to MCP clients through that capability.
+
+Label management is a secondary Tasks action. Create, rename, and choose one
+of Stone, blue, teal, green, amber, orange, rose, or violet inline; archive
+directly with Undo; restore from Archived labels. Color is never shown without
+the label text and never changes query meaning. Archived labels keep task
+assignments and saved-view references but leave active pickers.
+
+Permanent deletion is available only for an already archived label and uses a
+named destructive confirmation. It removes that label's assignments without
+deleting or moving tasks. A saved view that references the deleted label, a
+removed List, or an unsupported migrated criterion keeps its definition,
+shows a clear invalid filter, and offers Edit rather than silently broadening
+results.
+
+Step counts:
+
+| Journey                                    | Before |            After | Delta |
+| ------------------------------------------ | -----: | ---------------: | ----: |
+| Standard capture                           |      2 |                2 |     0 |
+| Move task among planner placements         |      2 |                2 |     0 |
+| Apply existing label from open inspector   |    N/A |                2 |   new |
+| Create and apply label from open inspector |    N/A |                3 |   new |
+| Change a managed label color               |    N/A |                2 |   new |
+| Permanently delete an archived label       |    N/A | 2 + confirmation |   new |
+| Filter current Tasks view by label         |    N/A |                2 |   new |
+| Save configured view                       |    N/A |                2 |   new |
+| Open saved view while already in Tasks     |    N/A |                1 |   new |
+| Batch-apply label                          |    N/A |    3 + selection |   new |
+
+Batch count is enter selection mode, select tasks, choose Labels, then choose a
+label; the variable row selections are not counted as a recurring standard
+step. Popovers return focus to their trigger. Archiving a currently selected
+label or view focuses the next item, previous item, then section action.
+
+## State, responsive, accessibility, and data contract
+
+| Concern            | Required behavior                                                                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Keep task results and local navigation stable. Load label choices or a saved definition locally without blanking the current view.                 |
+| Empty              | No labels offers Create label. No saved views explains `Save the current filters`; an empty result preserves every active criterion.               |
+| Error              | Preserve attempted names/selections and current results. Identify invalid criteria or failed assignment with Retry.                                |
+| Duplicate/invalid  | Names are case-insensitively unique. Associate validation feedback and never create a visually duplicate label or saved view.                      |
+| Disabled/read-only | Labels and saved definitions remain visible and filterable; create, assignment, recolor, edit, reorder, archive, restore, and delete are disabled. |
+| Rollback           | Restore only the failed label, assignment, order, or saved-view mutation and retain newer task/filter changes.                                     |
+| Destructive        | Archive/restore is direct with Undo. Permanent deletion is a second-step action on an archived label with a named confirmation.                    |
+| Desktop            | Use Tasks local sidebar, filter bar, anchored pickers, and inspector; no planner sidebar or extra rail.                                            |
+| Mobile/touch       | Saved views join the labelled Tasks selector; pickers use searchable 44 px rows, selected-state text, and safe-area spacing.                       |
+| Keyboard/focus     | Multi-select uses checkbox semantics, chips have named remove buttons, reordered views announce position, and popovers return focus.               |
+| Reduced motion     | Filter results and chip changes update immediately; reorder uses only the existing direct-manipulation overlay.                                    |
+| Offline            | Existing cached labels/views may render read-only. Assignment, management, saving, and query refresh are unavailable offline.                      |
+
+Absolute date criteria use the shared calendar picker. A `between` criterion
+adds an inclusive ending date; switching to another operator removes the
+ending date. List and priority criteria use checkbox semantics so one or many
+values round-trip without loss. A stored view loads without blanking current
+results, and a missing or archived definition produces a named error rather
+than silently falling back to broader results.
+
+Labels use owner-scoped stable IDs, normalized names, an allowlisted color
+token, archived state, and a many-to-many owner-validated task join. Color is
+presentational; names remain visible and searchable. Saved views store a
+versioned, structured query of allowlisted field IDs, operators, values, and
+sort—not executable text. URL serialization uses the same parser as stored
+views.
+
+Queries explicitly owner-scope tasks, labels, Lists, and saved views. Label
+filters participate in stable cursor ordering and smart-view de-duplication.
+Task label assignment never changes List, planned date, weekly Backlog, due,
+completion, recurrence, or order.
+
+Concurrent rename, recolor, archive, restore, and permanent deletion use
+compare-and-set versions. Archived stable IDs keep saved views valid.
+Permanent deletion removes assignments, advances every affected task version
+and sync revision, and leaves the stable ID in saved-view definitions as an
+explicit invalid criterion. Import matches labels by normalized owner name
+only after preview and records whether a batch created or reused each label.
+
+Provider-neutral capabilities manage labels and saved views and extend
+`tasks_list` with the same structured filter schema. Browser URLs are an
+adapter representation, not a second query language.
+
+## Verification plan
+
+- Unit-test name normalization, bounded color tokens, case collisions,
+  assignment, archive/restore/delete, structured-query validation, URL round
+  trip, invalid references, smart-view de-duplication, stable cursors, and
+  isolated optimistic rollback.
+- Integration-test owner isolation for label joins and deletion, batch
+  assignment, task survival and revision after label deletion, saved-query
+  invalidation, concurrent versions, read-only rejection, and import reuse.
+- Add Storybook interaction and accessibility coverage for empty/populated
+  pickers, long names, chip overflow, batch selection, saved navigation,
+  invalid criteria, loading, error, read-only, narrow viewport, keyboard,
+  touch, and reduced motion.
+- End-to-end test desktop and 375 px create/apply/remove, recolor,
+  archive/restore/permanent-delete confirmation, batch labels, filter/clear,
+  save/open/rename/reorder/archive/restore, URL and browser Back, pagination,
+  invalid List/label references, import, and exact focus.
+- Re-run title-only capture, task placement, List/Braindump organization,
+  smart views, search, completed/Trash, inspector, planner density,
+  entitlement, offline, and projection-update journeys.

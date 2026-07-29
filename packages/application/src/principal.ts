@@ -35,6 +35,14 @@ export interface TrustedApplicationPrincipalInput {
   scopes: readonly ApplicationScope[];
 }
 
+export const taskScopeSchema = applicationScopeSchema.extract([
+  "tasks:read",
+  "tasks:write",
+  "tasks:delete"
+]);
+
+export type TaskScope = z.output<typeof taskScopeSchema>;
+
 /**
  * Runtime-branded authority created only after Neon-session or OAuth/grant
  * validation. Capability input schemas never accept this identity.
@@ -51,6 +59,14 @@ export class ApplicationPrincipal {
     this.#scopeSet = new Set(scopes);
     Object.freeze(this.scopes);
     Object.freeze(this);
+  }
+
+  get ownerId(): string {
+    return this.subject;
+  }
+
+  get source(): "browser" | "mcp" {
+    return this.transport;
   }
 
   static fromTrustedAuth(input: TrustedApplicationPrincipalInput): ApplicationPrincipal {
@@ -81,6 +97,29 @@ export function createTrustedBrowserPrincipal(subject: string): ApplicationPrinc
     transport: "browser",
     scopes: applicationScopes
   });
+}
+
+/**
+ * Compatibility name for the browser task application. The trusted principal
+ * still comes only from the server-validated session boundary.
+ */
+export const createBrowserPrincipal = createTrustedBrowserPrincipal;
+
+export function createMcpPrincipal(
+  subject: string,
+  scopes: readonly TaskScope[],
+  clientId: string
+): ApplicationPrincipal {
+  return createTrustedApplicationPrincipal({
+    subject,
+    transport: "mcp",
+    clientId,
+    scopes
+  });
+}
+
+export function requireTaskScope(principal: ApplicationPrincipal, scope: TaskScope): void {
+  principal.requireScope(scope);
 }
 
 export function assertApplicationPrincipal(value: unknown): asserts value is ApplicationPrincipal {

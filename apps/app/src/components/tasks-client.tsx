@@ -1,0 +1,5580 @@
+"use client";
+
+import {
+  BRAINDUMP_GROUP,
+  placementForGroup,
+  type EntitlementView,
+  type PlannerTask
+} from "@/lib/planner";
+import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import {
+  resolveBackgroundRefreshFocusTarget,
+  type BackgroundRefreshFocusSnapshot
+} from "@/lib/background-refresh-focus";
+import {
+  taskSystemTaskToPlannerTask,
+  transitionRecurringTask,
+  type TaskSystemTaskPayload
+} from "@/lib/task-system-client";
+import {
+  isTaskSystemConflict,
+  readTaskSystemJson,
+  taskSystemConflictMessage,
+  taskSystemConflictTask
+} from "@/lib/task-system-request";
+import { createDueDateOptions } from "@/lib/task-date-options";
+import {
+  taskInspectorHistoryTaskId,
+  withTaskInspectorHistory,
+  withoutTaskInspectorHistory
+} from "@/lib/task-inspector-history";
+import { assignQuickAddLabels } from "@/lib/quick-add-labels";
+import { createPlannerReplica } from "@/lib/planner-replica";
+import {
+  taskLibraryPageCount,
+  TASK_LIBRARY_VIEWS,
+  type TaskLibraryDueFilter,
+  type TaskLibraryPlacementFilter,
+  type TaskLibraryPriorityFilter,
+  type TaskLibrarySort,
+  type TaskLibraryView
+} from "@/lib/task-library-views";
+import { Logo } from "@nunc/brand";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  OfflineCaptureStatus,
+  QuickAddPanel,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  TaskCard,
+  TaskDayPicker,
+  TaskLibrary,
+  TASK_LABEL_COLOR_TOKENS,
+  buttonVariants,
+  type QuickAddDraftOperation,
+  type QuickAddFollowUp,
+  type QuickAddOperationKeys,
+  type QuickAddSubmitResult,
+  type QuickAddValue,
+  type TaskDayOption,
+  type TaskLabelColorToken,
+  type TaskLibraryNavigationSection
+} from "@nunc/ui";
+import { addDays, format, parseISO } from "date-fns";
+import {
+  CalendarDaysIcon,
+  CircleUserRoundIcon,
+  InboxIcon,
+  ArchiveIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BookmarkPlusIcon,
+  CheckIcon,
+  FolderInputIcon,
+  PencilIcon,
+  ListPlusIcon,
+  ListTodoIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+  XIcon
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SetStateAction } from "react";
+
+import type { UpdateTaskInput } from "./planner-types";
+import { TaskInspector } from "./task-inspector";
+
+type TaskLibraryUrlState = {
+  query: string;
+  priorities: TaskLibraryPriority[];
+  listIds: string[];
+  placement: TaskLibraryPlacementFilter;
+  due: TaskLibraryDueFilter;
+  plannedDate: TaskLibraryDateCriterion | null;
+  dueDate: TaskLibraryDateCriterion | null;
+  completion: TaskLibraryCompletionFilter;
+  labelIds: string[];
+  labelMatch: "any" | "all";
+  sort: TaskLibrarySort;
+  savedViewId?: string | null;
+};
+
+type TaskLibraryPriority = Exclude<TaskLibraryPriorityFilter, "any">;
+type TaskLibraryCompletionFilter = "any" | "active" | "completed";
+type TaskLibraryDateCriterion = {
+  operator: "before" | "on" | "after" | "between";
+  date: string;
+  through?: string;
+};
+
+type TaskLoadRequest = {
+  key: string;
+  controller: AbortController;
+  promise: Promise<void>;
+};
+
+export type TaskLibraryList = {
+  id: string;
+  name: string;
+  sortKey: number;
+  archivedAt: string | null;
+  version: number;
+};
+
+type ListUndo =
+  | { kind: "archive"; list: TaskLibraryList }
+  | {
+      kind: "remove_empty";
+      list: TaskLibraryList;
+      restoreMutationId: string;
+    };
+
+type TaskLibraryLabel = {
+  id: string;
+  name: string;
+  normalizedName: string;
+  colorToken: TaskLabelColorToken;
+  archived: boolean;
+  version: number;
+};
+
+type SavedViewFilter =
+  | { field: "search"; query: string }
+  | { field: "label"; operator: "has_any" | "has_all"; ids: string[] }
+  | { field: "placement"; value: Exclude<TaskLibraryPlacementFilter, "any"> }
+  | { field: "due_state"; value: Exclude<TaskLibraryDueFilter, "any"> }
+  | { field: "priority"; values: Exclude<TaskLibraryPriorityFilter, "any">[] }
+  | {
+      field: "list";
+      operator: "is_any_of";
+      ids: string[];
+    }
+  | {
+      field: "planned_date" | "due_date";
+      operator: "before" | "on" | "after" | "between";
+      date: string;
+      through?: string;
+    }
+  | { field: "completion"; value: "active" | "completed" };
+
+type SavedViewDefinition = {
+  base: "today" | "upcoming" | "all" | "important" | "overdue" | "completed";
+  filters: SavedViewFilter[];
+  sort: TaskLibrarySort;
+};
+
+type TaskLibrarySavedView = {
+  id: string;
+  name: string;
+  normalizedName: string;
+  definition: SavedViewDefinition;
+  archived: boolean;
+  version: number;
+};
+
+type TasksClientProps = {
+  initialTasks: PlannerTask[];
+  initialView: TaskLibraryView;
+  initialQuery?: string;
+  initialPriorities?: TaskLibraryPriority[];
+  initialListIds?: string[];
+  initialPlacement?: TaskLibraryPlacementFilter;
+  initialDue?: TaskLibraryDueFilter;
+  initialPlannedDate?: TaskLibraryDateCriterion | null;
+  initialDueDate?: TaskLibraryDateCriterion | null;
+  initialCompletion?: TaskLibraryCompletionFilter;
+  initialLabelIds?: string[];
+  initialLabelMatch?: "any" | "all";
+  initialSort?: TaskLibrarySort;
+  initialSavedViewId?: string;
+  initialPageCount?: number;
+  today: string;
+  timeZone: string;
+  mode: "mock" | "live";
+  entitlement: EntitlementView;
+  offlineReplicaOwnerId?: string | null;
+  offlineReplicaSessionBinding?: string | null;
+};
+
+type TaskPagePayload = {
+  tasks: TaskSystemTaskPayload[];
+  nextCursor: string | null;
+  total?: number;
+};
+
+type LoadedTaskPageWindow = {
+  tasks: PlannerTask[];
+  nextCursor: string | null;
+  total?: number;
+  loadedPageCount: number;
+};
+
+export function resolveLoadedTaskPageCount(
+  currentPageCount: number,
+  options: { append: boolean; replacementPageCount: number }
+): number {
+  return options.append
+    ? Math.max(1, currentPageCount) + 1
+    : Math.max(1, options.replacementPageCount);
+}
+
+function captureTaskLibraryBackgroundFocus(): BackgroundRefreshFocusSnapshot | null {
+  const activeElement = document.activeElement;
+  if (!(activeElement instanceof HTMLElement)) return null;
+
+  const taskRow = activeElement.closest<HTMLElement>("[data-task-library-view]");
+  const itemId = taskRow?.dataset.taskLibraryView;
+  if (!itemId) return null;
+  const group = activeElement.closest<HTMLElement>("[data-task-library-group]");
+
+  return {
+    itemId,
+    orderedItemIds: Array.from(
+      group?.querySelectorAll<HTMLElement>("[data-task-library-view]") ?? []
+    ).flatMap((row) => (row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []))
+  };
+}
+
+function captureTaskLibraryTaskFocus(taskId: string): BackgroundRefreshFocusSnapshot | null {
+  const taskRow = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-task-library-task]")
+  ).find((row) => row.dataset.taskLibraryTask === taskId);
+  const itemId = taskRow?.dataset.taskLibraryView;
+  const group = taskRow?.closest<HTMLElement>("[data-task-library-group]");
+  if (!itemId || !group) return null;
+
+  return {
+    itemId,
+    orderedItemIds: Array.from(
+      group.querySelectorAll<HTMLElement>("[data-task-library-view]")
+    ).flatMap((row) => (row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []))
+  };
+}
+
+function restoreTaskLibraryBackgroundFocus(snapshot: BackgroundRefreshFocusSnapshot): void {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const activeElement = document.activeElement;
+      if (
+        activeElement instanceof HTMLElement &&
+        activeElement !== document.body &&
+        activeElement !== document.documentElement &&
+        document.contains(activeElement)
+      ) {
+        return;
+      }
+
+      const taskRows = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-task-library-view]")
+      );
+      const targetId = resolveBackgroundRefreshFocusTarget(
+        snapshot,
+        taskRows.flatMap((row) =>
+          row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []
+        )
+      );
+      const targetRow = targetId
+        ? taskRows.find((row) => row.dataset.taskLibraryView === targetId)
+        : null;
+      const taskControl = targetRow?.querySelector<HTMLElement>(
+        'button[aria-label^="View details"]:not([disabled]), button:not([disabled]), input:not([disabled])'
+      );
+      if (taskControl?.getClientRects().length) {
+        taskControl.focus();
+        return;
+      }
+
+      document
+        .querySelector<HTMLElement>("[data-task-library-add-control]:not([disabled])")
+        ?.focus();
+    });
+  });
+}
+
+export type TaskLibraryGroup = {
+  id: "tasks" | "overdue" | "due-today" | "planned-today" | "active" | "completed";
+  label: string;
+  tasks: PlannerTask[];
+};
+
+const SMART_VIEW_ITEMS = [
+  { id: "today", label: "Today" },
+  { id: "upcoming", label: "Upcoming" },
+  { id: "all", label: "All" },
+  { id: "important", label: "Important" },
+  { id: "overdue", label: "Overdue" },
+  { id: "completed", label: "Completed" }
+];
+
+const VIEW_COPY: Record<
+  (typeof TASK_LIBRARY_VIEWS)[number],
+  { title: string; description: string }
+> = {
+  today: {
+    title: "Today",
+    description: "Overdue, due today, and planned today—each task shown once."
+  },
+  upcoming: {
+    title: "Upcoming",
+    description: "Active work with a future due or planned date."
+  },
+  all: {
+    title: "All tasks",
+    description: "Every active task, independent of List or planning placement."
+  },
+  important: {
+    title: "Important",
+    description: "Incomplete high-priority tasks."
+  },
+  overdue: {
+    title: "Overdue",
+    description: "Incomplete tasks whose due date has passed."
+  },
+  completed: {
+    title: "Completed",
+    description: "Recently completed work, newest first."
+  },
+  archived: {
+    title: "Archived items",
+    description: "Restore Lists, labels, and saved views without changing their tasks or filters."
+  },
+  trash: {
+    title: "Trash",
+    description: "Restore tasks or permanently delete them."
+  }
+};
+
+const LABEL_COLOR_NAMES = {
+  stone: "Stone",
+  blue: "Blue",
+  teal: "Teal",
+  green: "Green",
+  amber: "Amber",
+  orange: "Orange",
+  rose: "Rose",
+  violet: "Violet"
+} as const satisfies Record<TaskLabelColorToken, string>;
+
+function isTaskLabelColorToken(value: string | null): value is TaskLabelColorToken {
+  return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
+}
+
+function LabelColorSwatch({ colorToken }: { colorToken: TaskLabelColorToken }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-label-color={colorToken}
+      className="size-2.5 shrink-0 rounded-full border border-black/10 ring-1 ring-background/60"
+      style={{ backgroundColor: `var(--nunc-label-${colorToken})` }}
+    />
+  );
+}
+
+function LabelColorOption({ colorToken }: { colorToken: TaskLabelColorToken }) {
+  return (
+    <span className="flex items-center gap-2">
+      <LabelColorSwatch colorToken={colorToken} />
+      {LABEL_COLOR_NAMES[colorToken]}
+    </span>
+  );
+}
+
+function createMutationId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest(
+      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']"
+    )
+  );
+}
+
+function matchesView(
+  task: PlannerTask,
+  view: TaskLibraryView,
+  today: string,
+  trashedTaskIds?: ReadonlySet<string>,
+  completionOverride?: "active" | "completed"
+): boolean {
+  const trashed = trashedTaskIds?.has(task.id) ?? false;
+  if (view === "trash") return trashed;
+  if (trashed) return false;
+  if (view.startsWith("list:")) return task.listId === view.slice("list:".length);
+  if (view === "archived") return false;
+  if (view === "completed") return completionOverride === undefined ? task.completed : true;
+  if (completionOverride === undefined && task.completed) return false;
+  if (view === "all") return true;
+  if (view === "important") return task.priority === "high";
+  if (view === "overdue") return Boolean(task.dueDate && task.dueDate < today);
+  if (view === "today") {
+    return Boolean((task.dueDate && task.dueDate <= today) || task.plannedDate === today);
+  }
+  if (view === "upcoming") {
+    return Boolean(
+      (task.dueDate && task.dueDate > today) || (task.plannedDate && task.plannedDate > today)
+    );
+  }
+  return false;
+}
+
+function filterMockTasks(
+  tasks: PlannerTask[],
+  view: TaskLibraryView,
+  query: string,
+  today: string,
+  filters: {
+    priorities: TaskLibraryPriority[];
+    listIds: string[];
+    placement: TaskLibraryPlacementFilter;
+    due: TaskLibraryDueFilter;
+    plannedDate: TaskLibraryDateCriterion | null;
+    dueDate: TaskLibraryDateCriterion | null;
+    completion: TaskLibraryCompletionFilter;
+    labelIds: string[];
+    labelMatch: "any" | "all";
+    sort: TaskLibrarySort;
+  },
+  trashedTaskIds?: ReadonlySet<string>
+): PlannerTask[] {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const priorityRank = { none: 0, low: 1, medium: 2, high: 3 };
+  return tasks
+    .filter(
+      (task) =>
+        matchesView(
+          task,
+          view,
+          today,
+          trashedTaskIds,
+          filters.completion === "any" ? undefined : filters.completion
+        ) &&
+        (filters.priorities.length === 0 || filters.priorities.includes(task.priority ?? "none")) &&
+        (filters.listIds.length === 0 ||
+          (typeof task.listId === "string" && filters.listIds.includes(task.listId))) &&
+        (filters.placement === "any" ||
+          (filters.placement === "unscheduled" &&
+            task.plannedDate === null &&
+            task.backlogWeekStart === null) ||
+          (filters.placement === "planned" && task.plannedDate !== null) ||
+          (filters.placement === "backlog" && task.backlogWeekStart !== null)) &&
+        (filters.due === "any" ||
+          (filters.due === "none" && !task.dueDate) ||
+          (filters.due === "overdue" && Boolean(task.dueDate && task.dueDate < today)) ||
+          (filters.due === "today" && task.dueDate === today) ||
+          (filters.due === "upcoming" && Boolean(task.dueDate && task.dueDate > today))) &&
+        matchesClientDateCriterion(task.plannedDate ?? null, filters.plannedDate) &&
+        matchesClientDateCriterion(task.dueDate ?? null, filters.dueDate) &&
+        (filters.completion === "any" ||
+          (filters.completion === "active" && !task.completed) ||
+          (filters.completion === "completed" && task.completed)) &&
+        (filters.labelIds.length === 0 ||
+          (filters.labelMatch === "any"
+            ? filters.labelIds.some((labelId) => task.labelIds?.includes(labelId))
+            : filters.labelIds.every((labelId) => task.labelIds?.includes(labelId)))) &&
+        (!normalizedQuery ||
+          task.title.toLocaleLowerCase().includes(normalizedQuery) ||
+          task.notes?.toLocaleLowerCase().includes(normalizedQuery))
+    )
+    .sort((left, right) => {
+      if (filters.sort === "title_asc") {
+        return (
+          left.title.localeCompare(right.title, "en", { sensitivity: "base" }) ||
+          left.id.localeCompare(right.id)
+        );
+      }
+      if (filters.sort === "planned_asc") {
+        return (
+          (left.plannedDate ?? "9999-12-31").localeCompare(right.plannedDate ?? "9999-12-31") ||
+          left.sortKey - right.sortKey
+        );
+      }
+      if (filters.sort === "due_asc") {
+        return (
+          (left.dueDate ?? "9999-12-31").localeCompare(right.dueDate ?? "9999-12-31") ||
+          (left.dueTime ?? "23:59").localeCompare(right.dueTime ?? "23:59")
+        );
+      }
+      if (filters.sort === "priority_desc") {
+        return priorityRank[right.priority] - priorityRank[left.priority];
+      }
+      if (filters.sort === "completed_desc") {
+        return Number(right.completed) - Number(left.completed);
+      }
+      if (filters.sort === "created_desc") return right.id.localeCompare(left.id);
+      return 0;
+    });
+}
+
+function matchesClientDateCriterion(
+  value: string | null,
+  criterion: TaskLibraryDateCriterion | null
+): boolean {
+  if (!criterion) return true;
+  if (!value) return false;
+  if (criterion.operator === "before") return value < criterion.date;
+  if (criterion.operator === "on") return value === criterion.date;
+  if (criterion.operator === "after") return value > criterion.date;
+  return value >= criterion.date && value <= criterion.through!;
+}
+
+function clientDateCriterionFromUrl(
+  parameters: URLSearchParams,
+  prefix: "planned" | "dueDate"
+): TaskLibraryDateCriterion | null {
+  const operator = parameters.get(`${prefix}Op`);
+  const date = parameters.get(prefix === "planned" ? "plannedDate" : "dueDate");
+  const through = parameters.get(`${prefix}Through`);
+  if (
+    !date ||
+    !["before", "on", "after", "between"].includes(operator ?? "") ||
+    (operator === "between" && !through)
+  ) {
+    return null;
+  }
+  return {
+    operator: operator as TaskLibraryDateCriterion["operator"],
+    date,
+    ...(operator === "between" && through ? { through } : {})
+  };
+}
+
+function TaskLibraryDateFilterControl({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string;
+  value: TaskLibraryDateCriterion | null;
+  options: TaskDayOption[];
+  onChange: (value: TaskLibraryDateCriterion | null) => void;
+}) {
+  return (
+    <fieldset className="grid gap-2 rounded-md border border-border p-2">
+      <legend className="px-1 text-xs font-medium">{label}</legend>
+      <Select
+        value={value?.operator ?? "on"}
+        onValueChange={(operator) => {
+          if (!value || !operator) return;
+          const nextOperator = operator as TaskLibraryDateCriterion["operator"];
+          onChange({
+            operator: nextOperator,
+            date: value.date,
+            ...(nextOperator === "between" ? { through: value.through ?? value.date } : {})
+          });
+        }}
+      >
+        <SelectTrigger size="sm" aria-label={`${label} operator`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align="start">
+          <SelectItem value="before">Before</SelectItem>
+          <SelectItem value="on">On</SelectItem>
+          <SelectItem value="after">After</SelectItem>
+          <SelectItem value="between">Between</SelectItem>
+        </SelectContent>
+      </Select>
+      <TaskDayPicker
+        value={value?.date ?? null}
+        options={options}
+        triggerLabel={`Choose ${label.toLocaleLowerCase()} date`}
+        title={label}
+        customDateLabel="Choose a date"
+        onSelect={(date) =>
+          onChange(
+            date
+              ? {
+                  operator: value?.operator ?? "on",
+                  date,
+                  ...(value?.operator === "between" ? { through: value.through ?? date } : {})
+                }
+              : null
+          )
+        }
+      />
+      {value?.operator === "between" ? (
+        <TaskDayPicker
+          value={value.through ?? value.date}
+          options={options.filter(({ value: optionValue }) => optionValue !== null)}
+          triggerLabel={`Choose ${label.toLocaleLowerCase()} ending date`}
+          title={`${label} ending date`}
+          customDateLabel="Choose an ending date"
+          onSelect={(through) => {
+            if (!through || through < value.date) return;
+            onChange({ ...value, through });
+          }}
+        />
+      ) : null}
+    </fieldset>
+  );
+}
+
+export function taskLibraryGroups(
+  tasks: PlannerTask[],
+  view: TaskLibraryView,
+  today: string
+): TaskLibraryGroup[] {
+  if (view === "today") {
+    const overdue: PlannerTask[] = [];
+    const dueToday: PlannerTask[] = [];
+    const plannedToday: PlannerTask[] = [];
+    for (const task of tasks) {
+      if (task.dueDate && task.dueDate < today) {
+        overdue.push(task);
+      } else if (task.dueDate === today) {
+        dueToday.push(task);
+      } else if (task.plannedDate === today) {
+        plannedToday.push(task);
+      }
+    }
+    return [
+      { id: "overdue", label: "Overdue", tasks: overdue },
+      { id: "due-today", label: "Due today", tasks: dueToday },
+      { id: "planned-today", label: "Planned today", tasks: plannedToday }
+    ].filter((group) => group.tasks.length > 0) as TaskLibraryGroup[];
+  }
+  if (view.startsWith("list:")) {
+    return [
+      {
+        id: "active",
+        label: "Active",
+        tasks: tasks.filter((task) => !task.completed)
+      },
+      {
+        id: "completed",
+        label: "Completed",
+        tasks: tasks.filter((task) => task.completed)
+      }
+    ];
+  }
+  return [{ id: "tasks", label: "Tasks", tasks }];
+}
+
+export function exactTaskVersions(tasks: PlannerTask[]): Record<string, number> {
+  return Object.fromEntries(tasks.map((task) => [task.id, task.version ?? 0]));
+}
+
+export function taskLibraryUrl(
+  view: TaskLibraryView,
+  state: TaskLibraryUrlState,
+  loadedPageCount = 1
+): string {
+  const parameters = new URLSearchParams();
+  const query = state.query.trim();
+  if (query) parameters.set("query", query);
+  for (const priority of state.priorities) parameters.append("priority", priority);
+  for (const listId of state.listIds) parameters.append("list", listId);
+  if (state.placement !== "any") parameters.set("placement", state.placement);
+  if (state.due !== "any") parameters.set("due", state.due);
+  if (state.plannedDate) {
+    parameters.set("plannedOp", state.plannedDate.operator);
+    parameters.set("plannedDate", state.plannedDate.date);
+    if (state.plannedDate.through) {
+      parameters.set("plannedThrough", state.plannedDate.through);
+    }
+  }
+  if (state.dueDate) {
+    parameters.set("dueDateOp", state.dueDate.operator);
+    parameters.set("dueDate", state.dueDate.date);
+    if (state.dueDate.through) parameters.set("dueDateThrough", state.dueDate.through);
+  }
+  if (state.completion !== "any") parameters.set("completion", state.completion);
+  for (const labelId of state.labelIds) parameters.append("label", labelId);
+  if (state.labelIds.length > 0 && state.labelMatch !== "any") {
+    parameters.set("labelMatch", state.labelMatch);
+  }
+  if (state.sort !== "default") parameters.set("sort", state.sort);
+  if (state.savedViewId) parameters.set("saved", state.savedViewId);
+  const pageCount = taskLibraryPageCount(String(loadedPageCount));
+  if (pageCount > 1) parameters.set("pages", String(pageCount));
+  return `/tasks/${encodeURIComponent(view)}${parameters.size ? `?${parameters}` : ""}`;
+}
+
+export function savedViewDefinition(
+  view: TaskLibraryView,
+  state: TaskLibraryUrlState
+): SavedViewDefinition | null {
+  if (
+    view === "archived" ||
+    view === "trash" ||
+    view.startsWith("list:") ||
+    !SMART_VIEW_ITEMS.some(({ id }) => id === view)
+  ) {
+    return null;
+  }
+  const base = view as SavedViewDefinition["base"];
+
+  const filters: SavedViewFilter[] = [];
+  const query = state.query.trim();
+  if (query) filters.push({ field: "search", query });
+  if (state.priorities.length > 0) {
+    filters.push({ field: "priority", values: state.priorities });
+  }
+  if (state.listIds.length > 0) {
+    filters.push({ field: "list", operator: "is_any_of", ids: state.listIds });
+  }
+  if (state.placement !== "any") {
+    filters.push({ field: "placement", value: state.placement });
+  }
+  if (state.due !== "any") {
+    filters.push({ field: "due_state", value: state.due });
+  }
+  if (state.plannedDate) {
+    filters.push({ field: "planned_date", ...state.plannedDate });
+  }
+  if (state.dueDate) {
+    filters.push({ field: "due_date", ...state.dueDate });
+  }
+  if (state.completion !== "any") {
+    filters.push({ field: "completion", value: state.completion });
+  }
+  if (state.labelIds.length > 0) {
+    filters.push({
+      field: "label",
+      operator: state.labelMatch === "all" ? "has_all" : "has_any",
+      ids: state.labelIds
+    });
+  }
+  return {
+    base,
+    filters,
+    sort: state.sort
+  };
+}
+
+export function urlStateFromSavedView(
+  view: TaskLibrarySavedView
+): { view: TaskLibraryView; state: TaskLibraryUrlState } | { error: string } {
+  const state: TaskLibraryUrlState = {
+    query: "",
+    priorities: [],
+    listIds: [],
+    placement: "any",
+    due: "any",
+    plannedDate: null,
+    dueDate: null,
+    completion: "any",
+    labelIds: [],
+    labelMatch: "any",
+    sort: view.definition.sort,
+    savedViewId: view.id
+  };
+
+  for (const filter of view.definition.filters) {
+    if (filter.field === "search") {
+      state.query = filter.query;
+    } else if (filter.field === "priority") {
+      state.priorities = filter.values;
+    } else if (filter.field === "list") {
+      state.listIds = filter.ids;
+    } else if (filter.field === "placement") {
+      state.placement = filter.value;
+    } else if (filter.field === "due_state") {
+      state.due = filter.value;
+    } else if (filter.field === "label") {
+      state.labelIds = filter.ids;
+      state.labelMatch = filter.operator === "has_all" ? "all" : "any";
+    } else if (filter.field === "planned_date") {
+      state.plannedDate = {
+        operator: filter.operator,
+        date: filter.date,
+        ...(filter.through ? { through: filter.through } : {})
+      };
+    } else if (filter.field === "due_date") {
+      state.dueDate = {
+        operator: filter.operator,
+        date: filter.date,
+        ...(filter.through ? { through: filter.through } : {})
+      };
+    } else if (filter.field === "completion") {
+      state.completion = filter.value;
+    }
+  }
+
+  return { view: view.definition.base, state };
+}
+
+export function mergeUniqueTasks(
+  current: PlannerTask[],
+  incoming: PlannerTask[],
+  placement: "append" | "prepend"
+): PlannerTask[] {
+  const incomingIds = new Set(incoming.map((task) => task.id));
+  const currentById = new Map(current.map((task) => [task.id, task]));
+  const mergedIncoming = incoming.map((task) => {
+    const existing = currentById.get(task.id);
+    if (!existing) return task;
+    return {
+      ...task,
+      ...(task.checklistProgress === undefined
+        ? { checklistProgress: existing.checklistProgress }
+        : {}),
+      ...(task.labels === undefined ? { labels: existing.labels } : {}),
+      ...(task.labelIds === undefined ? { labelIds: existing.labelIds } : {}),
+      ...(task.recurrenceStatus === undefined
+        ? { recurrenceStatus: existing.recurrenceStatus }
+        : {}),
+      ...(task.reminder === undefined ? { reminder: existing.reminder } : {})
+    };
+  });
+  const retained = current.filter((task) => !incomingIds.has(task.id));
+  return placement === "append"
+    ? [...retained, ...mergedIncoming]
+    : [...mergedIncoming, ...retained];
+}
+
+export function removeLabelAssignmentFromTask(task: PlannerTask, labelId: string): PlannerTask {
+  const assignedIds = task.labelIds ?? [];
+  if (!assignedIds.includes(labelId)) return task;
+  const retainedIndexes = assignedIds.flatMap((id, index) => (id === labelId ? [] : [index]));
+  return {
+    ...task,
+    labelIds: retainedIndexes.map((index) => assignedIds[index]!),
+    ...(task.labels
+      ? {
+          labels: retainedIndexes.flatMap((index) => {
+            const name = task.labels?.[index];
+            return name === undefined ? [] : [name];
+          })
+        }
+      : {}),
+    version: (task.version ?? 0) + 1
+  };
+}
+
+export function archivedLabelFocusAfterRemoval(
+  visibleLabelIds: readonly string[],
+  removedLabelId: string
+): string | null {
+  const removedIndex = visibleLabelIds.indexOf(removedLabelId);
+  if (removedIndex < 0) return null;
+  return visibleLabelIds[removedIndex + 1] ?? visibleLabelIds[removedIndex - 1] ?? null;
+}
+
+export function taskLibraryTaskReadOnly(
+  entitlementReadOnly: boolean,
+  view: TaskLibraryView,
+  lists: readonly Pick<TaskLibraryList, "archivedAt" | "id">[],
+  listMetadataResolved = true
+): boolean {
+  if (entitlementReadOnly) return true;
+  if (!view.startsWith("list:")) return false;
+  if (!listMetadataResolved) return true;
+  const listId = view.slice("list:".length);
+  return Boolean(lists.find((candidate) => candidate.id === listId)?.archivedAt);
+}
+
+const readJson = <T,>(response: Response) =>
+  readTaskSystemJson<T>(response, "The task request could not be completed.");
+
+type TaskLibraryRequest = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export async function loadTaskPageWindow(
+  parameters: URLSearchParams,
+  pageCount: number,
+  request: TaskLibraryRequest = fetch,
+  signal?: AbortSignal
+): Promise<LoadedTaskPageWindow> {
+  let tasks: PlannerTask[] = [];
+  let cursor: string | null = null;
+  let nextCursor: string | null = null;
+  let total: number | undefined;
+  let loadedPageCount = 0;
+  const seenCursors = new Set<string>();
+
+  for (let pageIndex = 0; pageIndex < Math.max(1, Math.floor(pageCount)); pageIndex += 1) {
+    const pageParameters = new URLSearchParams(parameters);
+    if (cursor) pageParameters.set("cursor", cursor);
+    else pageParameters.delete("cursor");
+
+    const payload = await readJson<TaskPagePayload>(
+      await request(`/api/task-system/tasks?${pageParameters}`, {
+        cache: "no-store",
+        signal
+      })
+    );
+    tasks = mergeUniqueTasks(tasks, payload.tasks.map(taskSystemTaskToPlannerTask), "append");
+    loadedPageCount += 1;
+    nextCursor = payload.nextCursor;
+    total = payload.total ?? total;
+
+    if (!nextCursor) break;
+    if (seenCursors.has(nextCursor)) {
+      throw new Error("The task list returned a repeated page. Refresh and try again.");
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return { tasks, nextCursor, total, loadedPageCount };
+}
+
+async function loadEveryTaskPage(
+  parameters: URLSearchParams,
+  request: TaskLibraryRequest
+): Promise<PlannerTask[]> {
+  const loaded: PlannerTask[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const pageParameters = new URLSearchParams(parameters);
+    pageParameters.set("limit", "100");
+    if (cursor) pageParameters.set("cursor", cursor);
+    const payload = await readJson<TaskPagePayload>(
+      await request(`/api/task-system/tasks?${pageParameters}`, { cache: "no-store" })
+    );
+    loaded.push(...payload.tasks.map(taskSystemTaskToPlannerTask));
+    cursor = payload.nextCursor;
+    if (cursor && seenCursors.has(cursor)) {
+      throw new Error("The task list returned a repeated page. Refresh and try again.");
+    }
+    if (cursor) seenCursors.add(cursor);
+  } while (cursor);
+  return loaded;
+}
+
+export async function resolveListTaskScope(
+  listId: string,
+  request: TaskLibraryRequest = fetch
+): Promise<{ expectedTaskVersions: Record<string, number>; taskCount: number }> {
+  const [active, trash] = await Promise.all([
+    loadEveryTaskPage(new URLSearchParams({ view: "list", listId }), request),
+    loadEveryTaskPage(new URLSearchParams({ view: "trash" }), request)
+  ]);
+  const members = [...active, ...trash.filter((task) => task.listId === listId)];
+  if (members.length > 10_000) {
+    throw new Error("This List is too large to remove safely in one operation.");
+  }
+  return {
+    expectedTaskVersions: exactTaskVersions(members),
+    taskCount: members.length
+  };
+}
+
+function taskDueLabel(
+  task: PlannerTask,
+  today: string
+): {
+  label: string;
+  state: "overdue" | "today" | "upcoming";
+} | null {
+  if (!task.dueDate) return null;
+  return {
+    label: format(parseISO(task.dueDate), "MMM d"),
+    state: task.dueDate < today ? "overdue" : task.dueDate === today ? "today" : "upcoming"
+  };
+}
+
+export function TasksClient({
+  initialTasks,
+  initialView,
+  initialQuery = "",
+  initialPriorities = [],
+  initialListIds = [],
+  initialPlacement = "any",
+  initialDue = "any",
+  initialPlannedDate = null,
+  initialDueDate = null,
+  initialCompletion = "any",
+  initialLabelIds = [],
+  initialLabelMatch = "any",
+  initialSort = "default",
+  initialSavedViewId,
+  initialPageCount = 1,
+  today,
+  timeZone,
+  mode,
+  entitlement,
+  offlineReplicaOwnerId,
+  offlineReplicaSessionBinding
+}: TasksClientProps) {
+  const router = useRouter();
+  const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
+  const restoredTaskFocusRef = useRef<string | null>(null);
+  const inspectedTaskRef = useRef<PlannerTask | null>(null);
+  const inspectorFocusSnapshotRef = useRef<BackgroundRefreshFocusSnapshot | null>(null);
+  const tasksRef = useRef<PlannerTask[]>([]);
+  const taskLoadRef = useRef<TaskLoadRequest | null>(null);
+  const successfulTaskQueryRef = useRef<string | null>(null);
+  const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
+  const requestedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
+  const hydratedSavedViewIdRef = useRef<string | null>(null);
+  const archivedLabelsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const pendingArchivedLabelFocusRef = useRef<{ labelId: string | null } | null>(null);
+  const mockTasksRef = useRef([...initialTasks]);
+  const mockTrashIdsRef = useRef(new Set<string>());
+  const [selectedView, setSelectedView] = useState<TaskLibraryView>(initialView);
+  const [queryDraft, setQueryDraft] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+  const [priorityFilters, setPriorityFilters] = useState<TaskLibraryPriority[]>(initialPriorities);
+  const [listFilterIds, setListFilterIds] = useState(initialListIds);
+  const [placementFilter, setPlacementFilter] =
+    useState<TaskLibraryPlacementFilter>(initialPlacement);
+  const [dueFilter, setDueFilter] = useState<TaskLibraryDueFilter>(initialDue);
+  const [plannedDateFilter, setPlannedDateFilter] = useState<TaskLibraryDateCriterion | null>(
+    initialPlannedDate
+  );
+  const [dueDateFilter, setDueDateFilter] = useState<TaskLibraryDateCriterion | null>(
+    initialDueDate
+  );
+  const [completionFilter, setCompletionFilter] =
+    useState<TaskLibraryCompletionFilter>(initialCompletion);
+  const [labelIds, setLabelIds] = useState(initialLabelIds);
+  const [labelMatch, setLabelMatch] = useState<"any" | "all">(initialLabelMatch);
+  const [sort, setSort] = useState<TaskLibrarySort>(initialSort);
+  const [activeSavedViewId, setActiveSavedViewId] = useState<string | null>(
+    initialSavedViewId ?? null
+  );
+  const [tasks, setTasks] = useState<PlannerTask[]>(() =>
+    mode === "mock"
+      ? filterMockTasks(initialTasks, initialView, initialQuery, today, {
+          priorities: initialPriorities,
+          listIds: initialListIds,
+          placement: initialPlacement,
+          due: initialDue,
+          plannedDate: initialPlannedDate,
+          dueDate: initialDueDate,
+          completion: initialCompletion,
+          labelIds: initialLabelIds,
+          labelMatch: initialLabelMatch,
+          sort: initialSort
+        })
+      : initialTasks
+  );
+  const [lists, setLists] = useState<TaskLibraryList[]>([]);
+  const [labels, setLabels] = useState<TaskLibraryLabel[]>([]);
+  const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | undefined>(tasks.length);
+  const [loading, setLoading] = useState(mode === "live");
+  const [listsLoading, setListsLoading] = useState(mode === "live");
+  const [listMetadataResolved, setListMetadataResolved] = useState(mode === "mock");
+  const [metadataLoading, setMetadataLoading] = useState(mode === "live");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
+    initialListIds.length > 0 ||
+      initialPriorities.length > 1 ||
+      initialPlannedDate !== null ||
+      initialDueDate !== null ||
+      initialCompletion !== "any"
+  );
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
+  const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
+  const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
+  const [listComposerOpen, setListComposerOpen] = useState(false);
+  const [listName, setListName] = useState("");
+  const [listSaving, setListSaving] = useState(false);
+  const [listRenameOpen, setListRenameOpen] = useState(false);
+  const [listRename, setListRename] = useState("");
+  const [listUndo, setListUndo] = useState<ListUndo | null>(null);
+  const [labelComposerOpen, setLabelComposerOpen] = useState(false);
+  const [labelName, setLabelName] = useState("");
+  const [labelColorToken, setLabelColorToken] = useState<TaskLabelColorToken>("stone");
+  const [labelRenameOpen, setLabelRenameOpen] = useState(false);
+  const [labelRename, setLabelRename] = useState("");
+  const [labelColorOpen, setLabelColorOpen] = useState(false);
+  const [labelRecolorToken, setLabelRecolorToken] = useState<TaskLabelColorToken>("stone");
+  const [labelSaving, setLabelSaving] = useState(false);
+  const [labelUndo, setLabelUndo] = useState<TaskLibraryLabel | null>(null);
+  const [labelRemovalIntent, setLabelRemovalIntent] = useState<TaskLibraryLabel | null>(null);
+  const [labelRemovalConfirmation, setLabelRemovalConfirmation] = useState("");
+  const [retainArchivedLabelsHeading, setRetainArchivedLabelsHeading] = useState(false);
+  const [savedViewComposerOpen, setSavedViewComposerOpen] = useState(false);
+  const [savedViewName, setSavedViewName] = useState("");
+  const [savedViewRenameOpen, setSavedViewRenameOpen] = useState(false);
+  const [savedViewRename, setSavedViewRename] = useState("");
+  const [savedViewSaving, setSavedViewSaving] = useState(false);
+  const [savedViewUndo, setSavedViewUndo] = useState<TaskLibrarySavedView | null>(null);
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
+  const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
+  const [permanentDeleteTask, setPermanentDeleteTask] = useState<PlannerTask | null>(null);
+  const [permanentDeleteConfirmation, setPermanentDeleteConfirmation] = useState("");
+  const [listRemovalIntent, setListRemovalIntent] = useState<{
+    list: TaskLibraryList;
+    expectedTaskVersions: Record<string, number>;
+    taskCount: number;
+  } | null>(null);
+  const [listRemovalConfirmation, setListRemovalConfirmation] = useState("");
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [completedGroupExpanded, setCompletedGroupExpanded] = useState(false);
+  const [offlineDeleteUndo, setOfflineDeleteUndo] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
+  const setInspectedTask = useCallback((value: SetStateAction<PlannerTask | null>) => {
+    if (typeof value === "function") {
+      setInspectedTaskValue((current) => {
+        const next = value(current);
+        inspectedTaskRef.current = next;
+        return next;
+      });
+      return;
+    }
+    inspectedTaskRef.current = value;
+    setInspectedTaskValue(value);
+  }, []);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
+  const readOnly = !entitlement.canWrite;
+  const selectedListId = selectedView.startsWith("list:")
+    ? selectedView.slice("list:".length)
+    : null;
+  const selectedListMetadata = selectedListId
+    ? lists.find((list) => list.id === selectedListId)
+    : null;
+  const archivedListView = Boolean(selectedListMetadata?.archivedAt);
+  const selectedListMetadataResolved =
+    mode === "mock" || (listMetadataResolved && selectedListMetadata !== undefined);
+  const listTaskViewReadOnly = taskLibraryTaskReadOnly(
+    false,
+    selectedView,
+    lists,
+    selectedListMetadataResolved
+  );
+  const taskViewReadOnly = readOnly || listTaskViewReadOnly;
+  const taskSelectionMode = selectionMode && !taskViewReadOnly;
+  const filters = useMemo(
+    () => ({
+      priorities: priorityFilters,
+      listIds: listFilterIds,
+      placement: placementFilter,
+      due: dueFilter,
+      plannedDate: plannedDateFilter,
+      dueDate: dueDateFilter,
+      completion: completionFilter,
+      labelIds,
+      labelMatch,
+      sort
+    }),
+    [
+      completionFilter,
+      dueDateFilter,
+      dueFilter,
+      labelIds,
+      labelMatch,
+      listFilterIds,
+      placementFilter,
+      plannedDateFilter,
+      priorityFilters,
+      sort
+    ]
+  );
+  const hasActiveFilters =
+    priorityFilters.length > 0 ||
+    listFilterIds.length > 0 ||
+    placementFilter !== "any" ||
+    dueFilter !== "any" ||
+    plannedDateFilter !== null ||
+    dueDateFilter !== null ||
+    completionFilter !== "any" ||
+    labelIds.length > 0 ||
+    sort !== "default";
+  const activeLists = useMemo(
+    () =>
+      lists.filter((list) => !list.archivedAt).sort((left, right) => left.sortKey - right.sortKey),
+    [lists]
+  );
+  const activeInspectedTask = useMemo(() => {
+    if (!inspectedTask) return null;
+    const refreshed = tasks.find((task) => task.id === inspectedTask.id);
+    return refreshed ? mergeUniqueTasks([inspectedTask], [refreshed], "append")[0]! : inspectedTask;
+  }, [inspectedTask, tasks]);
+  const archivedLists = useMemo(
+    () =>
+      lists
+        .filter((list) => list.archivedAt)
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    [lists]
+  );
+  const visibleArchivedLists = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return normalizedQuery
+      ? archivedLists.filter((list) => list.name.toLocaleLowerCase().includes(normalizedQuery))
+      : archivedLists;
+  }, [archivedLists, query]);
+  const activeSavedViews = useMemo(() => savedViews.filter((view) => !view.archived), [savedViews]);
+  const archivedSavedViews = useMemo(
+    () => savedViews.filter((view) => view.archived),
+    [savedViews]
+  );
+  const visibleArchivedSavedViews = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return normalizedQuery
+      ? archivedSavedViews.filter((view) => view.name.toLocaleLowerCase().includes(normalizedQuery))
+      : archivedSavedViews;
+  }, [archivedSavedViews, query]);
+  const activeLabels = useMemo(() => labels.filter((label) => !label.archived), [labels]);
+  const archivedLabels = useMemo(() => labels.filter((label) => label.archived), [labels]);
+  const visibleArchivedLabels = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return normalizedQuery
+      ? archivedLabels.filter((label) => label.name.toLocaleLowerCase().includes(normalizedQuery))
+      : archivedLabels;
+  }, [archivedLabels, query]);
+  useEffect(() => {
+    const pendingFocus = pendingArchivedLabelFocusRef.current;
+    if (!pendingFocus || labelRemovalIntent) return;
+
+    let secondFrame: number | undefined;
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        const row =
+          pendingFocus.labelId === null
+            ? null
+            : Array.from(document.querySelectorAll<HTMLElement>("[data-archived-label-id]")).find(
+                ({ dataset }) => dataset.archivedLabelId === pendingFocus.labelId
+              );
+        const rowAction = row?.querySelector<HTMLElement>("[data-archived-label-focus]");
+        pendingArchivedLabelFocusRef.current = null;
+        if (rowAction) {
+          rowAction.focus();
+          setRetainArchivedLabelsHeading(false);
+          return;
+        }
+        archivedLabelsHeadingRef.current?.focus();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
+    };
+  }, [labelRemovalIntent, visibleArchivedLabels]);
+  const unavailableLabelIds = useMemo(() => {
+    if (metadataLoading) return [];
+    const available = new Set(activeLabels.map(({ id }) => id));
+    return labelIds.filter((labelId) => !available.has(labelId));
+  }, [activeLabels, labelIds, metadataLoading]);
+
+  const planningOptions = useMemo<TaskDayOption[]>(
+    () => [
+      { value: today, label: "Today" },
+      {
+        value: format(addDays(parseISO(today), 1), "yyyy-MM-dd"),
+        label: "Tomorrow"
+      },
+      {
+        value: format(addDays(parseISO(today), 7), "yyyy-MM-dd"),
+        label: "In one week"
+      },
+      { value: null, label: "No planned day" }
+    ],
+    [today]
+  );
+  const dueOptions = useMemo<TaskDayOption[]>(() => createDueDateOptions(today), [today]);
+  const offlineCaptureEnabled =
+    mode === "live" && Boolean(offlineReplicaOwnerId) && Boolean(offlineReplicaSessionBinding);
+  const quickAddReplica = useMemo(
+    () =>
+      createPlannerReplica({
+        ownerId: offlineReplicaOwnerId ?? "offline-quick-add-disabled",
+        mode: offlineCaptureEnabled ? "live" : "mock",
+        initialTasks,
+        entitlement,
+        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null
+      }),
+    [
+      entitlement,
+      initialTasks,
+      offlineCaptureEnabled,
+      offlineReplicaOwnerId,
+      offlineReplicaSessionBinding
+    ]
+  );
+  const mergeSyncedOfflineTask = useCallback(
+    (task: PlannerTask) => {
+      setTasks((current) => {
+        const isVisible =
+          filterMockTasks([task], selectedView, query, today, filters, mockTrashIdsRef.current)
+            .length === 1;
+        return isVisible
+          ? mergeUniqueTasks(current, [task], "prepend")
+          : current.filter((candidate) => candidate.id !== task.id);
+      });
+      setRefreshRevision((current) => current + 1);
+    },
+    [filters, query, selectedView, today]
+  );
+  const offlineQuickAdd = useOfflineQuickAdd({
+    replica: quickAddReplica,
+    authenticatedOnlineBefore: offlineCaptureEnabled,
+    canWrite: offlineCaptureEnabled && entitlement.canWrite,
+    onSyncedTask: mergeSyncedOfflineTask
+  });
+  const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
+  const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  const destructiveChangesDisabled =
+    taskViewReadOnly || batchSaving || listSaving || (mode === "live" && !offlineQuickAdd.online);
+
+  useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
+
+  const focusInspectorClose = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
+      });
+    });
+  }, []);
+
+  function openTaskInspector(task: PlannerTask) {
+    inspectorFocusSnapshotRef.current =
+      captureTaskLibraryBackgroundFocus() ?? captureTaskLibraryTaskFocus(task.id);
+    const currentHistoryTaskId = taskInspectorHistoryTaskId(window.history.state);
+    const nextState = withTaskInspectorHistory(window.history.state, task.id);
+    if (currentHistoryTaskId) {
+      window.history.replaceState(nextState, "", window.location.href);
+    } else {
+      window.history.pushState(nextState, "", window.location.href);
+    }
+    setInspectedTask(task);
+    focusInspectorClose();
+  }
+
+  function closeTaskInspector() {
+    const currentInspector = inspectedTaskRef.current;
+    const focusSnapshot =
+      inspectorFocusSnapshotRef.current ??
+      (currentInspector ? captureTaskLibraryTaskFocus(currentInspector.id) : null);
+    const consumesHistoryEntry = Boolean(taskInspectorHistoryTaskId(window.history.state));
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
+      activeElement.blur();
+    }
+    setInspectedTask(null);
+    if (consumesHistoryEntry) window.history.back();
+    if (focusSnapshot) restoreTaskLibraryBackgroundFocus(focusSnapshot);
+  }
+
+  function mergeTaskLocally(task: PlannerTask) {
+    if (mode === "mock") {
+      mockTasksRef.current = mergeUniqueTasks(mockTasksRef.current, [task], "append");
+    }
+    setTasks((current) => {
+      if (mode === "mock") {
+        return filterMockTasks(
+          mockTasksRef.current,
+          selectedView,
+          query,
+          today,
+          filters,
+          mockTrashIdsRef.current
+        );
+      }
+      return current.some((candidate) => candidate.id === task.id)
+        ? mergeUniqueTasks(current, [task], "append")
+        : current;
+    });
+    setInspectedTask((current) =>
+      current?.id === task.id ? mergeUniqueTasks([current], [task], "append")[0]! : current
+    );
+  }
+
+  function updateTaskMetadata(
+    taskId: string,
+    values: Partial<
+      Pick<
+        PlannerTask,
+        "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+      >
+    >
+  ) {
+    if (mode === "mock") {
+      mockTasksRef.current = mockTasksRef.current.map((task) =>
+        task.id === taskId ? { ...task, ...values } : task
+      );
+    }
+    setTasks((current) =>
+      current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
+    );
+    setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
+  }
+
+  function reconcileTaskSystemConflict(
+    error: unknown,
+    options: { draftPreserved?: boolean } = {}
+  ): string | null {
+    if (!isTaskSystemConflict(error)) return null;
+
+    const currentPayload = taskSystemConflictTask<TaskSystemTaskPayload>(error);
+    if (currentPayload) {
+      mergeTaskLocally(taskSystemTaskToPlannerTask({ ...currentPayload }));
+    }
+    const message =
+      taskSystemConflictMessage(error, options) ??
+      "This item changed elsewhere. Review the latest version and try again.";
+    setError(message);
+    setStatusMessage(null);
+    setRefreshRevision((current) => current + 1);
+    return message;
+  }
+
+  const loadTasks = useCallback(
+    async (
+      options: {
+        append?: boolean;
+        cursor?: string | null;
+        background?: boolean;
+        pageCount?: number;
+        restoreWindow?: boolean;
+      } = {}
+    ): Promise<void> => {
+      if (selectedView === "archived") {
+        taskLoadRef.current?.controller.abort();
+        taskLoadRef.current = null;
+        loadedTaskPageCountRef.current = 1;
+        requestedTaskPageCountRef.current = 1;
+        setTasks([]);
+        setNextCursor(null);
+        setLoading(false);
+        setLoadingMore(false);
+        setError(null);
+        return;
+      }
+      if (mode === "mock") {
+        taskLoadRef.current?.controller.abort();
+        taskLoadRef.current = null;
+        const requestedPageCount = taskLibraryPageCount(
+          String(options.pageCount ?? requestedTaskPageCountRef.current)
+        );
+        loadedTaskPageCountRef.current = requestedPageCount;
+        requestedTaskPageCountRef.current = requestedPageCount;
+        const filtered = filterMockTasks(
+          mockTasksRef.current,
+          selectedView,
+          query,
+          today,
+          filters,
+          mockTrashIdsRef.current
+        );
+        setTasks(filtered);
+        setTotal(filtered.length);
+        setNextCursor(null);
+        setError(null);
+        return;
+      }
+
+      const parameters = new URLSearchParams({
+        view: selectedView.startsWith("list:") ? "list" : selectedView,
+        limit: "50"
+      });
+      if (selectedView.startsWith("list:")) {
+        parameters.set("listId", selectedView.slice("list:".length));
+      }
+      if (activeSavedViewId) parameters.set("saved", activeSavedViewId);
+      if (query) parameters.set("query", query);
+      for (const priority of priorityFilters) parameters.append("priority", priority);
+      for (const listId of listFilterIds) parameters.append("list", listId);
+      if (placementFilter !== "any") parameters.set("placement", placementFilter);
+      if (dueFilter !== "any") parameters.set("due", dueFilter);
+      if (plannedDateFilter) {
+        parameters.set("plannedOp", plannedDateFilter.operator);
+        parameters.set("plannedDate", plannedDateFilter.date);
+        if (plannedDateFilter.through) {
+          parameters.set("plannedThrough", plannedDateFilter.through);
+        }
+      }
+      if (dueDateFilter) {
+        parameters.set("dueDateOp", dueDateFilter.operator);
+        parameters.set("dueDate", dueDateFilter.date);
+        if (dueDateFilter.through) {
+          parameters.set("dueDateThrough", dueDateFilter.through);
+        }
+      }
+      if (completionFilter !== "any") parameters.set("completion", completionFilter);
+      for (const labelId of labelIds) parameters.append("label", labelId);
+      if (labelIds.length > 0 && labelMatch !== "any") {
+        parameters.set("labelMatch", labelMatch);
+      }
+      if (sort !== "default") parameters.set("sort", sort);
+
+      const queryKey = parameters.toString();
+      if (options.cursor) parameters.set("cursor", options.cursor);
+      const requestKey = parameters.toString();
+      const background = options.background === true && successfulTaskQueryRef.current === queryKey;
+      const existingRequest = taskLoadRef.current;
+      if (existingRequest?.key === requestKey) return existingRequest.promise;
+      existingRequest?.controller.abort();
+
+      const backgroundFocus = background ? captureTaskLibraryBackgroundFocus() : null;
+      if (options.append) {
+        setLoadingMore(true);
+      } else if (!background && !options.restoreWindow) {
+        setLoading(true);
+      }
+      if (!background) setError(null);
+
+      const controller = new AbortController();
+      const promise = (async () => {
+        try {
+          let loadedTasks: PlannerTask[];
+          let loadedNextCursor: string | null;
+          let loadedTotal: number | undefined;
+          let loadedPageCount = 1;
+          if (background) {
+            const pageWindow = await loadTaskPageWindow(
+              parameters,
+              loadedTaskPageCountRef.current,
+              fetch,
+              controller.signal
+            );
+            loadedTasks = pageWindow.tasks;
+            loadedNextCursor = pageWindow.nextCursor;
+            loadedTotal = pageWindow.total;
+            loadedPageCount = pageWindow.loadedPageCount;
+          } else if (!options.append && requestedTaskPageCountRef.current > 1) {
+            const pageWindow = await loadTaskPageWindow(
+              parameters,
+              options.pageCount ?? requestedTaskPageCountRef.current,
+              fetch,
+              controller.signal
+            );
+            loadedTasks = pageWindow.tasks;
+            loadedNextCursor = pageWindow.nextCursor;
+            loadedTotal = pageWindow.total;
+            loadedPageCount = pageWindow.loadedPageCount;
+          } else {
+            const payload = await readJson<TaskPagePayload>(
+              await fetch(`/api/task-system/tasks?${parameters}`, {
+                cache: "no-store",
+                signal: controller.signal
+              })
+            );
+            loadedTasks = payload.tasks.map(taskSystemTaskToPlannerTask);
+            loadedNextCursor = payload.nextCursor;
+            loadedTotal = payload.total;
+          }
+          if (controller.signal.aborted) return;
+          setTasks((current) =>
+            options.append ? mergeUniqueTasks(current, loadedTasks, "append") : loadedTasks
+          );
+          setNextCursor(loadedNextCursor);
+          setTotal(loadedTotal ?? (options.append ? undefined : loadedTasks.length));
+          const resolvedPageCount = resolveLoadedTaskPageCount(loadedTaskPageCountRef.current, {
+            append: options.append === true,
+            replacementPageCount: loadedPageCount
+          });
+          loadedTaskPageCountRef.current = resolvedPageCount;
+          requestedTaskPageCountRef.current = resolvedPageCount;
+          successfulTaskQueryRef.current = queryKey;
+          setError(null);
+          if (options.append) {
+            window.history.pushState(
+              window.history.state,
+              "",
+              taskLibraryUrl(
+                selectedView,
+                {
+                  query,
+                  priorities: priorityFilters,
+                  listIds: listFilterIds,
+                  placement: placementFilter,
+                  due: dueFilter,
+                  plannedDate: plannedDateFilter,
+                  dueDate: dueDateFilter,
+                  completion: completionFilter,
+                  labelIds,
+                  labelMatch,
+                  sort,
+                  savedViewId: activeSavedViewId
+                },
+                resolvedPageCount
+              )
+            );
+          }
+          if (backgroundFocus) restoreTaskLibraryBackgroundFocus(backgroundFocus);
+        } catch (loadError) {
+          if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+          if (!background) {
+            setError(loadError instanceof Error ? loadError.message : "Tasks could not be loaded.");
+          }
+        }
+      })();
+      taskLoadRef.current = { key: requestKey, controller, promise };
+      void promise.finally(() => {
+        if (taskLoadRef.current?.promise === promise) {
+          taskLoadRef.current = null;
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      });
+      return promise;
+    },
+    [
+      activeSavedViewId,
+      completionFilter,
+      dueDateFilter,
+      dueFilter,
+      filters,
+      labelIds,
+      labelMatch,
+      listFilterIds,
+      mode,
+      placementFilter,
+      plannedDateFilter,
+      priorityFilters,
+      query,
+      selectedView,
+      sort,
+      today
+    ]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void loadTasks({
+          background: refreshRevision > 0,
+          ...(refreshRevision === 0 ? { pageCount: requestedTaskPageCountRef.current } : {})
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadTasks, refreshRevision]);
+
+  useEffect(
+    () => () => {
+      taskLoadRef.current?.controller.abort();
+      taskLoadRef.current = null;
+    },
+    []
+  );
+
+  useEffect(() => {
+    const taskId = restoredTaskFocusRef.current;
+    if (!taskId) return;
+    const trigger = document.querySelector<HTMLButtonElement>(
+      `[data-task-library-task="${taskId}"] button[aria-label^="View details"]`
+    );
+    if (!trigger) return;
+    restoredTaskFocusRef.current = null;
+    trigger.focus();
+  }, [tasks]);
+
+  useEffect(() => {
+    if (mode === "mock") return;
+    const controller = new AbortController();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setListsLoading(true);
+      setListMetadataResolved(false);
+    });
+    void Promise.all(
+      ["false", "true"].map((archived) =>
+        fetch(`/api/task-system/lists?archived=${archived}`, {
+          cache: "no-store",
+          signal: controller.signal
+        }).then((response) => readJson<{ lists: TaskLibraryList[] }>(response))
+      )
+    )
+      .then(([active, archived]) => {
+        if (cancelled) return;
+        const loadedLists = [...active.lists, ...archived.lists];
+        setLists(loadedLists);
+        setListMetadataResolved(true);
+        if (selectedView === "archived") setTotal(archived.lists.length);
+      })
+      .catch((listError: unknown) => {
+        if (listError instanceof DOMException && listError.name === "AbortError") return;
+        if (cancelled) return;
+        setError(listError instanceof Error ? listError.message : "Lists could not be loaded.");
+      })
+      .finally(() => {
+        if (!cancelled) setListsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [mode, refreshRevision, selectedView]);
+
+  useEffect(() => {
+    if (mode === "mock") {
+      const mockLabels = new Map<string, TaskLibraryLabel>();
+      for (const task of mockTasksRef.current) {
+        task.labelIds?.forEach((id, index) => {
+          const name = task.labels?.[index] ?? `Label ${index + 1}`;
+          mockLabels.set(id, {
+            id,
+            name,
+            normalizedName: name.trim().toLocaleLowerCase("en"),
+            colorToken: "stone",
+            archived: false,
+            version: 1
+          });
+        });
+      }
+      setLabels([...mockLabels.values()]);
+      setMetadataLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    if (refreshRevision === 0) setMetadataLoading(true);
+    const request = (path: string) =>
+      fetch(path, {
+        cache: "no-store",
+        signal: controller.signal
+      });
+    void Promise.all([
+      request("/api/task-system/labels?archived=false").then((response) =>
+        readJson<{ labels: TaskLibraryLabel[] }>(response)
+      ),
+      request("/api/task-system/labels?archived=true").then((response) =>
+        readJson<{ labels: TaskLibraryLabel[] }>(response)
+      ),
+      request("/api/task-system/saved-views?archived=false").then((response) =>
+        readJson<{ views: TaskLibrarySavedView[] }>(response)
+      ),
+      request("/api/task-system/saved-views?archived=true").then((response) =>
+        readJson<{ views: TaskLibrarySavedView[] }>(response)
+      )
+    ])
+      .then(([activeLabelsPayload, archivedLabelsPayload, activePayload, archivedPayload]) => {
+        setLabels([...activeLabelsPayload.labels, ...archivedLabelsPayload.labels]);
+        setSavedViews([...activePayload.views, ...archivedPayload.views]);
+      })
+      .catch((metadataError: unknown) => {
+        if (metadataError instanceof DOMException && metadataError.name === "AbortError") return;
+        setError(
+          metadataError instanceof Error
+            ? metadataError.message
+            : "Labels and saved views could not be loaded."
+        );
+      })
+      .finally(() => setMetadataLoading(false));
+    return () => controller.abort();
+  }, [mode, refreshRevision]);
+
+  useEffect(() => {
+    if (!activeSavedViewId) {
+      hydratedSavedViewIdRef.current = null;
+      return;
+    }
+    if (metadataLoading || hydratedSavedViewIdRef.current === activeSavedViewId) return;
+    const savedView = savedViews.find(({ id }) => id === activeSavedViewId);
+    if (!savedView || savedView.archived) {
+      if (savedViews.length > 0) {
+        queueMicrotask(() =>
+          setError(
+            savedView?.archived
+              ? `“${savedView.name}” is archived. Restore it before opening this view.`
+              : "The saved view is unavailable. Its filters were not broadened."
+          )
+        );
+      }
+      return;
+    }
+    const resolved = urlStateFromSavedView(savedView);
+    if ("error" in resolved) {
+      queueMicrotask(() => setError(resolved.error));
+      return;
+    }
+    hydratedSavedViewIdRef.current = savedView.id;
+    queueMicrotask(() => {
+      setSelectedView(resolved.view);
+      setQueryDraft(resolved.state.query);
+      setQuery(resolved.state.query);
+      setPriorityFilters(resolved.state.priorities);
+      setListFilterIds(resolved.state.listIds);
+      setPlacementFilter(resolved.state.placement);
+      setDueFilter(resolved.state.due);
+      setPlannedDateFilter(resolved.state.plannedDate);
+      setDueDateFilter(resolved.state.dueDate);
+      setCompletionFilter(resolved.state.completion);
+      setLabelIds(resolved.state.labelIds);
+      setLabelMatch(resolved.state.labelMatch);
+      setSort(resolved.state.sort);
+      setAdvancedFiltersOpen(
+        resolved.state.listIds.length > 0 ||
+          resolved.state.priorities.length > 1 ||
+          resolved.state.plannedDate !== null ||
+          resolved.state.dueDate !== null ||
+          resolved.state.completion !== "any"
+      );
+      setError(null);
+    });
+  }, [activeSavedViewId, metadataLoading, savedViews]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.key.toLocaleLowerCase() !== "q" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.defaultPrevented ||
+        isEditableTarget(event.target) ||
+        quickAddReadOnly
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setQuickAddOpen(true);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [quickAddReadOnly]);
+
+  useEffect(() => {
+    function restoreInspectorFromHistory(taskId: string): boolean {
+      const task = tasksRef.current.find((candidate) => candidate.id === taskId);
+      if (!task) return false;
+      inspectorFocusSnapshotRef.current ??= captureTaskLibraryTaskFocus(task.id);
+      setInspectedTask(task);
+      focusInspectorClose();
+      return true;
+    }
+
+    function handlePopState(event: PopStateEvent) {
+      const historyTaskId = taskInspectorHistoryTaskId(event.state);
+      if (historyTaskId) {
+        if (restoreInspectorFromHistory(historyTaskId)) return;
+        window.history.replaceState(
+          withoutTaskInspectorHistory(event.state),
+          "",
+          window.location.href
+        );
+      }
+
+      const closingTask = inspectedTaskRef.current;
+      if (!closingTask) return;
+      const focusSnapshot =
+        inspectorFocusSnapshotRef.current ?? captureTaskLibraryTaskFocus(closingTask.id);
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
+        activeElement.blur();
+      }
+      setInspectedTask(null);
+      if (focusSnapshot) restoreTaskLibraryBackgroundFocus(focusSnapshot);
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    const initialTaskId = taskInspectorHistoryTaskId(window.history.state);
+    if (initialTaskId && !restoreInspectorFromHistory(initialTaskId)) {
+      window.history.replaceState(
+        withoutTaskInspectorHistory(window.history.state),
+        "",
+        window.location.href
+      );
+    }
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [focusInspectorClose, setInspectedTask]);
+
+  useEffect(() => {
+    function restorePaginationWindow() {
+      const location = new URL(window.location.href);
+      const pageCount = taskLibraryPageCount(location.searchParams.get("pages"));
+      location.searchParams.delete("pages");
+      const expected = new URL(
+        taskLibraryUrl(selectedView, {
+          query,
+          priorities: priorityFilters,
+          listIds: listFilterIds,
+          placement: placementFilter,
+          due: dueFilter,
+          plannedDate: plannedDateFilter,
+          dueDate: dueDateFilter,
+          completion: completionFilter,
+          labelIds,
+          labelMatch,
+          sort,
+          savedViewId: activeSavedViewId
+        }),
+        window.location.origin
+      );
+      if (location.pathname !== expected.pathname || location.search !== expected.search) return;
+      if (
+        pageCount === requestedTaskPageCountRef.current &&
+        pageCount === loadedTaskPageCountRef.current
+      ) {
+        return;
+      }
+      requestedTaskPageCountRef.current = pageCount;
+      void loadTasks({ pageCount, restoreWindow: true });
+    }
+
+    window.addEventListener("popstate", restorePaginationWindow);
+    return () => window.removeEventListener("popstate", restorePaginationWindow);
+  }, [
+    activeSavedViewId,
+    completionFilter,
+    dueDateFilter,
+    dueFilter,
+    labelIds,
+    labelMatch,
+    listFilterIds,
+    loadTasks,
+    placementFilter,
+    plannedDateFilter,
+    priorityFilters,
+    query,
+    selectedView,
+    sort
+  ]);
+
+  useEffect(() => {
+    if (mode !== "mock") return;
+    function restoreUrlState() {
+      const rawView = decodeURIComponent(window.location.pathname.split("/").at(-1) ?? "");
+      const nextView =
+        TASK_LIBRARY_VIEWS.includes(rawView as (typeof TASK_LIBRARY_VIEWS)[number]) ||
+        rawView.startsWith("list:")
+          ? (rawView as TaskLibraryView)
+          : "today";
+      const parameters = new URLSearchParams(window.location.search);
+      const nextPriorities = parameters
+        .getAll("priority")
+        .filter((priority): priority is TaskLibraryPriority =>
+          ["none", "low", "medium", "high"].includes(priority)
+        );
+      const nextPlacement = parameters.get("placement");
+      const nextDue = parameters.get("due");
+      const nextSort = parameters.get("sort");
+      setRetainArchivedLabelsHeading(false);
+      setSelectionMode(false);
+      setSelectedTaskIds(new Set());
+      setCompletedGroupExpanded(false);
+      if (!taskInspectorHistoryTaskId(window.history.state)) setInspectedTask(null);
+      setSelectedView(nextView);
+      setQueryDraft(parameters.get("query") ?? "");
+      setQuery(parameters.get("query") ?? "");
+      setPriorityFilters([...new Set(nextPriorities)]);
+      setListFilterIds(
+        [...new Set(parameters.getAll("list"))].filter((listId) => /^[0-9a-f-]{36}$/i.test(listId))
+      );
+      setPlacementFilter(
+        ["unscheduled", "planned", "backlog"].includes(nextPlacement ?? "")
+          ? (nextPlacement as TaskLibraryPlacementFilter)
+          : "any"
+      );
+      setDueFilter(
+        ["none", "overdue", "today", "upcoming"].includes(nextDue ?? "")
+          ? (nextDue as TaskLibraryDueFilter)
+          : "any"
+      );
+      setPlannedDateFilter(clientDateCriterionFromUrl(parameters, "planned"));
+      setDueDateFilter(clientDateCriterionFromUrl(parameters, "dueDate"));
+      setCompletionFilter(
+        parameters.get("completion") === "active" || parameters.get("completion") === "completed"
+          ? (parameters.get("completion") as TaskLibraryCompletionFilter)
+          : "any"
+      );
+      setLabelIds(parameters.getAll("label"));
+      setLabelMatch(parameters.get("labelMatch") === "all" ? "all" : "any");
+      setSort(
+        [
+          "title_asc",
+          "planned_asc",
+          "due_asc",
+          "priority_desc",
+          "completed_desc",
+          "created_desc"
+        ].includes(nextSort ?? "")
+          ? (nextSort as TaskLibrarySort)
+          : "default"
+      );
+      setActiveSavedViewId(parameters.get("saved"));
+      const pageCount = taskLibraryPageCount(parameters.get("pages"));
+      requestedTaskPageCountRef.current = pageCount;
+      loadedTaskPageCountRef.current = pageCount;
+      setNextCursor(null);
+    }
+    window.addEventListener("popstate", restoreUrlState);
+    return () => window.removeEventListener("popstate", restoreUrlState);
+  }, [mode, setInspectedTask]);
+
+  const requestTasksRevalidation = useActivePageRevalidation({
+    enabled: mode === "live",
+    blocked:
+      pendingTaskId !== null ||
+      batchSaving ||
+      listSaving ||
+      labelSaving ||
+      savedViewSaving ||
+      loadingMore,
+    onRevalidate: () => loadTasks({ background: true })
+  });
+
+  useEffect(() => {
+    if (mode !== "live") return;
+    window.addEventListener("nunc:task-system-changed", requestTasksRevalidation);
+    return () => {
+      window.removeEventListener("nunc:task-system-changed", requestTasksRevalidation);
+    };
+  }, [mode, requestTasksRevalidation]);
+
+  const sections = useMemo<TaskLibraryNavigationSection[]>(
+    () => [
+      {
+        id: "smart",
+        label: "Smart views",
+        items: SMART_VIEW_ITEMS
+      },
+      {
+        id: "saved",
+        label: "Saved views",
+        items: activeSavedViews.map((view) => ({
+          id: `saved:${view.id}`,
+          label: view.name
+        }))
+      },
+      {
+        id: "lists",
+        label: "Lists",
+        items: activeLists.map((list) => ({ id: `list:${list.id}`, label: list.name }))
+      },
+      {
+        id: "labels",
+        label: "Labels",
+        items: activeLabels.map((label) => ({
+          id: `label:${label.id}`,
+          label: label.name
+        }))
+      },
+      {
+        id: "manage",
+        label: "Manage",
+        items: [
+          { id: "archived", label: "Archived items" },
+          { id: "trash", label: "Trash" }
+        ]
+      }
+    ],
+    [activeLabels, activeLists, activeSavedViews]
+  );
+
+  const selectedList = selectedView.startsWith("list:")
+    ? lists.find((list) => list.id === selectedView.slice("list:".length))
+    : undefined;
+  const selectedSavedView =
+    activeSavedViewId === null
+      ? undefined
+      : savedViews.find((view) => view.id === activeSavedViewId && !view.archived);
+  const selectedLabel =
+    labelIds.length === 1 ? activeLabels.find((label) => label.id === labelIds[0]) : undefined;
+  const viewCopy = selectedSavedView
+    ? {
+        title: selectedSavedView.name,
+        description: "A saved, URL-addressable task-library filter."
+      }
+    : selectedLabel && selectedView === "all"
+      ? {
+          title: selectedLabel.name,
+          description: "Tasks with this label, independent of List and planning placement."
+        }
+      : selectedList
+        ? {
+            title: selectedList.name,
+            description: "List membership does not change planned or due dates."
+          }
+        : VIEW_COPY[selectedView as (typeof TASK_LIBRARY_VIEWS)[number]];
+
+  function currentUrlState(overrides: Partial<TaskLibraryUrlState> = {}): TaskLibraryUrlState {
+    return {
+      query,
+      priorities: priorityFilters,
+      listIds: listFilterIds,
+      placement: placementFilter,
+      due: dueFilter,
+      plannedDate: plannedDateFilter,
+      dueDate: dueDateFilter,
+      completion: completionFilter,
+      labelIds,
+      labelMatch,
+      sort,
+      savedViewId: activeSavedViewId,
+      ...overrides
+    };
+  }
+
+  function resetTaskPageWindow() {
+    requestedTaskPageCountRef.current = 1;
+    loadedTaskPageCountRef.current = 1;
+    setNextCursor(null);
+  }
+
+  function pushLibraryUrl(url: string) {
+    if (mode === "mock") {
+      window.history.pushState({}, "", url);
+    } else {
+      router.push(url);
+    }
+  }
+
+  function replaceLibraryUrl(url: string) {
+    if (mode === "mock") {
+      window.history.replaceState({}, "", url);
+    } else {
+      router.replace(url);
+    }
+  }
+
+  function navigateToView(nextId: string) {
+    setRetainArchivedLabelsHeading(false);
+    setSelectionMode(false);
+    setSelectedTaskIds(new Set());
+    setCompletedGroupExpanded(false);
+    setInspectedTask(null);
+    if (nextId.startsWith("label:")) {
+      const labelId = nextId.slice("label:".length);
+      const label = activeLabels.find((candidate) => candidate.id === labelId);
+      if (!label) {
+        setError("The label is unavailable.");
+        return;
+      }
+      const state = currentUrlState({
+        labelIds: [label.id],
+        labelMatch: "any",
+        savedViewId: null
+      });
+      setSelectedView("all");
+      setLabelIds([label.id]);
+      setLabelMatch("any");
+      setActiveSavedViewId(null);
+      resetTaskPageWindow();
+      setListRenameOpen(false);
+      setSavedViewRenameOpen(false);
+      setLabelRenameOpen(false);
+      setError(null);
+      pushLibraryUrl(taskLibraryUrl("all", state));
+      return;
+    }
+    if (nextId.startsWith("saved:")) {
+      const savedView = activeSavedViews.find(
+        (candidate) => candidate.id === nextId.slice("saved:".length)
+      );
+      if (!savedView) {
+        setError("The saved view is unavailable.");
+        return;
+      }
+      const resolved = urlStateFromSavedView(savedView);
+      if ("error" in resolved) {
+        setError(resolved.error);
+        return;
+      }
+      setSelectedView(resolved.view);
+      setQueryDraft(resolved.state.query);
+      setQuery(resolved.state.query);
+      setPriorityFilters(resolved.state.priorities);
+      setListFilterIds(resolved.state.listIds);
+      setPlacementFilter(resolved.state.placement);
+      setDueFilter(resolved.state.due);
+      setPlannedDateFilter(resolved.state.plannedDate);
+      setDueDateFilter(resolved.state.dueDate);
+      setCompletionFilter(resolved.state.completion);
+      setAdvancedFiltersOpen(
+        resolved.state.listIds.length > 0 ||
+          resolved.state.priorities.length > 1 ||
+          resolved.state.plannedDate !== null ||
+          resolved.state.dueDate !== null ||
+          resolved.state.completion !== "any"
+      );
+      setLabelIds(resolved.state.labelIds);
+      setLabelMatch(resolved.state.labelMatch);
+      setSort(resolved.state.sort);
+      hydratedSavedViewIdRef.current = savedView.id;
+      setActiveSavedViewId(savedView.id);
+      resetTaskPageWindow();
+      setListRenameOpen(false);
+      setSavedViewRenameOpen(false);
+      setLabelRenameOpen(false);
+      setError(null);
+      pushLibraryUrl(taskLibraryUrl(resolved.view, resolved.state));
+      return;
+    }
+    const nextView = nextId as TaskLibraryView;
+    setSelectedView(nextView);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    setListRenameOpen(false);
+    setSavedViewRenameOpen(false);
+    setLabelRenameOpen(false);
+    pushLibraryUrl(taskLibraryUrl(nextView, currentUrlState({ savedViewId: null })));
+  }
+
+  function submitSearch(nextQuery: string) {
+    setQuery(nextQuery);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ query: nextQuery, savedViewId: null }))
+    );
+  }
+
+  function changePriority(nextPriority: TaskLibraryPriorityFilter) {
+    const priorities = nextPriority === "any" ? [] : [nextPriority];
+    setPriorityFilters(priorities);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ priorities, savedViewId: null }))
+    );
+  }
+
+  function changeStructuredFilters(
+    changes: Pick<
+      TaskLibraryUrlState,
+      "priorities" | "listIds" | "plannedDate" | "dueDate" | "completion"
+    >
+  ) {
+    setPriorityFilters(changes.priorities);
+    setListFilterIds(changes.listIds);
+    setPlannedDateFilter(changes.plannedDate);
+    setDueDateFilter(changes.dueDate);
+    setCompletionFilter(changes.completion);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ ...changes, savedViewId: null }))
+    );
+  }
+
+  function changePlacement(nextPlacement: TaskLibraryPlacementFilter) {
+    setPlacementFilter(nextPlacement);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ placement: nextPlacement, savedViewId: null }))
+    );
+  }
+
+  function changeDue(nextDue: TaskLibraryDueFilter) {
+    setDueFilter(nextDue);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ due: nextDue, savedViewId: null }))
+    );
+  }
+
+  function changeLabels(nextLabelIds: string[]) {
+    changeLabelCriteria(nextLabelIds, "any");
+  }
+
+  function changeLabelCriteria(nextLabelIds: string[], nextLabelMatch: "any" | "all") {
+    setLabelIds(nextLabelIds);
+    setLabelMatch(nextLabelMatch);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(
+        selectedView,
+        currentUrlState({
+          labelIds: nextLabelIds,
+          labelMatch: nextLabelMatch,
+          savedViewId: null
+        })
+      )
+    );
+  }
+
+  function changeSort(nextSort: TaskLibrarySort) {
+    setSort(nextSort);
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, currentUrlState({ sort: nextSort, savedViewId: null }))
+    );
+  }
+
+  function clearFilters() {
+    setQueryDraft("");
+    setQuery("");
+    setPriorityFilters([]);
+    setListFilterIds([]);
+    setPlacementFilter("any");
+    setDueFilter("any");
+    setPlannedDateFilter(null);
+    setDueDateFilter(null);
+    setCompletionFilter("any");
+    setLabelIds([]);
+    setLabelMatch("any");
+    setSort("default");
+    setActiveSavedViewId(null);
+    resetTaskPageWindow();
+    replaceLibraryUrl(
+      taskLibraryUrl(selectedView, {
+        query: "",
+        priorities: [],
+        listIds: [],
+        placement: "any",
+        due: "any",
+        plannedDate: null,
+        dueDate: null,
+        completion: "any",
+        labelIds: [],
+        labelMatch: "any",
+        sort: "default",
+        savedViewId: null
+      })
+    );
+  }
+
+  async function createList(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = listName.trim();
+    if (!name || listSaving || readOnly) return;
+    setListSaving(true);
+    try {
+      if (mode === "mock") {
+        const list: TaskLibraryList = {
+          id: createMutationId(),
+          name,
+          sortKey: (lists.at(-1)?.sortKey ?? 0) + 1024,
+          archivedAt: null,
+          version: 1
+        };
+        setLists((current) => [...current, list]);
+        navigateToView(`list:${list.id}`);
+      } else {
+        const { list } = await readJson<{ list: TaskLibraryList }>(
+          await fetch("/api/task-system/lists", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mutationId: createMutationId(), name })
+          })
+        );
+        setLists((current) => [...current, list]);
+        navigateToView(`list:${list.id}`);
+      }
+      setListName("");
+      setListComposerOpen(false);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "The List could not be created.");
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  function mergeList(nextList: TaskLibraryList) {
+    setLists((current) => {
+      const withoutUpdated = current.filter((list) => list.id !== nextList.id);
+      return [...withoutUpdated, nextList];
+    });
+  }
+
+  async function mutateList(
+    list: TaskLibraryList,
+    action: "rename" | "archive" | "restore",
+    name?: string
+  ): Promise<TaskLibraryList> {
+    if (readOnly) throw new Error("Lists are read-only.");
+    if (mode === "mock") {
+      const nextList: TaskLibraryList = {
+        ...list,
+        name: action === "rename" && name ? name : list.name,
+        archivedAt:
+          action === "archive"
+            ? new Date().toISOString()
+            : action === "restore"
+              ? null
+              : list.archivedAt,
+        version: list.version + 1
+      };
+      mergeList(nextList);
+      return nextList;
+    }
+
+    const { list: nextList } = await readJson<{ list: TaskLibraryList }>(
+      await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mutationId: createMutationId(),
+          action,
+          expectedVersion: list.version,
+          ...(action === "rename" ? { name } : {})
+        })
+      })
+    );
+    mergeList(nextList);
+    return nextList;
+  }
+
+  async function renameSelectedList(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = listRename.trim();
+    if (!selectedList || !name || listSaving || readOnly) return;
+    setListSaving(true);
+    try {
+      await mutateList(selectedList, "rename", name);
+      setListRenameOpen(false);
+      setError(null);
+    } catch (renameError) {
+      setError(
+        renameError instanceof Error ? renameError.message : "The List could not be renamed."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  async function archiveSelectedList() {
+    if (!selectedList || listSaving || readOnly) return;
+    setListSaving(true);
+    try {
+      const archivedList = await mutateList(selectedList, "archive");
+      setListUndo({ kind: "archive", list: archivedList });
+      setError(null);
+      navigateToView("all");
+    } catch (archiveError) {
+      setError(
+        archiveError instanceof Error ? archiveError.message : "The List could not be archived."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  async function restoreList(list: TaskLibraryList) {
+    if (listSaving || readOnly) return;
+    setListSaving(true);
+    try {
+      await mutateList(list, "restore");
+      setListUndo(null);
+      setError(null);
+      setRefreshRevision((current) => current + 1);
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error ? restoreError.message : "The List could not be restored."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  async function undoListChange() {
+    if (!listUndo || listSaving || readOnly) return;
+    if (listUndo.kind === "archive") {
+      await restoreList(listUndo.list);
+      return;
+    }
+
+    setListSaving(true);
+    try {
+      const restored =
+        mode === "mock"
+          ? {
+              ...listUndo.list,
+              archivedAt: null,
+              version: 1
+            }
+          : (
+              await readJson<{ list: TaskLibraryList }>(
+                await fetch("/api/task-system/lists", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    mutationId: createMutationId(),
+                    name: listUndo.list.name,
+                    listId: listUndo.list.id,
+                    restoreMutationId: listUndo.restoreMutationId,
+                    sortKey: listUndo.list.sortKey
+                  })
+                })
+              )
+            ).list;
+      mergeList(restored);
+      setListUndo(null);
+      setStatusMessage(`Restored empty List ${restored.name}.`);
+      setError(null);
+      navigateToView(`list:${restored.id}`);
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error
+          ? restoreError.message
+          : "The empty List could not be restored."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  async function moveSelectedList(direction: -1 | 1) {
+    if (!selectedList || listSaving || readOnly) return;
+    const currentIndex = activeLists.findIndex((list) => list.id === selectedList.id);
+    const targetIndex = currentIndex + direction;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= activeLists.length) return;
+    const nextOrder = [...activeLists];
+    [nextOrder[currentIndex], nextOrder[targetIndex]] = [
+      nextOrder[targetIndex]!,
+      nextOrder[currentIndex]!
+    ];
+
+    setListSaving(true);
+    try {
+      if (mode === "mock") {
+        const reordered = nextOrder.map((list, index) => ({
+          ...list,
+          sortKey: (index + 1) * 1024,
+          version: list.version + 1
+        }));
+        const reorderedById = new Map(reordered.map((list) => [list.id, list]));
+        setLists((current) => current.map((list) => reorderedById.get(list.id) ?? list));
+      } else {
+        const { lists: reordered } = await readJson<{ lists: TaskLibraryList[] }>(
+          await fetch("/api/task-system/lists/reorder", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              mutationId: createMutationId(),
+              listIds: nextOrder.map((list) => list.id),
+              expectedVersions: activeLists.map((list) => ({
+                id: list.id,
+                version: list.version
+              }))
+            })
+          })
+        );
+        const reorderedById = new Map(reordered.map((list) => [list.id, list]));
+        setLists((current) => current.map((list) => reorderedById.get(list.id) ?? list));
+      }
+      setError(null);
+    } catch (reorderError) {
+      setError(
+        reorderError instanceof Error ? reorderError.message : "The Lists could not be reordered."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  function removeListLocally(listId: string) {
+    setLists((current) => current.filter((list) => list.id !== listId));
+    mockTasksRef.current = mockTasksRef.current.map((task) =>
+      task.listId === listId
+        ? {
+            ...task,
+            listId: null,
+            version: (task.version ?? 0) + 1
+          }
+        : task
+    );
+  }
+
+  async function removeListWithScope(intent: NonNullable<typeof listRemovalIntent>) {
+    const removalMutationId = createMutationId();
+    if (mode === "live") {
+      await readJson<{ listId: string; removed: boolean; unassignedTaskCount: number }>(
+        await fetch(`/api/task-system/lists/${encodeURIComponent(intent.list.id)}`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            mutationId: removalMutationId,
+            expectedVersion: intent.list.version,
+            expectedTaskVersions: intent.expectedTaskVersions,
+            unassignTasks: intent.taskCount > 0
+          })
+        })
+      );
+    }
+    removeListLocally(intent.list.id);
+    setListUndo(
+      intent.taskCount === 0
+        ? { kind: "remove_empty", list: intent.list, restoreMutationId: removalMutationId }
+        : null
+    );
+    setListRemovalIntent(null);
+    setListRemovalConfirmation("");
+    setError(null);
+    setStatusMessage(
+      intent.taskCount > 0
+        ? `Removed ${intent.list.name}. ${intent.taskCount} ${
+            intent.taskCount === 1 ? "task is" : "tasks are"
+          } now in Braindump.`
+        : `Removed empty List ${intent.list.name}.`
+    );
+    navigateToView("all");
+    setRefreshRevision((current) => current + 1);
+  }
+
+  async function prepareSelectedListRemoval() {
+    if (!selectedList || destructiveChangesDisabled) return;
+    setListSaving(true);
+    try {
+      const scope =
+        mode === "mock"
+          ? {
+              expectedTaskVersions: exactTaskVersions(
+                mockTasksRef.current.filter((task) => task.listId === selectedList.id)
+              ),
+              taskCount: mockTasksRef.current.filter((task) => task.listId === selectedList.id)
+                .length
+            }
+          : await resolveListTaskScope(selectedList.id);
+      const intent = { list: selectedList, ...scope };
+      if (scope.taskCount === 0) {
+        await removeListWithScope(intent);
+      } else {
+        setListRemovalIntent(intent);
+        setListRemovalConfirmation("");
+      }
+    } catch (removeError) {
+      setError(
+        removeError instanceof Error
+          ? removeError.message
+          : "The List membership could not be checked."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  async function confirmSelectedListRemoval() {
+    if (
+      !listRemovalIntent ||
+      listRemovalConfirmation !== listRemovalIntent.list.name ||
+      destructiveChangesDisabled
+    ) {
+      return;
+    }
+    setListSaving(true);
+    try {
+      await removeListWithScope(listRemovalIntent);
+    } catch (removeError) {
+      setError(
+        removeError instanceof Error
+          ? `${removeError.message} Nothing was removed. Refresh and try again.`
+          : "The List was not removed."
+      );
+    } finally {
+      setListSaving(false);
+    }
+  }
+
+  function toggleTaskSelection(taskId: string, selected: boolean) {
+    setSelectedTaskIds((current) => {
+      const next = new Set(current);
+      if (selected) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
+  }
+
+  async function assignSelectedTasks(listId: string | null) {
+    if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
+    const selectedTasks = tasks.filter((task) => selectedTaskIds.has(task.id));
+    if (selectedTasks.length === 0) return;
+    const targetList = listId ? activeLists.find((list) => list.id === listId) : null;
+    if (listId && !targetList) {
+      setError("That List is no longer available. Refresh and try again.");
+      return;
+    }
+    const previousTasks = tasks;
+    const previousMockTasks = mockTasksRef.current;
+    setBatchSaving(true);
+    setTasks((current) =>
+      current.map((task) =>
+        selectedTaskIds.has(task.id) ? { ...task, listId, version: (task.version ?? 0) + 1 } : task
+      )
+    );
+    try {
+      let assignedTasks: PlannerTask[];
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map((task) =>
+          selectedTaskIds.has(task.id)
+            ? { ...task, listId, version: (task.version ?? 0) + 1 }
+            : task
+        );
+        assignedTasks = mockTasksRef.current.filter((task) => selectedTaskIds.has(task.id));
+      } else {
+        const payload = await readJson<{ tasks: TaskSystemTaskPayload[] }>(
+          await fetch("/api/task-system/organization/assign", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              mutationId: createMutationId(),
+              taskIds: selectedTasks.map((task) => task.id),
+              listId,
+              expectedVersions: exactTaskVersions(selectedTasks),
+              ...(targetList ? { expectedListVersion: targetList.version } : {})
+            })
+          })
+        );
+        assignedTasks = payload.tasks.map(taskSystemTaskToPlannerTask);
+      }
+      setTasks((current) => mergeUniqueTasks(current, assignedTasks, "append"));
+      setSelectedTaskIds(new Set());
+      setSelectionMode(false);
+      setError(null);
+      setStatusMessage(
+        `Moved ${assignedTasks.length} ${
+          assignedTasks.length === 1 ? "task" : "tasks"
+        } to ${targetList?.name ?? "Braindump"}.`
+      );
+      setRefreshRevision((current) => current + 1);
+    } catch (assignError) {
+      mockTasksRef.current = previousMockTasks;
+      setTasks(previousTasks);
+      if (!reconcileTaskSystemConflict(assignError)) {
+        setError(
+          assignError instanceof Error
+            ? `${assignError.message} No visible task assignment was kept.`
+            : "The selected tasks were not assigned."
+        );
+        setRefreshRevision((current) => current + 1);
+      }
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  async function addLabelToSelectedTasks(labelId: string) {
+    if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
+    const label = activeLabels.find((candidate) => candidate.id === labelId);
+    const selectedTasks = tasks.filter(
+      (task) => selectedTaskIds.has(task.id) && !task.labelIds?.includes(labelId)
+    );
+    if (!label) {
+      setError("That label is no longer available. Refresh and try again.");
+      return;
+    }
+    if (selectedTasks.length === 0) {
+      setStatusMessage(`Every selected task already has ${label.name}.`);
+      return;
+    }
+    const previousTasks = tasks;
+    const previousMockTasks = mockTasksRef.current;
+    setBatchSaving(true);
+    setTasks((current) =>
+      current.map((task) =>
+        selectedTaskIds.has(task.id) && !task.labelIds?.includes(labelId)
+          ? {
+              ...task,
+              labelIds: [...(task.labelIds ?? []), labelId],
+              labels: [...(task.labels ?? []), label.name],
+              version: (task.version ?? 0) + 1
+            }
+          : task
+      )
+    );
+    try {
+      let labeledTasks: PlannerTask[];
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map((task) =>
+          selectedTaskIds.has(task.id) && !task.labelIds?.includes(labelId)
+            ? {
+                ...task,
+                labelIds: [...(task.labelIds ?? []), labelId],
+                labels: [...(task.labels ?? []), label.name],
+                version: (task.version ?? 0) + 1
+              }
+            : task
+        );
+        labeledTasks = mockTasksRef.current.filter((task) => selectedTaskIds.has(task.id));
+      } else {
+        const results = await Promise.allSettled(
+          selectedTasks.map(async (task) => {
+            const payload = await readJson<{
+              taskId: string;
+              taskVersion: number;
+              labels: TaskLibraryLabel[];
+            }>(
+              await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  idempotencyKey: createMutationId(),
+                  expectedTaskVersion: task.version ?? 0,
+                  labelIds: [...(task.labelIds ?? []), labelId]
+                })
+              })
+            );
+            return {
+              ...task,
+              version: payload.taskVersion,
+              labelIds: payload.labels.map(({ id }) => id),
+              labels: payload.labels.map(({ name }) => name)
+            };
+          })
+        );
+        const failure = results.find(
+          (result): result is PromiseRejectedResult => result.status === "rejected"
+        );
+        if (failure) throw failure.reason;
+        labeledTasks = results.map(
+          (result) => (result as PromiseFulfilledResult<PlannerTask>).value
+        );
+      }
+      setTasks((current) => mergeUniqueTasks(current, labeledTasks, "append"));
+      setSelectedTaskIds(new Set());
+      setSelectionMode(false);
+      setError(null);
+      setStatusMessage(
+        `Added ${label.name} to ${labeledTasks.length} ${
+          labeledTasks.length === 1 ? "task" : "tasks"
+        }.`
+      );
+      setRefreshRevision((current) => current + 1);
+    } catch (labelError) {
+      mockTasksRef.current = previousMockTasks;
+      setTasks(previousTasks);
+      if (!reconcileTaskSystemConflict(labelError)) {
+        setError(
+          labelError instanceof Error
+            ? `${labelError.message} Some server changes may have completed; refreshing authoritative task labels.`
+            : "The selected tasks could not all be labeled."
+        );
+        setRefreshRevision((current) => current + 1);
+      }
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  function mergeLabel(nextLabel: TaskLibraryLabel) {
+    setLabels((current) => [...current.filter((label) => label.id !== nextLabel.id), nextLabel]);
+  }
+
+  async function applyLabelCommand(
+    command:
+      | {
+          kind: "create";
+          expectedCount: number;
+          idempotencyKey: string;
+          id: string;
+          name: string;
+          colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "rename";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          name: string;
+        }
+      | {
+          kind: "set_color";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "archive" | "restore";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+        }
+  ): Promise<TaskLibraryLabel> {
+    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Label changes are unavailable while Tasks is read-only or offline.");
+    }
+    if (mode === "live") {
+      const { label } = await readJson<{ label: TaskLibraryLabel }>(
+        await fetch("/api/task-system/labels", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ command })
+        })
+      );
+      mergeLabel(label);
+      return label;
+    }
+
+    if (command.kind === "create") {
+      const label: TaskLibraryLabel = {
+        id: command.id,
+        name: command.name,
+        normalizedName: command.name.trim().toLocaleLowerCase("en"),
+        colorToken: command.colorToken,
+        archived: false,
+        version: 1
+      };
+      mergeLabel(label);
+      return label;
+    }
+    const current = labels.find((label) => label.id === command.labelId);
+    if (!current) throw new Error("The label is unavailable.");
+    const label: TaskLibraryLabel = {
+      ...current,
+      ...(command.kind === "rename"
+        ? {
+            name: command.name,
+            normalizedName: command.name.trim().toLocaleLowerCase("en")
+          }
+        : {}),
+      ...(command.kind === "set_color" ? { colorToken: command.colorToken } : {}),
+      ...(command.kind === "archive"
+        ? { archived: true }
+        : command.kind === "restore"
+          ? { archived: false }
+          : {}),
+      version: current.version + 1
+    };
+    mergeLabel(label);
+    return label;
+  }
+
+  const labelChangesDisabled =
+    readOnly || metadataLoading || (mode === "live" && !offlineQuickAdd.online) || labelSaving;
+
+  async function createLabel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = labelName.trim();
+    if (!name || labelChangesDisabled) return;
+    setLabelSaving(true);
+    try {
+      const label = await applyLabelCommand({
+        kind: "create",
+        expectedCount: labels.length,
+        idempotencyKey: createMutationId(),
+        id: createMutationId(),
+        name,
+        colorToken: labelColorToken
+      });
+      setLabelName("");
+      setLabelColorToken("stone");
+      setLabelComposerOpen(false);
+      setSelectedView("all");
+      setLabelIds([label.id]);
+      setLabelMatch("any");
+      setActiveSavedViewId(null);
+      setError(null);
+      pushLibraryUrl(
+        taskLibraryUrl(
+          "all",
+          currentUrlState({
+            labelIds: [label.id],
+            labelMatch: "any",
+            savedViewId: null
+          })
+        )
+      );
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "The label could not be created.");
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  async function renameSelectedLabel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = labelRename.trim();
+    if (!selectedLabel || !name || labelChangesDisabled) return;
+    setLabelSaving(true);
+    try {
+      await applyLabelCommand({
+        kind: "rename",
+        idempotencyKey: createMutationId(),
+        labelId: selectedLabel.id,
+        expectedVersion: selectedLabel.version,
+        name
+      });
+      setLabelRenameOpen(false);
+      setError(null);
+    } catch (renameError) {
+      setError(
+        renameError instanceof Error ? renameError.message : "The label could not be renamed."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  async function recolorSelectedLabel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedLabel || labelRecolorToken === selectedLabel.colorToken || labelChangesDisabled) {
+      return;
+    }
+    setLabelSaving(true);
+    try {
+      await applyLabelCommand({
+        kind: "set_color",
+        idempotencyKey: createMutationId(),
+        labelId: selectedLabel.id,
+        expectedVersion: selectedLabel.version,
+        colorToken: labelRecolorToken
+      });
+      setLabelColorOpen(false);
+      setError(null);
+      setStatusMessage(`Changed ${selectedLabel.name} to ${LABEL_COLOR_NAMES[labelRecolorToken]}.`);
+    } catch (colorError) {
+      setError(
+        colorError instanceof Error ? colorError.message : "The label color could not be changed."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  async function archiveSelectedLabel() {
+    if (!selectedLabel || labelChangesDisabled) return;
+    setLabelSaving(true);
+    try {
+      const archived = await applyLabelCommand({
+        kind: "archive",
+        idempotencyKey: createMutationId(),
+        labelId: selectedLabel.id,
+        expectedVersion: selectedLabel.version
+      });
+      setLabelUndo(archived);
+      setLabelRenameOpen(false);
+      setLabelColorOpen(false);
+      setError(null);
+    } catch (archiveError) {
+      setError(
+        archiveError instanceof Error ? archiveError.message : "The label could not be archived."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  async function restoreLabel(label: TaskLibraryLabel) {
+    if (labelChangesDisabled) return;
+    setLabelSaving(true);
+    try {
+      await applyLabelCommand({
+        kind: "restore",
+        idempotencyKey: createMutationId(),
+        labelId: label.id,
+        expectedVersion: label.version
+      });
+      setLabelUndo(null);
+      setError(null);
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error ? restoreError.message : "The label could not be restored."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  function removeLabelLocally(label: TaskLibraryLabel) {
+    setLabels((current) => current.filter((candidate) => candidate.id !== label.id));
+    setTasks((current) =>
+      labelIds.includes(label.id)
+        ? []
+        : current.map((task) => removeLabelAssignmentFromTask(task, label.id))
+    );
+    if (labelIds.includes(label.id)) {
+      setNextCursor(null);
+      setTotal(0);
+    }
+    mockTasksRef.current = mockTasksRef.current.map((task) =>
+      removeLabelAssignmentFromTask(task, label.id)
+    );
+    setLabelUndo((current) => (current?.id === label.id ? null : current));
+  }
+
+  async function permanentlyRemoveArchivedLabel() {
+    const label = labelRemovalIntent;
+    if (
+      !label ||
+      !label.archived ||
+      labelRemovalConfirmation !== label.name ||
+      labelChangesDisabled ||
+      destructiveChangesDisabled
+    ) {
+      return;
+    }
+    setLabelSaving(true);
+    try {
+      if (mode === "live") {
+        await readJson<{ labelId: string; removed: true; version: number }>(
+          await fetch(`/api/task-system/labels/${encodeURIComponent(label.id)}`, {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createMutationId(),
+              expectedVersion: label.version
+            })
+          })
+        );
+      }
+      pendingArchivedLabelFocusRef.current = {
+        labelId: archivedLabelFocusAfterRemoval(
+          visibleArchivedLabels.map(({ id }) => id),
+          label.id
+        )
+      };
+      setRetainArchivedLabelsHeading(true);
+      removeLabelLocally(label);
+      setLabelRemovalIntent(null);
+      setLabelRemovalConfirmation("");
+      setError(null);
+      setStatusMessage(
+        `Permanently deleted ${label.name}. Its assignments were removed; tasks were preserved.`
+      );
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (removeError) {
+      setError(
+        removeError instanceof Error
+          ? removeError.message
+          : "The archived label could not be permanently deleted."
+      );
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
+  function mergeSavedView(nextView: TaskLibrarySavedView) {
+    setSavedViews((current) => [...current.filter((view) => view.id !== nextView.id), nextView]);
+  }
+
+  async function applySavedViewCommand(
+    command:
+      | {
+          kind: "create";
+          expectedCount: number;
+          idempotencyKey: string;
+          id: string;
+          name: string;
+          definition: SavedViewDefinition;
+        }
+      | {
+          kind: "rename";
+          idempotencyKey: string;
+          viewId: string;
+          expectedVersion: number;
+          name: string;
+        }
+      | {
+          kind: "archive" | "restore";
+          idempotencyKey: string;
+          viewId: string;
+          expectedVersion: number;
+        }
+      | {
+          kind: "reorder";
+          idempotencyKey: string;
+          viewId: string;
+          expectedVersion: number;
+          targetIndex: number;
+        }
+  ): Promise<TaskLibrarySavedView> {
+    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Saved-view changes are unavailable while Tasks is read-only or offline.");
+    }
+
+    if (mode === "live") {
+      const { view } = await readJson<{ view: TaskLibrarySavedView }>(
+        await fetch("/api/task-system/saved-views", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ command })
+        })
+      );
+      mergeSavedView(view);
+      return view;
+    }
+
+    if (command.kind === "create") {
+      const view: TaskLibrarySavedView = {
+        id: command.id,
+        name: command.name,
+        normalizedName: command.name.trim().toLocaleLowerCase("en"),
+        definition: command.definition,
+        archived: false,
+        version: 1
+      };
+      mergeSavedView(view);
+      return view;
+    }
+
+    const current = savedViews.find((view) => view.id === command.viewId);
+    if (!current) throw new Error("The saved view is unavailable.");
+    const view: TaskLibrarySavedView = {
+      ...current,
+      ...(command.kind === "rename"
+        ? {
+            name: command.name,
+            normalizedName: command.name.trim().toLocaleLowerCase("en")
+          }
+        : {}),
+      ...(command.kind === "archive"
+        ? { archived: true }
+        : command.kind === "restore"
+          ? { archived: false }
+          : {}),
+      version: current.version + 1
+    };
+    mergeSavedView(view);
+    return view;
+  }
+
+  const currentSavedDefinition = savedViewDefinition(
+    selectedView,
+    currentUrlState({ savedViewId: null })
+  );
+  const canSaveCurrentView =
+    currentSavedDefinition !== null &&
+    (currentSavedDefinition.filters.length > 0 || currentSavedDefinition.sort !== "default");
+  const savedViewChangesDisabled =
+    readOnly || metadataLoading || (mode === "live" && !offlineQuickAdd.online) || savedViewSaving;
+
+  async function createSavedView(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = savedViewName.trim();
+    const definition = savedViewDefinition(selectedView, currentUrlState({ savedViewId: null }));
+    if (!name || !definition || !canSaveCurrentView || savedViewChangesDisabled) return;
+
+    setSavedViewSaving(true);
+    try {
+      const view = await applySavedViewCommand({
+        kind: "create",
+        expectedCount: savedViews.length,
+        idempotencyKey: createMutationId(),
+        id: createMutationId(),
+        name,
+        definition
+      });
+      setSavedViewName("");
+      setSavedViewComposerOpen(false);
+      setActiveSavedViewId(view.id);
+      setError(null);
+      replaceLibraryUrl(taskLibraryUrl(selectedView, currentUrlState({ savedViewId: view.id })));
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : "The saved view could not be created."
+      );
+    } finally {
+      setSavedViewSaving(false);
+    }
+  }
+
+  async function renameSelectedSavedView(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = savedViewRename.trim();
+    if (!selectedSavedView || !name || savedViewChangesDisabled) return;
+    setSavedViewSaving(true);
+    try {
+      await applySavedViewCommand({
+        kind: "rename",
+        idempotencyKey: createMutationId(),
+        viewId: selectedSavedView.id,
+        expectedVersion: selectedSavedView.version,
+        name
+      });
+      setSavedViewRenameOpen(false);
+      setError(null);
+    } catch (renameError) {
+      setError(
+        renameError instanceof Error ? renameError.message : "The saved view could not be renamed."
+      );
+    } finally {
+      setSavedViewSaving(false);
+    }
+  }
+
+  async function moveSelectedSavedView(direction: -1 | 1) {
+    if (!selectedSavedView || savedViewChangesDisabled) return;
+    const currentIndex = activeSavedViews.findIndex(({ id }) => id === selectedSavedView.id);
+    const targetIndex = currentIndex + direction;
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= activeSavedViews.length) return;
+    setSavedViewSaving(true);
+    try {
+      const moved = await applySavedViewCommand({
+        kind: "reorder",
+        idempotencyKey: createMutationId(),
+        viewId: selectedSavedView.id,
+        expectedVersion: selectedSavedView.version,
+        targetIndex
+      });
+      setSavedViews((current) => {
+        const active = current.filter((view) => !view.archived && view.id !== moved.id);
+        active.splice(targetIndex, 0, moved);
+        return [...active, ...current.filter((view) => view.archived)];
+      });
+      setError(null);
+    } catch (reorderError) {
+      setError(
+        reorderError instanceof Error
+          ? reorderError.message
+          : "The saved views could not be reordered."
+      );
+    } finally {
+      setSavedViewSaving(false);
+    }
+  }
+
+  async function archiveSelectedSavedView() {
+    if (!selectedSavedView || savedViewChangesDisabled) return;
+    setSavedViewSaving(true);
+    try {
+      const archived = await applySavedViewCommand({
+        kind: "archive",
+        idempotencyKey: createMutationId(),
+        viewId: selectedSavedView.id,
+        expectedVersion: selectedSavedView.version
+      });
+      setSavedViewUndo(archived);
+      setActiveSavedViewId(null);
+      setSavedViewRenameOpen(false);
+      setError(null);
+      replaceLibraryUrl(taskLibraryUrl(selectedView, currentUrlState({ savedViewId: null })));
+    } catch (archiveError) {
+      setError(
+        archiveError instanceof Error
+          ? archiveError.message
+          : "The saved view could not be archived."
+      );
+    } finally {
+      setSavedViewSaving(false);
+    }
+  }
+
+  async function restoreSavedView(view: TaskLibrarySavedView) {
+    if (savedViewChangesDisabled) return;
+    setSavedViewSaving(true);
+    try {
+      await applySavedViewCommand({
+        kind: "restore",
+        idempotencyKey: createMutationId(),
+        viewId: view.id,
+        expectedVersion: view.version
+      });
+      setSavedViewUndo(null);
+      setError(null);
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error
+          ? restoreError.message
+          : "The saved view could not be restored."
+      );
+    } finally {
+      setSavedViewSaving(false);
+    }
+  }
+
+  async function createQuickTask(
+    value: QuickAddValue,
+    operationKeys: QuickAddOperationKeys
+  ): Promise<QuickAddSubmitResult> {
+    if (quickAddOffline) {
+      if (!offlineCaptureEnabled) {
+        setError("Offline capture requires the current authenticated account.");
+        throw new Error("Offline capture has no authenticated account authority.");
+      }
+      const result = await offlineQuickAdd.capture(value.title);
+      if (!result.ok) {
+        setError(result.error.message);
+        throw result.error;
+      }
+      setError(null);
+      return;
+    }
+
+    const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+    if (mode === "mock") {
+      const task: PlannerTask = {
+        id: createMutationId(),
+        title: value.title,
+        priority: value.priority,
+        plannedMinutes: value.plannedMinutes ?? undefined,
+        plannedDate: placement.plannedDate,
+        backlogWeekStart: placement.backlogWeekStart,
+        listId: value.listId,
+        dueDate: value.dueDate,
+        dueTime: value.dueTime,
+        labelIds: value.labelIds,
+        labels: value.labelIds.flatMap((labelId) => {
+          const label = activeLabels.find(({ id }) => id === labelId);
+          return label ? [label.name] : [];
+        }),
+        completed: false,
+        rolloverCount: 0,
+        sortKey: 1024,
+        organizationSortKey: 1024,
+        version: 1
+      };
+      mockTasksRef.current.push(task);
+      setTasks(
+        filterMockTasks(
+          mockTasksRef.current,
+          selectedView,
+          query,
+          today,
+          filters,
+          mockTrashIdsRef.current
+        )
+      );
+      return;
+    }
+
+    const { task } = await readJson<{ task: TaskSystemTaskPayload }>(
+      await fetch("/api/task-system/tasks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mutationId: operationKeys.createMutationId,
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          priority: value.priority,
+          listId: value.listId,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime
+        })
+      })
+    );
+    if (value.labelIds.length > 0) {
+      const applyLabels = async () => {
+        await assignQuickAddLabels({
+          taskId: task.id,
+          expectedTaskVersion: task.version,
+          labelIds: value.labelIds,
+          idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+        });
+        setRefreshRevision((current) => current + 1);
+      };
+      try {
+        await applyLabels();
+      } catch {
+        setRefreshRevision((current) => current + 1);
+        setError(null);
+        return {
+          followUp: {
+            id: `quick-add-labels:${task.id}`,
+            message: `${task.title} was created, but its labels still need to be applied.`,
+            retry: applyLabels
+          }
+        };
+      }
+    }
+    setRefreshRevision((current) => current + 1);
+  }
+
+  async function retryOfflineCapture(itemId: string) {
+    try {
+      await offlineQuickAdd.retry(itemId);
+      setError(null);
+    } catch (retryError) {
+      setError(
+        retryError instanceof Error ? retryError.message : "The local capture could not be retried."
+      );
+    }
+  }
+
+  async function copyOfflineCapture(title: string) {
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard access is unavailable.");
+      await navigator.clipboard.writeText(title);
+      setError(null);
+    } catch (copyError) {
+      setError(
+        copyError instanceof Error ? copyError.message : "The local title could not be copied."
+      );
+    }
+  }
+
+  async function deleteOfflineCapture(itemId: string) {
+    const item = offlineQuickAdd.items.find((candidate) => candidate.id === itemId);
+    if (!item) return;
+    try {
+      await offlineQuickAdd.deleteCapture(itemId);
+      setOfflineDeleteUndo({ id: item.id, title: item.title });
+      setError(null);
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "The local capture could not be deleted."
+      );
+    }
+  }
+
+  async function undoOfflineCaptureDelete() {
+    if (!offlineDeleteUndo) return;
+    try {
+      await offlineQuickAdd.undoDelete(offlineDeleteUndo.id);
+      setOfflineDeleteUndo(null);
+      setError(null);
+    } catch (undoError) {
+      setError(
+        undoError instanceof Error ? undoError.message : "The local capture could not be restored."
+      );
+    }
+  }
+
+  async function updateInspectedTask(task: PlannerTask, values: UpdateTaskInput): Promise<void> {
+    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Task changes are unavailable while Tasks is read-only or offline.");
+    }
+    try {
+      const updated =
+        mode === "mock"
+          ? {
+              ...task,
+              ...(values.title === undefined ? {} : { title: values.title }),
+              ...(values.notes === undefined
+                ? {}
+                : { notes: values.notes === null ? undefined : values.notes }),
+              ...(values.plannedMinutes === undefined
+                ? {}
+                : {
+                    plannedMinutes:
+                      values.plannedMinutes === null ? undefined : values.plannedMinutes
+                  }),
+              ...(values.priority === undefined ? {} : { priority: values.priority }),
+              ...(values.completed === undefined ? {} : { completed: values.completed }),
+              version: (task.version ?? 0) + 1
+            }
+          : taskSystemTaskToPlannerTask(
+              (
+                await readJson<{ task: TaskSystemTaskPayload }>(
+                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+                    method: "PATCH",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      mutationId: createMutationId(),
+                      expectedVersion: task.version ?? 0,
+                      action: "update",
+                      values
+                    })
+                  })
+                )
+              ).task
+            );
+      mergeTaskLocally(updated);
+      setError(null);
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
+  async function moveInspectedTask(task: PlannerTask, destination: string | null): Promise<void> {
+    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Task planning is unavailable while Tasks is read-only or offline.");
+    }
+    try {
+      const placement = placementForGroup(destination ?? BRAINDUMP_GROUP);
+      const updated =
+        mode === "mock"
+          ? {
+              ...task,
+              ...placement,
+              version: (task.version ?? 0) + 1
+            }
+          : taskSystemTaskToPlannerTask(
+              (
+                await readJson<{ task: TaskSystemTaskPayload }>(
+                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+                    method: "PATCH",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      mutationId: createMutationId(),
+                      expectedVersion: task.version ?? 0,
+                      action: "move",
+                      values: placement
+                    })
+                  })
+                )
+              ).task
+            );
+      mergeTaskLocally(updated);
+      setError(null);
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
+  async function setInspectedTaskDue(
+    task: PlannerTask,
+    dueDate: string | null,
+    dueTime: string | null
+  ): Promise<void> {
+    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Due dates are unavailable while Tasks is read-only or offline.");
+    }
+    try {
+      const normalizedDueTime = dueDate ? dueTime : null;
+      const updated =
+        mode === "mock"
+          ? {
+              ...task,
+              dueDate,
+              dueTime: normalizedDueTime,
+              version: (task.version ?? 0) + 1
+            }
+          : taskSystemTaskToPlannerTask(
+              (
+                await readJson<{ task: TaskSystemTaskPayload }>(
+                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+                    method: "PATCH",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      mutationId: createMutationId(),
+                      expectedVersion: task.version ?? 0,
+                      action: dueDate ? "set_due" : "clear_due",
+                      ...(dueDate ? { dueDate, dueTime: normalizedDueTime } : {})
+                    })
+                  })
+                )
+              ).task
+            );
+      mergeTaskLocally(updated);
+      setError(null);
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
+  async function assignInspectedTaskList(task: PlannerTask, listId: string | null): Promise<void> {
+    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("List assignment is unavailable while Tasks is read-only or offline.");
+    }
+    try {
+      if ((task.listId ?? null) === listId) return;
+      const targetList = listId ? activeLists.find((list) => list.id === listId) : null;
+      if (listId && !targetList) throw new Error("That List is no longer available.");
+      const updated =
+        mode === "mock"
+          ? {
+              ...task,
+              listId,
+              version: (task.version ?? 0) + 1
+            }
+          : taskSystemTaskToPlannerTask(
+              (
+                await readJson<{ tasks: TaskSystemTaskPayload[] }>(
+                  await fetch("/api/task-system/organization/assign", {
+                    method: "PUT",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      mutationId: createMutationId(),
+                      taskIds: [task.id],
+                      listId,
+                      expectedVersions: { [task.id]: task.version ?? 0 },
+                      ...(targetList ? { expectedListVersion: targetList.version } : {})
+                    })
+                  })
+                )
+              ).tasks[0] ??
+                (() => {
+                  throw new Error("The task organization response was incomplete.");
+                })()
+            );
+      mergeTaskLocally(updated);
+      setError(null);
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
+  async function mutateTask(
+    task: PlannerTask,
+    action: "complete" | "trash" | "restore",
+    values: Record<string, unknown> = {}
+  ): Promise<boolean> {
+    if (destructiveChangesDisabled || pendingTaskId === task.id) return false;
+    setPendingTaskId(task.id);
+    try {
+      let savedTask: PlannerTask | null = null;
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.map((candidate) =>
+          candidate.id === task.id
+            ? {
+                ...candidate,
+                completed: action === "complete" ? Boolean(values.completed) : candidate.completed,
+                version: (candidate.version ?? 0) + 1
+              }
+            : candidate
+        );
+        if (action === "trash") mockTrashIdsRef.current.add(task.id);
+        if (action === "restore") mockTrashIdsRef.current.delete(task.id);
+        savedTask = mockTasksRef.current.find((candidate) => candidate.id === task.id) ?? null;
+        setTasks(
+          filterMockTasks(
+            mockTasksRef.current,
+            selectedView,
+            query,
+            today,
+            filters,
+            mockTrashIdsRef.current
+          )
+        );
+      } else {
+        if ((action === "complete" && values.completed === true) || action === "trash") {
+          const recurring = await transitionRecurringTask(
+            task,
+            action === "complete" ? "complete" : "trash"
+          );
+          if (recurring.handled) {
+            if (action === "trash") setTrashUndo(null);
+            setError(null);
+            setStatusMessage(
+              action === "complete"
+                ? `${task.title} marked complete. The next occurrence was created.`
+                : `Moved ${task.title} to Trash. The next occurrence was created.`
+            );
+            window.dispatchEvent(
+              new CustomEvent("nunc:task-system-changed", {
+                detail: { closedTaskId: task.id }
+              })
+            );
+            setRefreshRevision((current) => current + 1);
+            return true;
+          }
+        }
+        const payload = await readJson<{ task: TaskSystemTaskPayload }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              mutationId: createMutationId(),
+              expectedVersion: task.version ?? 0,
+              action,
+              ...values
+            })
+          })
+        );
+        savedTask = taskSystemTaskToPlannerTask(payload.task);
+        setRefreshRevision((current) => current + 1);
+      }
+      if (action === "trash" && savedTask) setTrashUndo(savedTask);
+      if (action === "restore" && trashUndo?.id === task.id) setTrashUndo(null);
+      setError(null);
+      setStatusMessage(
+        action === "complete"
+          ? `${task.title} marked ${values.completed ? "complete" : "incomplete"}.`
+          : action === "trash"
+            ? `Moved ${task.title} to Trash.`
+            : `Restored ${task.title}.`
+      );
+      return true;
+    } catch (mutationError) {
+      if (!reconcileTaskSystemConflict(mutationError)) {
+        setError(
+          mutationError instanceof Error ? mutationError.message : "The task could not be changed."
+        );
+        setRefreshRevision((current) => current + 1);
+      }
+      return false;
+    } finally {
+      setPendingTaskId(null);
+    }
+  }
+
+  async function trashInspectedTask(task: PlannerTask) {
+    if (await mutateTask(task, "trash")) closeTaskInspector();
+  }
+
+  async function undoTaskTrash() {
+    const task = trashUndo;
+    if (!task) return;
+    restoredTaskFocusRef.current = task.id;
+    if (await mutateTask(task, "restore")) {
+      setTrashUndo(null);
+      setStatusMessage(`Restored ${task.title}.`);
+    } else {
+      restoredTaskFocusRef.current = null;
+    }
+  }
+
+  async function permanentlyDeleteSelectedTask() {
+    const task = permanentDeleteTask;
+    if (
+      !task ||
+      permanentDeleteConfirmation !== task.title ||
+      destructiveChangesDisabled ||
+      pendingTaskId === task.id
+    ) {
+      return;
+    }
+    setPendingTaskId(task.id);
+    try {
+      if (mode === "mock") {
+        mockTasksRef.current = mockTasksRef.current.filter((candidate) => candidate.id !== task.id);
+        mockTrashIdsRef.current.delete(task.id);
+      } else {
+        await readJson<{ taskId: string; deleted: boolean }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              mutationId: createMutationId(),
+              expectedVersion: task.version ?? 0
+            })
+          })
+        );
+      }
+      setTasks((current) => current.filter((candidate) => candidate.id !== task.id));
+      setPermanentDeleteTask(null);
+      setPermanentDeleteConfirmation("");
+      setError(null);
+      setStatusMessage(`Permanently deleted ${task.title}.`);
+      setRefreshRevision((current) => current + 1);
+    } catch (deleteError) {
+      if (!reconcileTaskSystemConflict(deleteError)) {
+        setError(
+          deleteError instanceof Error
+            ? `${deleteError.message} The task remains in Trash.`
+            : "The task was not permanently deleted."
+        );
+        setRefreshRevision((current) => current + 1);
+      }
+    } finally {
+      setPendingTaskId(null);
+    }
+  }
+
+  const selectedListIndex = selectedList
+    ? activeLists.findIndex((list) => list.id === selectedList.id)
+    : -1;
+  const listActions = readOnly ? null : (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Create a List"
+        disabled={listSaving}
+        onClick={() => setListComposerOpen(true)}
+      >
+        <ListPlusIcon />
+      </Button>
+      {selectedList && !selectedList.archivedAt ? (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Rename ${selectedList.name}`}
+            disabled={readOnly || listSaving}
+            onClick={() => {
+              setListRename(selectedList.name);
+              setListRenameOpen(true);
+            }}
+          >
+            <PencilIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Move ${selectedList.name} up`}
+            disabled={readOnly || listSaving || selectedListIndex <= 0}
+            onClick={() => void moveSelectedList(-1)}
+          >
+            <ArrowUpIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Move ${selectedList.name} down`}
+            disabled={
+              readOnly ||
+              listSaving ||
+              selectedListIndex < 0 ||
+              selectedListIndex >= activeLists.length - 1
+            }
+            onClick={() => void moveSelectedList(1)}
+          >
+            <ArrowDownIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Archive ${selectedList.name}`}
+            disabled={readOnly || listSaving}
+            onClick={() => void archiveSelectedList()}
+          >
+            <ArchiveIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Remove ${selectedList.name}`}
+            disabled={destructiveChangesDisabled}
+            onClick={() => void prepareSelectedListRemoval()}
+          >
+            <Trash2Icon />
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
+  const selectedSavedViewIndex = selectedSavedView
+    ? activeSavedViews.findIndex((view) => view.id === selectedSavedView.id)
+    : -1;
+  const labelActions = (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Create a label"
+        disabled={labelChangesDisabled}
+        onClick={() => {
+          setLabelName("");
+          setLabelColorToken("stone");
+          setLabelComposerOpen(true);
+          setLabelRenameOpen(false);
+          setLabelColorOpen(false);
+        }}
+      >
+        <PlusIcon />
+      </Button>
+      {selectedLabel ? (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Rename ${selectedLabel.name}`}
+            disabled={labelChangesDisabled}
+            onClick={() => {
+              setLabelRename(selectedLabel.name);
+              setLabelRenameOpen(true);
+              setLabelColorOpen(false);
+            }}
+          >
+            <PencilIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Change ${selectedLabel.name} color`}
+            disabled={labelChangesDisabled}
+            onClick={() => {
+              setLabelRecolorToken(selectedLabel.colorToken);
+              setLabelColorOpen(true);
+              setLabelRenameOpen(false);
+            }}
+          >
+            <LabelColorSwatch colorToken={selectedLabel.colorToken} />
+            Color
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Archive ${selectedLabel.name}`}
+            disabled={labelChangesDisabled}
+            onClick={() => void archiveSelectedLabel()}
+          >
+            <ArchiveIcon />
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
+  const savedViewActions = selectedSavedView ? (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Rename ${selectedSavedView.name}`}
+        disabled={savedViewChangesDisabled}
+        onClick={() => {
+          setSavedViewRename(selectedSavedView.name);
+          setSavedViewRenameOpen(true);
+        }}
+      >
+        <PencilIcon />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Move ${selectedSavedView.name} up`}
+        disabled={savedViewChangesDisabled || selectedSavedViewIndex <= 0}
+        onClick={() => void moveSelectedSavedView(-1)}
+      >
+        <ArrowUpIcon />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Move ${selectedSavedView.name} down`}
+        disabled={
+          savedViewChangesDisabled ||
+          selectedSavedViewIndex < 0 ||
+          selectedSavedViewIndex >= activeSavedViews.length - 1
+        }
+        onClick={() => void moveSelectedSavedView(1)}
+      >
+        <ArrowDownIcon />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Archive ${selectedSavedView.name}`}
+        disabled={savedViewChangesDisabled}
+        onClick={() => void archiveSelectedSavedView()}
+      >
+        <ArchiveIcon />
+      </Button>
+    </div>
+  ) : null;
+  const taskLibraryActions = (
+    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+      <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
+        <UploadIcon />
+        Import tasks
+      </Link>
+      {selectedView !== "archived" &&
+      selectedView !== "trash" &&
+      !taskViewReadOnly &&
+      tasks.length > 0 ? (
+        taskSelectionMode ? (
+          <>
+            <span className="px-1 text-xs text-muted-foreground">
+              {selectedTaskIds.size} selected
+            </span>
+            <Select
+              value="__choose__"
+              disabled={batchSaving || selectedTaskIds.size === 0 || readOnly}
+              onValueChange={(value) => {
+                if (!value || value === "__choose__") return;
+                void assignSelectedTasks(value === "__braindump__" ? null : value);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label="Assign selected tasks" className="min-w-36">
+                <FolderInputIcon />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value="__choose__" disabled>
+                  Assign to…
+                </SelectItem>
+                <SelectItem value="__braindump__">Braindump</SelectItem>
+                {activeLists.map((list) => (
+                  <SelectItem key={list.id} value={list.id}>
+                    {list.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value="__choose__"
+              disabled={
+                batchSaving ||
+                selectedTaskIds.size === 0 ||
+                readOnly ||
+                metadataLoading ||
+                activeLabels.length === 0
+              }
+              onValueChange={(value) => {
+                if (!value || value === "__choose__") return;
+                void addLabelToSelectedTasks(value);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-label="Add label to selected tasks"
+                className="min-w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value="__choose__" disabled>
+                  Add label…
+                </SelectItem>
+                {activeLabels.map((label) => (
+                  <SelectItem key={label.id} value={label.id}>
+                    {label.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={batchSaving}
+              onClick={() => {
+                setSelectionMode(false);
+                setSelectedTaskIds(new Set());
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={readOnly}
+            onClick={() => setSelectionMode(true)}
+          >
+            Select
+          </Button>
+        )
+      ) : null}
+      {activeSavedViewId === null && canSaveCurrentView ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={savedViewChangesDisabled}
+          onClick={() => setSavedViewComposerOpen(true)}
+        >
+          <BookmarkPlusIcon />
+          Save view
+        </Button>
+      ) : null}
+      {savedViewActions}
+      {labelActions}
+      {listActions}
+    </div>
+  );
+
+  return (
+    <div data-tasks-shell className="nunc-app-canvas min-h-dvh text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
+          <Link
+            href="/planner"
+            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Logo appearance="auto" timeZone={timeZone} size={30} title="Nunc" />
+            <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">nunc</span>
+          </Link>
+          <div className="hidden h-6 w-px bg-border sm:block" />
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+            <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              Planner
+            </Link>
+            <Link
+              href="/tasks/today"
+              aria-current="page"
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              Tasks
+            </Link>
+          </nav>
+          <span className="flex-1" />
+          {offlineCaptureEnabled ? (
+            <OfflineCaptureStatus
+              items={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
+                id,
+                title,
+                createdAt,
+                status
+              }))}
+              online={offlineQuickAdd.online}
+              onRetry={(itemId) => void retryOfflineCapture(itemId)}
+              onCopy={(title) => void copyOfflineCapture(title)}
+              onDelete={(itemId) => void deleteOfflineCapture(itemId)}
+              className="max-w-32 shrink-0 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
+            />
+          ) : null}
+          <Button
+            ref={quickAddTriggerRef}
+            data-task-library-add-control
+            type="button"
+            size="sm"
+            disabled={quickAddReadOnly}
+            aria-expanded={quickAddOpen}
+            aria-keyshortcuts="Q"
+            onClick={() => setQuickAddOpen((current) => !current)}
+          >
+            <PlusIcon />
+            New task
+            <span className="hidden text-[0.625rem] opacity-70 sm:inline">Q</span>
+          </Button>
+          <Link
+            href="/settings"
+            aria-label="Open account settings"
+            className={buttonVariants({ variant: "ghost", size: "icon" })}
+          >
+            <CircleUserRoundIcon />
+          </Link>
+        </div>
+      </header>
+
+      {quickAddOpen ? (
+        <div
+          role="dialog"
+          aria-label="Quick Add"
+          className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-20 md:w-[28rem]"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            setQuickAddOpen(false);
+            requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
+          }}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Close Quick Add"
+            className="absolute right-2 top-2 z-10"
+            onClick={() => {
+              setQuickAddOpen(false);
+              requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
+            }}
+          >
+            <XIcon />
+          </Button>
+          <QuickAddPanel
+            initialDraft={quickAddDraft}
+            onDraftChange={setQuickAddDraft}
+            initialOperation={quickAddOperation}
+            onOperationChange={setQuickAddOperation}
+            initialFollowUps={quickAddFollowUps}
+            onFollowUpsChange={setQuickAddFollowUps}
+            listOptions={lists
+              .filter((list) => !list.archivedAt)
+              .map((list) => ({ id: list.id, name: list.name }))}
+            labelOptions={activeLabels}
+            labelsLoading={metadataLoading}
+            planningOptions={planningOptions}
+            dueOptions={dueOptions}
+            readOnly={quickAddReadOnly}
+            offline={quickAddOffline}
+            onSubmit={createQuickTask}
+          />
+        </div>
+      ) : null}
+
+      {offlineDeleteUndo ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="min-w-0 truncate">
+            Deleted device-local capture “{offlineDeleteUndo.title}”.
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={undoOfflineCaptureDelete}>
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
+      {trashUndo ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="min-w-0 truncate">Moved “{trashUndo.title}” to Trash.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={destructiveChangesDisabled || pendingTaskId === trashUndo.id}
+            onClick={() => void undoTaskTrash()}
+          >
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
+      {offlineCaptureEnabled && (offlineQuickAdd.storageError || offlineQuickAdd.lastError) ? (
+        <div
+          role="alert"
+          className="mx-auto mt-3 max-w-4xl rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning-foreground"
+        >
+          {(offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)?.message}
+        </div>
+      ) : null}
+
+      {listComposerOpen ? (
+        <form
+          onSubmit={createList}
+          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            List name
+            <Input
+              autoFocus
+              value={listName}
+              maxLength={100}
+              disabled={listSaving}
+              onChange={(event) => setListName(event.currentTarget.value)}
+            />
+          </label>
+          <Button type="submit" size="sm" disabled={listSaving || !listName.trim()}>
+            {listSaving ? "Creating…" : "Create List"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={listSaving}
+            onClick={() => setListComposerOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {listRenameOpen && selectedList ? (
+        <form
+          onSubmit={renameSelectedList}
+          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Rename List
+            <Input
+              autoFocus
+              value={listRename}
+              maxLength={100}
+              disabled={listSaving}
+              onChange={(event) => setListRename(event.currentTarget.value)}
+            />
+          </label>
+          <Button type="submit" size="sm" disabled={listSaving || !listRename.trim()}>
+            <CheckIcon />
+            {listSaving ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={listSaving}
+            onClick={() => setListRenameOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {listUndo ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="min-w-0 truncate">
+            {listUndo.kind === "archive" ? "Archived" : "Removed empty List"} “{listUndo.list.name}
+            ”.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={listSaving || readOnly}
+            onClick={() => void undoListChange()}
+          >
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
+      {labelComposerOpen ? (
+        <form
+          onSubmit={createLabel}
+          className="mx-auto mt-3 grid max-w-4xl gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Label name
+            <Input
+              autoFocus
+              value={labelName}
+              maxLength={100}
+              disabled={labelChangesDisabled}
+              onChange={(event) => setLabelName(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setLabelComposerOpen(false);
+              }}
+            />
+          </label>
+          <div className="grid gap-1 text-xs font-medium">
+            <span id="new-label-color-label">Label color</span>
+            <Select
+              value={labelColorToken}
+              onValueChange={(value) => {
+                if (isTaskLabelColorToken(value)) setLabelColorToken(value);
+              }}
+              disabled={labelChangesDisabled}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-labelledby="new-label-color-label"
+                className="w-full sm:w-36"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                  <SelectItem key={colorToken} value={colorToken}>
+                    <LabelColorOption colorToken={colorToken} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelName.trim()}>
+            {labelSaving ? "Creating…" : "Create label"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={labelSaving}
+            onClick={() => {
+              setLabelComposerOpen(false);
+              setLabelName("");
+              setLabelColorToken("stone");
+            }}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {labelRenameOpen && selectedLabel ? (
+        <form
+          onSubmit={renameSelectedLabel}
+          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Rename label
+            <Input
+              autoFocus
+              value={labelRename}
+              maxLength={100}
+              disabled={labelChangesDisabled}
+              onChange={(event) => setLabelRename(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setLabelRenameOpen(false);
+              }}
+            />
+          </label>
+          <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelRename.trim()}>
+            <CheckIcon />
+            {labelSaving ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={labelSaving}
+            onClick={() => setLabelRenameOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {labelColorOpen && selectedLabel ? (
+        <form
+          onSubmit={recolorSelectedLabel}
+          className="mx-auto mt-3 grid max-w-4xl gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end"
+        >
+          <div className="grid gap-1 text-xs font-medium">
+            <span id="selected-label-color-label">Color for {selectedLabel.name}</span>
+            <Select
+              value={labelRecolorToken}
+              onValueChange={(value) => {
+                if (isTaskLabelColorToken(value)) setLabelRecolorToken(value);
+              }}
+              disabled={labelChangesDisabled}
+            >
+              <SelectTrigger
+                autoFocus
+                size="sm"
+                aria-labelledby="selected-label-color-label"
+                className="w-full sm:w-40"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                  <SelectItem key={colorToken} value={colorToken}>
+                    <LabelColorOption colorToken={colorToken} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={labelChangesDisabled || labelRecolorToken === selectedLabel.colorToken}
+          >
+            <CheckIcon />
+            {labelSaving ? "Saving…" : "Save color"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={labelSaving}
+            onClick={() => setLabelColorOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {labelUndo ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="min-w-0 truncate">Archived “{labelUndo.name}”.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={labelChangesDisabled}
+            onClick={() => void restoreLabel(labelUndo)}
+          >
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
+      {savedViewComposerOpen ? (
+        <form
+          onSubmit={createSavedView}
+          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Saved view name
+            <Input
+              autoFocus
+              value={savedViewName}
+              maxLength={100}
+              disabled={savedViewChangesDisabled}
+              onChange={(event) => setSavedViewName(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setSavedViewComposerOpen(false);
+              }}
+            />
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={savedViewChangesDisabled || !savedViewName.trim()}
+          >
+            {savedViewSaving ? "Saving…" : "Save view"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={savedViewSaving}
+            onClick={() => setSavedViewComposerOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {savedViewRenameOpen && selectedSavedView ? (
+        <form
+          onSubmit={renameSelectedSavedView}
+          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+        >
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Rename saved view
+            <Input
+              autoFocus
+              value={savedViewRename}
+              maxLength={100}
+              disabled={savedViewChangesDisabled}
+              onChange={(event) => setSavedViewRename(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setSavedViewRenameOpen(false);
+              }}
+            />
+          </label>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={savedViewChangesDisabled || !savedViewRename.trim()}
+          >
+            <CheckIcon />
+            {savedViewSaving ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={savedViewSaving}
+            onClick={() => setSavedViewRenameOpen(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
+
+      {savedViewUndo ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          <span className="min-w-0 truncate">Archived “{savedViewUndo.name}”.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={savedViewChangesDisabled}
+            onClick={() => void restoreSavedView(savedViewUndo)}
+          >
+            Undo
+          </Button>
+        </div>
+      ) : null}
+
+      {unavailableLabelIds.length > 0 ? (
+        <div
+          role="status"
+          className="mx-auto mt-3 max-w-4xl rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning-foreground"
+        >
+          This view references {unavailableLabelIds.length === 1 ? "a label" : "labels"} that cannot
+          be selected now. The filter remains active and has not been broadened.
+        </div>
+      ) : null}
+
+      {statusMessage ? (
+        <p className="sr-only" role="status" aria-live="polite">
+          {statusMessage}
+        </p>
+      ) : null}
+
+      <Dialog
+        open={Boolean(permanentDeleteTask)}
+        dismissible={pendingTaskId !== permanentDeleteTask?.id}
+        onOpenChange={(open) => {
+          if (open || pendingTaskId === permanentDeleteTask?.id) return;
+          setPermanentDeleteTask(null);
+          setPermanentDeleteConfirmation("");
+        }}
+      >
+        <DialogContent role="alertdialog" className="max-w-md">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void permanentlyDeleteSelectedTask();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Permanently delete this task?</DialogTitle>
+              <DialogDescription>
+                This cannot be undone. Type the full task title to confirm.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="mt-4 grid gap-1 text-sm font-medium">
+              Task title
+              <Input
+                autoFocus
+                value={permanentDeleteConfirmation}
+                disabled={pendingTaskId === permanentDeleteTask?.id}
+                autoComplete="off"
+                onChange={(event) => setPermanentDeleteConfirmation(event.currentTarget.value)}
+              />
+            </label>
+            <DialogFooter className="mt-5">
+              <DialogClose
+                disabled={pendingTaskId === permanentDeleteTask?.id}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Cancel
+              </DialogClose>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={
+                  !permanentDeleteTask ||
+                  permanentDeleteConfirmation !== permanentDeleteTask.title ||
+                  destructiveChangesDisabled ||
+                  pendingTaskId === permanentDeleteTask.id
+                }
+              >
+                {pendingTaskId === permanentDeleteTask?.id ? "Deleting…" : "Delete permanently"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(labelRemovalIntent)}
+        dismissible={!labelSaving}
+        onOpenChange={(open) => {
+          if (open || labelSaving) return;
+          setLabelRemovalIntent(null);
+          setLabelRemovalConfirmation("");
+        }}
+      >
+        <DialogContent role="alertdialog" className="max-w-md">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void permanentlyRemoveArchivedLabel();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Permanently delete this label?</DialogTitle>
+              <DialogDescription>
+                Label assignments will be removed from every task, but no task will be deleted.
+                Saved views that reference this label may become invalid and will not silently
+                broaden. This cannot be undone. Type the full label name to confirm.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="mt-4 grid gap-1 text-sm font-medium">
+              Label name
+              <Input
+                autoFocus
+                value={labelRemovalConfirmation}
+                disabled={labelSaving}
+                autoComplete="off"
+                onChange={(event) => setLabelRemovalConfirmation(event.currentTarget.value)}
+              />
+            </label>
+            <DialogFooter className="mt-5">
+              <DialogClose
+                disabled={labelSaving}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Cancel
+              </DialogClose>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={
+                  !labelRemovalIntent ||
+                  !labelRemovalIntent.archived ||
+                  labelRemovalConfirmation !== labelRemovalIntent.name ||
+                  labelChangesDisabled ||
+                  destructiveChangesDisabled
+                }
+              >
+                {labelSaving ? "Deleting…" : "Delete label permanently"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(listRemovalIntent)}
+        dismissible={!listSaving}
+        onOpenChange={(open) => {
+          if (open || listSaving) return;
+          setListRemovalIntent(null);
+          setListRemovalConfirmation("");
+        }}
+      >
+        <DialogContent role="alertdialog" className="max-w-md">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmSelectedListRemoval();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Remove this List?</DialogTitle>
+              <DialogDescription>
+                {listRemovalIntent
+                  ? `${listRemovalIntent.taskCount} ${
+                      listRemovalIntent.taskCount === 1 ? "task" : "tasks"
+                    } will move to Braindump, including any task in Trash. No task will be deleted. Type the List name to confirm.`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+            <label className="mt-4 grid gap-1 text-sm font-medium">
+              List name
+              <Input
+                autoFocus
+                value={listRemovalConfirmation}
+                disabled={listSaving}
+                autoComplete="off"
+                onChange={(event) => setListRemovalConfirmation(event.currentTarget.value)}
+              />
+            </label>
+            <DialogFooter className="mt-5">
+              <DialogClose disabled={listSaving} className={buttonVariants({ variant: "outline" })}>
+                Cancel
+              </DialogClose>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={
+                  !listRemovalIntent ||
+                  listRemovalConfirmation !== listRemovalIntent.list.name ||
+                  destructiveChangesDisabled
+                }
+              >
+                {listSaving ? "Removing…" : "Remove List"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <div
+        className={inspectedTask ? "min-w-0 xl:grid xl:grid-cols-[minmax(0,1fr)_24rem]" : "min-w-0"}
+      >
+        <TaskLibrary
+          sections={sections}
+          selectedId={
+            activeSavedViewId
+              ? `saved:${activeSavedViewId}`
+              : selectedLabel && selectedView === "all"
+                ? `label:${selectedLabel.id}`
+                : selectedView
+          }
+          onSelectedIdChange={navigateToView}
+          title={viewCopy?.title ?? "Tasks"}
+          description={viewCopy?.description}
+          searchValue={queryDraft}
+          onSearchValueChange={setQueryDraft}
+          onSearch={submitSearch}
+          filterControls={
+            selectedView === "archived" ? null : (
+              <>
+                <Select
+                  value={
+                    priorityFilters.length === 0
+                      ? "any"
+                      : priorityFilters.length === 1
+                        ? priorityFilters[0]
+                        : "__multiple__"
+                  }
+                  onValueChange={(value) => {
+                    if (value && value !== "__multiple__") {
+                      changePriority(value as TaskLibraryPriorityFilter);
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label="Filter by priority" className="min-w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="any">Any priority</SelectItem>
+                    {priorityFilters.length > 1 ? (
+                      <SelectItem value="__multiple__" disabled>
+                        {priorityFilters.length} priorities
+                      </SelectItem>
+                    ) : null}
+                    <SelectItem value="none">No priority</SelectItem>
+                    <SelectItem value="low">Low priority</SelectItem>
+                    <SelectItem value="medium">Medium priority</SelectItem>
+                    <SelectItem value="high">High priority</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={placementFilter}
+                  onValueChange={(value) => {
+                    if (value) changePlacement(value as TaskLibraryPlacementFilter);
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label="Filter by placement" className="min-w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="any">Any placement</SelectItem>
+                    <SelectItem value="unscheduled">Unscheduled</SelectItem>
+                    <SelectItem value="planned">Planned</SelectItem>
+                    <SelectItem value="backlog">Weekly backlog</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={dueFilter}
+                  onValueChange={(value) => {
+                    if (value) changeDue(value as TaskLibraryDueFilter);
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label="Filter by due date" className="min-w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="any">Any due date</SelectItem>
+                    <SelectItem value="none">No due date</SelectItem>
+                    <SelectItem value="overdue">Overdue</SelectItem>
+                    <SelectItem value="today">Due today</SelectItem>
+                    <SelectItem value="upcoming">Due later</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={
+                    labelIds.length === 0
+                      ? "any"
+                      : labelIds.length === 1
+                        ? labelIds[0]
+                        : "__multiple__"
+                  }
+                  onValueChange={(value) => {
+                    if (!value || value === "__multiple__") return;
+                    changeLabels(value === "any" ? [] : [value]);
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Filter by label"
+                    className="min-w-28"
+                    disabled={metadataLoading}
+                  >
+                    <SelectValue>
+                      {labelIds.length > 1 ? `${labelIds.length} labels` : undefined}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="any">Any label</SelectItem>
+                    {labelIds.length > 1 ? (
+                      <SelectItem value="__multiple__" disabled>
+                        {labelMatch === "all" ? "All" : "Any"} of {labelIds.length} labels
+                      </SelectItem>
+                    ) : null}
+                    {activeLabels.map((label) => (
+                      <SelectItem key={label.id} value={label.id}>
+                        {label.name}
+                      </SelectItem>
+                    ))}
+                    {unavailableLabelIds.map((labelId) => (
+                      <SelectItem key={labelId} value={labelId} disabled>
+                        Unavailable label
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={sort}
+                  onValueChange={(value) => {
+                    if (value) changeSort(value as TaskLibrarySort);
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label="Sort tasks" className="min-w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="default">Default order</SelectItem>
+                    <SelectItem value="title_asc">Title A–Z</SelectItem>
+                    <SelectItem value="planned_asc">Planned date</SelectItem>
+                    <SelectItem value="due_asc">Due date</SelectItem>
+                    <SelectItem value="priority_desc">Priority</SelectItem>
+                    <SelectItem value="completed_desc">Completion</SelectItem>
+                    <SelectItem value="created_desc">Newest created</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={advancedFiltersOpen}
+                  onClick={() => setAdvancedFiltersOpen((current) => !current)}
+                >
+                  More filters
+                </Button>
+                {hasActiveFilters || query ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+                    Clear
+                  </Button>
+                ) : null}
+                {advancedFiltersOpen ? (
+                  <div className="basis-full rounded-lg border border-border bg-muted/50 p-3">
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                      <fieldset className="grid content-start gap-1 rounded-md border border-border p-2">
+                        <legend className="px-1 text-xs font-medium">Lists</legend>
+                        {activeLists.length > 0 ? (
+                          activeLists.map((list) => (
+                            <label
+                              key={list.id}
+                              className="flex min-h-11 items-center gap-2 text-sm"
+                            >
+                              <Checkbox
+                                checked={listFilterIds.includes(list.id)}
+                                aria-label={`Filter by ${list.name}`}
+                                onCheckedChange={(checked) => {
+                                  const nextListIds =
+                                    checked === true
+                                      ? [...new Set([...listFilterIds, list.id])]
+                                      : listFilterIds.filter((listId) => listId !== list.id);
+                                  changeStructuredFilters({
+                                    priorities: priorityFilters,
+                                    listIds: nextListIds,
+                                    plannedDate: plannedDateFilter,
+                                    dueDate: dueDateFilter,
+                                    completion: completionFilter
+                                  });
+                                }}
+                              />
+                              <span className="min-w-0 truncate">{list.name}</span>
+                            </label>
+                          ))
+                        ) : (
+                          <p className="text-xs text-muted-foreground">No Lists available.</p>
+                        )}
+                        {listFilterIds
+                          .filter((listId) => !activeLists.some(({ id }) => id === listId))
+                          .map((listId) => {
+                            const list = lists.find(({ id }) => id === listId);
+                            return (
+                              <label
+                                key={listId}
+                                className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
+                              >
+                                <Checkbox checked disabled aria-label="Unavailable List filter" />
+                                {list ? `${list.name} (archived)` : "Unavailable List"}
+                              </label>
+                            );
+                          })}
+                      </fieldset>
+
+                      <fieldset className="grid content-start gap-1 rounded-md border border-border p-2">
+                        <legend className="px-1 text-xs font-medium">Priorities</legend>
+                        {(["none", "low", "medium", "high"] as const).map((priority) => (
+                          <label
+                            key={priority}
+                            className="flex min-h-11 items-center gap-2 text-sm"
+                          >
+                            <Checkbox
+                              checked={priorityFilters.includes(priority)}
+                              aria-label={`Filter by ${priority} priority`}
+                              onCheckedChange={(checked) => {
+                                const priorities =
+                                  checked === true
+                                    ? [...new Set([...priorityFilters, priority])]
+                                    : priorityFilters.filter((value) => value !== priority);
+                                changeStructuredFilters({
+                                  priorities,
+                                  listIds: listFilterIds,
+                                  plannedDate: plannedDateFilter,
+                                  dueDate: dueDateFilter,
+                                  completion: completionFilter
+                                });
+                              }}
+                            />
+                            <span className="capitalize">
+                              {priority === "none" ? "No priority" : priority}
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
+
+                      <fieldset className="grid content-start gap-2 rounded-md border border-border p-2">
+                        <legend className="px-1 text-xs font-medium">Completion</legend>
+                        <Select
+                          value={completionFilter}
+                          onValueChange={(completion) => {
+                            if (!completion) return;
+                            changeStructuredFilters({
+                              priorities: priorityFilters,
+                              listIds: listFilterIds,
+                              plannedDate: plannedDateFilter,
+                              dueDate: dueDateFilter,
+                              completion: completion as TaskLibraryCompletionFilter
+                            });
+                          }}
+                        >
+                          <SelectTrigger size="sm" aria-label="Filter by completion">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent align="start">
+                            <SelectItem value="any">Any completion state</SelectItem>
+                            <SelectItem value="active">Active</SelectItem>
+                            <SelectItem value="completed">Completed</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </fieldset>
+
+                      <TaskLibraryDateFilterControl
+                        label="Planned date"
+                        value={plannedDateFilter}
+                        options={dueOptions}
+                        onChange={(plannedDate) =>
+                          changeStructuredFilters({
+                            priorities: priorityFilters,
+                            listIds: listFilterIds,
+                            plannedDate,
+                            dueDate: dueDateFilter,
+                            completion: completionFilter
+                          })
+                        }
+                      />
+                      <TaskLibraryDateFilterControl
+                        label="Due date"
+                        value={dueDateFilter}
+                        options={dueOptions}
+                        onChange={(dueDate) =>
+                          changeStructuredFilters({
+                            priorities: priorityFilters,
+                            listIds: listFilterIds,
+                            plannedDate: plannedDateFilter,
+                            dueDate,
+                            completion: completionFilter
+                          })
+                        }
+                      />
+
+                      <fieldset className="grid content-start gap-1 rounded-md border border-border p-2">
+                        <legend className="px-1 text-xs font-medium">Labels</legend>
+                        {activeLabels.length > 0 ? (
+                          activeLabels.map((label) => (
+                            <label
+                              key={label.id}
+                              className="flex min-h-11 items-center gap-2 text-sm"
+                            >
+                              <Checkbox
+                                checked={labelIds.includes(label.id)}
+                                aria-label={`Filter by ${label.name}`}
+                                onCheckedChange={(checked) => {
+                                  const nextLabelIds =
+                                    checked === true
+                                      ? [...new Set([...labelIds, label.id])]
+                                      : labelIds.filter((labelId) => labelId !== label.id);
+                                  changeLabelCriteria(nextLabelIds, labelMatch);
+                                }}
+                              />
+                              <span className="min-w-0 truncate">{label.name}</span>
+                            </label>
+                          ))
+                        ) : (
+                          <p className="text-xs text-muted-foreground">No labels available.</p>
+                        )}
+                        {labelIds
+                          .filter((labelId) => !activeLabels.some(({ id }) => id === labelId))
+                          .map((labelId) => {
+                            const label = labels.find(({ id }) => id === labelId);
+                            return (
+                              <label
+                                key={labelId}
+                                className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
+                              >
+                                <Checkbox checked disabled aria-label="Unavailable label filter" />
+                                {label ? `${label.name} (archived)` : "Unavailable label"}
+                              </label>
+                            );
+                          })}
+                        {labelIds.length > 1 ? (
+                          <Select
+                            value={labelMatch}
+                            onValueChange={(match) => {
+                              if (match === "any" || match === "all") {
+                                changeLabelCriteria(labelIds, match);
+                              }
+                            }}
+                          >
+                            <SelectTrigger size="sm" aria-label="Match selected labels">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent align="start">
+                              <SelectItem value="any">Match any selected label</SelectItem>
+                              <SelectItem value="all">Match all selected labels</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        ) : null}
+                      </fieldset>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )
+          }
+          actions={taskLibraryActions}
+          resultCount={
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                visibleArchivedLabels.length +
+                visibleArchivedSavedViews.length
+              : total
+          }
+          resultUnit={
+            selectedView === "archived"
+              ? { singular: "item", plural: "items" }
+              : { singular: "task", plural: "tasks" }
+          }
+          loading={loading || (selectedView === "archived" && (listsLoading || metadataLoading))}
+          loadingMore={loadingMore}
+          error={error}
+          onRetry={() => setRefreshRevision((current) => current + 1)}
+          hasResults={
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                  visibleArchivedLabels.length +
+                  visibleArchivedSavedViews.length >
+                  0 || retainArchivedLabelsHeading
+              : tasks.length > 0
+          }
+          hasMore={Boolean(nextCursor)}
+          onLoadMore={() => void loadTasks({ append: true, cursor: nextCursor })}
+          readOnly={readOnly}
+          empty={{
+            title:
+              selectedView === "archived"
+                ? query
+                  ? "No matching archived items"
+                  : "No archived items"
+                : selectedView === "trash"
+                  ? "Trash is empty"
+                  : query
+                    ? "No matching tasks"
+                    : `No tasks in ${viewCopy?.title ?? "this view"}`,
+            description:
+              selectedView === "archived"
+                ? query
+                  ? "Try another search or clear the current query."
+                  : "Lists, labels, and saved views you archive will remain recoverable here."
+                : selectedView === "trash"
+                  ? "Tasks moved to Trash stay recoverable until you permanently delete them."
+                  : query
+                    ? "Try another search or clear the current query."
+                    : "Capture a task when something belongs here."
+          }}
+        >
+          {selectedView === "archived" ? (
+            <div className="grid gap-6">
+              {visibleArchivedLists.length > 0 ? (
+                <section aria-labelledby="archived-lists-heading" className="grid gap-2">
+                  <h2
+                    id="archived-lists-heading"
+                    className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                  >
+                    Lists
+                  </h2>
+                  {visibleArchivedLists.map((list) => (
+                    <div
+                      key={list.id}
+                      className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
+                    >
+                      <span className="min-w-0 truncate text-sm font-medium">{list.name}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Link
+                          href={`/tasks/${encodeURIComponent(`list:${list.id}`)}`}
+                          aria-label={`Open ${list.name}`}
+                          className={buttonVariants({ variant: "ghost", size: "sm" })}
+                        >
+                          Open
+                        </Link>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={readOnly || listSaving}
+                          onClick={() => void restoreList(list)}
+                        >
+                          Restore
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+              {visibleArchivedLabels.length > 0 || retainArchivedLabelsHeading ? (
+                <section aria-labelledby="archived-labels-heading" className="grid gap-2">
+                  <h2
+                    ref={archivedLabelsHeadingRef}
+                    id="archived-labels-heading"
+                    tabIndex={-1}
+                    className="text-xs font-semibold uppercase tracking-wide text-muted-foreground outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Labels
+                  </h2>
+                  {visibleArchivedLabels.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {query ? "No archived labels match this search." : "No archived labels."}
+                    </p>
+                  ) : null}
+                  {visibleArchivedLabels.map((label) => (
+                    <div
+                      key={label.id}
+                      data-archived-label-id={label.id}
+                      className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 sm:flex-row sm:items-center"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                        <LabelColorSwatch colorToken={label.colorToken} />
+                        <span className="truncate">{label.name}</span>
+                      </span>
+                      <span className="grid shrink-0 gap-2 sm:flex sm:items-center">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-archived-label-focus
+                          disabled={labelChangesDisabled}
+                          onClick={() => void restoreLabel(label)}
+                        >
+                          Restore
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          disabled={labelChangesDisabled || destructiveChangesDisabled}
+                          onClick={() => {
+                            setLabelRemovalIntent(label);
+                            setLabelRemovalConfirmation("");
+                          }}
+                        >
+                          <Trash2Icon />
+                          Delete permanently
+                        </Button>
+                      </span>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+              {visibleArchivedSavedViews.length > 0 ? (
+                <section aria-labelledby="archived-saved-views-heading" className="grid gap-2">
+                  <h2
+                    id="archived-saved-views-heading"
+                    className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                  >
+                    Saved views
+                  </h2>
+                  {visibleArchivedSavedViews.map((view) => (
+                    <div
+                      key={view.id}
+                      className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
+                    >
+                      <span className="min-w-0 truncate text-sm font-medium">{view.name}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={savedViewChangesDisabled}
+                        onClick={() => void restoreSavedView(view)}
+                      >
+                        Restore
+                      </Button>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+            </div>
+          ) : (
+            <div className="grid gap-5">
+              {archivedListView && !readOnly ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-border bg-background px-3 py-2 text-sm text-muted-foreground"
+                >
+                  This List is archived. Its tasks are read-only until you restore the List.
+                </p>
+              ) : null}
+              {taskLibraryGroups(tasks, selectedView, today).map((group) => {
+                const completedListGroup =
+                  selectedView.startsWith("list:") && group.id === "completed";
+                const groupVisible = !completedListGroup || completedGroupExpanded;
+                return (
+                  <section
+                    key={group.id}
+                    data-task-library-group={group.id}
+                    aria-label={group.id === "tasks" ? "Tasks" : undefined}
+                    aria-labelledby={group.id === "tasks" ? undefined : `task-group-${group.id}`}
+                    className="grid gap-2"
+                  >
+                    {group.id === "tasks" ? null : completedListGroup ? (
+                      <Button
+                        type="button"
+                        id={`task-group-${group.id}`}
+                        variant="ghost"
+                        size="sm"
+                        className="w-full justify-between"
+                        aria-expanded={completedGroupExpanded}
+                        onClick={() => setCompletedGroupExpanded((current) => !current)}
+                      >
+                        <span>{group.label}</span>
+                        <span className="text-muted-foreground">{group.tasks.length}</span>
+                      </Button>
+                    ) : (
+                      <h2
+                        id={`task-group-${group.id}`}
+                        className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                      >
+                        {group.label} <span className="font-normal">({group.tasks.length})</span>
+                      </h2>
+                    )}
+                    {groupVisible
+                      ? group.tasks.map((task) => {
+                          const due = taskDueLabel(task, today);
+                          const list = lists.find((candidate) => candidate.id === task.listId);
+                          const selected = selectedTaskIds.has(task.id);
+                          const taskPending = pendingTaskId === task.id;
+                          return (
+                            <div
+                              key={task.id}
+                              data-task-library-task={task.id}
+                              data-task-library-view={`${group.id}:${task.id}`}
+                              className="flex items-start gap-2"
+                            >
+                              {taskSelectionMode ? (
+                                <Checkbox
+                                  checked={selected}
+                                  disabled={batchSaving}
+                                  aria-label={`Select ${task.title}`}
+                                  onCheckedChange={(checked) =>
+                                    toggleTaskSelection(task.id, checked === true)
+                                  }
+                                />
+                              ) : null}
+                              <TaskCard
+                                task={{
+                                  ...task,
+                                  listName: list?.name ?? null,
+                                  dueLabel: due?.label ?? null,
+                                  dueState: due?.state ?? null,
+                                  labels: task.labels,
+                                  reminderLabel: task.reminder
+                                    ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
+                                    : null,
+                                  reminderStatus: task.reminder?.status ?? null,
+                                  reminderTimeZone: task.reminder?.timezone ?? null
+                                }}
+                                selected={selected || activeInspectedTask?.id === task.id}
+                                readOnly={
+                                  taskViewReadOnly ||
+                                  selectedView === "trash" ||
+                                  taskSelectionMode ||
+                                  taskPending
+                                }
+                                onEdit={
+                                  taskSelectionMode ? undefined : () => openTaskInspector(task)
+                                }
+                                onToggle={(selectedTask) => {
+                                  void mutateTask(task, "complete", {
+                                    completed: !selectedTask.completed
+                                  });
+                                }}
+                                className="min-w-0 flex-1"
+                              />
+                              {taskSelectionMode ? null : selectedView === "trash" ? (
+                                <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={destructiveChangesDisabled || taskPending}
+                                    onClick={() => void mutateTask(task, "restore")}
+                                  >
+                                    Restore
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="destructive"
+                                    size="sm"
+                                    disabled={destructiveChangesDisabled || taskPending}
+                                    onClick={() => {
+                                      setPermanentDeleteTask(task);
+                                      setPermanentDeleteConfirmation("");
+                                    }}
+                                  >
+                                    Delete permanently
+                                  </Button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Move ${task.title} to Trash`}
+                                  disabled={destructiveChangesDisabled || taskPending}
+                                  onClick={() => void mutateTask(task, "trash")}
+                                >
+                                  <Trash2Icon />
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })
+                      : null}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </TaskLibrary>
+
+        {activeInspectedTask ? (
+          <div
+            data-task-inspector-surface
+            className="fixed inset-0 z-50 bg-background p-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:sticky xl:inset-auto xl:top-16 xl:z-30 xl:h-[calc(100dvh-4rem)] xl:border-l xl:border-border xl:p-3"
+          >
+            <TaskInspector
+              key={activeInspectedTask.id}
+              task={activeInspectedTask}
+              today={today}
+              timeZone={timeZone}
+              mode={mode}
+              online={mode === "mock" || offlineQuickAdd.online}
+              dayOptions={planningOptions}
+              dueDayOptions={dueOptions}
+              listOptions={activeLists.map(({ id, name }) => ({ id, name }))}
+              readOnly={taskViewReadOnly || selectedView === "trash"}
+              onClose={closeTaskInspector}
+              onUpdate={updateInspectedTask}
+              onMove={moveInspectedTask}
+              onSetDue={setInspectedTaskDue}
+              onAssignList={assignInspectedTaskList}
+              onAdvancedMetadataChange={updateTaskMetadata}
+              onDelete={(task) => void trashInspectedTask(task)}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        <Link
+          href="/planner"
+          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
+        >
+          <CalendarDaysIcon className="size-5" />
+          Planner
+        </Link>
+        <Link
+          href="/planner?view=braindump"
+          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
+        >
+          <InboxIcon className="size-5" />
+          Braindump
+        </Link>
+        <Link
+          href="/tasks/today"
+          aria-current="page"
+          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-foreground"
+        >
+          <ListTodoIcon className="size-5" />
+          Tasks
+        </Link>
+        <Link
+          href="/settings"
+          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
+        >
+          <CircleUserRoundIcon className="size-5" />
+          Account
+        </Link>
+      </nav>
+    </div>
+  );
+}

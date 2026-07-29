@@ -12,6 +12,7 @@ import {
   groupTasks,
   moveTaskToGroup,
   taskGroup,
+  taskProjectionGroups,
   weeklyBacklogGroup
 } from "./planner";
 
@@ -66,6 +67,16 @@ describe("planner view helpers", () => {
       plannedDate: null,
       backlogWeekStart: "2026-07-27"
     });
+  });
+
+  it("projects an unassigned planned task into Braindump and its execution day", () => {
+    const [planned] = createDemoTasks("2026-07-27");
+    expect(planned).toBeDefined();
+    const unassigned = { ...planned!, listId: null };
+    expect(taskProjectionGroups(unassigned)).toEqual(["2026-07-27", BRAINDUMP_GROUP]);
+
+    const assigned = { ...planned!, listId: "personal-list" };
+    expect(taskProjectionGroups(assigned)).toEqual(["2026-07-27"]);
   });
 
   it("moves a task to a day without changing other tasks", () => {

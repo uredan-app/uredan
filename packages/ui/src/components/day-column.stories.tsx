@@ -85,6 +85,9 @@ export const Today: Story = {
     await expect(
       canvasElement.querySelector('[data-task-composer="2026-07-27"]')
     ).toBeInTheDocument();
+    await expect(canvas.queryByText("Reply to Maya")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Completed, 1" }));
+    await expect(canvas.getByText("Reply to Maya")).toBeVisible();
   }
 };
 

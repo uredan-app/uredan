@@ -5,8 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./advanced-task-inputs": "./src/advanced-task-inputs.ts",
     "./schema": "./src/schema.ts",
     "./task-inputs": "./src/task-inputs.ts",
+    "./task-system-inputs": "./src/task-system-inputs.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

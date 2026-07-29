@@ -2,6 +2,13 @@ import { addDays, differenceInCalendarWeeks, format, parseISO, startOfWeek } fro
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
+export type PlannerTaskReminder = {
+  localDate: string;
+  localTime: string;
+  timezone: string;
+  status: "scheduled" | "suspended";
+};
+
 export interface PlannerTask {
   id: string;
   title: string;
@@ -13,6 +20,16 @@ export interface PlannerTask {
   completed: boolean;
   rolloverCount: number;
   sortKey: number;
+  version?: number;
+  listId?: string | null;
+  organizationSortKey?: number;
+  dueDate?: string | null;
+  dueTime?: string | null;
+  checklistProgress?: { completed: number; total: number } | null;
+  labels?: string[];
+  labelIds?: string[];
+  recurrenceStatus?: "active" | "paused" | null;
+  reminder?: PlannerTaskReminder | null;
 }
 
 export interface EntitlementView {
@@ -94,6 +111,21 @@ export function taskGroup(task: PlannerTask): string {
   return BRAINDUMP_GROUP;
 }
 
+export function taskProjectionGroups(task: PlannerTask): string[] {
+  const executionGroup = taskGroup(task);
+  const groups =
+    executionGroup === BRAINDUMP_GROUP
+      ? task.listId == null
+        ? [BRAINDUMP_GROUP]
+        : []
+      : [executionGroup];
+
+  if (task.listId == null && executionGroup !== BRAINDUMP_GROUP) {
+    groups.push(BRAINDUMP_GROUP);
+  }
+  return groups;
+}
+
 export function groupTasks(
   tasks: PlannerTask[],
   dateRange: string[]
@@ -107,30 +139,52 @@ export function groupTasks(
     groups[weeklyBacklogGroup(weekStart)] = [];
   }
 
-  for (const task of tasks) {
-    const group = taskGroup(task);
-    if (!groups[group]) groups[group] = [];
-    groups[group].push(task);
+  const taskById = new Map(tasks.map((task) => [task.id, task]));
+  for (const task of taskById.values()) {
+    for (const group of taskProjectionGroups(task)) {
+      if (!groups[group]) groups[group] = [];
+      groups[group].push(task);
+    }
   }
 
-  for (const group of Object.values(groups)) {
-    group.sort((left, right) => left.sortKey - right.sortKey);
+  for (const [groupName, group] of Object.entries(groups)) {
+    group.sort((left, right) => {
+      const leftOrder =
+        groupName === BRAINDUMP_GROUP ? (left.organizationSortKey ?? left.sortKey) : left.sortKey;
+      const rightOrder =
+        groupName === BRAINDUMP_GROUP
+          ? (right.organizationSortKey ?? right.sortKey)
+          : right.sortKey;
+      return leftOrder - rightOrder;
+    });
   }
 
   return groups;
 }
 
 export function flattenTaskGroups(groups: Record<string, PlannerTask[]>): PlannerTask[] {
-  return Object.entries(groups).flatMap(([group, tasks]) =>
-    tasks.map((task, index) => {
-      const placement = placementForGroup(group);
-      return {
-        ...task,
-        ...placement,
-        sortKey: (index + 1) * 1024
-      };
-    })
-  );
+  const tasksById = new Map<string, PlannerTask>();
+
+  for (const [group, groupTasks] of Object.entries(groups)) {
+    for (const [index, task] of groupTasks.entries()) {
+      const existing = tasksById.get(task.id) ?? task;
+      tasksById.set(
+        task.id,
+        group === BRAINDUMP_GROUP
+          ? {
+              ...existing,
+              organizationSortKey: (index + 1) * 1024
+            }
+          : {
+              ...existing,
+              ...placementForGroup(group),
+              sortKey: (index + 1) * 1024
+            }
+      );
+    }
+  }
+
+  return Array.from(tasksById.values());
 }
 
 export function moveTaskToGroup(
@@ -164,6 +218,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       notes: "Choose the one outcome that would make today feel complete.",
       plannedMinutes: 45,
       priority: "high",
+      listId: "demo-planning",
       plannedDate: today,
       backlogWeekStart: null,
       completed: false,
@@ -175,6 +230,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Review launch notes",
       plannedMinutes: 25,
       priority: "medium",
+      listId: "demo-planning",
       plannedDate: today,
       backlogWeekStart: null,
       completed: false,
@@ -186,6 +242,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Take a screen-free walk",
       plannedMinutes: 30,
       priority: "low",
+      listId: "demo-planning",
       plannedDate: tomorrow ?? today,
       backlogWeekStart: null,
       completed: false,
@@ -197,6 +254,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Outline next week",
       plannedMinutes: 20,
       priority: "none",
+      listId: "demo-planning",
       plannedDate: null,
       backlogWeekStart: getPlannerWeekStart(today),
       completed: false,
@@ -207,6 +265,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       id: "demo-book",
       title: "Book the dentist appointment",
       priority: "none",
+      listId: null,
       plannedDate: null,
       backlogWeekStart: null,
       completed: false,
@@ -218,6 +277,7 @@ export function createDemoTasks(today: string): PlannerTask[] {
       title: "Capture ideas for the quarterly reset",
       notes: "Keep this loose until there is a day for it.",
       priority: "low",
+      listId: null,
       plannedDate: null,
       backlogWeekStart: null,
       completed: false,

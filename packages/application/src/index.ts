@@ -2,11 +2,21 @@ export {
   capabilityIds,
   capabilityRegistry,
   capabilitySchemaBindings,
+  capabilityDefinitionSchema,
+  capabilityManifestSchema,
+  getCapability,
+  getTaskCapability,
   mcpCapabilityRegistrations,
+  taskCapabilityIds,
+  taskCapabilityRegistry,
   type CapabilityId,
+  type CapabilityDefinition,
   type CapabilityRegistry,
   type CapabilityRegistryEntry,
-  type McpCapabilityRegistration
+  type McpCapabilityRegistration,
+  type TaskCapabilityId,
+  type TaskCapabilityRegistryEntry,
+  type TaskReadCapabilityId
 } from "./capabilities";
 export {
   ApplicationError,
@@ -26,6 +36,11 @@ export {
   assertApplicationPrincipal,
   createTrustedApplicationPrincipal,
   createTrustedBrowserPrincipal,
+  createBrowserPrincipal,
+  createMcpPrincipal,
+  requireTaskScope,
+  taskScopeSchema,
+  type TaskScope,
   type TrustedApplicationPrincipalInput
 } from "./principal";
 export type {
@@ -106,3 +121,36 @@ export {
   type TaskSetCompletedInput,
   type TaskUpdateInput
 } from "./schemas";
+export * from "./tasks/schemas";
+export {
+  taskSchema as personalTaskSchema,
+  taskPlacementSchema as personalTaskPlacementSchema,
+  type Task as PersonalTask,
+  type TaskPlacement as PersonalTaskPlacement
+} from "./tasks/schemas";
+export {
+  createTaskApplication,
+  type AdvancedTaskIdempotencyPort,
+  type TaskApplication,
+  type TaskApplicationPorts,
+  type TaskEntitlementPort,
+  type TaskIdempotencyPort,
+  type TaskListRepositoryPort,
+  type TaskProfilePort,
+  type TaskRepositoryPort,
+  type TaskRolloverPort
+} from "./tasks/service";
+export * as taskAdvancedChecklists from "./tasks/advanced/checklists";
+export {
+  createAdvancedTaskApplication,
+  type AdvancedTaskApplication,
+  type AdvancedTaskApplicationDependencies,
+  type AdvancedTaskApplicationPort
+} from "./tasks/advanced/application";
+export * from "./tasks/advanced/capability-schemas";
+export * as taskAdvancedIdempotency from "./tasks/advanced/idempotency";
+export * as taskAdvancedImports from "./tasks/advanced/imports";
+export * as taskAdvancedLabelsAndSavedViews from "./tasks/advanced/labels-saved-views";
+export * as taskAdvancedRecurrence from "./tasks/advanced/recurrence";
+export * as taskAdvancedReminders from "./tasks/advanced/reminders";
+export * as taskAdvancedShared from "./tasks/advanced/shared";

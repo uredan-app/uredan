@@ -1,0 +1,369 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  applyChecklistCommand,
+  checklistProgress,
+  materializeChecklistTemplate
+} from "../src/tasks/advanced/checklists";
+import {
+  applyLabelCommand,
+  applySavedTaskViewCommand,
+  inspectSavedTaskViewReferences,
+  savedTaskViewDefinitionSchema,
+  validateLabelRemoval
+} from "../src/tasks/advanced/labels-saved-views";
+
+const firstId = "11111111-1111-4111-8111-111111111111";
+const secondId = "22222222-2222-4222-8222-222222222222";
+const thirdId = "33333333-3333-4333-8333-333333333333";
+const listId = "44444444-4444-4444-8444-444444444444";
+const missingListId = "55555555-5555-4555-8555-555555555555";
+const missingLabelId = "66666666-6666-4666-8666-666666666666";
+
+describe("advanced checklist domain", () => {
+  it("materializes recurring templates incomplete and keeps parent progress derived", () => {
+    const items = materializeChecklistTemplate(
+      ["Read notes", "Choose priorities"],
+      [firstId, secondId]
+    );
+    expect(items).toEqual([
+      {
+        id: firstId,
+        title: "Read notes",
+        completed: false,
+        version: 1
+      },
+      {
+        id: secondId,
+        title: "Choose priorities",
+        completed: false,
+        version: 1
+      }
+    ]);
+
+    const completed = applyChecklistCommand(items, {
+      kind: "set_completed",
+      itemId: firstId,
+      expectedVersion: 1,
+      idempotencyKey: "checklist-command-0001",
+      completed: true
+    });
+    expect(completed).toMatchObject({
+      ok: true,
+      value: {
+        event: "item_completed_changed"
+      }
+    });
+    if (!completed.ok) throw new Error("Expected checklist completion success.");
+    expect(checklistProgress(completed.value.items)).toEqual({ completed: 1, total: 2 });
+  });
+
+  it("adds, reorders, deletes, and restores items with exact local order", () => {
+    const added = applyChecklistCommand([], {
+      kind: "add_many",
+      expectedItemCount: 0,
+      idempotencyKey: "checklist-command-0002",
+      items: [
+        { id: firstId, title: "One" },
+        { id: secondId, title: "Two" },
+        { id: thirdId, title: "Three" }
+      ]
+    });
+    if (!added.ok) throw new Error("Expected checklist add success.");
+
+    const reordered = applyChecklistCommand(added.value.items, {
+      kind: "reorder",
+      itemId: thirdId,
+      expectedVersion: 1,
+      idempotencyKey: "checklist-command-0003",
+      targetIndex: 0
+    });
+    expect(reordered).toMatchObject({
+      ok: true,
+      value: {
+        items: [{ id: thirdId, version: 2 }, { id: firstId }, { id: secondId }]
+      }
+    });
+    if (!reordered.ok) throw new Error("Expected checklist reorder success.");
+
+    const deleted = applyChecklistCommand(reordered.value.items, {
+      kind: "delete",
+      itemId: firstId,
+      expectedVersion: 1,
+      idempotencyKey: "checklist-command-0004"
+    });
+    expect(deleted).toMatchObject({
+      ok: true,
+      value: {
+        event: "item_deleted",
+        undo: { item: { id: firstId }, index: 1 }
+      }
+    });
+    if (!deleted.ok || !deleted.value.undo) throw new Error("Expected checklist delete success.");
+
+    const restored = applyChecklistCommand(deleted.value.items, {
+      kind: "restore",
+      expectedItemCount: 2,
+      idempotencyKey: "checklist-command-0005",
+      undo: deleted.value.undo
+    });
+    expect(restored).toMatchObject({
+      ok: true,
+      value: {
+        items: [{ id: thirdId }, { id: firstId, version: 2 }, { id: secondId }]
+      }
+    });
+  });
+
+  it("rejects stale versions and the 100-item boundary without partial change", () => {
+    const items = materializeChecklistTemplate(
+      Array.from({ length: 100 }, (_, index) => `Item ${index + 1}`),
+      Array.from(
+        { length: 100 },
+        (_, index) =>
+          `${(index + 1).toString(16).padStart(8, "0")}-0000-4000-8000-${(index + 1)
+            .toString(16)
+            .padStart(12, "0")}`
+      )
+    );
+    expect(
+      applyChecklistCommand(items, {
+        kind: "add_many",
+        expectedItemCount: 100,
+        idempotencyKey: "checklist-command-0006",
+        items: [{ id: firstId, title: "Too many" }]
+      })
+    ).toMatchObject({ ok: false, error: { code: "LIMIT_REACHED" } });
+    expect(
+      applyChecklistCommand(items, {
+        kind: "rename",
+        itemId: items[0]!.id,
+        expectedVersion: 2,
+        idempotencyKey: "checklist-command-0007",
+        title: "Stale"
+      })
+    ).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+  });
+});
+
+describe("advanced label domain", () => {
+  it("enforces owner-local case-insensitive names and reversible archive state", () => {
+    const created = applyLabelCommand([], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "label-command-0001",
+      id: firstId,
+      name: "Errands"
+    });
+    expect(created).toMatchObject({
+      ok: true,
+      value: {
+        label: {
+          name: "Errands",
+          normalizedName: "errands",
+          colorToken: "stone",
+          archived: false
+        }
+      }
+    });
+    if (!created.ok) throw new Error("Expected label creation success.");
+
+    expect(
+      applyLabelCommand(created.value.labels, {
+        kind: "create",
+        expectedCount: 1,
+        idempotencyKey: "label-command-0002",
+        id: secondId,
+        name: " errands "
+      })
+    ).toMatchObject({ ok: false, error: { code: "DUPLICATE" } });
+
+    const archived = applyLabelCommand(created.value.labels, {
+      kind: "archive",
+      idempotencyKey: "label-command-0003",
+      labelId: firstId,
+      expectedVersion: 1
+    });
+    expect(archived).toMatchObject({
+      ok: true,
+      value: { label: { id: firstId, archived: true, version: 2 } }
+    });
+  });
+
+  it("uses bounded color tokens and requires archived exact-version permanent deletion", () => {
+    const created = applyLabelCommand([], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "label-command-0004",
+      id: firstId,
+      name: "Deep work",
+      colorToken: "blue"
+    });
+    if (!created.ok) throw new Error("Expected label creation success.");
+    expect(created.value.label.colorToken).toBe("blue");
+
+    const recolored = applyLabelCommand(created.value.labels, {
+      kind: "set_color",
+      idempotencyKey: "label-command-0005",
+      labelId: firstId,
+      expectedVersion: 1,
+      colorToken: "violet"
+    });
+    expect(recolored).toMatchObject({
+      ok: true,
+      value: {
+        event: "color_changed",
+        label: { colorToken: "violet", version: 2 }
+      }
+    });
+    if (!recolored.ok) throw new Error("Expected label recolor success.");
+
+    expect(
+      validateLabelRemoval(recolored.value.labels, {
+        idempotencyKey: "label-command-0006",
+        labelId: firstId,
+        expectedVersion: 2
+      })
+    ).toMatchObject({ ok: false, error: { code: "INVALID_STATE" } });
+
+    const archived = applyLabelCommand(recolored.value.labels, {
+      kind: "archive",
+      idempotencyKey: "label-command-0007",
+      labelId: firstId,
+      expectedVersion: 2
+    });
+    if (!archived.ok) throw new Error("Expected label archive success.");
+    expect(
+      validateLabelRemoval(archived.value.labels, {
+        idempotencyKey: "label-command-0008",
+        labelId: firstId,
+        expectedVersion: 2
+      })
+    ).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    expect(
+      validateLabelRemoval(archived.value.labels, {
+        idempotencyKey: "label-command-0009",
+        labelId: firstId,
+        expectedVersion: 3
+      })
+    ).toMatchObject({ ok: true, value: { id: firstId, colorToken: "violet" } });
+  });
+});
+
+describe("advanced saved-view domain", () => {
+  const definition = {
+    base: "all",
+    filters: [
+      {
+        field: "list",
+        operator: "is_any_of",
+        ids: [listId, missingListId]
+      },
+      {
+        field: "label",
+        operator: "has_all",
+        ids: [missingLabelId]
+      },
+      {
+        field: "due_date",
+        operator: "between",
+        date: "2026-07-29",
+        through: "2026-08-05"
+      },
+      {
+        field: "placement",
+        value: "planned"
+      },
+      {
+        field: "due_state",
+        value: "upcoming"
+      }
+    ],
+    sort: "due_asc"
+  } as const;
+
+  it("stores only allowlisted structured queries", () => {
+    expect(savedTaskViewDefinitionSchema.safeParse(definition).success).toBe(true);
+    expect(
+      savedTaskViewDefinitionSchema.safeParse({
+        base: "all",
+        filters: [{ field: "raw_query", query: "label:x & execute:y" }],
+        sort: "default"
+      }).success
+    ).toBe(false);
+    expect(
+      savedTaskViewDefinitionSchema.safeParse({
+        base: "all",
+        filters: [
+          {
+            field: "due_date",
+            operator: "between",
+            date: "2026-08-05",
+            through: "2026-07-29"
+          }
+        ],
+        sort: "due_asc"
+      }).success
+    ).toBe(false);
+  });
+
+  it("preserves invalid references instead of silently broadening a saved view", () => {
+    const inspected = inspectSavedTaskViewReferences(definition, {
+      listIds: new Set([listId]),
+      labelIds: new Set()
+    });
+    expect(inspected).toMatchObject({
+      valid: false,
+      issues: [
+        {
+          filterIndex: 0,
+          field: "list",
+          missingIds: [missingListId]
+        },
+        {
+          filterIndex: 1,
+          field: "label",
+          missingIds: [missingLabelId]
+        }
+      ],
+      definition
+    });
+  });
+
+  it("creates and reorders saved views with versioned state", () => {
+    const first = applySavedTaskViewCommand([], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "saved-view-command-0001",
+      id: firstId,
+      name: "Soon",
+      definition
+    });
+    if (!first.ok) throw new Error("Expected saved-view creation success.");
+    const second = applySavedTaskViewCommand(first.value.views, {
+      kind: "create",
+      expectedCount: 1,
+      idempotencyKey: "saved-view-command-0002",
+      id: secondId,
+      name: "Later",
+      definition: { base: "upcoming", filters: [], sort: "planned_asc" }
+    });
+    if (!second.ok) throw new Error("Expected saved-view creation success.");
+
+    expect(
+      applySavedTaskViewCommand(second.value.views, {
+        kind: "reorder",
+        idempotencyKey: "saved-view-command-0003",
+        viewId: secondId,
+        expectedVersion: 1,
+        targetIndex: 0
+      })
+    ).toMatchObject({
+      ok: true,
+      value: {
+        views: [{ id: secondId, version: 2 }, { id: firstId }],
+        event: "reordered"
+      }
+    });
+  });
+});

@@ -1,15 +1,48 @@
-import { and, asc, between, desc, eq, isNull, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  between,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL
+} from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { z } from "zod";
 
 import { getDb } from "../client";
 import { addCalendarDays } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
-import { tasks, type Task } from "../schema";
+import {
+  taskChecklistItems,
+  taskDue,
+  taskLabelAssignments,
+  taskLabels,
+  taskLists,
+  taskOrganization,
+  taskTrash,
+  tasks,
+  type Task
+} from "../schema";
+import {
+  setTaskDueInputSchema,
+  taskMutationOptionsSchema,
+  taskVersionsOptionsSchema,
+  type SetTaskDueInput,
+  type TaskMutationOptions,
+  type TaskVersionsOptions
+} from "../task-system-inputs";
 import {
   allocateOwnerTaskRevision,
   reconcileOwnerTaskChanges,
-  recordOwnerTaskChanges,
-  type TaskSyncDatabase
+  recordOwnerTaskChanges
 } from "../task-sync";
 import {
   createTaskInputSchema,
@@ -24,42 +57,155 @@ import {
   type ReorderTasksInput,
   type UpdateTaskInput
 } from "../task-inputs";
+import {
+  activeTaskCondition,
+  expectedTaskVersionCondition,
+  getActiveTaskView,
+  getActiveTaskViews,
+  getTrashedTaskView,
+  nextTaskVersion,
+  requireCurrentTaskVersion,
+  SORT_KEY_STEP,
+  taskVersion,
+  taskViewSelection,
+  TaskConflictError,
+  TaskNotFoundError,
+  TaskNotTrashedError,
+  TaskReorderConflictError,
+  TaskVersionConflictError,
+  type TaskRepositoryDatabase,
+  type TaskView
+} from "./task-helpers";
 
-const SORT_KEY_STEP = 1024;
-const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
+export {
+  TaskConflictError,
+  TaskNotFoundError,
+  TaskNotTrashedError,
+  TaskReorderConflictError,
+  TaskVersionConflictError,
+  type TaskRepositoryDatabase,
+  type TaskView
+};
 
-export type TaskRepositoryDatabase<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT> =
-  TaskSyncDatabase<TQueryResult>;
-
-export class TaskNotFoundError extends Error {
-  constructor(taskId: string) {
-    super(`Task ${taskId} was not found.`);
-    this.name = "TaskNotFoundError";
-  }
+export interface CreateTaskSystemMetadataInput extends CreateTaskInput {
+  listId: string | null;
+  organizationSortKey?: number;
+  dueDate?: string | null;
+  dueTime?: string | null;
 }
 
-export class TaskConflictError extends Error {
-  constructor(message = "The task changed while it was being saved. Refresh and try again.") {
-    super(message);
-    this.name = "TaskConflictError";
-  }
-}
+export type TrashedTaskView = TaskView & {
+  deletedAt: Date;
+};
 
-export class TaskReorderConflictError extends TaskConflictError {
-  constructor() {
-    super("The affected task lists changed. Refresh them and try the reorder again.");
-    this.name = "TaskReorderConflictError";
-  }
-}
+export type TrashTaskCursor = Readonly<{
+  deletedAt: Date;
+  createdAt: Date;
+  taskId: string;
+}>;
+
+export type TrashTaskPage = Readonly<{
+  tasks: TrashedTaskView[];
+  nextCursor: TrashTaskCursor | null;
+}>;
+
+export type ReorderTaskMutationOptions = TaskVersionsOptions;
+
+export type TaskLibraryRepositoryQuery = Readonly<{
+  view: "today" | "upcoming" | "all" | "important" | "overdue" | "completed" | "trash" | "list";
+  listId?: string;
+  query: string;
+  priority?: "none" | "low" | "medium" | "high";
+  priorities?: readonly ("none" | "low" | "medium" | "high")[];
+  listIds?: readonly string[];
+  placement?: "unscheduled" | "planned" | "backlog";
+  due?: "none" | "overdue" | "today" | "upcoming";
+  plannedDateFilter?: TaskLibraryDateFilter;
+  dueDateFilter?: TaskLibraryDateFilter;
+  completion?: "active" | "completed";
+  labelIds?: readonly string[];
+  labelMatch: "any" | "all";
+  sort:
+    | "default"
+    | "title_asc"
+    | "planned_asc"
+    | "due_asc"
+    | "priority_desc"
+    | "completed_desc"
+    | "created_desc";
+  today: string;
+  limit: number;
+  cursor?: Readonly<{
+    offset: number;
+    taskId: string;
+    version: number;
+  }>;
+}>;
+
+type TaskLibraryDateFilter = Readonly<{
+  operator: "before" | "on" | "after" | "between";
+  date: string;
+  through?: string;
+}>;
+
+export type TaskLibraryRepositoryPage = Readonly<{
+  tasks: (TaskView & { deletedAt?: Date })[];
+  total: number;
+  nextOffset: number | null;
+}>;
+
+export type PlannerRangeCursor = Readonly<{
+  offset: number;
+  taskId?: string;
+  version?: number;
+}>;
+
+export type PlannerRangePageInput = PlannerRangeInput &
+  Readonly<{
+    limit: number;
+    cursor?: PlannerRangeCursor;
+  }>;
+
+export type PlannerRangePage = Readonly<{
+  tasks: TaskView[];
+  nextCursor: Readonly<{
+    offset: number;
+    taskId: string;
+    version: number;
+  }> | null;
+}>;
 
 type TaskPlacement = {
   plannedDate: string | null;
   backlogWeekStart: string | null;
 };
 
+const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
+const plannerRangePageInputSchema = plannerRangeInputSchema
+  .extend({
+    limit: z.number().int().min(1).max(100),
+    cursor: z
+      .object({
+        offset: z.number().int().min(0),
+        taskId: z.uuid().optional(),
+        version: z.number().int().min(0).optional()
+      })
+      .strict()
+      .superRefine(({ taskId, version }, context) => {
+        if ((taskId === undefined) !== (version === undefined)) {
+          context.addIssue({
+            code: "custom",
+            message: "A planner cursor checkpoint requires both task ID and version."
+          });
+        }
+      })
+      .optional()
+  })
+  .strict();
+
 function listCondition(ownerId: string, placement: TaskPlacement) {
   return and(
-    eq(tasks.ownerId, ownerId),
+    activeTaskCondition(ownerId),
     placement.plannedDate === null
       ? isNull(tasks.plannedDate)
       : eq(tasks.plannedDate, placement.plannedDate),
@@ -67,6 +213,33 @@ function listCondition(ownerId: string, placement: TaskPlacement) {
       ? isNull(tasks.backlogWeekStart)
       : eq(tasks.backlogWeekStart, placement.backlogWeekStart)
   );
+}
+
+function plannerRangeCondition(
+  ownerId: string,
+  range: Readonly<{ startDate: string; days: number }>
+): SQL {
+  const endDate = addCalendarDays(range.startDate, range.days - 1);
+  return and(
+    eq(tasks.ownerId, ownerId),
+    isNull(taskTrash.taskId),
+    or(
+      isNull(taskOrganization.listId),
+      between(tasks.plannedDate, range.startDate, endDate),
+      between(tasks.backlogWeekStart, range.startDate, endDate)
+    )
+  ) as SQL;
+}
+
+function plannerRangeOrder(): SQL[] {
+  return [
+    asc(tasks.plannedDate),
+    asc(tasks.backlogWeekStart),
+    asc(tasks.sortKey),
+    asc(tasks.positionKey),
+    asc(tasks.createdAt),
+    asc(tasks.id)
+  ];
 }
 
 function requireTask(task: Task | undefined, taskId: string): Task {
@@ -82,6 +255,232 @@ function errorCode(error: unknown): string | undefined {
   if ("code" in error && typeof error.code === "string") return error.code;
   if ("cause" in error) return errorCode(error.cause);
   return undefined;
+}
+
+async function runTaskTransaction<TQueryResult extends PgQueryResultHKT, TResult>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  transaction: (taskDatabase: TaskRepositoryDatabase<TQueryResult>) => Promise<TResult>,
+  conflict: () => TaskConflictError = () => new TaskConflictError()
+): Promise<TResult> {
+  try {
+    return await database.transaction(transaction, {
+      // The owner advisory lock serializes task writers. READ COMMITTED lets a
+      // waiter observe the predecessor that committed while it acquired the lock.
+      isolationLevel: "read committed",
+      accessMode: "read write"
+    });
+  } catch (error) {
+    if (error instanceof TaskConflictError || error instanceof TaskNotFoundError) throw error;
+    if (TRANSACTION_CONFLICT_CODES.has(errorCode(error) ?? "")) throw conflict();
+    throw error;
+  }
+}
+
+function libraryViewCondition(query: TaskLibraryRepositoryQuery): SQL | undefined {
+  if (query.view === "trash") return isNotNull(taskTrash.taskId);
+  const active = isNull(taskTrash.taskId);
+  const lifecycle =
+    query.completion === "active"
+      ? isNull(tasks.completedAt)
+      : query.completion === "completed"
+        ? isNotNull(tasks.completedAt)
+        : query.view === "completed"
+          ? isNotNull(tasks.completedAt)
+          : query.view === "list"
+            ? undefined
+            : isNull(tasks.completedAt);
+  if (query.view === "completed") return and(active, lifecycle);
+  if (query.view === "list") {
+    return and(active, lifecycle, eq(taskOrganization.listId, query.listId!));
+  }
+  if (query.view === "today") {
+    return and(
+      active,
+      lifecycle,
+      or(sql`${taskDue.dueDate} <= ${query.today}::date`, eq(tasks.plannedDate, query.today))
+    );
+  }
+  if (query.view === "upcoming") {
+    return and(
+      active,
+      lifecycle,
+      or(sql`${taskDue.dueDate} > ${query.today}::date`, gt(tasks.plannedDate, query.today))
+    );
+  }
+  if (query.view === "important") {
+    return and(active, lifecycle, eq(tasks.priority, "high"));
+  }
+  if (query.view === "overdue") {
+    return and(active, lifecycle, sql`${taskDue.dueDate} < ${query.today}::date`);
+  }
+  return and(active, lifecycle);
+}
+
+function taskLibraryCondition(ownerId: string, query: TaskLibraryRepositoryQuery): SQL | undefined {
+  const priorities = query.priorities ?? (query.priority ? [query.priority] : undefined);
+  const dateCondition = (
+    column: typeof tasks.plannedDate | typeof taskDue.dueDate,
+    filter: TaskLibraryDateFilter | undefined
+  ): SQL | undefined =>
+    filter === undefined
+      ? undefined
+      : filter.operator === "before"
+        ? lt(column, filter.date)
+        : filter.operator === "on"
+          ? eq(column, filter.date)
+          : filter.operator === "after"
+            ? gt(column, filter.date)
+            : between(column, filter.date, filter.through!);
+  const labelCondition =
+    query.labelIds === undefined
+      ? undefined
+      : query.labelMatch === "any"
+        ? sql<boolean>`exists (
+            select 1
+            from ${taskLabelAssignments}
+            where ${taskLabelAssignments.ownerId} = ${ownerId}
+              and ${taskLabelAssignments.taskId} = ${tasks.id}
+              and ${inArray(taskLabelAssignments.labelId, [...query.labelIds])}
+          )`
+        : sql<boolean>`(
+            select count(distinct ${taskLabelAssignments.labelId})
+            from ${taskLabelAssignments}
+            where ${taskLabelAssignments.ownerId} = ${ownerId}
+              and ${taskLabelAssignments.taskId} = ${tasks.id}
+              and ${inArray(taskLabelAssignments.labelId, [...query.labelIds])}
+          ) = ${query.labelIds.length}`;
+  const searchCondition =
+    query.query.length === 0
+      ? undefined
+      : or(
+          sql<boolean>`position(lower(${query.query}) in lower(${tasks.title})) > 0`,
+          sql<boolean>`position(lower(${query.query}) in lower(coalesce(${tasks.notes}, ''))) > 0`,
+          sql<boolean>`position(lower(${query.query}) in lower(coalesce(${taskLists.name}, ''))) > 0`,
+          sql<boolean>`exists (
+            select 1
+            from ${taskLabelAssignments}
+            inner join ${taskLabels}
+              on ${taskLabels.ownerId} = ${taskLabelAssignments.ownerId}
+             and ${taskLabels.id} = ${taskLabelAssignments.labelId}
+            where ${taskLabelAssignments.ownerId} = ${ownerId}
+              and ${taskLabelAssignments.taskId} = ${tasks.id}
+              and position(lower(${query.query}) in lower(${taskLabels.name})) > 0
+          )`,
+          sql<boolean>`exists (
+            select 1
+            from ${taskChecklistItems}
+            where ${taskChecklistItems.ownerId} = ${ownerId}
+              and ${taskChecklistItems.taskId} = ${tasks.id}
+              and position(lower(${query.query}) in lower(${taskChecklistItems.title})) > 0
+          )`
+        );
+
+  return and(
+    eq(tasks.ownerId, ownerId),
+    libraryViewCondition(query),
+    priorities === undefined ? undefined : inArray(tasks.priority, [...priorities]),
+    query.listIds === undefined ? undefined : inArray(taskOrganization.listId, [...query.listIds]),
+    query.placement === undefined
+      ? undefined
+      : query.placement === "unscheduled"
+        ? and(isNull(tasks.plannedDate), isNull(tasks.backlogWeekStart))
+        : query.placement === "planned"
+          ? isNotNull(tasks.plannedDate)
+          : isNotNull(tasks.backlogWeekStart),
+    query.due === undefined
+      ? undefined
+      : query.due === "none"
+        ? isNull(taskDue.dueDate)
+        : query.due === "overdue"
+          ? sql`${taskDue.dueDate} < ${query.today}::date`
+          : query.due === "today"
+            ? eq(taskDue.dueDate, query.today)
+            : sql`${taskDue.dueDate} > ${query.today}::date`,
+    dateCondition(tasks.plannedDate, query.plannedDateFilter),
+    dateCondition(taskDue.dueDate, query.dueDateFilter),
+    query.completion === undefined
+      ? undefined
+      : query.completion === "active"
+        ? isNull(tasks.completedAt)
+        : isNotNull(tasks.completedAt),
+    labelCondition,
+    searchCondition
+  );
+}
+
+function taskLibraryOrder(query: TaskLibraryRepositoryQuery): SQL[] {
+  if (query.sort === "title_asc") {
+    return [asc(sql`lower(${tasks.title}) collate "C"`), asc(tasks.id)];
+  }
+  if (query.sort === "planned_asc") {
+    return [
+      asc(sql`coalesce(${tasks.plannedDate}, '9999-12-31'::date)`),
+      asc(tasks.sortKey),
+      asc(tasks.id)
+    ];
+  }
+  if (query.sort === "due_asc") {
+    return [
+      asc(sql`coalesce(${taskDue.dueDate}, '9999-12-31'::date)`),
+      asc(sql`coalesce(${taskDue.dueTime}, '23:59'::time)`),
+      asc(tasks.id)
+    ];
+  }
+  if (query.sort === "priority_desc") {
+    return [
+      desc(sql`case ${tasks.priority}
+        when 'high' then 3
+        when 'medium' then 2
+        when 'low' then 1
+        else 0
+      end`),
+      asc(tasks.id)
+    ];
+  }
+  if (query.sort === "completed_desc") {
+    return [desc(sql`coalesce(${tasks.completedAt}, 'epoch'::timestamptz)`), asc(tasks.id)];
+  }
+  if (query.sort === "created_desc") {
+    return [desc(tasks.createdAt), asc(tasks.id)];
+  }
+  if (query.view === "completed") {
+    return [desc(tasks.completedAt), asc(tasks.id)];
+  }
+  if (query.view === "trash") {
+    return [desc(taskTrash.deletedAt), asc(tasks.id)];
+  }
+  if (query.view === "today") {
+    return [
+      asc(sql`case
+        when ${taskDue.dueDate} < ${query.today}::date then 0
+        when ${taskDue.dueDate} = ${query.today}::date then 1
+        when ${tasks.plannedDate} = ${query.today}::date then 2
+        else 3
+      end`),
+      asc(tasks.id)
+    ];
+  }
+  if (query.view === "upcoming") {
+    return [
+      asc(sql`least(
+        case when ${taskDue.dueDate} > ${query.today}::date then ${taskDue.dueDate} else '9999-12-31'::date end,
+        case when ${tasks.plannedDate} > ${query.today}::date then ${tasks.plannedDate} else '9999-12-31'::date end
+      )`),
+      asc(tasks.id)
+    ];
+  }
+  if (query.view === "overdue") {
+    return [asc(taskDue.dueDate), asc(tasks.id)];
+  }
+  if (query.view === "list") {
+    return [
+      asc(sql`case when ${tasks.completedAt} is null then 0 else 1 end`),
+      desc(sql`coalesce(${tasks.completedAt}, 'epoch'::timestamptz)`),
+      asc(sql`coalesce(${taskOrganization.sortKey}, ${tasks.sortKey})`),
+      asc(tasks.id)
+    ];
+  }
+  return [desc(tasks.createdAt), asc(tasks.id)];
 }
 
 function affectedListsCondition(ownerId: string, lists: ReorderTaskList[]) {
@@ -107,10 +506,16 @@ export function assertExactAffectedTaskUnion(
   }
 }
 
+function parseReorderMutationOptions(
+  options: ReorderTaskMutationOptions | undefined
+): ReorderTaskMutationOptions {
+  return taskVersionsOptionsSchema.parse(options ?? {});
+}
+
 export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
 ) {
-  async function nextSortKey(
+  async function nextPlanSortKey(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
     ownerId: string,
     placement: TaskPlacement
@@ -125,23 +530,313 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     return (lastTask?.sortKey ?? 0) + SORT_KEY_STEP;
   }
 
-  async function runPlacementTransaction<T>(
-    transaction: (taskDatabase: TaskRepositoryDatabase<TQueryResult>) => Promise<T>,
-    conflict: () => TaskConflictError = () => new TaskConflictError()
-  ): Promise<T> {
+  async function nextOrganizationSortKey(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    listId: string | null
+  ): Promise<number> {
+    const effectiveSortKey = sql<number>`coalesce(${taskOrganization.sortKey}, ${tasks.sortKey})`;
+    const [lastTask] = await taskDatabase
+      .select({ sortKey: effectiveSortKey })
+      .from(tasks)
+      .leftJoin(
+        taskOrganization,
+        and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+      )
+      .where(
+        and(
+          activeTaskCondition(ownerId),
+          listId === null ? isNull(taskOrganization.listId) : eq(taskOrganization.listId, listId)
+        )
+      )
+      .orderBy(desc(effectiveSortKey))
+      .limit(1);
+
+    return (lastTask?.sortKey ?? 0) + SORT_KEY_STEP;
+  }
+
+  async function getRequiredActiveView(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    taskId: string
+  ): Promise<TaskView> {
+    const task = await getActiveTaskView(taskDatabase, ownerId, taskId);
+    if (!task) throw new TaskNotFoundError(taskId);
+    return task;
+  }
+
+  async function createTaskRecord(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    input: CreateTaskInput,
+    metadata: {
+      listId: string | null;
+      organizationSortKey?: number;
+      dueDate: string | null;
+      dueTime: string | null;
+    }
+  ): Promise<TaskView> {
+    const parsed = createTaskInputSchema.parse(input);
+    if (metadata.listId !== null) {
+      const [list] = await taskDatabase
+        .select({ id: taskLists.id })
+        .from(taskLists)
+        .where(
+          and(
+            eq(taskLists.id, metadata.listId),
+            eq(taskLists.ownerId, ownerId),
+            isNull(taskLists.archivedAt)
+          )
+        )
+        .limit(1);
+      if (!list) throw new TaskConflictError("The selected List is unavailable.");
+    }
+    if (metadata.dueDate === null && metadata.dueTime !== null) {
+      throw new TaskConflictError("A due time requires a due date.");
+    }
+    const due =
+      metadata.dueDate === null
+        ? null
+        : setTaskDueInputSchema.parse({
+            dueDate: metadata.dueDate,
+            dueTime: metadata.dueTime
+          });
+    const sortKey =
+      parsed.sortKey ??
+      (await nextPlanSortKey(taskDatabase, ownerId, {
+        plannedDate: parsed.plannedDate,
+        backlogWeekStart: parsed.backlogWeekStart
+      }));
+    const organizationSortKey =
+      metadata.organizationSortKey ??
+      (await nextOrganizationSortKey(taskDatabase, ownerId, metadata.listId));
+    const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+    let created: Task | undefined;
     try {
-      return await database.transaction(transaction, {
-        // The owner advisory lock serializes task writers. READ COMMITTED lets a
-        // waiter see the predecessor that committed while it was acquiring the
-        // lock instead of retaining a stale transaction snapshot.
-        isolationLevel: "read committed",
-        accessMode: "read write"
-      });
+      [created] = await taskDatabase
+        .insert(tasks)
+        .values({
+          ...(parsed.id ? { id: parsed.id } : {}),
+          ownerId,
+          title: parsed.title,
+          notes: parsed.notes,
+          plannedMinutes: parsed.plannedMinutes,
+          priority: parsed.priority,
+          plannedDate: parsed.plannedDate,
+          backlogWeekStart: parsed.backlogWeekStart,
+          sortKey,
+          positionKey: positionKeyFromLegacySortKey(sortKey),
+          revision,
+          version: 1
+        })
+        .returning();
     } catch (error) {
-      if (error instanceof TaskConflictError || error instanceof TaskNotFoundError) throw error;
-      if (TRANSACTION_CONFLICT_CODES.has(errorCode(error) ?? "")) throw conflict();
+      if (errorCode(error) === "23505") {
+        throw new TaskConflictError("The task ID is already in use.");
+      }
       throw error;
     }
+    if (!created) throw new TaskConflictError("The task could not be created.");
+    const task = created;
+    const now = new Date();
+
+    await taskDatabase.insert(taskOrganization).values({
+      taskId: task.id,
+      ownerId,
+      listId: metadata.listId,
+      sortKey: organizationSortKey,
+      createdAt: now,
+      updatedAt: now
+    });
+    if (due !== null) {
+      await taskDatabase.insert(taskDue).values({
+        taskId: task.id,
+        ownerId,
+        dueDate: due.dueDate,
+        dueTime: due.dueTime,
+        createdAt: now,
+        updatedAt: now
+      });
+    }
+    await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+      { taskId: task.id, changeKind: "upsert", changedAt: task.updatedAt }
+    ]);
+    return getRequiredActiveView(taskDatabase, ownerId, task.id);
+  }
+
+  async function updateTaskVersion(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    taskId: string,
+    expectedVersion?: number
+  ): Promise<void> {
+    const current = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+    const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+    const updatedAt = new Date();
+    const [updated] = await taskDatabase
+      .update(tasks)
+      .set({
+        positionKey: current.positionKey ?? positionKeyFromLegacySortKey(current.sortKey),
+        revision,
+        version: nextTaskVersion(),
+        updatedAt
+      })
+      .where(
+        and(
+          activeTaskCondition(ownerId),
+          eq(tasks.id, taskId),
+          expectedTaskVersionCondition(expectedVersion)
+        )
+      )
+      .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+    if (!updated) {
+      const current = await getActiveTaskView(taskDatabase, ownerId, taskId);
+      if (current && expectedVersion !== undefined) {
+        throw new TaskVersionConflictError(expectedVersion, current);
+      }
+      throw new TaskNotFoundError(taskId);
+    }
+    await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+      { taskId: updated.id, changeKind: "upsert", changedAt: updated.updatedAt }
+    ]);
+  }
+
+  async function trashTask(
+    ownerId: string,
+    taskId: string,
+    options: TaskMutationOptions = {},
+    afterChange?: (
+      taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+      task: TaskView
+    ) => Promise<void>
+  ): Promise<TaskView> {
+    const parsedOptions = taskMutationOptionsSchema.parse(options);
+    return runTaskTransaction(database, async (taskDatabase) => {
+      await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+      const current = await requireCurrentTaskVersion(
+        taskDatabase,
+        ownerId,
+        taskId,
+        parsedOptions.expectedVersion
+      );
+      const now = new Date();
+      const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+
+      await taskDatabase.insert(taskTrash).values({
+        taskId,
+        ownerId,
+        deletedAt: now
+      });
+
+      const [updated] = await taskDatabase
+        .update(tasks)
+        .set({
+          positionKey: current.positionKey ?? positionKeyFromLegacySortKey(current.sortKey),
+          revision,
+          version: nextTaskVersion(),
+          updatedAt: now
+        })
+        .where(
+          and(
+            eq(tasks.id, taskId),
+            eq(tasks.ownerId, ownerId),
+            expectedTaskVersionCondition(parsedOptions.expectedVersion)
+          )
+        )
+        .returning();
+      requireTask(updated, taskId);
+      await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+        { taskId, changeKind: "delete", changedAt: updated.updatedAt }
+      ]);
+
+      const trashed = await getTrashedTaskView(taskDatabase, ownerId, taskId);
+      if (!trashed) throw new TaskNotFoundError(taskId);
+      if (afterChange) await afterChange(taskDatabase, trashed);
+      const updatedTrashed = await getTrashedTaskView(taskDatabase, ownerId, taskId);
+      if (!updatedTrashed) throw new TaskNotFoundError(taskId);
+      return updatedTrashed;
+    });
+  }
+
+  async function getTrashPage(
+    ownerId: string,
+    options: {
+      limit?: number;
+      cursor?: TrashTaskCursor;
+      listId?: string | null;
+    } = {}
+  ): Promise<TrashTaskPage> {
+    const parsedLimit = z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .parse(options.limit ?? 100);
+    const cursor = options.cursor
+      ? {
+          deletedAt: z.date().parse(options.cursor.deletedAt),
+          createdAt: z.date().parse(options.cursor.createdAt),
+          taskId: z.uuid().parse(options.cursor.taskId)
+        }
+      : null;
+    const listId =
+      options.listId === undefined ? undefined : z.uuid().nullable().parse(options.listId);
+    const cursorCondition = cursor
+      ? or(
+          lt(taskTrash.deletedAt, cursor.deletedAt),
+          and(eq(taskTrash.deletedAt, cursor.deletedAt), lt(tasks.createdAt, cursor.createdAt)),
+          and(
+            eq(taskTrash.deletedAt, cursor.deletedAt),
+            eq(tasks.createdAt, cursor.createdAt),
+            lt(tasks.id, cursor.taskId)
+          )
+        )
+      : undefined;
+    const rows = await database
+      .select({
+        ...taskViewSelection,
+        deletedAt: taskTrash.deletedAt
+      })
+      .from(tasks)
+      .leftJoin(
+        taskOrganization,
+        and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+      )
+      .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+      .innerJoin(
+        taskTrash,
+        and(
+          eq(taskTrash.taskId, tasks.id),
+          eq(taskTrash.ownerId, ownerId),
+          eq(tasks.ownerId, ownerId)
+        )
+      )
+      .where(
+        and(
+          eq(tasks.ownerId, ownerId),
+          cursorCondition,
+          listId === undefined
+            ? undefined
+            : listId === null
+              ? isNull(taskOrganization.listId)
+              : eq(taskOrganization.listId, listId)
+        )
+      )
+      .orderBy(desc(taskTrash.deletedAt), desc(tasks.createdAt), desc(tasks.id))
+      .limit(parsedLimit + 1);
+    const page = rows.slice(0, parsedLimit);
+    const last = page.at(-1);
+    return {
+      tasks: page,
+      nextCursor:
+        rows.length > parsedLimit && last
+          ? {
+              deletedAt: last.deletedAt,
+              createdAt: last.createdAt,
+              taskId: last.id
+            }
+          : null
+    };
   }
 
   return {
@@ -168,89 +863,238 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         .orderBy(asc(tasks.sortKey), asc(tasks.positionKey), asc(tasks.createdAt), asc(tasks.id));
     },
 
-    async getPlannerRange(ownerId: string, input: PlannerRangeInput): Promise<Task[]> {
-      const range = plannerRangeInputSchema.parse(input);
-      const endDate = addCalendarDays(range.startDate, range.days - 1);
-
-      return database
-        .select()
-        .from(tasks)
-        .where(
-          and(
-            eq(tasks.ownerId, ownerId),
-            or(
-              and(isNull(tasks.plannedDate), isNull(tasks.backlogWeekStart)),
-              between(tasks.plannedDate, range.startDate, endDate),
-              between(tasks.backlogWeekStart, range.startDate, endDate)
+    async queryLibraryPage(
+      ownerId: string,
+      query: TaskLibraryRepositoryQuery
+    ): Promise<TaskLibraryRepositoryPage> {
+      const condition = taskLibraryCondition(ownerId, query);
+      const order = taskLibraryOrder(query);
+      const offset = query.cursor?.offset ?? 0;
+      const pageOffset = Math.max(0, offset - 1);
+      const pageLimit = query.limit + (offset > 0 ? 2 : 1);
+      const baseSelection = {
+        ...taskViewSelection,
+        deletedAt: taskTrash.deletedAt
+      };
+      const [countRows, rows] = await Promise.all([
+        database
+          .select({ value: count() })
+          .from(tasks)
+          .leftJoin(
+            taskOrganization,
+            and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+          )
+          .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+          .leftJoin(
+            taskTrash,
+            and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+          )
+          .leftJoin(
+            taskLists,
+            and(
+              eq(taskLists.id, taskOrganization.listId),
+              eq(taskLists.ownerId, taskOrganization.ownerId)
             )
           )
-        )
-        .orderBy(
-          asc(tasks.plannedDate),
-          asc(tasks.backlogWeekStart),
-          asc(tasks.sortKey),
-          asc(tasks.positionKey),
-          asc(tasks.createdAt),
-          asc(tasks.id)
+          .where(condition),
+        database
+          .select(baseSelection)
+          .from(tasks)
+          .leftJoin(
+            taskOrganization,
+            and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+          )
+          .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+          .leftJoin(
+            taskTrash,
+            and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+          )
+          .leftJoin(
+            taskLists,
+            and(
+              eq(taskLists.id, taskOrganization.listId),
+              eq(taskLists.ownerId, taskOrganization.ownerId)
+            )
+          )
+          .where(condition)
+          .orderBy(...order)
+          .offset(pageOffset)
+          .limit(pageLimit)
+      ]);
+      const total = countRows[0]?.value ?? 0;
+      const cursorRow = offset > 0 ? rows[0] : undefined;
+      if (
+        query.cursor &&
+        (!cursorRow ||
+          cursorRow.id !== query.cursor.taskId ||
+          cursorRow.version !== query.cursor.version)
+      ) {
+        throw new TaskConflictError(
+          "The task-library results changed. Refresh before loading more."
         );
+      }
+      const pageRows = rows.slice(offset > 0 ? 1 : 0, (offset > 0 ? 1 : 0) + query.limit);
+      const nextOffset = offset + pageRows.length;
+      return {
+        tasks: pageRows.map(({ deletedAt, ...task }) => ({
+          ...task,
+          ...(deletedAt === null ? {} : { deletedAt })
+        })),
+        total,
+        nextOffset: nextOffset < total ? nextOffset : null
+      };
     },
 
-    async getById(ownerId: string, taskId: string): Promise<Task | null> {
-      const [task] = await database
-        .select()
+    async getPlannerRangePage(
+      ownerId: string,
+      input: PlannerRangePageInput
+    ): Promise<PlannerRangePage> {
+      const range = plannerRangePageInputSchema.parse(input);
+      const offset = range.cursor?.offset ?? 0;
+      const pageOffset = offset > 0 ? offset - 1 : 0;
+      const checkpointRows = offset > 0 ? 1 : 0;
+      const rows = await database
+        .select(taskViewSelection)
         .from(tasks)
-        .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-        .limit(1);
-
-      return task ?? null;
+        .leftJoin(
+          taskOrganization,
+          and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+        )
+        .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+        .leftJoin(
+          taskTrash,
+          and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        )
+        .where(plannerRangeCondition(ownerId, range))
+        .orderBy(...plannerRangeOrder())
+        .offset(pageOffset)
+        .limit(range.limit + checkpointRows + 1);
+      const cursorRow = offset > 0 ? rows[0] : undefined;
+      if (
+        range.cursor &&
+        (!cursorRow ||
+          (range.cursor.taskId !== undefined &&
+            (cursorRow.id !== range.cursor.taskId || cursorRow.version !== range.cursor.version)))
+      ) {
+        throw new TaskConflictError(
+          "The planner range changed. Refresh before loading more tasks."
+        );
+      }
+      const pageRows = rows.slice(checkpointRows, checkpointRows + range.limit);
+      const last = pageRows.at(-1);
+      return {
+        tasks: pageRows,
+        nextCursor:
+          rows.length > checkpointRows + range.limit && last
+            ? {
+                offset: offset + pageRows.length,
+                taskId: last.id,
+                version: last.version
+              }
+            : null
+      };
     },
 
-    async create(ownerId: string, input: CreateTaskInput): Promise<Task> {
-      const parsed = createTaskInputSchema.parse(input);
-      return runPlacementTransaction(async (taskDatabase) => {
-        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        const sortKey =
-          parsed.sortKey ??
-          (await nextSortKey(taskDatabase, ownerId, {
-            plannedDate: parsed.plannedDate,
-            backlogWeekStart: parsed.backlogWeekStart
-          }));
-        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
-        const [created] = await taskDatabase
-          .insert(tasks)
-          .values({
-            ownerId,
-            title: parsed.title,
-            notes: parsed.notes,
-            plannedMinutes: parsed.plannedMinutes,
-            priority: parsed.priority,
-            plannedDate: parsed.plannedDate,
-            backlogWeekStart: parsed.backlogWeekStart,
-            sortKey,
-            positionKey: positionKeyFromLegacySortKey(sortKey),
-            revision
-          })
-          .returning();
+    async getPlannerRange(ownerId: string, input: PlannerRangeInput): Promise<TaskView[]> {
+      const range = plannerRangeInputSchema.parse(input);
 
-        const task = requireTask(created, "new");
-        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
-          { taskId: task.id, changeKind: "upsert", changedAt: task.updatedAt }
-        ]);
-        return task;
+      return database
+        .select(taskViewSelection)
+        .from(tasks)
+        .leftJoin(
+          taskOrganization,
+          and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+        )
+        .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
+        .leftJoin(
+          taskTrash,
+          and(eq(taskTrash.taskId, tasks.id), eq(taskTrash.ownerId, tasks.ownerId))
+        )
+        .where(plannerRangeCondition(ownerId, range))
+        .orderBy(...plannerRangeOrder());
+    },
+
+    async getById(ownerId: string, taskId: string): Promise<TaskView | null> {
+      return getActiveTaskView(database, ownerId, taskId);
+    },
+
+    async getByIdIncludingTrash(
+      ownerId: string,
+      taskId: string
+    ): Promise<TaskView | TrashedTaskView | null> {
+      return (
+        (await getActiveTaskView(database, ownerId, taskId)) ??
+        (await getTrashedTaskView(database, ownerId, taskId))
+      );
+    },
+
+    getTrashPage,
+
+    async getTrash(ownerId: string, limit = 100): Promise<TrashedTaskView[]> {
+      const parsedLimit = z.number().int().min(1).max(500).parse(limit);
+      return (await getTrashPage(ownerId, { limit: parsedLimit })).tasks;
+    },
+
+    async create(ownerId: string, input: CreateTaskInput): Promise<TaskView> {
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        return createTaskRecord(taskDatabase, ownerId, input, {
+          listId: null,
+          dueDate: null,
+          dueTime: null
+        });
       });
     },
 
-    async update(ownerId: string, taskId: string, input: UpdateTaskInput): Promise<Task> {
-      const parsed = updateTaskInputSchema.parse(input);
-      return runPlacementTransaction(async (taskDatabase) => {
+    async createWithTaskSystemMetadata(
+      ownerId: string,
+      input: CreateTaskSystemMetadataInput
+    ): Promise<TaskView> {
+      const listId = z.uuid().nullable().parse(input.listId);
+      const organizationSortKey = z.number().finite().optional().parse(input.organizationSortKey);
+      const dueDate = z.string().nullable().optional().parse(input.dueDate) ?? null;
+      const dueTime = z.string().nullable().optional().parse(input.dueTime) ?? null;
+      return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        const [current] = await taskDatabase
-          .select()
-          .from(tasks)
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-          .for("update")
-          .limit(1);
-        const existing = requireTask(current, taskId);
+        return createTaskRecord(
+          taskDatabase,
+          ownerId,
+          {
+            id: input.id,
+            title: input.title,
+            notes: input.notes,
+            plannedMinutes: input.plannedMinutes,
+            priority: input.priority,
+            plannedDate: input.plannedDate,
+            backlogWeekStart: input.backlogWeekStart,
+            sortKey: input.sortKey
+          },
+          {
+            listId,
+            organizationSortKey,
+            dueDate,
+            dueTime
+          }
+        );
+      });
+    },
+
+    async update(
+      ownerId: string,
+      taskId: string,
+      input: UpdateTaskInput,
+      options: TaskMutationOptions = {}
+    ): Promise<TaskView> {
+      const parsed = updateTaskInputSchema.parse(input);
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const existing = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
         const changesPlannedDate = Object.prototype.hasOwnProperty.call(parsed, "plannedDate");
         const changesBacklogWeek = Object.prototype.hasOwnProperty.call(parsed, "backlogWeekStart");
         const placementChanges = changesPlannedDate || changesBacklogWeek;
@@ -268,7 +1112,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           placementChanges &&
           (plannedDate !== existing.plannedDate || backlogWeekStart !== existing.backlogWeekStart);
         const sortKey = movesToAnotherList
-          ? await nextSortKey(taskDatabase, ownerId, { plannedDate, backlogWeekStart })
+          ? await nextPlanSortKey(taskDatabase, ownerId, {
+              plannedDate,
+              backlogWeekStart
+            })
           : existing.sortKey;
         const placementUpdate = placementChanges ? { plannedDate, backlogWeekStart } : {};
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
@@ -283,26 +1130,51 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
                 ? positionKeyFromLegacySortKey(sortKey)
                 : existing.positionKey,
             revision,
+            version: nextTaskVersion(),
             updatedAt: new Date()
           })
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
           .returning();
 
+        if (!updated && parsedOptions.expectedVersion !== undefined) {
+          const current = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (current) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, current);
+          }
+        }
         const task = requireTask(updated, taskId);
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: task.updatedAt }
         ]);
-        return task;
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
 
-    async move(ownerId: string, taskId: string, input: MoveTaskInput): Promise<Task> {
+    async move(
+      ownerId: string,
+      taskId: string,
+      input: MoveTaskInput,
+      options: TaskMutationOptions = {}
+    ): Promise<TaskView> {
       const parsed = moveTaskInputSchema.parse(input);
-      return runPlacementTransaction(async (taskDatabase) => {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
         const sortKey =
           parsed.sortKey ??
-          (await nextSortKey(taskDatabase, ownerId, {
+          (await nextPlanSortKey(taskDatabase, ownerId, {
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart
           }));
@@ -315,22 +1187,41 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             sortKey,
             positionKey: positionKeyFromLegacySortKey(sortKey),
             revision,
+            version: nextTaskVersion(),
             updatedAt: new Date()
           })
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
           .returning();
 
+        if (!updated && parsedOptions.expectedVersion !== undefined) {
+          const current = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (current) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, current);
+          }
+        }
         const task = requireTask(updated, taskId);
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: task.updatedAt }
         ]);
-        return task;
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
 
-    async reorder(ownerId: string, input: ReorderTasksInput): Promise<Task[]> {
+    async reorder(
+      ownerId: string,
+      input: ReorderTasksInput,
+      options?: ReorderTaskMutationOptions
+    ): Promise<TaskView[]> {
       const parsed = reorderTasksInputSchema.parse(input);
-      return runPlacementTransaction(
+      const parsedOptions = parseReorderMutationOptions(options);
+      return runTaskTransaction(
+        database,
         async (taskDatabase) => {
           await reconcileOwnerTaskChanges(taskDatabase, ownerId);
           const currentTasks = await taskDatabase
@@ -340,11 +1231,21 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             .for("update");
           assertExactAffectedTaskUnion(currentTasks, parsed.lists);
 
+          for (const task of currentTasks) {
+            const expectedVersion = parsedOptions.expectedVersions?.[task.id];
+            if (expectedVersion !== undefined && taskVersion(task) !== expectedVersion) {
+              const current = await getRequiredActiveView(taskDatabase, ownerId, task.id);
+              throw new TaskVersionConflictError(expectedVersion, current);
+            }
+          }
+
+          const requestedIds: string[] = [];
           const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
-          const updatedTasks: Task[] = [];
+          const updatedTasks: { id: string; updatedAt: Date }[] = [];
           const updatedAt = new Date();
           for (const list of parsed.lists) {
             for (const [index, taskId] of list.taskIds.entries()) {
+              requestedIds.push(taskId);
               const [updated] = await taskDatabase
                 .update(tasks)
                 .set({
@@ -353,10 +1254,17 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
                   sortKey: (index + 1) * SORT_KEY_STEP,
                   positionKey: positionKeyFromLegacySortKey((index + 1) * SORT_KEY_STEP),
                   revision,
+                  version: nextTaskVersion(),
                   updatedAt
                 })
-                .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-                .returning();
+                .where(
+                  and(
+                    activeTaskCondition(ownerId),
+                    eq(tasks.id, taskId),
+                    expectedTaskVersionCondition(parsedOptions.expectedVersions?.[taskId])
+                  )
+                )
+                .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
               if (!updated) throw new TaskReorderConflictError();
               updatedTasks.push(updated);
             }
@@ -372,7 +1280,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
               changedAt: task.updatedAt
             }))
           );
-          return updatedTasks;
+          const views = await getActiveTaskViews(taskDatabase, ownerId, requestedIds);
+          const viewsById = new Map(views.map((task) => [task.id, task]));
+          return requestedIds.map((taskId) => {
+            const task = viewsById.get(taskId);
+            if (!task) throw new TaskReorderConflictError();
+            return task;
+          });
         },
         () => new TaskReorderConflictError()
       );
@@ -382,50 +1296,284 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       ownerId: string,
       taskId: string,
       completed: boolean,
-      now = new Date()
-    ): Promise<Task> {
-      return runPlacementTransaction(async (taskDatabase) => {
+      now = new Date(),
+      options: TaskMutationOptions = {},
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        task: TaskView
+      ) => Promise<void>
+    ): Promise<TaskView> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        const [current] = await taskDatabase
-          .select()
-          .from(tasks)
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-          .for("update")
-          .limit(1);
-        const existing = requireTask(current, taskId);
+        const current = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const [updated] = await taskDatabase
           .update(tasks)
           .set({
             completedAt: completed ? now : null,
-            positionKey: existing.positionKey ?? positionKeyFromLegacySortKey(existing.sortKey),
+            positionKey: current.positionKey ?? positionKeyFromLegacySortKey(current.sortKey),
             revision,
+            version: nextTaskVersion(),
             updatedAt: now
           })
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
           .returning();
 
+        if (!updated && parsedOptions.expectedVersion !== undefined) {
+          const current = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (current) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, current);
+          }
+        }
         const task = requireTask(updated, taskId);
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: task.updatedAt }
         ]);
-        return task;
+        const changed = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+        if (afterChange) await afterChange(taskDatabase, changed);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
 
-    async delete(ownerId: string, taskId: string): Promise<void> {
-      await runPlacementTransaction(async (taskDatabase) => {
+    async setDue(
+      ownerId: string,
+      taskId: string,
+      input: SetTaskDueInput,
+      options: TaskMutationOptions = {},
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        task: TaskView
+      ) => Promise<void>
+    ): Promise<TaskView> {
+      const parsed = setTaskDueInputSchema.parse(input);
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        const [deleted] = await taskDatabase
-          .delete(tasks)
-          .where(and(eq(tasks.id, taskId), eq(tasks.ownerId, ownerId)))
-          .returning({ id: tasks.id });
+        const current = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
+        if (current.dueDate === parsed.dueDate && current.dueTime === parsed.dueTime) {
+          return current;
+        }
 
-        if (!deleted) {
+        const now = new Date();
+        await taskDatabase
+          .insert(taskDue)
+          .values({
+            taskId,
+            ownerId,
+            dueDate: parsed.dueDate,
+            dueTime: parsed.dueTime,
+            createdAt: now,
+            updatedAt: now
+          })
+          .onConflictDoUpdate({
+            target: taskDue.taskId,
+            set: {
+              ownerId,
+              dueDate: parsed.dueDate,
+              dueTime: parsed.dueTime,
+              updatedAt: now
+            }
+          });
+        await updateTaskVersion(taskDatabase, ownerId, taskId, parsedOptions.expectedVersion);
+        const updated = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+        if (afterChange) await afterChange(taskDatabase, updated);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
+      });
+    },
+
+    async clearDue(
+      ownerId: string,
+      taskId: string,
+      options: TaskMutationOptions = {},
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        task: TaskView
+      ) => Promise<void>
+    ): Promise<TaskView> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const current = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
+        if (current.dueDate === null) return current;
+
+        await taskDatabase
+          .delete(taskDue)
+          .where(and(eq(taskDue.taskId, taskId), eq(taskDue.ownerId, ownerId)));
+        await updateTaskVersion(taskDatabase, ownerId, taskId, parsedOptions.expectedVersion);
+        const updated = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+        if (afterChange) await afterChange(taskDatabase, updated);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
+      });
+    },
+
+    trash: trashTask,
+
+    async delete(ownerId: string, taskId: string): Promise<TaskView> {
+      return trashTask(ownerId, taskId);
+    },
+
+    async restore(
+      ownerId: string,
+      taskId: string,
+      options: TaskMutationOptions = {}
+    ): Promise<TaskView> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        const current = await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion,
+          { trashed: true }
+        );
+        const [trash] = await taskDatabase
+          .select()
+          .from(taskTrash)
+          .where(and(eq(taskTrash.taskId, taskId), eq(taskTrash.ownerId, ownerId)))
+          .for("update")
+          .limit(1);
+        if (!trash) throw new TaskNotTrashedError();
+
+        const now = new Date();
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const [updated] = await taskDatabase
+          .update(tasks)
+          .set({
+            positionKey: current.positionKey ?? positionKeyFromLegacySortKey(current.sortKey),
+            revision,
+            version: nextTaskVersion(),
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(tasks.id, taskId),
+              eq(tasks.ownerId, ownerId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) {
+          const current = await getTrashedTaskView(taskDatabase, ownerId, taskId);
+          if (current && parsedOptions.expectedVersion !== undefined) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, current);
+          }
           throw new TaskNotFoundError(taskId);
         }
 
+        await taskDatabase
+          .delete(taskTrash)
+          .where(and(eq(taskTrash.taskId, taskId), eq(taskTrash.ownerId, ownerId)));
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "upsert", changedAt: updated.updatedAt }
+        ]);
+        return getRequiredActiveView(taskDatabase, ownerId, taskId);
+      });
+    },
+
+    async permanentlyDelete(
+      ownerId: string,
+      taskId: string,
+      options: TaskMutationOptions = {}
+    ): Promise<void> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      await runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion,
+          { trashed: true }
+        );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const [deleted] = await taskDatabase
+          .delete(tasks)
+          .where(
+            and(
+              eq(tasks.id, taskId),
+              eq(tasks.ownerId, ownerId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion),
+              sql`exists (
+                select 1
+                from ${taskTrash}
+                where ${taskTrash.taskId} = ${tasks.id}
+                  and ${taskTrash.ownerId} = ${ownerId}
+              )`
+            )
+          )
+          .returning({ id: tasks.id });
+
+        if (!deleted) {
+          const active = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (active) throw new TaskNotTrashedError();
+          throw new TaskNotFoundError(taskId);
+        }
+        await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
+          { taskId, changeKind: "delete" }
+        ]);
+      });
+    },
+
+    async deleteActiveGeneratedTask(
+      ownerId: string,
+      taskId: string,
+      options: TaskMutationOptions = {}
+    ): Promise<void> {
+      const parsedOptions = taskMutationOptionsSchema.parse(options);
+      if (parsedOptions.expectedVersion !== 1) {
+        throw new TaskConflictError(
+          "Only an untouched generated recurrence task can be removed during Undo."
+        );
+      }
+      await runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        await requireCurrentTaskVersion(
+          taskDatabase,
+          ownerId,
+          taskId,
+          parsedOptions.expectedVersion
+        );
+        const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const [deleted] = await taskDatabase
+          .delete(tasks)
+          .where(
+            and(
+              activeTaskCondition(ownerId),
+              eq(tasks.id, taskId),
+              expectedTaskVersionCondition(parsedOptions.expectedVersion)
+            )
+          )
+          .returning({ id: tasks.id });
+        if (!deleted) {
+          const current = await getActiveTaskView(taskDatabase, ownerId, taskId);
+          if (current && parsedOptions.expectedVersion !== undefined) {
+            throw new TaskVersionConflictError(parsedOptions.expectedVersion, current);
+          }
+          throw new TaskNotFoundError(taskId);
+        }
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }
         ]);

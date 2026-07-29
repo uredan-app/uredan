@@ -82,6 +82,21 @@ export const rateLimitPolicies = {
     scope: "subscription-cron",
     limit: 10,
     windowMs: 10 * 60_000
+  },
+  pushSubscriptionMutation: {
+    scope: "push-subscription-mutation",
+    limit: 20,
+    windowMs: 10 * 60_000
+  },
+  accountPreferenceMutation: {
+    scope: "account-preference-mutation",
+    limit: 20,
+    windowMs: 10 * 60_000
+  },
+  reminderDeliveryCron: {
+    scope: "reminder-delivery-cron",
+    limit: 30,
+    windowMs: 10 * 60_000
   }
 } as const satisfies Record<string, RateLimitPolicy>;
 

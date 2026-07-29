@@ -1,0 +1,379 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ApplicationError,
+  advancedCapabilitySchemasById,
+  createAdvancedTaskApplication,
+  createMcpPrincipal,
+  getCapability,
+  previewImportInputSchema,
+  type AdvancedTaskApplicationPort
+} from "../src";
+
+const ownerId = "11111111-1111-4111-8111-111111111111";
+const taskId = "22222222-2222-4222-8222-222222222222";
+const entityId = "33333333-3333-4333-8333-333333333333";
+const nextTaskId = "44444444-4444-4444-8444-444444444444";
+const idempotencyKey = "55555555-5555-4555-8555-555555555555";
+
+const principal = createMcpPrincipal(ownerId, ["tasks:read", "tasks:write"], "test-client");
+
+const label = {
+  id: entityId,
+  name: "Focus",
+  normalizedName: "focus",
+  colorToken: "blue" as const,
+  archived: false,
+  version: 1
+};
+
+const reminder = {
+  id: entityId,
+  taskId,
+  version: 1,
+  localDate: "2026-07-31",
+  localTime: "09:30",
+  timezone: "Europe/Zagreb",
+  schedule: { kind: "exact" as const },
+  resolved: {
+    instant: "2026-07-31T07:30:00.000Z",
+    resolution: "exact" as const
+  },
+  status: "scheduled" as const,
+  deliveryKey: `${entityId}:v1`,
+  deliveredAt: null,
+  suspensionReason: null,
+  cancellationReason: null
+};
+
+const recurrenceSeries = {
+  id: entityId,
+  version: 2,
+  status: "active" as const,
+  timezone: "Europe/Zagreb",
+  anchorKind: "planned_date" as const,
+  rule: {
+    kind: "daily" as const,
+    interval: 1,
+    endsOn: null,
+    occurrenceCount: null
+  },
+  template: {
+    title: "Morning review",
+    notes: null,
+    plannedMinutes: null,
+    priority: "none" as const,
+    organization: { kind: "braindump" as const },
+    labelIds: [],
+    checklistTitles: [],
+    reminder: null
+  },
+  currentOccurrence: {
+    id: nextTaskId,
+    sequence: 2,
+    anchorDate: "2026-07-31"
+  }
+};
+
+function createHarness(port: Partial<AdvancedTaskApplicationPort>) {
+  const prepare = vi.fn().mockResolvedValue({
+    localToday: "2026-07-30",
+    timezone: "Europe/Zagreb",
+    now: "2026-07-30T10:00:00.000Z"
+  });
+  const executeIdempotently = vi.fn();
+  return {
+    application: createAdvancedTaskApplication({
+      port: port as AdvancedTaskApplicationPort,
+      prepare,
+      async executeIdempotently<TResult>(input: unknown, mutation: () => Promise<TResult>) {
+        executeIdempotently(input, mutation);
+        return mutation();
+      }
+    }),
+    prepare,
+    executeIdempotently
+  };
+}
+
+describe("advanced capability contracts", () => {
+  it("registers each advanced workflow with browser and MCP parity metadata", () => {
+    expect(Object.keys(advancedCapabilitySchemasById)).toEqual([
+      "recurrence.get",
+      "recurrence.create",
+      "recurrence.apply",
+      "reminders.get",
+      "reminders.set",
+      "reminders.cancel",
+      "reminders.snooze",
+      "reminders.dismiss",
+      "checklists.get",
+      "checklists.apply",
+      "labels.list",
+      "labels.get_for_task",
+      "labels.apply",
+      "labels.assign",
+      "labels.remove",
+      "saved_views.list",
+      "saved_views.apply",
+      "imports.preview",
+      "imports.commit",
+      "imports.status",
+      "imports.cancel",
+      "imports.rollback"
+    ]);
+
+    for (const id of Object.keys(
+      advancedCapabilitySchemasById
+    ) as (keyof typeof advancedCapabilitySchemasById)[]) {
+      expect(getCapability(id).browser).not.toBeNull();
+      expect(getCapability(id).mcp).not.toBeNull();
+      expect(getCapability(id).exemption).toBeNull();
+    }
+
+    expect(getCapability("labels.get_for_task").browser).toMatchObject({
+      entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
+      operation: "GET"
+    });
+    expect(getCapability("labels.assign").browser).toMatchObject({
+      entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
+      operation: "PUT"
+    });
+    expect(getCapability("labels.remove")).toMatchObject({
+      mode: "delete",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/labels/[labelId]/route.ts",
+        operation: "DELETE"
+      },
+      mcp: { tool: "labels_remove", scope: "tasks:delete" }
+    });
+  });
+
+  it("keeps import payloads bounded and derives adapter-owned context server-side", () => {
+    const base = {
+      idempotencyKey,
+      batchId: entityId,
+      source: "nunc_csv",
+      sourceFingerprint: "a".repeat(64),
+      mappingVersion: "v1",
+      fileSizeBytes: 1024,
+      rows: [{ sourceRow: 1, title: "Imported task" }]
+    };
+
+    expect(previewImportInputSchema.safeParse(base).success).toBe(true);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        source: "generic_csv",
+        mappingVersion: "v2"
+      }).success
+    ).toBe(true);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        timezone: "UTC"
+      }).success
+    ).toBe(false);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        rows: Array.from({ length: 5001 }, () => ({}))
+      }).success
+    ).toBe(false);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        fileSizeBytes: 10 * 1024 * 1024 + 1
+      }).success
+    ).toBe(false);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        rows: [{ sourceRow: 1, title: "x".repeat(64 * 1024) }]
+      }).success
+    ).toBe(false);
+    expect(
+      previewImportInputSchema.safeParse({
+        ...base,
+        rows: Array.from({ length: 65 }, (_, index) => ({
+          sourceRow: index + 1,
+          title: "é".repeat(32 * 1024 - 100)
+        }))
+      }).success
+    ).toBe(false);
+  });
+
+  it("injects saved timezone and idempotency policy into reminder writes", async () => {
+    const setReminder = vi.fn().mockResolvedValue(reminder);
+    const { application, prepare, executeIdempotently } = createHarness({ setReminder });
+
+    await expect(
+      application.setReminder(principal, {
+        idempotencyKey,
+        reminderId: entityId,
+        taskId,
+        expectedVersion: null,
+        schedule: {
+          kind: "exact",
+          localDate: "2026-07-31",
+          localTime: "09:30"
+        }
+      })
+    ).resolves.toEqual({ reminder });
+
+    expect(prepare).toHaveBeenCalledWith(principal, "tasks:write");
+    expect(setReminder).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      reminderId: entityId,
+      taskId,
+      expectedVersion: null,
+      schedule: {
+        kind: "exact",
+        localDate: "2026-07-31",
+        localTime: "09:30"
+      },
+      timezone: "Europe/Zagreb",
+      now: "2026-07-30T10:00:00.000Z"
+    });
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      {
+        ownerId,
+        idempotencyKey,
+        operation: "reminders.set",
+        payload: expect.objectContaining({ taskId })
+      },
+      expect.any(Function)
+    );
+  });
+
+  it("injects the authoritative local day into occurrence transitions", async () => {
+    const applyRecurrence = vi.fn().mockResolvedValue(recurrenceSeries);
+    const { application } = createHarness({ applyRecurrence });
+
+    await expect(
+      application.applyRecurrence(principal, {
+        seriesId: entityId,
+        command: {
+          kind: "complete",
+          expectedVersion: 1,
+          idempotencyKey,
+          occurrenceId: taskId,
+          nextOccurrenceId: nextTaskId
+        }
+      })
+    ).resolves.toEqual({ series: recurrenceSeries });
+
+    expect(applyRecurrence).toHaveBeenCalledWith(ownerId, {
+      seriesId: entityId,
+      command: {
+        kind: "complete",
+        expectedVersion: 1,
+        idempotencyKey,
+        occurrenceId: taskId,
+        nextOccurrenceId: nextTaskId,
+        localToday: "2026-07-30",
+        actionLocalDate: "2026-07-30"
+      }
+    });
+  });
+
+  it("keeps safe recurrence Undo under tasks:write and preserves structured conflicts", async () => {
+    const conflict = new ApplicationError(
+      "CONFLICT",
+      "Undo is no longer available because the generated occurrence changed.",
+      {
+        conflictKind: "recurrence_undo_generated_occurrence_changed",
+        seriesId: entityId,
+        occurrenceId: nextTaskId
+      }
+    );
+    const applyRecurrence = vi.fn().mockRejectedValue(conflict);
+    const { application, prepare } = createHarness({ applyRecurrence });
+    const writeOnlyPrincipal = createMcpPrincipal(ownerId, ["tasks:write"], "test-client");
+
+    await expect(
+      application.applyRecurrence(writeOnlyPrincipal, {
+        seriesId: entityId,
+        command: {
+          kind: "undo_skip",
+          expectedVersion: 2,
+          idempotencyKey,
+          previousOccurrence: {
+            id: taskId,
+            sequence: 1,
+            anchorDate: "2026-07-30"
+          },
+          generatedOccurrenceId: nextTaskId
+        }
+      })
+    ).rejects.toBe(conflict);
+
+    expect(prepare).toHaveBeenCalledWith(writeOnlyPrincipal, "tasks:write");
+    expect(getCapability("recurrence.apply")).toMatchObject({
+      mode: "write",
+      mcp: {
+        tool: "tasks_recurrence_apply",
+        scope: "tasks:write"
+      }
+    });
+  });
+
+  it("provides explicit task-label reads before versioned assignment", async () => {
+    const getTaskLabels = vi.fn().mockResolvedValue({
+      taskId,
+      taskVersion: 7,
+      labels: [label]
+    });
+    const { application, prepare } = createHarness({ getTaskLabels });
+
+    await expect(application.getTaskLabels(principal, { taskId })).resolves.toEqual({
+      taskId,
+      taskVersion: 7,
+      labels: [label]
+    });
+    expect(prepare).toHaveBeenCalledWith(principal, "tasks:read");
+  });
+
+  it("requires delete scope for archived label removal", async () => {
+    const removeLabel = vi.fn().mockResolvedValue({
+      labelId: entityId,
+      removed: true,
+      version: 2
+    });
+    const { application, prepare } = createHarness({ removeLabel });
+    const deletePrincipal = createMcpPrincipal(ownerId, ["tasks:delete"], "test-client");
+
+    await expect(
+      application.removeLabel(deletePrincipal, {
+        idempotencyKey,
+        labelId: entityId,
+        expectedVersion: 2
+      })
+    ).resolves.toEqual({
+      labelId: entityId,
+      removed: true,
+      version: 2
+    });
+    expect(prepare).toHaveBeenCalledWith(deletePrincipal, "tasks:delete");
+    expect(removeLabel).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      labelId: entityId,
+      expectedVersion: 2
+    });
+  });
+
+  it("fails closed when advanced persistence has not been composed", async () => {
+    const application = createAdvancedTaskApplication({
+      prepare: vi.fn().mockResolvedValue({
+        localToday: "2026-07-30",
+        timezone: "Europe/Zagreb",
+        now: "2026-07-30T10:00:00.000Z"
+      }),
+      executeIdempotently: async (_input, mutation) => mutation()
+    });
+
+    await expect(application.getReminder(principal, { taskId })).rejects.toMatchObject({
+      code: "UNAVAILABLE"
+    } satisfies Partial<ApplicationError>);
+  });
+});

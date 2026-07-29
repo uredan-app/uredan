@@ -1,0 +1,469 @@
+import { describe, expect, it } from "vitest";
+
+import type { PlannerTask } from "@/lib/planner";
+import { taskLibraryPageCount } from "@/lib/task-library-views";
+
+import {
+  archivedLabelFocusAfterRemoval,
+  exactTaskVersions,
+  loadTaskPageWindow,
+  mergeUniqueTasks,
+  removeLabelAssignmentFromTask,
+  resolveLoadedTaskPageCount,
+  resolveListTaskScope,
+  savedViewDefinition,
+  taskLibraryGroups,
+  taskLibraryTaskReadOnly,
+  taskLibraryUrl,
+  urlStateFromSavedView
+} from "./tasks-client";
+
+const firstLabelId = "11111111-1111-4111-8111-111111111111";
+const secondLabelId = "22222222-2222-4222-8222-222222222222";
+
+describe("Tasks saved-view URL adapter", () => {
+  it("keeps every supported filter stable in the URL and stored definition", () => {
+    const state = {
+      query: "launch",
+      priorities: ["high", "medium"] as ("high" | "medium")[],
+      listIds: [firstLabelId],
+      placement: "backlog" as const,
+      due: "upcoming" as const,
+      plannedDate: {
+        operator: "between" as const,
+        date: "2026-08-01",
+        through: "2026-08-07"
+      },
+      dueDate: { operator: "before" as const, date: "2026-08-10" },
+      completion: "completed" as const,
+      labelIds: [firstLabelId, secondLabelId],
+      labelMatch: "all" as const,
+      sort: "due_asc" as const,
+      savedViewId: null
+    };
+
+    expect(taskLibraryUrl("important", state)).toBe(
+      `/tasks/important?query=launch&priority=high&priority=medium&list=${firstLabelId}&placement=backlog&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=before&dueDate=2026-08-10&completion=completed&label=${firstLabelId}&label=${secondLabelId}&labelMatch=all&sort=due_asc`
+    );
+    expect(savedViewDefinition("important", state)).toEqual({
+      base: "important",
+      filters: [
+        { field: "search", query: "launch" },
+        { field: "priority", values: ["high", "medium"] },
+        { field: "list", operator: "is_any_of", ids: [firstLabelId] },
+        { field: "placement", value: "backlog" },
+        { field: "due_state", value: "upcoming" },
+        {
+          field: "planned_date",
+          operator: "between",
+          date: "2026-08-01",
+          through: "2026-08-07"
+        },
+        { field: "due_date", operator: "before", date: "2026-08-10" },
+        { field: "completion", value: "completed" },
+        {
+          field: "label",
+          operator: "has_all",
+          ids: [firstLabelId, secondLabelId]
+        }
+      ],
+      sort: "due_asc"
+    });
+    expect(taskLibraryUrl("important", state, 3)).toBe(
+      `/tasks/important?query=launch&priority=high&priority=medium&list=${firstLabelId}&placement=backlog&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=before&dueDate=2026-08-10&completion=completed&label=${firstLabelId}&label=${secondLabelId}&labelMatch=all&sort=due_asc&pages=3`
+    );
+  });
+
+  it("normalizes the URL-restored page window to a bounded positive count", () => {
+    expect(taskLibraryPageCount(null)).toBe(1);
+    expect(taskLibraryPageCount("0")).toBe(1);
+    expect(taskLibraryPageCount("2")).toBe(2);
+    expect(taskLibraryPageCount("999")).toBe(20);
+    expect(taskLibraryPageCount("2.5")).toBe(1);
+  });
+
+  it("round-trips every allowlisted saved criterion without adapter rejection", () => {
+    const result = urlStateFromSavedView({
+      id: firstLabelId,
+      name: "Launch focus",
+      normalizedName: "launch focus",
+      archived: false,
+      version: 2,
+      definition: {
+        base: "all",
+        filters: [
+          { field: "search", query: "launch" },
+          { field: "list", operator: "is_any_of", ids: [firstLabelId] },
+          { field: "placement", value: "planned" },
+          { field: "due_state", value: "today" },
+          {
+            field: "planned_date",
+            operator: "between",
+            date: "2026-08-01",
+            through: "2026-08-07"
+          },
+          { field: "due_date", operator: "after", date: "2026-08-03" },
+          { field: "priority", values: ["low", "high"] },
+          { field: "completion", value: "completed" },
+          { field: "label", operator: "has_any", ids: [secondLabelId] }
+        ],
+        sort: "planned_asc"
+      }
+    });
+
+    expect(result).toEqual({
+      view: "all",
+      state: {
+        query: "launch",
+        priorities: ["low", "high"],
+        listIds: [firstLabelId],
+        placement: "planned",
+        due: "today",
+        plannedDate: {
+          operator: "between",
+          date: "2026-08-01",
+          through: "2026-08-07"
+        },
+        dueDate: { operator: "after", date: "2026-08-03" },
+        completion: "completed",
+        labelIds: [secondLabelId],
+        labelMatch: "any",
+        sort: "planned_asc",
+        savedViewId: firstLabelId
+      }
+    });
+  });
+
+  it("creates an executable List criterion without misrepresenting a List projection", () => {
+    const state = {
+      query: "",
+      priorities: [],
+      listIds: [firstLabelId, secondLabelId],
+      placement: "any" as const,
+      due: "any" as const,
+      plannedDate: null,
+      dueDate: null,
+      completion: "any" as const,
+      labelIds: [],
+      labelMatch: "any" as const,
+      sort: "default" as const,
+      savedViewId: null
+    };
+
+    expect(savedViewDefinition(`list:${firstLabelId}`, state)).toBeNull();
+    expect(savedViewDefinition("all", state)).toEqual({
+      base: "all",
+      filters: [
+        {
+          field: "list",
+          operator: "is_any_of",
+          ids: [firstLabelId, secondLabelId]
+        }
+      ],
+      sort: "default"
+    });
+  });
+});
+
+function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
+  return {
+    id,
+    title: id,
+    priority: "none",
+    plannedDate: null,
+    backlogWeekStart: null,
+    completed: false,
+    rolloverCount: 0,
+    sortKey: 1024,
+    version: 1,
+    ...overrides
+  };
+}
+
+describe("Task Library lifecycle helpers", () => {
+  it("keeps archived List projections task-read-only without disabling ordinary Lists", () => {
+    const lists = [
+      { id: firstLabelId, archivedAt: "2026-08-10T08:00:00.000Z" },
+      { id: secondLabelId, archivedAt: null }
+    ];
+
+    expect(taskLibraryTaskReadOnly(false, `list:${firstLabelId}`, lists)).toBe(true);
+    expect(taskLibraryTaskReadOnly(false, `list:${secondLabelId}`, lists)).toBe(false);
+    expect(taskLibraryTaskReadOnly(false, `list:${secondLabelId}`, lists, false)).toBe(true);
+    expect(taskLibraryTaskReadOnly(false, "list:missing", lists)).toBe(false);
+    expect(taskLibraryTaskReadOnly(false, "list:missing", lists, false)).toBe(true);
+    expect(taskLibraryTaskReadOnly(false, "all", lists)).toBe(false);
+    expect(taskLibraryTaskReadOnly(true, "all", lists)).toBe(true);
+  });
+
+  it("restores archived-label focus to the next row, then the previous row, then the heading", () => {
+    const thirdLabelId = "33333333-3333-4333-8333-333333333333";
+    const visibleIds = [firstLabelId, secondLabelId, thirdLabelId];
+
+    expect(archivedLabelFocusAfterRemoval(visibleIds, secondLabelId)).toBe(thirdLabelId);
+    expect(archivedLabelFocusAfterRemoval(visibleIds, thirdLabelId)).toBe(secondLabelId);
+    expect(archivedLabelFocusAfterRemoval([firstLabelId], firstLabelId)).toBeNull();
+  });
+
+  it("removes a deleted label assignment without deleting its task or misaligning label names", () => {
+    const original = task(firstLabelId, {
+      labelIds: [firstLabelId, secondLabelId],
+      labels: ["Launch", "Waiting"],
+      version: 4
+    });
+
+    expect(removeLabelAssignmentFromTask(original, firstLabelId)).toEqual({
+      ...original,
+      labelIds: [secondLabelId],
+      labels: ["Waiting"],
+      version: 5
+    });
+    expect(removeLabelAssignmentFromTask(original, "missing-label")).toBe(original);
+  });
+
+  it("tracks appended pages and resets the window after a filter replacement", () => {
+    expect(resolveLoadedTaskPageCount(1, { append: true, replacementPageCount: 1 })).toBe(2);
+    expect(resolveLoadedTaskPageCount(2, { append: true, replacementPageCount: 1 })).toBe(3);
+    expect(resolveLoadedTaskPageCount(3, { append: false, replacementPageCount: 1 })).toBe(1);
+    expect(resolveLoadedTaskPageCount(3, { append: false, replacementPageCount: 2 })).toBe(2);
+  });
+
+  it("background-refreshes the complete loaded cursor window without fetching beyond it", async () => {
+    const thirdTaskId = "33333333-3333-4333-8333-333333333333";
+    const payload = (id: string) => ({
+      id,
+      title: id,
+      notes: null,
+      plannedMinutes: null,
+      priority: "none" as const,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: null,
+      rolloverCount: 0,
+      sortKey: 1024,
+      version: 1,
+      listId: null,
+      organizationSortKey: 1024,
+      dueDate: null,
+      dueTime: null,
+      labels: []
+    });
+    const requestedUrls: string[] = [];
+    const request = async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "https://app.nunc.example");
+      requestedUrls.push(url.toString());
+      return url.searchParams.get("cursor") === "page-2"
+        ? Response.json({
+            tasks: [payload(secondLabelId), payload(thirdTaskId)],
+            nextCursor: "page-3",
+            total: 4
+          })
+        : Response.json({
+            tasks: [payload(firstLabelId)],
+            nextCursor: "page-2",
+            total: 4
+          });
+    };
+
+    const result = await loadTaskPageWindow(
+      new URLSearchParams({ view: "all", limit: "50" }),
+      2,
+      request
+    );
+
+    expect(result).toMatchObject({
+      nextCursor: "page-3",
+      total: 4,
+      loadedPageCount: 2
+    });
+    expect(result.tasks.map(({ id }) => id)).toEqual([firstLabelId, secondLabelId, thirdTaskId]);
+    expect(requestedUrls).toHaveLength(2);
+    expect(new URL(requestedUrls[0]!).searchParams.get("cursor")).toBeNull();
+    expect(new URL(requestedUrls[1]!).searchParams.get("cursor")).toBe("page-2");
+  });
+
+  it("does not resolve a replacement until every loaded page succeeds", async () => {
+    const payload = (id: string) => ({
+      id,
+      title: id,
+      notes: null,
+      plannedMinutes: null,
+      priority: "none" as const,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: null,
+      rolloverCount: 0,
+      sortKey: 1024,
+      version: 1,
+      listId: null,
+      organizationSortKey: 1024,
+      dueDate: null,
+      dueTime: null,
+      labels: []
+    });
+    let releaseSecondPage!: () => void;
+    let markSecondPageRequested!: () => void;
+    const secondPageRequested = new Promise<void>((resolve) => {
+      markSecondPageRequested = resolve;
+    });
+    const request = async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(String(input), "https://app.nunc.example");
+      if (url.searchParams.get("cursor") !== "page-2") {
+        return Response.json({
+          tasks: [payload(firstLabelId)],
+          nextCursor: "page-2",
+          total: 2
+        });
+      }
+      markSecondPageRequested();
+      return new Promise<Response>((resolve) => {
+        releaseSecondPage = () =>
+          resolve(
+            Response.json({
+              tasks: [payload(secondLabelId)],
+              nextCursor: null,
+              total: 2
+            })
+          );
+      });
+    };
+    let settled = false;
+    const pageWindow = loadTaskPageWindow(
+      new URLSearchParams({ view: "all", limit: "50" }),
+      2,
+      request
+    ).finally(() => {
+      settled = true;
+    });
+
+    await secondPageRequested;
+    expect(settled).toBe(false);
+    releaseSecondPage();
+
+    await expect(pageWindow).resolves.toMatchObject({
+      loadedPageCount: 2,
+      nextCursor: null
+    });
+  });
+
+  it("preserves query-only card metadata omitted by mutation responses", () => {
+    const current = task(firstLabelId, {
+      checklistProgress: { completed: 1, total: 3 },
+      labels: ["Focus"],
+      labelIds: [secondLabelId],
+      recurrenceStatus: "active"
+    });
+    const incoming = task(firstLabelId, {
+      title: "Renamed",
+      version: 2,
+      checklistProgress: undefined,
+      labels: undefined,
+      labelIds: undefined,
+      recurrenceStatus: undefined
+    });
+
+    expect(mergeUniqueTasks([current], [incoming], "append")).toEqual([
+      {
+        ...incoming,
+        checklistProgress: { completed: 1, total: 3 },
+        labels: ["Focus"],
+        labelIds: [secondLabelId],
+        recurrenceStatus: "active"
+      }
+    ]);
+  });
+
+  it("keeps explicit query-metadata clears from authoritative responses", () => {
+    const current = task(firstLabelId, {
+      checklistProgress: { completed: 1, total: 1 },
+      labels: ["Focus"],
+      labelIds: [secondLabelId],
+      recurrenceStatus: "active"
+    });
+    const incoming = task(firstLabelId, {
+      checklistProgress: null,
+      labels: [],
+      labelIds: [],
+      recurrenceStatus: null
+    });
+
+    expect(mergeUniqueTasks([current], [incoming], "prepend")).toEqual([incoming]);
+  });
+
+  it("groups Today once using overdue, due-today, then planned-today precedence", () => {
+    const groups = taskLibraryGroups(
+      [
+        task("overdue", { dueDate: "2026-07-28", plannedDate: "2026-07-29" }),
+        task("due", { dueDate: "2026-07-29", plannedDate: "2026-07-29" }),
+        task("planned", { plannedDate: "2026-07-29" })
+      ],
+      "today",
+      "2026-07-29"
+    );
+
+    expect(groups.map(({ id, tasks }) => [id, tasks.map(({ id: taskId }) => taskId)])).toEqual([
+      ["overdue", ["overdue"]],
+      ["due-today", ["due"]],
+      ["planned-today", ["planned"]]
+    ]);
+  });
+
+  it("separates a List into active and completed groups with exact counts", () => {
+    expect(
+      taskLibraryGroups(
+        [task("active"), task("done", { completed: true })],
+        `list:${firstLabelId}`,
+        "2026-07-29"
+      ).map(({ id, tasks }) => [id, tasks.length])
+    ).toEqual([
+      ["active", 1],
+      ["completed", 1]
+    ]);
+  });
+
+  it("builds exact version maps without inventing missing versions", () => {
+    expect(exactTaskVersions([task(firstLabelId, { version: 7 }), task(secondLabelId)])).toEqual({
+      [firstLabelId]: 7,
+      [secondLabelId]: 1
+    });
+  });
+
+  it("resolves active and Trash List membership before destructive removal", async () => {
+    const otherListId = "33333333-3333-4333-8333-333333333333";
+    const payload = (id: string, listId: string, version: number) => ({
+      id,
+      title: id,
+      notes: null,
+      plannedMinutes: null,
+      priority: "none" as const,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: null,
+      rolloverCount: 0,
+      sortKey: 1024,
+      version,
+      listId,
+      organizationSortKey: 1024,
+      dueDate: null,
+      dueTime: null,
+      labels: []
+    });
+    const request = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      return Response.json({
+        tasks: url.includes("view=list")
+          ? [payload(firstLabelId, firstLabelId, 2)]
+          : [payload(secondLabelId, firstLabelId, 5), payload(otherListId, otherListId, 9)],
+        nextCursor: null
+      });
+    };
+
+    await expect(resolveListTaskScope(firstLabelId, request)).resolves.toEqual({
+      expectedTaskVersions: {
+        [firstLabelId]: 2,
+        [secondLabelId]: 5
+      },
+      taskCount: 2
+    });
+  });
+});

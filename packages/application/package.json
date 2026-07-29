@@ -31,5 +31,8 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "^4.1.10"
+  },
+  "nunc": {
+    "serverOnly": true
   }
 }

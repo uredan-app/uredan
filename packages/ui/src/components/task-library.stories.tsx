@@ -1,0 +1,152 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { Button } from "./button";
+import { TaskCard } from "./task-card";
+import { TaskLibrary, type TaskLibraryNavigationSection } from "./task-library";
+
+const sections: TaskLibraryNavigationSection[] = [
+  {
+    id: "views",
+    label: "Views",
+    items: [
+      { id: "today", label: "Today", count: 3 },
+      { id: "upcoming", label: "Upcoming", count: 8 },
+      { id: "all", label: "All", count: 24 },
+      { id: "important", label: "Important", count: 2 },
+      { id: "overdue", label: "Overdue", count: 1 },
+      { id: "completed", label: "Completed", count: 12 }
+    ]
+  },
+  {
+    id: "lists",
+    label: "Lists",
+    items: [
+      { id: "braindump", label: "Braindump", count: 6 },
+      { id: "list:work", label: "Work", count: 9 },
+      { id: "list:home", label: "Home", count: 4 }
+    ],
+    action: (
+      <Button type="button" variant="ghost" size="sm">
+        New
+      </Button>
+    )
+  },
+  {
+    id: "lifecycle",
+    label: "Manage",
+    items: [
+      { id: "archived", label: "Archived Lists" },
+      { id: "trash", label: "Trash", count: 2 }
+    ]
+  }
+];
+
+const tasks = [
+  {
+    id: "task-1",
+    title: "Prepare weekly review",
+    notes: "Bring the open decisions.",
+    plannedMinutes: 45,
+    priority: "high" as const,
+    completed: false,
+    rolloverCount: 0,
+    listName: "Work",
+    dueLabel: "Today, 16:30",
+    dueState: "today" as const
+  },
+  {
+    id: "task-2",
+    title: "Book the dentist",
+    priority: "none" as const,
+    completed: false,
+    rolloverCount: 0,
+    dueLabel: "Yesterday",
+    dueState: "overdue" as const
+  }
+];
+
+const meta = {
+  title: "Product/TaskLibrary",
+  component: TaskLibrary,
+  parameters: { layout: "fullscreen" },
+  args: {
+    sections,
+    selectedId: "today",
+    onSelectedIdChange: fn(),
+    title: "Today",
+    description: "Overdue, due today, and planned today — each task shown once.",
+    searchValue: "",
+    onSearchValueChange: fn(),
+    onSearch: fn(),
+    resultCount: 2,
+    actions: <Button size="sm">New task</Button>,
+    hasResults: true,
+    hasMore: true,
+    onLoadMore: fn(),
+    children: (
+      <div className="grid gap-2">
+        {tasks.map((task) => (
+          <TaskCard key={task.id} task={task} onEdit={fn()} onToggle={fn()} />
+        ))}
+      </div>
+    )
+  }
+} satisfies Meta<typeof TaskLibrary>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Upcoming 8" }));
+    await expect(args.onSelectedIdChange).toHaveBeenCalledWith("upcoming");
+
+    const search = canvas.getByRole("searchbox", { name: "Search tasks" });
+    await userEvent.type(search, "dentist{Enter}");
+    await expect(args.onSearch).toHaveBeenCalledWith("dentist");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Load more" }));
+    await expect(args.onLoadMore).toHaveBeenCalled();
+  }
+};
+
+export const Empty: Story = {
+  args: {
+    resultCount: 0,
+    hasResults: false,
+    hasMore: false,
+    empty: {
+      title: "No overdue tasks",
+      description: "Nothing needs your attention here."
+    },
+    children: undefined
+  }
+};
+
+export const Loading: Story = {
+  args: { loading: true, resultCount: undefined, children: undefined }
+};
+
+export const Error: Story = {
+  args: {
+    error: "Tasks could not be loaded. Your current view has not changed.",
+    onRetry: fn(),
+    resultCount: undefined,
+    children: undefined
+  }
+};
+
+export const LoadingMore: Story = {
+  args: { loadingMore: true }
+};
+
+export const ReadOnly: Story = {
+  args: { readOnly: true }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

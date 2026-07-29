@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-07-28
+Reviewed: 2026-07-29
 
 ## User outcome and frequency
 
@@ -11,10 +11,12 @@ without pretending that it already belongs to a specific day. This is a
 frequent weekly-planning action and a routine alternative to repeatedly moving
 an overcommitted task between days.
 
-Braindump remains the capture destination for loose, unplanned work. A weekly
-backlog is a planning commitment with rough week-level intent. Success means a
-task can be created in, moved to, ordered within, and moved out of the visible
-week's backlog without opening task details or losing the current week.
+Braindump remains the default capture and organization home for tasks not
+assigned to a List. A weekly backlog is an independent execution commitment
+with rough week-level intent. Success means a task can be created in, moved to,
+ordered within, and moved out of the visible week's backlog without opening
+task details, losing the current week, or changing its List or Braindump
+membership.
 
 ## Existing journey and regression surface
 
@@ -62,7 +64,8 @@ sidebar and lets users drag undated tasks into the week; mobile exposes the
 same tasks before asking for a date. This supports keeping an undated reservoir
 inside the planning context instead of forcing a date or opening task details.
 Todoist's project-wide no-date list is not week-scoped and would duplicate
-Braindump if copied directly.
+the role of Nunc's task library if copied directly. Nunc instead keeps
+organization and week-level execution intent as independent projections.
 
 Both products keep rough work next to the calendar and make a date picker or
 direct manipulation the exit path. Neither pattern justifies a new Nunc
@@ -71,8 +74,8 @@ top-level destination or blocking planning flow.
 ## Options and rejected alternatives
 
 1. **Reuse Braindump and add a week filter.** Rejected because capture and
-   weekly intent would remain indistinguishable, and changing weeks could make
-   apparently unplanned work disappear from its only home.
+   organization would become dependent on execution intent, and changing weeks
+   could make unlisted work disappear from its organization home.
 2. **Add a second pinned rail or mobile bottom-navigation destination.**
    Rejected because it displaces Braindump, adds permanent navigation, and
    separates the backlog from the week it qualifies.
@@ -83,10 +86,11 @@ top-level destination or blocking planning flow.
 
 The date picker remains the existing anchored popover. Its quick-move section
 becomes a short, single-line list for Today, Tomorrow, one week from today,
-the visible week's backlog, and Braindump. The current destination is omitted
-from that action list. A divider and the shared shadcn Calendar follow under
-the label "Choose a date." Descriptive duplicate date lines and one row for
-every visible day are removed.
+the visible week's backlog, and **Remove from plan**. The last action clears
+execution placement without changing List or Braindump organization. The
+current destination is omitted from that action list. A divider and the shared
+shadcn Calendar follow under the label "Choose a date." Descriptive duplicate
+date lines and one row for every visible day are removed.
 
 ## Recommended integration and before/after steps
 
@@ -96,9 +100,15 @@ total, ordering, and drop zone. Braindump stays in the right
 rail. Mobile adds **Backlog** before the weekday buttons in the existing
 horizontal week strip and shows one planner column at a time.
 
+The visible behavior of Backlog does not change when Lists are added. A task
+assigned to a weekly Backlog also remains visible in its List, or in Braindump
+when it has no List. Those are view instances of one canonical task. Backlog
+ordering belongs only to the Backlog instance and does not reorder the List or
+Braindump instance.
+
 - Quick move before: open calendar action → choose a quick day or Braindump.
 - Quick move after: open calendar action → choose a quick day, weekly backlog,
-  or Braindump. Step delta: 0.
+  or Remove from plan. Step delta: 0.
 - Custom date before and after: open calendar action → choose a calendar date.
   Step delta: 0.
 - Weekly backlog creation on desktop: focus its inline composer → enter title.
@@ -120,9 +130,10 @@ source position.
 - **Keyboard and touch:** Backlog participates in the existing dedicated drag
   handle, keyboard ordering, drop announcements, 250 ms touch hold, calendar
   keyboard navigation, and 44 px effective targets.
-- **Focus:** Moving, cancelling, deleting, or rolling back restores the task,
-  source-list fallback, or composer using the same rules as day and Braindump
-  lists.
+- **Focus:** Focus belongs to the initiating Backlog view instance, not only
+  the task ID. Moving, cancelling, moving to Trash, or rolling back restores
+  that instance, its next or previous row, or the Backlog composer. It must
+  not jump to another appearance of the same task in a List or Braindump.
 - **Loading:** The week query loads its backlog with the seven dates. An
   unavailable live week keeps current content and exposes the existing retry
   path through week navigation.
@@ -135,25 +146,30 @@ source position.
   existing entitlement and placement locks while tasks remain readable.
 - **Reduced motion:** No new movement is introduced; existing reduced-motion
   drag and popover behavior applies.
-- **Destructive behavior:** Backlog adds no destructive action. Existing named
-  deletion confirmation remains unchanged.
+- **Destructive behavior:** Backlog adds no destructive action. Move to Trash
+  is direct with Undo; only permanent deletion from Trash uses a named
+  confirmation.
 
 Tasks gain nullable `backlog_week_start`, stored as a date-only Monday. Exactly
 one placement may be set: `planned_date` for a day, `backlog_week_start` for a
-weekly backlog, or neither for Braindump. Existing rows remain Braindump or
-dated tasks without backfill. Every query and mutation remains owner-scoped.
-Moving between placements updates both fields transactionally and assigns a
-server-authoritative destination sort key.
+weekly backlog, or neither for no execution commitment. Organization is a
+separate nullable `list_id`; null means Braindump. Existing placement rows need
+no Backlog backfill. Moving between execution placements updates the two
+placement fields transactionally, preserves organization and due fields, and
+assigns a server-authoritative destination sort key. Every query and mutation
+remains owner-scoped.
 
 ### Migration rollout and forward fix
 
-The migration adds only the nullable `backlog_week_start` column. It needs no
-backfill, so the previous application continues to read and write existing
-dated and Braindump tasks while the migration is applied before application
-promotion. The automatic migration policy does not allow adding an index or
-constraint to an existing table; Monday and mutually exclusive placement
-rules therefore remain enforced by strict request validation and
-server-owned repository writes in this release.
+The implemented weekly-Backlog migration adds only nullable
+`backlog_week_start`. It needs no backfill, so the previous application
+continues to read and write existing dated and no-placement tasks while the
+migration is applied before application promotion. The automatic migration
+policy does not allow adding an index or constraint to an existing table;
+Monday and mutually exclusive placement rules therefore remain enforced by
+strict request validation and server-owned repository writes in this release.
+The later List migration is additive and does not rewrite
+`backlog_week_start`.
 
 An application rollback can leave the nullable column and any weekly backlog
 values in place without deleting data. Do not drop or rewrite the column in a
@@ -167,10 +183,12 @@ Weekly backlog placement is not a browser-only state. The shared task schemas,
 serialized task shape, and owner-scoped repository all expose
 `backlogWeekStart`, so the planned provider-neutral `tasks_list`,
 `tasks_create`, `tasks_update`, `tasks_move`, and `tasks_reorder` tools can use
-the same mutually exclusive placement contract. The repository does not yet
-contain an MCP transport or application adapter, so this change cannot expose
-a live MCP tool; it preserves parity at the reusable server boundary and must
-be included when that accepted MCP architecture is implemented.
+the same mutually exclusive execution-placement contract while preserving
+independent List and due fields. The provider-neutral application boundary is
+defined by
+[ADR 0012](../adr/0012-mcp-first-application-access.md). A live MCP transport is
+delivered separately; its adapter must use this same contract rather than
+recreating placement in transport code.
 
 ## Verification plan
 
@@ -180,8 +198,9 @@ be included when that accepted MCP architecture is implemented.
   unaffected rollover behavior with weekly backlog tasks.
 - Add Storybook coverage for the backlog DayColumn variant and the simplified
   picker's success, pending, error, read-only, narrow, and keyboard paths.
-- Exercise desktop and 375 px creation, picker moves among day/backlog/
-  Braindump, week isolation, drag and keyboard movement, Undo, read-only state,
-  and failure rollback.
+- Exercise desktop and 375 px creation, picker moves among day, Backlog, and
+  no execution placement, week isolation, drag and keyboard movement, Undo,
+  read-only state, failure rollback, dual List/Braindump projections, and
+  view-instance focus.
 - Re-run the existing planner, inspector, Braindump, accessibility, layout,
   reduced-motion, and cross-browser visual journeys.

@@ -1,0 +1,296 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const routeMocks = vi.hoisted(() => {
+  const application = {
+    applyChecklist: vi.fn(),
+    applyLabel: vi.fn(),
+    applyRecurrence: vi.fn(),
+    applySavedView: vi.fn(),
+    assignLabels: vi.fn(),
+    cancelImport: vi.fn(),
+    cancelReminder: vi.fn(),
+    commitImport: vi.fn(),
+    createRecurrence: vi.fn(),
+    dismissReminder: vi.fn(),
+    getChecklist: vi.fn(),
+    getImportStatus: vi.fn(),
+    getRecurrence: vi.fn(),
+    getReminder: vi.fn(),
+    getTaskLabels: vi.fn(),
+    listLabels: vi.fn(),
+    listSavedViews: vi.fn(),
+    previewImport: vi.fn(),
+    removeLabel: vi.fn(),
+    rollbackImport: vi.fn(),
+    setReminder: vi.fn(),
+    snoozeReminder: vi.fn()
+  };
+  return {
+    application,
+    getReadable: vi.fn(),
+    prepareMutation: vi.fn()
+  };
+});
+
+vi.mock("@/lib/advanced-task-system-server", () => ({
+  advancedTaskSystemRouteError: () => Response.json({ error: "invalid" }, { status: 400 }),
+  getReadableAdvancedBrowserTaskApplication: routeMocks.getReadable,
+  parseAdvancedArchivedQuery: (value: string | null) =>
+    value === "all" ? "all" : value === "true",
+  parseAdvancedTaskRouteId: (value: string) => value,
+  prepareAdvancedBrowserTaskApplicationMutation: routeMocks.prepareMutation,
+  readAdvancedTaskJsonObject: (request: Request) => request.json()
+}));
+
+import { GET as getRecurrence, POST as createRecurrence } from "./recurrence/route";
+import { PATCH as applyRecurrence } from "./recurrence/[seriesId]/route";
+import {
+  DELETE as cancelReminder,
+  GET as getReminder,
+  PATCH as applyReminderAction,
+  PUT as setReminder
+} from "./tasks/[taskId]/reminder/route";
+import { GET as getChecklist, PATCH as applyChecklist } from "./tasks/[taskId]/checklist/route";
+import { GET as getTaskLabels, PUT as assignLabels } from "./tasks/[taskId]/labels/route";
+import { GET as listLabels, POST as applyLabel } from "./labels/route";
+import { DELETE as removeLabel } from "./labels/[labelId]/route";
+import { GET as listSavedViews, POST as applySavedView } from "./saved-views/route";
+import { POST as previewImport } from "./imports/route";
+import { DELETE as cancelImport, GET as getImportStatus } from "./imports/[batchId]/route";
+import { POST as commitImport } from "./imports/[batchId]/commit/route";
+import { POST as rollbackImport } from "./imports/[batchId]/rollback/route";
+
+const principal = {
+  ownerId: "99999999-9999-4999-8999-999999999999",
+  source: "browser" as const,
+  scopes: new Set()
+};
+const browser = {
+  application: routeMocks.application,
+  principal
+};
+const taskId = "11111111-1111-4111-8111-111111111111";
+const seriesId = "22222222-2222-4222-8222-222222222222";
+const batchId = "33333333-3333-4333-8333-333333333333";
+const labelId = "44444444-4444-4444-8444-444444444444";
+
+function request(path: string, method = "GET", body?: unknown): Request {
+  return new Request(`https://app.nunc.example${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      origin: "https://app.nunc.example"
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+describe("advanced task-system routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    routeMocks.getReadable.mockResolvedValue(browser);
+    routeMocks.prepareMutation.mockResolvedValue(browser);
+    Object.values(routeMocks.application).forEach((method) =>
+      method.mockResolvedValue({ ok: true })
+    );
+  });
+
+  it("maps recurrence lookup/create/apply without trusting a body series ID", async () => {
+    await getRecurrence(request(`/api/task-system/recurrence?taskId=${taskId}`));
+    expect(routeMocks.application.getRecurrence).toHaveBeenCalledWith(principal, {
+      seriesId: undefined,
+      taskId
+    });
+
+    const createBody = {
+      idempotencyKey: "recurrence-create-0001",
+      seriesId,
+      taskId
+    };
+    expect(
+      (await createRecurrence(request("/api/task-system/recurrence", "POST", createBody))).status
+    ).toBe(201);
+    expect(routeMocks.application.createRecurrence).toHaveBeenCalledWith(principal, createBody);
+
+    await applyRecurrence(
+      request(`/api/task-system/recurrence/${seriesId}`, "PATCH", {
+        seriesId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        command: { kind: "pause" }
+      }),
+      { params: Promise.resolve({ seriesId }) }
+    );
+    expect(routeMocks.application.applyRecurrence).toHaveBeenCalledWith(principal, {
+      seriesId,
+      command: { kind: "pause" }
+    });
+  });
+
+  it("binds reminder and checklist operations to the path task", async () => {
+    const routeContext = { params: Promise.resolve({ taskId }) };
+    await getReminder(request(`/api/task-system/tasks/${taskId}/reminder`), routeContext);
+    expect(routeMocks.application.getReminder).toHaveBeenCalledWith(principal, {
+      taskId
+    });
+
+    await setReminder(
+      request(`/api/task-system/tasks/${taskId}/reminder`, "PUT", {
+        taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        localDate: "2026-08-11"
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.setReminder).toHaveBeenCalledWith(principal, {
+      taskId,
+      localDate: "2026-08-11"
+    });
+
+    await cancelReminder(
+      request(`/api/task-system/tasks/${taskId}/reminder`, "DELETE", {
+        reminderId: "44444444-4444-4444-8444-444444444444"
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.cancelReminder).toHaveBeenCalledWith(principal, {
+      taskId,
+      reminderId: "44444444-4444-4444-8444-444444444444"
+    });
+
+    await applyReminderAction(
+      request(`/api/task-system/tasks/${taskId}/reminder`, "PATCH", {
+        action: "snooze",
+        reminderId: "44444444-4444-4444-8444-444444444444",
+        localDate: "2026-08-12",
+        localTime: "09:00"
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.snoozeReminder).toHaveBeenCalledWith(principal, {
+      taskId,
+      reminderId: "44444444-4444-4444-8444-444444444444",
+      localDate: "2026-08-12",
+      localTime: "09:00"
+    });
+
+    await applyReminderAction(
+      request(`/api/task-system/tasks/${taskId}/reminder`, "PATCH", {
+        action: "dismiss",
+        reminderId: "44444444-4444-4444-8444-444444444444"
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.dismissReminder).toHaveBeenCalledWith(principal, {
+      taskId,
+      reminderId: "44444444-4444-4444-8444-444444444444"
+    });
+
+    await getChecklist(request(`/api/task-system/tasks/${taskId}/checklist`), routeContext);
+    await applyChecklist(
+      request(`/api/task-system/tasks/${taskId}/checklist`, "PATCH", {
+        expectedTaskVersion: 2,
+        command: { kind: "add_many" }
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.getChecklist).toHaveBeenCalledWith(principal, { taskId });
+    expect(routeMocks.application.applyChecklist).toHaveBeenCalledWith(principal, {
+      taskId,
+      expectedTaskVersion: 2,
+      command: { kind: "add_many" }
+    });
+  });
+
+  it("maps label and saved-view collection and task-resource operations", async () => {
+    const taskContext = { params: Promise.resolve({ taskId }) };
+    await listLabels(request("/api/task-system/labels?archived=all"));
+    expect(routeMocks.application.listLabels).toHaveBeenCalledWith(principal, {
+      archived: "all"
+    });
+    await applyLabel(
+      request("/api/task-system/labels", "POST", {
+        command: { kind: "create" }
+      })
+    );
+    expect(routeMocks.application.applyLabel).toHaveBeenCalledWith(principal, {
+      command: { kind: "create" }
+    });
+    await getTaskLabels(request(`/api/task-system/tasks/${taskId}/labels`), taskContext);
+    await assignLabels(
+      request(`/api/task-system/tasks/${taskId}/labels`, "PUT", {
+        expectedTaskVersion: 1,
+        labelIds: []
+      }),
+      taskContext
+    );
+    expect(routeMocks.application.getTaskLabels).toHaveBeenCalledWith(principal, { taskId });
+    expect(routeMocks.application.assignLabels).toHaveBeenCalledWith(principal, {
+      taskId,
+      expectedTaskVersion: 1,
+      labelIds: []
+    });
+    await removeLabel(
+      request(`/api/task-system/labels/${labelId}`, "DELETE", {
+        labelId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        idempotencyKey: "label-remove-0001",
+        expectedVersion: 2
+      }),
+      { params: Promise.resolve({ labelId }) }
+    );
+    expect(routeMocks.application.removeLabel).toHaveBeenCalledWith(principal, {
+      labelId,
+      idempotencyKey: "label-remove-0001",
+      expectedVersion: 2
+    });
+
+    await listSavedViews(request("/api/task-system/saved-views?archived=true"));
+    await applySavedView(
+      request("/api/task-system/saved-views", "POST", {
+        command: { kind: "create" }
+      })
+    );
+    expect(routeMocks.application.listSavedViews).toHaveBeenCalledWith(principal, {
+      archived: true
+    });
+    expect(routeMocks.application.applySavedView).toHaveBeenCalledWith(principal, {
+      command: { kind: "create" }
+    });
+  });
+
+  it("injects the import batch path into status, cancel, commit, and rollback", async () => {
+    const routeContext = { params: Promise.resolve({ batchId }) };
+    const path = `/api/task-system/imports/${batchId}`;
+    await previewImport(
+      request("/api/task-system/imports", "POST", {
+        batchId,
+        rows: [{}]
+      })
+    );
+    expect(routeMocks.application.previewImport).toHaveBeenCalledWith(principal, {
+      batchId,
+      rows: [{}]
+    });
+
+    await getImportStatus(request(path), routeContext);
+    await cancelImport(request(path, "DELETE", { expectedPreviewVersion: 1 }), routeContext);
+    await commitImport(
+      request(`${path}/commit`, "POST", { expectedPreviewVersion: 1 }),
+      routeContext
+    );
+    await rollbackImport(
+      request(`${path}/rollback`, "POST", { confirmEditedTasks: true }),
+      routeContext
+    );
+    expect(routeMocks.application.getImportStatus).toHaveBeenCalledWith(principal, { batchId });
+    expect(routeMocks.application.cancelImport).toHaveBeenCalledWith(principal, {
+      batchId,
+      expectedPreviewVersion: 1
+    });
+    expect(routeMocks.application.commitImport).toHaveBeenCalledWith(principal, {
+      batchId,
+      expectedPreviewVersion: 1
+    });
+    expect(routeMocks.application.rollbackImport).toHaveBeenCalledWith(principal, {
+      batchId,
+      confirmEditedTasks: true
+    });
+  });
+});

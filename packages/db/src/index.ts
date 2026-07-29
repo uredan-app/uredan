@@ -1,3 +1,4 @@
+export * from "./advanced-task-inputs";
 export * from "./client";
 export * from "./date";
 export * from "./position";
@@ -5,5 +6,6 @@ export * from "./repositories";
 export * from "./schema";
 export * from "./task-inputs";
 export * from "./task-sync";
+export * from "./task-system-inputs";
 export * from "./timezone";
 export * from "./trial";

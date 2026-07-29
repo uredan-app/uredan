@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarPlusIcon } from "lucide-react";
-import { type PointerEvent, type ReactNode, useRef } from "react";
+import { CalendarPlusIcon, ChevronDownIcon } from "lucide-react";
+import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
@@ -60,11 +61,48 @@ function DayColumn({
 }: DayColumnProps) {
   const swipeOriginRef = useRef<SwipeOrigin | null>(null);
   const swipeEnabled = Boolean(onSwipePrevious || onSwipeNext);
+  const [completedOpen, setCompletedOpen] = useState(false);
+  const activeTasks = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => !task.completed);
+  const completedTasks = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => task.completed);
+  const renderEntry = ({ task, index }: { task: TaskCardTask; index: number }) =>
+    renderTask ? renderTask(task, index) : <TaskCard key={task.id} task={task} readOnly />;
   const taskContent =
     children ??
-    tasks.map((task, index) =>
-      renderTask ? renderTask(task, index) : <TaskCard key={task.id} task={task} readOnly />
-    );
+    (completedTasks.length > 0 ? (
+      <>
+        {activeTasks.map(renderEntry)}
+        <div className="mt-1 border-t border-border pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="w-full justify-between text-muted-foreground"
+            aria-expanded={completedOpen}
+            onClick={() => setCompletedOpen((current) => !current)}
+          >
+            Completed, {completedTasks.length}
+            <ChevronDownIcon
+              className={cn(
+                "transition-transform motion-reduce:transition-none",
+                completedOpen && "rotate-180"
+              )}
+              aria-hidden="true"
+            />
+          </Button>
+          {completedOpen ? (
+            <div className="mt-1 grid gap-2" aria-label="Completed tasks">
+              {completedTasks.map(renderEntry)}
+            </div>
+          ) : null}
+        </div>
+      </>
+    ) : (
+      activeTasks.map(renderEntry)
+    ));
 
   function handlePointerDown(event: PointerEvent<HTMLElement>) {
     const target = event.target instanceof Element ? event.target : null;

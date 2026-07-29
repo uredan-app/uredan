@@ -20,7 +20,12 @@ const task: TaskCardTask = {
 
 describe("shared product components", () => {
   it("describes task metadata for assistive and alternate presentations", () => {
-    expect(getTaskMetadata(task)).toEqual(["45 min", "High priority", "Rolled over 2 times"]);
+    expect(getTaskMetadata({ ...task, recurrenceStatus: "paused" })).toEqual([
+      "45 min",
+      "High priority",
+      "Rolled over 2 times",
+      "Repeating paused"
+    ]);
   });
 
   it("totals only incomplete planned minutes", () => {
@@ -87,6 +92,7 @@ describe("shared product components", () => {
       html.indexOf('data-slot="task-composer-actions"')
     );
     expect(html).not.toContain("<button");
+    expect(html).toContain('maxLength="240"');
   });
 
   it("marks the task currently shown in details as selected", () => {
@@ -112,5 +118,52 @@ describe("shared product components", () => {
     );
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html.indexOf(">Plan<")).toBeLessThan(html.indexOf(`Reorder ${task.title}`));
+  });
+
+  it("renders recurrence as quiet accessible task metadata", () => {
+    const active = renderToStaticMarkup(
+      <TaskCard task={{ ...task, recurrenceStatus: "active" }} />
+    );
+    const paused = renderToStaticMarkup(
+      <TaskCard task={{ ...task, recurrenceStatus: "paused" }} />
+    );
+
+    expect(active).toContain('aria-label="Repeating task"');
+    expect(active).toContain('aria-label="View details for Prepare weekly review. Repeating task"');
+    expect(active).not.toContain(">Paused<");
+    expect(paused).toContain('aria-label="Repeating task, paused"');
+    expect(paused).toContain(
+      'aria-label="View details for Prepare weekly review. Repeating task, paused"'
+    );
+    expect(paused).toContain(">Paused<");
+  });
+
+  it("renders a reminder summary without hiding its timezone or delivery state", () => {
+    const scheduled = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          reminderLabel: "Jul 30 · 09:00",
+          reminderStatus: "scheduled",
+          reminderTimeZone: "Europe/Zagreb"
+        }}
+      />
+    );
+    const suspended = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          reminderLabel: "Jul 30 · 09:00",
+          reminderStatus: "suspended",
+          reminderTimeZone: "Europe/Zagreb"
+        }}
+      />
+    );
+
+    expect(scheduled).toContain('aria-label="Reminder Jul 30 · 09:00 Europe/Zagreb"');
+    expect(suspended).toContain(
+      'aria-label="Reminder Jul 30 · 09:00 Europe/Zagreb. Notifications paused"'
+    );
+    expect(suspended).toContain("Jul 30 · 09:00 · Paused");
   });
 });

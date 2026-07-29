@@ -130,6 +130,7 @@ function TaskComposer({
           ref={inputRef}
           id={inputId}
           value={title}
+          maxLength={240}
           placeholder={placeholder}
           disabled={readOnly}
           readOnly={submitting}

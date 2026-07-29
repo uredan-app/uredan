@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { BraindumpPanel } from "./braindump-panel";
+import { Button } from "./button";
 
 const tasks = [
   {
@@ -21,6 +22,7 @@ const tasks = [
     rolloverCount: 0
   }
 ];
+const loadMoreTasks = fn();
 
 const meta = {
   title: "Product/BraindumpPanel",
@@ -65,3 +67,18 @@ export const Default: Story = {
 
 export const Empty: Story = { args: { tasks: [] } };
 export const ReadOnly: Story = { args: { readOnly: true } };
+export const Incremental: Story = {
+  args: {
+    footer: (
+      <Button type="button" variant="outline" className="w-full" onClick={loadMoreTasks}>
+        Load more tasks
+      </Button>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const loadMore = within(canvasElement).getByRole("button", { name: "Load more tasks" });
+    await userEvent.click(loadMore);
+    await expect(loadMoreTasks).toHaveBeenCalled();
+    await expect(loadMore).toHaveFocus();
+  }
+};

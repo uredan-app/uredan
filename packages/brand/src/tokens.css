@@ -65,6 +65,15 @@
   --nunc-color-dark-info-surface: rgb(12 74 110 / 0.32);
   --nunc-color-dark-info-border: #075985;
 
+  --nunc-label-stone: #78716c;
+  --nunc-label-blue: #2563eb;
+  --nunc-label-teal: #0d9488;
+  --nunc-label-green: #16a34a;
+  --nunc-label-amber: #d97706;
+  --nunc-label-orange: #ea580c;
+  --nunc-label-rose: #e11d48;
+  --nunc-label-violet: #7c3aed;
+
   --nunc-ambient-neutral-light: none;
   --nunc-ambient-neutral-dark: none;
   --nunc-ambient-ocean-light:

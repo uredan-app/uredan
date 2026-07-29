@@ -1,0 +1,106 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import {
+  TASK_LABEL_COLOR_TOKENS,
+  TaskLabelPicker,
+  type TaskLabelOption
+} from "./task-label-picker";
+
+const labels = [
+  { id: "label-1", name: "Deep work", version: 1, colorToken: "blue" },
+  { id: "label-2", name: "Waiting", version: 2, colorToken: "amber" }
+] satisfies TaskLabelOption[];
+
+const meta = {
+  title: "Product/TaskLabelPicker",
+  component: TaskLabelPicker,
+  args: {
+    labels,
+    selectedIds: ["label-1"],
+    onToggle: fn(),
+    onCreate: fn()
+  }
+} satisfies Meta<typeof TaskLabelPicker>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Waiting" }));
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+  }
+};
+
+export const Create: Story = {
+  args: { labels: [], selectedIds: [] },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await userEvent.click(canvas.getByRole("combobox", { name: "Label color" }));
+    await userEvent.click(documentBody.getByRole("option", { name: "Rose" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Home");
+    await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
+    await expect(args.onCreate).toHaveBeenCalledWith("Home", "rose");
+  }
+};
+
+export const ColorTokens: Story = {
+  args: {
+    labels: TASK_LABEL_COLOR_TOKENS.map((colorToken, index) => ({
+      id: `label-${index + 1}`,
+      name: `${colorToken[0]!.toUpperCase()}${colorToken.slice(1)} label`,
+      version: 1,
+      colorToken
+    })),
+    selectedIds: []
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const colorToken of TASK_LABEL_COLOR_TOKENS) {
+      const name = `${colorToken[0]!.toUpperCase()}${colorToken.slice(1)} label`;
+      await expect(canvas.getByText(name)).toBeVisible();
+      await expect(
+        canvasElement.querySelector(`[data-label-color="${colorToken}"]`)
+      ).toBeInTheDocument();
+    }
+  }
+};
+
+export const Search: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const search = canvas.getByRole("searchbox", { name: "Search labels" });
+    await userEvent.type(search, "wait");
+    await expect(canvas.getByRole("checkbox", { name: "Apply Waiting" })).toBeVisible();
+    await expect(
+      canvas.queryByRole("checkbox", { name: "Apply Deep work" })
+    ).not.toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, "missing");
+    await expect(canvas.getByText(/No labels match/)).toBeVisible();
+  }
+};
+
+export const Loading: Story = {
+  args: { loading: true }
+};
+
+export const Error: Story = {
+  args: { error: "Labels could not be loaded." }
+};
+
+export const ReadOnly: Story = {
+  args: { readOnly: true }
+};
+
+export const Offline: Story = {
+  args: { offline: true }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

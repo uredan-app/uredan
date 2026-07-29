@@ -1,3 +1,4 @@
+import type * as DbModule from "@nunc/db";
 import type * as RateLimitModule from "./rate-limit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,15 +16,19 @@ const mcpServerMocks = vi.hoisted(() => ({
   verifyWorkosToken: vi.fn()
 }));
 
-vi.mock("@nunc/db", () => ({
-  createMcpAuditEventRepository: () => ({
-    finish: mcpServerMocks.auditFinish,
-    start: mcpServerMocks.auditStart
-  }),
-  createMcpOAuthGrantRepository: () => ({
-    registerOrTouch: mcpServerMocks.grantRegisterOrTouch
-  })
-}));
+vi.mock("@nunc/db", async (importOriginal) => {
+  const original = await importOriginal<typeof DbModule>();
+  return {
+    ...original,
+    createMcpAuditEventRepository: () => ({
+      finish: mcpServerMocks.auditFinish,
+      start: mcpServerMocks.auditStart
+    }),
+    createMcpOAuthGrantRepository: () => ({
+      registerOrTouch: mcpServerMocks.grantRegisterOrTouch
+    })
+  };
+});
 
 vi.mock("@nunc/mcp/server", async () => {
   const { z } = await import("zod");

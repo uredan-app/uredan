@@ -1,0 +1,1267 @@
+"use client";
+
+import type { PlannerTask } from "@/lib/planner";
+import {
+  isTaskSystemConflict,
+  readTaskSystemJson,
+  taskSystemConflictMessage
+} from "@/lib/task-system-request";
+import {
+  TaskChecklist,
+  TaskLabelPicker,
+  TaskRecurrenceControl,
+  TaskReminderControl,
+  type TaskChecklistItem,
+  type TaskLabelColorToken,
+  type TaskLabelOption,
+  type TaskRecurrenceRule,
+  type TaskRecurrenceValue,
+  type TaskReminderScheduleInput,
+  type TaskReminderValue
+} from "@nunc/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type RecurrenceSeries = {
+  id: string;
+  version: number;
+  status: "active" | "paused" | "stopped";
+  timezone: string;
+  anchorKind: "planned_date" | "due_date";
+  rule: TaskRecurrenceRule;
+  template: RecurrenceTemplate;
+  currentOccurrence: {
+    id: string;
+    sequence: number;
+    anchorDate: string;
+  } | null;
+};
+
+type RecurrenceTemplate = {
+  title: string;
+  notes: string | null;
+  plannedMinutes: number | null;
+  priority: PlannerTask["priority"];
+  organization: { kind: "braindump" } | { kind: "list"; listId: string };
+  labelIds: string[];
+  checklistTitles: string[];
+  reminder: { dayOffsetFromAnchor: number; localTime: string } | null;
+};
+
+type ReminderPayload = TaskReminderValue & {
+  taskId: string;
+  resolved: {
+    instant: string;
+    resolution: "exact" | "first_valid_after_gap" | "earlier_ambiguous";
+  };
+  deliveryKey: string;
+  deliveredAt: string | null;
+  suspensionReason: "read_only" | null;
+  cancellationReason: string | null;
+};
+
+type ChecklistPayload = {
+  taskId: string;
+  taskVersion: number;
+  items: TaskChecklistItem[];
+  undo: {
+    item: TaskChecklistItem;
+    index: number;
+  } | null;
+};
+
+type LabelPayload = TaskLabelOption & {
+  normalizedName: string;
+  archived: boolean;
+};
+
+type TaskLabelsPayload = {
+  taskId: string;
+  taskVersion: number;
+  labels: LabelPayload[];
+};
+
+type AdvancedSection = "checklist" | "reminder" | "recurrence" | "labels";
+
+type RecurrenceUndo = {
+  kind: "skip" | "pause" | "stop";
+  before: RecurrenceSeries;
+};
+
+type TaskAdvancedPropertiesProps = {
+  task: PlannerTask;
+  today: string;
+  timeZone: string;
+  mode: "mock" | "live";
+  readOnly: boolean;
+  online: boolean;
+  onTaskMetadataChange: (
+    taskId: string,
+    values: Partial<
+      Pick<
+        PlannerTask,
+        "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+      >
+    >
+  ) => void;
+};
+
+function createUuid(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const value = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(
+    16,
+    20
+  )}-${value.slice(20)}`;
+}
+
+const readJson = <T,>(response: Response) =>
+  readTaskSystemJson<T>(response, "The task property request could not be completed.");
+
+function recurrenceSummary(rule: TaskRecurrenceRule): string {
+  const base =
+    rule.kind === "daily"
+      ? rule.interval === 1
+        ? "Every day"
+        : `Every ${rule.interval} days`
+      : rule.kind === "weekly"
+        ? rule.interval === 1
+          ? "Every week"
+          : `Every ${rule.interval} weeks`
+        : rule.kind === "monthly"
+          ? rule.interval === 1
+            ? "Every month"
+            : `Every ${rule.interval} months`
+          : rule.kind === "yearly"
+            ? rule.interval === 1
+              ? "Every year"
+              : `Every ${rule.interval} years`
+            : rule.intervalDays === 1
+              ? "One day after completion"
+              : `${rule.intervalDays} days after completion`;
+  return rule.occurrenceCount
+    ? `${base} · ${rule.occurrenceCount} occurrence${rule.occurrenceCount === 1 ? "" : "s"}`
+    : base;
+}
+
+function recurrenceValue(series: RecurrenceSeries | null): TaskRecurrenceValue | null {
+  if (!series) return null;
+  return {
+    id: series.id,
+    version: series.version,
+    status: series.status,
+    anchorKind: series.anchorKind,
+    rule: series.rule,
+    summary: recurrenceSummary(series.rule),
+    currentOccurrenceId: series.currentOccurrence?.id ?? null
+  };
+}
+
+function recurrenceReminder(
+  reminder: ReminderPayload | null,
+  anchorDate: string
+): { dayOffsetFromAnchor: number; localTime: string } | null {
+  if (!reminder || reminder.status !== "scheduled") return null;
+  const anchor = Date.parse(`${anchorDate}T00:00:00.000Z`);
+  const reminderDate = Date.parse(`${reminder.localDate}T00:00:00.000Z`);
+  const dayOffsetFromAnchor = Math.round((reminderDate - anchor) / 86_400_000);
+  if (dayOffsetFromAnchor < -365 || dayOffsetFromAnchor > 365) return null;
+  return { dayOffsetFromAnchor, localTime: reminder.localTime };
+}
+
+function plannerReminder(reminder: ReminderPayload | null): PlannerTask["reminder"] {
+  return reminder?.status === "scheduled" || reminder?.status === "suspended"
+    ? {
+        localDate: reminder.localDate,
+        localTime: reminder.localTime,
+        timezone: reminder.timezone,
+        status: reminder.status
+      }
+    : null;
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function TaskAdvancedProperties({
+  task,
+  today,
+  timeZone,
+  mode,
+  readOnly,
+  online,
+  onTaskMetadataChange
+}: TaskAdvancedPropertiesProps) {
+  const taskVersionRef = useRef(task.version ?? 1);
+  const checklistRef = useRef<TaskChecklistItem[]>([]);
+  const taskLabelsRef = useRef<LabelPayload[]>([]);
+  const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
+  const [checklistUndo, setChecklistUndo] = useState<ChecklistPayload["undo"]>(null);
+  const [reminder, setReminder] = useState<ReminderPayload | null>(null);
+  const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
+  const [recurrence, setRecurrence] = useState<RecurrenceSeries | null>(null);
+  const [recurrenceUndo, setRecurrenceUndo] = useState<RecurrenceUndo | null>(null);
+  const [labels, setLabels] = useState<LabelPayload[]>([]);
+  const [taskLabels, setTaskLabels] = useState<LabelPayload[]>([]);
+  const [loading, setLoading] = useState<Record<AdvancedSection, boolean>>({
+    checklist: mode === "live",
+    reminder: mode === "live",
+    recurrence: mode === "live",
+    labels: mode === "live"
+  });
+  const [pending, setPending] = useState<AdvancedSection | null>(null);
+  const pendingRef = useRef(false);
+  const [errors, setErrors] = useState<Partial<Record<AdvancedSection, string>>>({});
+  const [reminderDelivery, setReminderDelivery] = useState({
+    configured: false,
+    available: false
+  });
+
+  function setSectionLoading(section: AdvancedSection, value: boolean) {
+    setLoading((current) => ({ ...current, [section]: value }));
+  }
+
+  function setSectionError(section: AdvancedSection, value?: string) {
+    setErrors((current) => ({ ...current, [section]: value }));
+  }
+
+  function beginSectionMutation(section: AdvancedSection): boolean {
+    if (pendingRef.current) return false;
+    pendingRef.current = true;
+    setPending(section);
+    setSectionError(section);
+    return true;
+  }
+
+  function finishSectionMutation() {
+    pendingRef.current = false;
+    setPending(null);
+  }
+
+  function updateTaskVersion(version: number) {
+    taskVersionRef.current = version;
+  }
+
+  const commitReminder = useCallback(
+    (nextReminder: ReminderPayload | null) => {
+      setReminder(nextReminder);
+      onTaskMetadataChange(task.id, { reminder: plannerReminder(nextReminder) });
+    },
+    [onTaskMetadataChange, task.id]
+  );
+
+  const commitRecurrence = useCallback(
+    (nextRecurrence: RecurrenceSeries | null) => {
+      setRecurrence(nextRecurrence);
+      onTaskMetadataChange(task.id, {
+        recurrenceStatus:
+          nextRecurrence?.status === "active" || nextRecurrence?.status === "paused"
+            ? nextRecurrence.status
+            : null
+      });
+    },
+    [onTaskMetadataChange, task.id]
+  );
+
+  const commitChecklist = useCallback(
+    (items: TaskChecklistItem[], version: number) => {
+      checklistRef.current = items;
+      setChecklist(items);
+      updateTaskVersion(version);
+      onTaskMetadataChange(task.id, {
+        version,
+        checklistProgress:
+          items.length > 0
+            ? {
+                completed: items.filter((item) => item.completed).length,
+                total: items.length
+              }
+            : null
+      });
+    },
+    [onTaskMetadataChange, task.id]
+  );
+
+  const commitTaskLabels = useCallback(
+    (nextLabels: LabelPayload[], version: number) => {
+      taskLabelsRef.current = nextLabels;
+      setTaskLabels(nextLabels);
+      updateTaskVersion(version);
+      onTaskMetadataChange(task.id, {
+        version,
+        labels: nextLabels.map((label) => label.name),
+        labelIds: nextLabels.map((label) => label.id)
+      });
+    },
+    [onTaskMetadataChange, task.id]
+  );
+
+  function expectedTaskVersion(): number {
+    return Math.max(taskVersionRef.current, task.version ?? 1);
+  }
+
+  async function reconcileAdvancedConflict(
+    section: AdvancedSection,
+    error: unknown
+  ): Promise<string | null> {
+    if (!isTaskSystemConflict(error) || mode !== "live") return null;
+
+    let reconciled = false;
+    try {
+      if (section === "checklist") {
+        const payload = await readJson<ChecklistPayload>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`, {
+            cache: "no-store"
+          })
+        );
+        commitChecklist(payload.items, payload.taskVersion);
+      } else if (section === "reminder") {
+        const payload = await readJson<{ reminder: ReminderPayload | null }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+            cache: "no-store"
+          })
+        );
+        commitReminder(payload.reminder);
+      } else if (section === "recurrence") {
+        const payload = await readJson<{ series: RecurrenceSeries | null }>(
+          await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`, {
+            cache: "no-store"
+          })
+        );
+        commitRecurrence(payload.series);
+      } else {
+        const payload = await readJson<TaskLabelsPayload>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+            cache: "no-store"
+          })
+        );
+        commitTaskLabels(payload.labels, payload.taskVersion);
+      }
+      reconciled = true;
+    } catch {
+      // Keep the structured conflict visible even when the follow-up read is unavailable.
+    }
+
+    const fallback =
+      taskSystemConflictMessage(error) ??
+      "This item changed elsewhere. Review the latest version and try again.";
+    return reconciled
+      ? fallback.replace("is being loaded", "is now loaded")
+      : "This item changed elsewhere. Refresh to load the latest version, then try again.";
+  }
+
+  async function handleAdvancedFailure(
+    section: AdvancedSection,
+    error: unknown,
+    fallback: string
+  ): Promise<void> {
+    setSectionError(
+      section,
+      (await reconcileAdvancedConflict(section, error)) ?? errorMessage(error, fallback)
+    );
+  }
+
+  useEffect(() => {
+    if (mode === "mock") return;
+    const controller = new AbortController();
+    const request = <T,>(
+      section: AdvancedSection,
+      url: string,
+      apply: (payload: T) => void
+    ): Promise<void> =>
+      fetch(url, { cache: "no-store", signal: controller.signal })
+        .then(readJson<T>)
+        .then((payload) => {
+          if (!controller.signal.aborted) {
+            apply(payload);
+            setSectionError(section);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setSectionError(
+              section,
+              errorMessage(error, `The ${section} details could not be loaded.`)
+            );
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSectionLoading(section, false);
+        });
+
+    void Promise.allSettled([
+      request<ChecklistPayload>(
+        "checklist",
+        `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
+        (payload) => {
+          commitChecklist(payload.items, payload.taskVersion);
+        }
+      ),
+      request<{ reminder: ReminderPayload | null }>(
+        "reminder",
+        `/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`,
+        ({ reminder: nextReminder }) => commitReminder(nextReminder)
+      ),
+      request<{ series: RecurrenceSeries | null }>(
+        "recurrence",
+        `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
+        ({ series }) => commitRecurrence(series)
+      ),
+      request<{ labels: LabelPayload[] }>("labels", "/api/task-system/labels", (payload) =>
+        setLabels(payload.labels)
+      ),
+      request<TaskLabelsPayload>(
+        "labels",
+        `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
+        (payload) => {
+          commitTaskLabels(payload.labels, payload.taskVersion);
+        }
+      )
+    ]);
+
+    return () => controller.abort();
+  }, [commitChecklist, commitRecurrence, commitReminder, commitTaskLabels, mode, task.id]);
+
+  useEffect(() => {
+    if (mode === "mock") return;
+    const controller = new AbortController();
+    void fetch("/api/push-subscriptions", {
+      cache: "no-store",
+      signal: controller.signal
+    })
+      .then(readJson<{ available: boolean; subscribed: boolean }>)
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setReminderDelivery({
+            configured: payload.available,
+            available: payload.available && payload.subscribed
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [mode]);
+
+  async function applyChecklist(command: Record<string, unknown>) {
+    if (!beginSectionMutation("checklist")) return;
+    try {
+      if (mode === "mock") {
+        const kind = command.kind;
+        let next = [...checklistRef.current];
+        if (kind === "add_many") {
+          const newItems = (command.items as Array<{ id: string; title: string }>).map((item) => ({
+            ...item,
+            completed: false,
+            version: 1
+          }));
+          next = [...next, ...newItems];
+          setChecklistUndo(null);
+        } else if (kind === "restore" && checklistUndo) {
+          next.splice(checklistUndo.index, 0, {
+            ...checklistUndo.item,
+            version: checklistUndo.item.version + 1
+          });
+          setChecklistUndo(null);
+        } else {
+          const itemId = command.itemId as string;
+          if (kind === "delete") {
+            const index = next.findIndex((item) => item.id === itemId);
+            if (index >= 0) {
+              setChecklistUndo({ item: next[index]!, index });
+              next = next.filter((item) => item.id !== itemId);
+            }
+          } else if (kind === "reorder") {
+            const index = next.findIndex((item) => item.id === itemId);
+            if (index >= 0) {
+              const [moving] = next.splice(index, 1);
+              next.splice(command.targetIndex as number, 0, {
+                ...moving!,
+                version: moving!.version + 1
+              });
+            }
+          } else {
+            next = next.map((item) =>
+              item.id === itemId
+                ? {
+                    ...item,
+                    ...(kind === "rename" ? { title: command.title as string } : {}),
+                    ...(kind === "set_completed"
+                      ? { completed: command.completed as boolean }
+                      : {}),
+                    version: item.version + 1
+                  }
+                : item
+            );
+          }
+        }
+        commitChecklist(next, expectedTaskVersion() + 1);
+        return;
+      }
+
+      const payload = await readJson<ChecklistPayload>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expectedTaskVersion: expectedTaskVersion(),
+            command
+          })
+        })
+      );
+      commitChecklist(payload.items, payload.taskVersion);
+      setChecklistUndo(payload.undo);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "checklist",
+        error,
+        "The checklist could not be changed. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  function addChecklistItems(titles: string[]) {
+    return applyChecklist({
+      kind: "add_many",
+      expectedItemCount: checklist.length,
+      idempotencyKey: createUuid(),
+      items: titles.map((title) => ({ id: createUuid(), title }))
+    });
+  }
+
+  function toggleChecklistItem(item: TaskChecklistItem, completed: boolean) {
+    return applyChecklist({
+      kind: "set_completed",
+      itemId: item.id,
+      expectedVersion: item.version,
+      idempotencyKey: createUuid(),
+      completed
+    });
+  }
+
+  function renameChecklistItem(item: TaskChecklistItem, title: string) {
+    return applyChecklist({
+      kind: "rename",
+      itemId: item.id,
+      expectedVersion: item.version,
+      idempotencyKey: createUuid(),
+      title
+    });
+  }
+
+  function deleteChecklistItem(item: TaskChecklistItem) {
+    return applyChecklist({
+      kind: "delete",
+      itemId: item.id,
+      expectedVersion: item.version,
+      idempotencyKey: createUuid()
+    });
+  }
+
+  function moveChecklistItem(item: TaskChecklistItem, targetIndex: number) {
+    return applyChecklist({
+      kind: "reorder",
+      itemId: item.id,
+      expectedVersion: item.version,
+      idempotencyKey: createUuid(),
+      targetIndex
+    });
+  }
+
+  function restoreChecklistItem() {
+    if (!checklistUndo) return;
+    return applyChecklist({
+      kind: "restore",
+      expectedItemCount: checklist.length,
+      idempotencyKey: createUuid(),
+      undo: checklistUndo
+    });
+  }
+
+  function effectiveReminderSchedule(schedule: TaskReminderScheduleInput) {
+    if (schedule.kind === "exact") {
+      return { localDate: schedule.localDate, localTime: schedule.localTime };
+    }
+    if (!task.dueDate || !task.dueTime) {
+      throw new Error("Add a due date and due time before setting a relative reminder.");
+    }
+    const [year, month, day] = task.dueDate.split("-").map(Number);
+    const [hour, minute] = task.dueTime.split(":").map(Number);
+    const adjusted = new Date(
+      Date.UTC(year!, month! - 1, day!, hour!, minute! - schedule.minutesBeforeDue)
+    );
+    return {
+      localDate: adjusted.toISOString().slice(0, 10),
+      localTime: adjusted.toISOString().slice(11, 16)
+    };
+  }
+
+  async function setTaskReminder(schedule: TaskReminderScheduleInput) {
+    if (!beginSectionMutation("reminder")) return;
+    try {
+      const { localDate, localTime } = effectiveReminderSchedule(schedule);
+      if (mode === "mock") {
+        commitReminder({
+          id: reminder?.id ?? createUuid(),
+          taskId: task.id,
+          version: (reminder?.version ?? 0) + 1,
+          localDate,
+          localTime,
+          timezone: timeZone,
+          schedule:
+            schedule.kind === "exact"
+              ? { kind: "exact" }
+              : {
+                  kind: "relative_to_due",
+                  minutesBeforeDue: schedule.minutesBeforeDue
+                },
+          resolved: { instant: `${localDate}T${localTime}:00.000Z`, resolution: "exact" },
+          status: "scheduled",
+          deliveryKey: createUuid(),
+          deliveredAt: null,
+          suspensionReason: null,
+          cancellationReason: null
+        });
+        setReminderUndo(null);
+        return;
+      }
+      const payload = await readJson<{ reminder: ReminderPayload }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createUuid(),
+            reminderId: reminder?.id ?? createUuid(),
+            expectedVersion: reminder?.version ?? null,
+            schedule
+          })
+        })
+      );
+      commitReminder(payload.reminder);
+      setReminderUndo(null);
+    } catch (error) {
+      await handleAdvancedFailure("reminder", error, "The reminder could not be saved. Try again.");
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function removeTaskReminder(value: TaskReminderValue) {
+    if (!beginSectionMutation("reminder")) return;
+    try {
+      const existing = reminder;
+      if (mode === "mock") {
+        if (existing) {
+          setReminderUndo(existing);
+          commitReminder({ ...existing, version: existing.version + 1, status: "cancelled" });
+        }
+        return;
+      }
+      const payload = await readJson<{ reminder: ReminderPayload }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createUuid(),
+            reminderId: value.id,
+            expectedVersion: value.version,
+            reason: "reminder_removed"
+          })
+        })
+      );
+      if (existing) setReminderUndo(existing);
+      commitReminder(payload.reminder);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "reminder",
+        error,
+        "The reminder could not be removed. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function undoReminderRemoval() {
+    if (!reminderUndo) return;
+    const removed = reminderUndo;
+    await setTaskReminder(
+      removed.schedule.kind === "relative_to_due"
+        ? removed.schedule
+        : {
+            kind: "exact",
+            localDate: removed.localDate,
+            localTime: removed.localTime
+          }
+    );
+  }
+
+  async function snoozeTaskReminder(
+    value: TaskReminderValue,
+    localDate: string,
+    localTime: string
+  ) {
+    if (!beginSectionMutation("reminder")) return;
+    try {
+      if (mode === "mock") {
+        commitReminder({
+          ...(reminder as ReminderPayload),
+          version: value.version + 1,
+          localDate,
+          localTime,
+          schedule: { kind: "exact" },
+          resolved: {
+            instant: `${localDate}T${localTime}:00.000Z`,
+            resolution: "exact"
+          },
+          status: "scheduled",
+          deliveryKey: createUuid(),
+          deliveredAt: null,
+          cancellationReason: null
+        });
+        return;
+      }
+      const payload = await readJson<{ reminder: ReminderPayload }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "snooze",
+            idempotencyKey: createUuid(),
+            reminderId: value.id,
+            expectedVersion: value.version,
+            localDate,
+            localTime
+          })
+        })
+      );
+      commitReminder(payload.reminder);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "reminder",
+        error,
+        "The reminder could not be snoozed. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function dismissTaskReminder(value: TaskReminderValue) {
+    if (!beginSectionMutation("reminder")) return;
+    try {
+      if (mode === "mock") {
+        commitReminder({
+          ...(reminder as ReminderPayload),
+          version: value.version + 1,
+          status: "cancelled",
+          deliveryKey: createUuid(),
+          deliveredAt: null,
+          cancellationReason: "reminder_dismissed"
+        });
+        return;
+      }
+      const payload = await readJson<{ reminder: ReminderPayload }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "dismiss",
+            idempotencyKey: createUuid(),
+            reminderId: value.id,
+            expectedVersion: value.version
+          })
+        })
+      );
+      commitReminder(payload.reminder);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "reminder",
+        error,
+        "The reminder could not be dismissed. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  function recurrenceAnchor(anchorKind: "planned_date" | "due_date"): string {
+    return anchorKind === "due_date" && task.dueDate ? task.dueDate : (task.plannedDate ?? today);
+  }
+
+  function currentRecurrenceTemplate(anchorDate: string): RecurrenceTemplate {
+    return {
+      title: task.title,
+      notes: task.notes ?? null,
+      plannedMinutes: task.plannedMinutes ?? null,
+      priority: task.priority,
+      organization: task.listId ? { kind: "list", listId: task.listId } : { kind: "braindump" },
+      labelIds: taskLabelsRef.current.map((label) => label.id),
+      checklistTitles: checklistRef.current.map((item) => item.title),
+      reminder: recurrenceReminder(reminder, anchorDate)
+    };
+  }
+
+  async function saveRecurrence(anchorKind: "planned_date" | "due_date", rule: TaskRecurrenceRule) {
+    const anchorDate = recurrenceAnchor(anchorKind);
+    if (!beginSectionMutation("recurrence")) return;
+    try {
+      if (mode === "mock") {
+        commitRecurrence({
+          id: recurrence?.id ?? createUuid(),
+          version: (recurrence?.version ?? 0) + 1,
+          status: recurrence?.status === "paused" ? "paused" : "active",
+          timezone: timeZone,
+          anchorKind,
+          rule,
+          template: currentRecurrenceTemplate(anchorDate),
+          currentOccurrence: recurrence?.currentOccurrence ?? {
+            id: task.id,
+            sequence: 1,
+            anchorDate
+          }
+        });
+        return;
+      }
+
+      if (recurrence && recurrence.status !== "stopped") {
+        const payload = await readJson<{ series: RecurrenceSeries }>(
+          await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              command: {
+                kind: "update_rule",
+                expectedVersion: recurrence.version,
+                idempotencyKey: createUuid(),
+                rule
+              }
+            })
+          })
+        );
+        commitRecurrence(payload.series);
+        setRecurrenceUndo(null);
+        return;
+      }
+
+      const payload = await readJson<{ series: RecurrenceSeries }>(
+        await fetch("/api/task-system/recurrence", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createUuid(),
+            seriesId: createUuid(),
+            taskId: task.id,
+            anchorDate,
+            anchorKind,
+            rule,
+            template: currentRecurrenceTemplate(anchorDate)
+          })
+        })
+      );
+      commitRecurrence(payload.series);
+      setRecurrenceUndo(null);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "recurrence",
+        error,
+        "The repeat schedule could not be saved. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function updateRecurrenceDefaults(value: TaskRecurrenceValue, scope: "future" | "all") {
+    if (!recurrence || recurrence.id !== value.id || recurrence.status === "stopped") return;
+    if (!beginSectionMutation("recurrence")) return;
+    try {
+      const template = currentRecurrenceTemplate(
+        recurrence.currentOccurrence?.anchorDate ?? recurrenceAnchor(recurrence.anchorKind)
+      );
+      if (mode === "mock") {
+        commitRecurrence({
+          ...recurrence,
+          template,
+          version: recurrence.version + 1
+        });
+        setRecurrenceUndo(null);
+        return;
+      }
+      const payload = await readJson<{ series: RecurrenceSeries }>(
+        await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            command: {
+              kind: "update_template",
+              expectedVersion: recurrence.version,
+              idempotencyKey: createUuid(),
+              template,
+              scope,
+              expectedOccurrenceVersion: scope === "all" ? expectedTaskVersion() : null
+            }
+          })
+        })
+      );
+      commitRecurrence(payload.series);
+      setRecurrenceUndo(null);
+    } catch (error) {
+      await handleAdvancedFailure(
+        "recurrence",
+        error,
+        scope === "all"
+          ? "The current task and future defaults could not be updated. Try again."
+          : "Future task defaults could not be updated. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function applyRecurrenceAction(
+    value: TaskRecurrenceValue,
+    kind: "skip" | "pause" | "resume" | "stop"
+  ) {
+    if (!beginSectionMutation("recurrence")) return;
+    try {
+      const before = recurrence;
+      if (!before || before.id !== value.id) {
+        throw new Error("The repeat schedule changed. Refresh and try again.");
+      }
+      if (mode === "mock") {
+        if (kind === "skip") {
+          const nextOccurrenceId = createUuid();
+          commitRecurrence({
+            ...before,
+            version: before.version + 1,
+            currentOccurrence: before.currentOccurrence
+              ? {
+                  ...before.currentOccurrence,
+                  id: nextOccurrenceId,
+                  sequence: before.currentOccurrence.sequence + 1
+                }
+              : null
+          });
+          setRecurrenceUndo({ kind, before });
+          window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+          return;
+        }
+        commitRecurrence({
+          ...before,
+          version: before.version + 1,
+          status: kind === "pause" ? "paused" : kind === "resume" ? "active" : "stopped",
+          currentOccurrence: kind === "stop" ? null : before.currentOccurrence
+        });
+        setRecurrenceUndo(kind === "resume" ? null : { kind, before });
+        return;
+      }
+      if (kind === "skip" && !value.currentOccurrenceId) {
+        throw new Error("The current recurring occurrence is unavailable. Refresh and try again.");
+      }
+      const payload = await readJson<{ series: RecurrenceSeries }>(
+        await fetch(`/api/task-system/recurrence/${encodeURIComponent(value.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            command: {
+              kind,
+              expectedVersion: value.version,
+              idempotencyKey: createUuid(),
+              ...(kind === "skip"
+                ? {
+                    occurrenceId: value.currentOccurrenceId,
+                    nextOccurrenceId: createUuid()
+                  }
+                : {})
+            }
+          })
+        })
+      );
+      commitRecurrence(payload.series);
+      setRecurrenceUndo(kind === "resume" ? null : { kind, before });
+      if (kind === "skip") {
+        window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+      }
+    } catch (error) {
+      const pastTense = {
+        skip: "skipped",
+        pause: "paused",
+        resume: "resumed",
+        stop: "stopped"
+      }[kind];
+      await handleAdvancedFailure(
+        "recurrence",
+        error,
+        `The repeat schedule could not be ${pastTense}. Try again.`
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function undoRecurrenceAction() {
+    if (!recurrenceUndo || !recurrence) return;
+    const undo = recurrenceUndo;
+    const previousOccurrence = undo.before.currentOccurrence;
+    if ((undo.kind === "stop" || undo.kind === "skip") && !previousOccurrence) {
+      setSectionError("recurrence", "The previous occurrence is unavailable to restore.");
+      return;
+    }
+    if (!beginSectionMutation("recurrence")) return;
+    try {
+      if (mode === "mock") {
+        commitRecurrence({
+          ...undo.before,
+          version: recurrence.version + 1
+        });
+        setRecurrenceUndo(null);
+        if (undo.kind === "skip") {
+          window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+        }
+        return;
+      }
+      const command =
+        undo.kind === "pause"
+          ? {
+              kind: "resume" as const,
+              expectedVersion: recurrence.version,
+              idempotencyKey: createUuid()
+            }
+          : undo.kind === "stop"
+            ? {
+                kind: "undo_stop" as const,
+                expectedVersion: recurrence.version,
+                idempotencyKey: createUuid(),
+                occurrence: previousOccurrence!
+              }
+            : {
+                kind: "undo_skip" as const,
+                expectedVersion: recurrence.version,
+                idempotencyKey: createUuid(),
+                previousOccurrence: previousOccurrence!,
+                generatedOccurrenceId: recurrence.currentOccurrence?.id ?? null
+              };
+      const payload = await readJson<{ series: RecurrenceSeries }>(
+        await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ command })
+        })
+      );
+      commitRecurrence(payload.series);
+      setRecurrenceUndo(null);
+      if (undo.kind === "skip") {
+        window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+      }
+    } catch (error) {
+      await handleAdvancedFailure(
+        "recurrence",
+        error,
+        "The recurrence change could not be undone. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function assignTaskLabels(nextLabelIds: string[]) {
+    if (!beginSectionMutation("labels")) return;
+    try {
+      if (mode === "mock") {
+        commitTaskLabels(
+          labels.filter((label) => nextLabelIds.includes(label.id)),
+          expectedTaskVersion() + 1
+        );
+        return;
+      }
+      const payload = await readJson<TaskLabelsPayload>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createUuid(),
+            expectedTaskVersion: expectedTaskVersion(),
+            labelIds: nextLabelIds
+          })
+        })
+      );
+      commitTaskLabels(payload.labels, payload.taskVersion);
+    } catch (error) {
+      await handleAdvancedFailure("labels", error, "Labels could not be applied. Try again.");
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  function toggleTaskLabel(label: TaskLabelOption, selected: boolean) {
+    const ids = new Set(taskLabels.map((current) => current.id));
+    if (selected) ids.add(label.id);
+    else ids.delete(label.id);
+    return assignTaskLabels([...ids]);
+  }
+
+  async function createAndApplyLabel(name: string, colorToken: TaskLabelColorToken) {
+    if (!beginSectionMutation("labels")) return;
+    try {
+      const newLabel: LabelPayload =
+        mode === "mock"
+          ? {
+              id: createUuid(),
+              name,
+              normalizedName: name.trim().toLocaleLowerCase(),
+              colorToken,
+              archived: false,
+              version: 1
+            }
+          : (
+              await readJson<{ label: LabelPayload }>(
+                await fetch("/api/task-system/labels", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    command: {
+                      kind: "create",
+                      expectedCount: labels.length,
+                      idempotencyKey: createUuid(),
+                      id: createUuid(),
+                      name,
+                      colorToken
+                    }
+                  })
+                })
+              )
+            ).label;
+      setLabels((current) => [...current, newLabel]);
+
+      if (mode === "mock") {
+        commitTaskLabels([...taskLabelsRef.current, newLabel], expectedTaskVersion() + 1);
+      } else {
+        const payload = await readJson<TaskLabelsPayload>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createUuid(),
+              expectedTaskVersion: expectedTaskVersion(),
+              labelIds: [...taskLabels.map((label) => label.id), newLabel.id]
+            })
+          })
+        );
+        commitTaskLabels(payload.labels, payload.taskVersion);
+      }
+    } catch (error) {
+      await handleAdvancedFailure(
+        "labels",
+        error,
+        "The label could not be created and applied. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  const visibleReminder =
+    reminder?.status === "cancelled" &&
+    reminder.cancellationReason !== "expired" &&
+    reminder.cancellationReason !== "reminder_dismissed"
+      ? null
+      : reminder;
+  const recurrenceControlValue = recurrenceValue(recurrence);
+
+  return (
+    <div className="space-y-5 border-t border-border pt-5">
+      <TaskChecklist
+        items={checklist}
+        loading={loading.checklist}
+        pending={pending === "checklist"}
+        readOnly={readOnly}
+        offline={!online}
+        error={errors.checklist}
+        undoLabel={checklistUndo?.item.title}
+        onAdd={addChecklistItems}
+        onToggle={toggleChecklistItem}
+        onRename={renameChecklistItem}
+        onDelete={deleteChecklistItem}
+        onMove={moveChecklistItem}
+        onUndo={restoreChecklistItem}
+      />
+      <TaskLabelPicker
+        labels={labels}
+        selectedIds={taskLabels.map((label) => label.id)}
+        loading={loading.labels}
+        pending={pending === "labels"}
+        readOnly={readOnly}
+        offline={!online}
+        error={errors.labels}
+        onToggle={toggleTaskLabel}
+        onCreate={createAndApplyLabel}
+      />
+      <TaskRecurrenceControl
+        key={`${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
+        recurrence={recurrenceControlValue}
+        defaultAnchorKind={task.dueDate ? "due_date" : "planned_date"}
+        dueAnchorAvailable={Boolean(task.dueDate)}
+        loading={loading.recurrence}
+        pending={pending === "recurrence"}
+        readOnly={readOnly}
+        offline={!online}
+        error={errors.recurrence}
+        onSave={saveRecurrence}
+        onSkip={(value) => applyRecurrenceAction(value, "skip")}
+        onPause={(value) => applyRecurrenceAction(value, "pause")}
+        onResume={(value) => applyRecurrenceAction(value, "resume")}
+        onStop={(value) => applyRecurrenceAction(value, "stop")}
+        onUpdateDefaults={updateRecurrenceDefaults}
+        undoLabel={
+          recurrenceUndo
+            ? recurrenceUndo.kind === "skip"
+              ? "Skipped this occurrence."
+              : recurrenceUndo.kind === "pause"
+                ? "Paused this series."
+                : "Stopped repeating."
+            : null
+        }
+        onUndo={undoRecurrenceAction}
+      />
+      <TaskReminderControl
+        key={`${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
+        reminder={visibleReminder}
+        defaultDate={task.dueDate ?? today}
+        dueDate={task.dueDate}
+        dueTime={task.dueTime ?? null}
+        savedTimeZone={timeZone}
+        loading={loading.reminder}
+        pending={pending === "reminder"}
+        readOnly={readOnly}
+        offline={!online}
+        deliveryConfigured={reminderDelivery.configured}
+        deliveryAvailable={reminderDelivery.available}
+        error={errors.reminder}
+        undoAvailable={Boolean(reminderUndo)}
+        onSet={setTaskReminder}
+        onRemove={removeTaskReminder}
+        onSnooze={snoozeTaskReminder}
+        onDismiss={dismissTaskReminder}
+        onUndo={undoReminderRemoval}
+      />
+    </div>
+  );
+}
+
+export { TaskAdvancedProperties };

@@ -1,0 +1,370 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  AdvancedTaskApplicationDependencies,
+  AdvancedTaskApplicationPort
+} from "@nunc/application";
+
+import {
+  createAdvancedBrowserTaskApplication,
+  parseAdvancedArchivedQuery
+} from "./advanced-task-system-server";
+import {
+  advancedMutationResources,
+  replayAdvancedTaskMutation,
+  resolveReminderLocalDateTime,
+  type AdvancedRepositories
+} from "./advanced-task-persistence";
+
+const ownerId = "99999999-9999-4999-8999-999999999999";
+const context = {
+  ownerId,
+  today: "2026-08-10",
+  timezone: "Europe/Zagreb",
+  now: "2026-08-10T05:42:00.000Z"
+};
+
+function fakePort(methods: Partial<AdvancedTaskApplicationPort>): AdvancedTaskApplicationPort {
+  return methods as AdvancedTaskApplicationPort;
+}
+
+describe("advanced browser task application", () => {
+  it("binds reads to the server-derived owner and canonical application schema", async () => {
+    const listLabels = vi.fn().mockResolvedValue([
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        name: "Focus",
+        normalizedName: "focus",
+        colorToken: "blue",
+        archived: false,
+        version: 1
+      }
+    ]);
+    const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (
+      _input,
+      mutation
+    ) => mutation();
+    const browser = createAdvancedBrowserTaskApplication(context, {
+      port: fakePort({ listLabels }),
+      executeIdempotently
+    });
+
+    await expect(
+      browser.application.listLabels(browser.principal, { archived: false })
+    ).resolves.toEqual({
+      labels: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          name: "Focus",
+          normalizedName: "focus",
+          colorToken: "blue",
+          archived: false,
+          version: 1
+        }
+      ]
+    });
+    expect(listLabels).toHaveBeenCalledWith(ownerId, { archived: false });
+  });
+
+  it("runs writes through the advanced idempotency boundary", async () => {
+    const applyLabel = vi.fn().mockResolvedValue({
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Focus",
+      normalizedName: "focus",
+      colorToken: "blue",
+      archived: false,
+      version: 1
+    });
+    const executeSpy = vi.fn();
+    const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (
+      input,
+      mutation
+    ) => {
+      executeSpy(input, mutation);
+      return mutation();
+    };
+    const browser = createAdvancedBrowserTaskApplication(context, {
+      port: fakePort({ applyLabel }),
+      executeIdempotently
+    });
+    const command = {
+      kind: "create" as const,
+      idempotencyKey: "label-create-command-0001",
+      expectedCount: 0,
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Focus",
+      colorToken: "blue" as const
+    };
+
+    await browser.application.applyLabel(browser.principal, { command });
+
+    expect(executeSpy).toHaveBeenCalledWith(
+      {
+        ownerId,
+        idempotencyKey: command.idempotencyKey,
+        operation: "labels.apply",
+        payload: { command }
+      },
+      expect.any(Function)
+    );
+    expect(applyLabel).toHaveBeenCalledWith(ownerId, command);
+  });
+
+  it("records and replays permanent label deletion without requiring the deleted row", async () => {
+    const labelId = "11111111-1111-4111-8111-111111111111";
+    const output = {
+      labelId,
+      removed: true as const,
+      version: 3
+    };
+    expect(advancedMutationResources("labels.remove", output)).toEqual([
+      { kind: "label_removed", id: labelId, version: 3 }
+    ]);
+    await expect(
+      replayAdvancedTaskMutation({
+        operation: "labels.remove",
+        ownerId,
+        payload: {
+          idempotencyKey: "label-remove-command-0001",
+          labelId,
+          expectedVersion: 3
+        },
+        repositories: {} as AdvancedRepositories,
+        port: {} as AdvancedTaskApplicationPort
+      })
+    ).resolves.toEqual(output);
+  });
+
+  it.each(["reminders.snooze", "reminders.dismiss"] as const)(
+    "replays %s from the authoritative reminder state",
+    async (operation) => {
+      const taskId = "11111111-1111-4111-8111-111111111111";
+      const reminder = {
+        id: "22222222-2222-4222-8222-222222222222",
+        version: 3
+      };
+      const getReminder = vi.fn().mockResolvedValue(reminder);
+
+      await expect(
+        replayAdvancedTaskMutation({
+          operation,
+          ownerId,
+          payload: {
+            taskId,
+            idempotencyKey: `${operation}-command-0001`
+          },
+          repositories: {} as AdvancedRepositories,
+          port: fakePort({ getReminder })
+        })
+      ).resolves.toEqual({ reminder });
+      expect(getReminder).toHaveBeenCalledWith(ownerId, taskId);
+    }
+  );
+
+  it("uses the request instant instead of a fabricated local-noon reminder clock", async () => {
+    const setReminder = vi.fn().mockRejectedValue(new Error("stop after observing input"));
+    const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (
+      _input,
+      mutation
+    ) => mutation();
+    const browser = createAdvancedBrowserTaskApplication(context, {
+      port: fakePort({ setReminder }),
+      executeIdempotently
+    });
+
+    await expect(
+      browser.application.setReminder(browser.principal, {
+        taskId: "11111111-1111-4111-8111-111111111111",
+        reminderId: "22222222-2222-4222-8222-222222222222",
+        expectedVersion: null,
+        idempotencyKey: "reminder-set-command-0001",
+        schedule: {
+          kind: "exact",
+          localDate: "2026-08-10",
+          localTime: "09:00"
+        }
+      })
+    ).rejects.toThrow("stop after observing input");
+    expect(setReminder).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({
+        timezone: "Europe/Zagreb",
+        now: context.now
+      })
+    );
+  });
+
+  it("advances the receipt key when edited-task rollback confirmation changes the payload", async () => {
+    const batchId = "11111111-1111-4111-8111-111111111112";
+    const importedTaskId = "22222222-2222-4222-8222-222222222222";
+    const committedBatch = {
+      id: batchId,
+      source: "nunc_csv" as const,
+      sourceFingerprint: "source-fingerprint-0000000000000001",
+      mappingVersion: "v1" as const,
+      previewVersion: 1,
+      previewFingerprint: "preview-fingerprint-000000000000001",
+      taskCount: 1,
+      blockingErrorCount: 0,
+      status: "committed" as const,
+      commitAttempt: {
+        idempotencyKey: "import-commit-key-0001",
+        fingerprint: "commit-fingerprint-0000000000000001"
+      },
+      committed: {
+        tasks: [{ taskId: importedTaskId, initialVersion: 1 }],
+        createdListIds: [],
+        createdLabelIds: []
+      },
+      rollbackAttempt: null
+    };
+    const rolledBackBatch = {
+      ...committedBatch,
+      status: "rolled_back" as const,
+      rollbackAttempt: {
+        idempotencyKey: "rollback-confirmed-key",
+        fingerprint: "rollback-fingerprint-00000000000001"
+      }
+    };
+    const rollbackImport = vi.fn(
+      async (_ownerId: string, input: { confirmEditedTasks: boolean }) =>
+        input.confirmEditedTasks
+          ? {
+              kind: "rolled_back" as const,
+              batch: rolledBackBatch,
+              replayed: false
+            }
+          : {
+              kind: "needs_confirmation" as const,
+              batch: committedBatch,
+              editedTaskIds: [importedTaskId]
+            }
+    );
+    const receipts = new Map<string, { fingerprint: string; value: unknown }>();
+    const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (
+      input,
+      mutation
+    ) => {
+      const receiptKey = `${input.operation}:${input.idempotencyKey}`;
+      const fingerprint = JSON.stringify(input.payload);
+      const receipt = receipts.get(receiptKey);
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint) {
+          throw new Error("idempotency key reused for a different payload");
+        }
+        return receipt.value as Awaited<ReturnType<typeof mutation>>;
+      }
+      const value = await mutation();
+      receipts.set(receiptKey, { fingerprint, value });
+      return value;
+    };
+    const browser = createAdvancedBrowserTaskApplication(context, {
+      port: fakePort({ rollbackImport }),
+      executeIdempotently
+    });
+
+    await expect(
+      browser.application.rollbackImport(browser.principal, {
+        batchId,
+        idempotencyKey: "rollback-probe-key",
+        confirmEditedTasks: false
+      })
+    ).resolves.toMatchObject({
+      result: {
+        kind: "needs_confirmation",
+        editedTaskIds: [importedTaskId]
+      }
+    });
+    await expect(
+      browser.application.rollbackImport(browser.principal, {
+        batchId,
+        idempotencyKey: "rollback-confirmed-key",
+        confirmEditedTasks: true
+      })
+    ).resolves.toMatchObject({
+      result: {
+        kind: "rolled_back",
+        batch: { status: "rolled_back" }
+      }
+    });
+    await expect(
+      browser.application.rollbackImport(browser.principal, {
+        batchId,
+        idempotencyKey: "rollback-confirmed-key",
+        confirmEditedTasks: true
+      })
+    ).resolves.toMatchObject({
+      result: {
+        kind: "rolled_back",
+        batch: { status: "rolled_back" }
+      }
+    });
+
+    expect(rollbackImport).toHaveBeenCalledTimes(2);
+    expect(rollbackImport).toHaveBeenNthCalledWith(
+      1,
+      ownerId,
+      expect.objectContaining({
+        idempotencyKey: "rollback-probe-key",
+        confirmEditedTasks: false
+      })
+    );
+    expect(rollbackImport).toHaveBeenNthCalledWith(
+      2,
+      ownerId,
+      expect.objectContaining({
+        idempotencyKey: "rollback-confirmed-key",
+        confirmEditedTasks: true
+      })
+    );
+  });
+});
+
+describe("advanced browser request parsing", () => {
+  it.each([
+    [null, false],
+    ["false", false],
+    ["true", true],
+    ["all", "all"]
+  ])("maps archived=%s to %s", (input, expected) => {
+    expect(parseAdvancedArchivedQuery(input)).toBe(expected);
+  });
+});
+
+describe("reminder local-time resolution", () => {
+  it("resolves exact, skipped, and repeated Europe/Zagreb wall-clock minutes", () => {
+    expect(
+      resolveReminderLocalDateTime({
+        localDate: "2026-08-10",
+        localTime: "09:30",
+        timezone: "Europe/Zagreb"
+      })
+    ).toEqual({
+      kind: "exact",
+      instant: "2026-08-10T07:30:00.000Z"
+    });
+    expect(
+      resolveReminderLocalDateTime({
+        localDate: "2026-03-29",
+        localTime: "02:30",
+        timezone: "Europe/Zagreb"
+      })
+    ).toEqual({
+      kind: "gap",
+      firstValidInstant: "2026-03-29T01:00:00.000Z",
+      adjustedLocalDate: "2026-03-29",
+      adjustedLocalTime: "03:00"
+    });
+    expect(
+      resolveReminderLocalDateTime({
+        localDate: "2026-10-25",
+        localTime: "02:30",
+        timezone: "Europe/Zagreb"
+      })
+    ).toEqual({
+      kind: "ambiguous",
+      earlierInstant: "2026-10-25T00:30:00.000Z",
+      laterInstant: "2026-10-25T01:30:00.000Z"
+    });
+  });
+});

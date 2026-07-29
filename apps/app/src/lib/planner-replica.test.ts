@@ -45,6 +45,15 @@ function task(overrides: Partial<SyncTask> = {}): SyncTask {
     positionKey: positionKeyFromLegacySortKey(1024),
     completedAt: null,
     rolloverCount: 0,
+    version: 0,
+    listId: null,
+    organizationSortKey: null,
+    dueDate: null,
+    dueTime: null,
+    checklistProgress: null,
+    labels: [],
+    recurrenceStatus: null,
+    reminder: null,
     revision: "1",
     createdAt: instant,
     updatedAt: instant,
@@ -559,6 +568,62 @@ describe("planner browser replica", () => {
       tasks: [{ title: "Server title", notes: "Newer local notes" }],
       lastSyncedAt: instant
     });
+    await replica.purge();
+    replica.close();
+  });
+
+  it("retains authoritative task-system metadata after a sync rebase", async () => {
+    const databaseName = `replica-task-system-metadata-${crypto.randomUUID()}`;
+    const listId = "00000000-0000-4000-8000-000000000101";
+    const labelId = "00000000-0000-4000-8000-000000000102";
+    const authoritative = task({
+      revision: "2",
+      version: 7,
+      listId,
+      organizationSortKey: 4096,
+      dueDate: "2026-07-29",
+      dueTime: "09:30",
+      checklistProgress: { completed: 1, total: 3 },
+      labels: [{ id: labelId, name: "Focus" }],
+      recurrenceStatus: "paused",
+      reminder: {
+        localDate: "2026-07-29",
+        localTime: "09:15",
+        timezone: "Europe/Zagreb",
+        status: "scheduled"
+      }
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        fetch: vi.fn(async () =>
+          jsonResponse(
+            response({
+              changes: [{ kind: "upsert", revision: "2", task: authoritative }],
+              cursor: "2"
+            })
+          )
+        ) as typeof fetch
+      })
+    );
+    await replica.initialize();
+
+    await replica.sync();
+
+    expect(replica.getSnapshot().tasks).toEqual([
+      expect.objectContaining({
+        version: 7,
+        listId,
+        organizationSortKey: 4096,
+        dueDate: "2026-07-29",
+        dueTime: "09:30",
+        checklistProgress: { completed: 1, total: 3 },
+        labels: ["Focus"],
+        labelIds: [labelId],
+        recurrenceStatus: "paused",
+        reminder: authoritative.reminder
+      })
+    ]);
     await replica.purge();
     replica.close();
   });
@@ -1246,6 +1311,53 @@ describe("planner browser replica", () => {
 
     expect(replica.getSnapshot()).toMatchObject({ phase: "offline", pendingCount: 1 });
     expect(fetcher).not.toHaveBeenCalled();
+    await replica.purge();
+    replica.close();
+  });
+
+  it("surfaces and safely discards title-only local creates from the shared outbox", async () => {
+    const databaseName = `replica-offline-capture-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [task()],
+        online: () => false
+      })
+    );
+    await replica.initialize();
+    const created = await replica.create({
+      id: "00000000-0000-4000-8000-000000000099",
+      title: "Route capture",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      pendingCreates: [
+        {
+          taskId: created.id,
+          title: "Route capture",
+          status: "waiting",
+          reason: null
+        }
+      ]
+    });
+
+    const discarded = await replica.discardPendingCreate(created.id);
+
+    expect(discarded).toMatchObject({
+      id: created.id,
+      title: "Route capture",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      pendingCreates: []
+    });
+    expect(replica.getSnapshot().tasks).not.toContainEqual(
+      expect.objectContaining({ id: created.id })
+    );
     await replica.purge();
     replica.close();
   });

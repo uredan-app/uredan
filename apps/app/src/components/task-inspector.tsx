@@ -2,6 +2,7 @@
 
 import { errorMessage } from "@/lib/error-message";
 import { BRAINDUMP_GROUP, taskGroup, type PlannerTask, type TaskPriority } from "@/lib/planner";
+import { taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
   InlineError,
@@ -21,15 +22,34 @@ import { ArrowLeftIcon, LoaderCircleIcon, Trash2Icon, XIcon } from "lucide-react
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
+import { TaskAdvancedProperties } from "./task-advanced-properties";
 
 type TaskInspectorProps = {
   task: PlannerTask;
+  today: string;
+  timeZone: string;
+  mode: "mock" | "live";
+  online: boolean;
   dayOptions: TaskDayOption[];
+  dueDayOptions: TaskDayOption[];
+  listOptions: Array<{ id: string; name: string }>;
   readOnly: boolean;
   planningDisabled?: boolean;
+  planningDisabledReason?: string;
   onClose: () => void;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
+  onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
+  onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
+  onAdvancedMetadataChange: (
+    taskId: string,
+    values: Partial<
+      Pick<
+        PlannerTask,
+        "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+      >
+    >
+  ) => void;
   onDelete: (task: PlannerTask) => void;
 };
 
@@ -38,7 +58,10 @@ type TaskInspectorDraft = {
   notes: string;
   plannedMinutes: string;
   priority: TaskPriority;
+  listId: string | null;
   placementGroup: string | null;
+  dueDate: string | null;
+  dueTime: string;
 };
 
 type TaskInspectorField = keyof TaskInspectorDraft;
@@ -47,6 +70,12 @@ type TaskInspectorSaveError = {
   field: TaskInspectorField;
   message: string;
 };
+
+function taskInspectorError(error: unknown, fallback: string): string {
+  return (
+    taskSystemConflictMessage(error, { draftPreserved: true }) ?? errorMessage(error, fallback)
+  );
+}
 
 function createDraft(task: PlannerTask): TaskInspectorDraft {
   return {
@@ -57,18 +86,31 @@ function createDraft(task: PlannerTask): TaskInspectorDraft {
         ? ""
         : String(task.plannedMinutes),
     priority: task.priority,
-    placementGroup: taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)
+    listId: task.listId ?? null,
+    placementGroup: taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task),
+    dueDate: task.dueDate ?? null,
+    dueTime: task.dueTime ?? ""
   };
 }
 
 function TaskInspector({
   task,
+  today,
+  timeZone,
+  mode,
+  online,
   dayOptions,
+  dueDayOptions,
+  listOptions,
   readOnly,
   planningDisabled = false,
+  planningDisabledReason,
   onClose,
   onUpdate,
   onMove,
+  onSetDue,
+  onAssignList,
+  onAdvancedMetadataChange,
   onDelete
 }: TaskInspectorProps) {
   const fieldPrefix = useId();
@@ -89,7 +131,10 @@ function TaskInspector({
     draft.notes !== committedDraft.notes ||
     draft.plannedMinutes !== committedDraft.plannedMinutes ||
     draft.priority !== committedDraft.priority ||
-    draft.placementGroup !== committedDraft.placementGroup;
+    draft.listId !== committedDraft.listId ||
+    draft.placementGroup !== committedDraft.placementGroup ||
+    draft.dueDate !== committedDraft.dueDate ||
+    draft.dueTime !== committedDraft.dueTime;
 
   function clearFieldError(field: TaskInspectorField) {
     setSaveError((current) => (current?.field === field ? null : current));
@@ -124,7 +169,7 @@ function TaskInspector({
     } catch (saveFailure) {
       setSaveError({
         field,
-        message: errorMessage(saveFailure, "The task could not be updated. Try again.")
+        message: taskInspectorError(saveFailure, "The task could not be updated. Try again.")
       });
       return false;
     } finally {
@@ -227,12 +272,95 @@ function TaskInspector({
       );
       setSaveError({
         field: "placementGroup",
-        message: errorMessage(moveFailure, "The task date could not be changed. Try again.")
+        message: taskInspectorError(moveFailure, "The task date could not be changed. Try again.")
       });
       throw moveFailure;
     } finally {
       finishSave();
     }
+  }
+
+  async function assignList(listId: string | null) {
+    if (readOnly || listId === committedDraftRef.current.listId) return;
+    const previousListId = committedDraftRef.current.listId;
+    setDraft((current) => ({ ...current, listId }));
+    beginSave("listId");
+
+    try {
+      await onAssignList(task, listId);
+      const nextCommittedDraft = { ...committedDraftRef.current, listId };
+      committedDraftRef.current = nextCommittedDraft;
+      setCommittedDraft(nextCommittedDraft);
+      clearFieldError("listId");
+      setHasSaved(true);
+    } catch (assignFailure) {
+      setDraft((current) =>
+        current.listId === listId ? { ...current, listId: previousListId } : current
+      );
+      setSaveError({
+        field: "listId",
+        message: taskInspectorError(assignFailure, "The task List could not be changed. Try again.")
+      });
+      throw assignFailure;
+    } finally {
+      finishSave();
+    }
+  }
+
+  async function saveDue(dueDate: string | null, dueTime: string | null): Promise<void> {
+    if (readOnly) return;
+    const normalizedTime = dueDate ? dueTime : null;
+    if (
+      dueDate === committedDraftRef.current.dueDate &&
+      (normalizedTime ?? "") === committedDraftRef.current.dueTime
+    ) {
+      return;
+    }
+
+    beginSave("dueDate");
+    try {
+      await onSetDue(task, dueDate, normalizedTime);
+      const nextCommittedDraft = {
+        ...committedDraftRef.current,
+        dueDate,
+        dueTime: normalizedTime ?? ""
+      };
+      committedDraftRef.current = nextCommittedDraft;
+      setCommittedDraft(nextCommittedDraft);
+      setDraft((current) => ({
+        ...current,
+        dueDate,
+        dueTime: normalizedTime ?? ""
+      }));
+      clearFieldError("dueDate");
+      clearFieldError("dueTime");
+      setHasSaved(true);
+    } catch (dueFailure) {
+      setDraft((current) => ({
+        ...current,
+        dueDate: committedDraftRef.current.dueDate,
+        dueTime: committedDraftRef.current.dueTime
+      }));
+      setSaveError({
+        field: "dueDate",
+        message: taskInspectorError(dueFailure, "The due date could not be changed. Try again.")
+      });
+      throw dueFailure;
+    } finally {
+      finishSave();
+    }
+  }
+
+  async function saveDueTime(value: string): Promise<void> {
+    if (!draft.dueDate) return;
+    if (value && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      setSaveError({
+        field: "dueTime",
+        message: "Due time must use a valid 24-hour time."
+      });
+      return;
+    }
+    await saveDue(draft.dueDate, value || null);
   }
 
   function blurOnEnter(event: KeyboardEvent<HTMLInputElement>) {
@@ -389,6 +517,37 @@ function TaskInspector({
         </div>
 
         <div className="space-y-2">
+          <span className="block text-sm font-medium">Organization</span>
+          <Select
+            value={draft.listId ?? "braindump"}
+            disabled={readOnly}
+            onValueChange={(value) => {
+              if (value) {
+                void assignList(value === "braindump" ? null : value).catch(() => undefined);
+              }
+            }}
+          >
+            <SelectTrigger aria-label="Task List" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectGroup>
+                <SelectLabel>Organization</SelectLabel>
+                <SelectItem value="braindump">Braindump</SelectItem>
+                {listOptions.map((list) => (
+                  <SelectItem key={list.id} value={list.id}>
+                    {list.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            List membership does not change the planned or due date.
+          </p>
+        </div>
+
+        <div className="space-y-2">
           <span className="block text-sm font-medium">Plan for</span>
           <TaskDayPicker
             value={draft.placementGroup}
@@ -397,11 +556,63 @@ function TaskInspector({
             triggerLabel="Change task date"
             onSelect={moveTask}
           />
+          {planningDisabled && planningDisabledReason ? (
+            <p className="text-xs leading-5 text-muted-foreground">{planningDisabledReason}</p>
+          ) : null}
         </div>
+
+        <div className="space-y-2">
+          <span className="block text-sm font-medium">
+            Due <span className="font-normal text-muted-foreground">optional</span>
+          </span>
+          <TaskDayPicker
+            value={draft.dueDate}
+            options={dueDayOptions}
+            disabled={readOnly}
+            triggerLabel="Set due date"
+            title="Set due date"
+            customDateLabel="Choose a due date"
+            selectionErrorMessage="The due date could not be changed. Try again."
+            onSelect={(dueDate) => saveDue(dueDate, dueDate ? draft.dueTime || null : null)}
+          />
+          {draft.dueDate ? (
+            <div className="space-y-2">
+              <label htmlFor={`${fieldPrefix}-due-time`} className="text-xs text-muted-foreground">
+                Due time
+              </label>
+              <Input
+                id={`${fieldPrefix}-due-time`}
+                type="time"
+                value={draft.dueTime}
+                disabled={readOnly}
+                onChange={(event) => {
+                  const dueTime = event.currentTarget.value;
+                  setDraft((current) => ({ ...current, dueTime }));
+                  clearFieldError("dueTime");
+                  setHasSaved(false);
+                }}
+                onBlur={(event) => {
+                  void saveDueTime(event.currentTarget.value).catch(() => undefined);
+                }}
+                onKeyDown={blurOnEnter}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <TaskAdvancedProperties
+          task={task}
+          today={today}
+          timeZone={timeZone}
+          mode={mode}
+          readOnly={readOnly}
+          online={online}
+          onTaskMetadataChange={onAdvancedMetadataChange}
+        />
 
         {readOnly ? (
           <p className="text-sm leading-6 text-muted-foreground">
-            Task changes and deletion are unavailable while the planner is read-only.
+            Task changes and moving to Trash are unavailable while the planner is read-only.
           </p>
         ) : null}
 
@@ -423,7 +634,7 @@ function TaskInspector({
           <span className="truncate">{status}</span>
         </p>
         <Button
-          data-task-inspector-delete
+          data-task-inspector-trash
           type="button"
           size="sm"
           variant="ghost"
@@ -432,7 +643,7 @@ function TaskInspector({
           className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
         >
           <Trash2Icon aria-hidden="true" />
-          Delete task
+          Move to Trash
         </Button>
       </footer>
     </aside>

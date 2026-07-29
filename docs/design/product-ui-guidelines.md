@@ -1,6 +1,6 @@
 # Nunc product UI guidelines
 
-Status: MVP design gate
+Status: product design gate
 
 Last updated: 2026-07-29
 
@@ -50,14 +50,15 @@ Desktop planner:
 - Opening task details replaces the right rail with a non-modal inspector. The
   planner remains interactive, and closing the inspector restores Braindump.
 - The header remains visually light and shows previous/next week navigation,
-  a relative week label, and account controls. Selecting the week label returns
-  to the current week and Today.
+  a relative week label, one Tasks link, and account controls. Selecting the
+  week label returns to the current week and Today.
 
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
 - Use a horizontally scrollable strip with the visible week's Backlog followed
-  by its weekdays, and bottom navigation for Planner, Braindump, and Settings.
+  by its weekdays, and bottom navigation for Planner, Braindump, Tasks, and
+  Account.
 - Show each day's remaining planned minutes in the weekday strip. Do not repeat
   the selected date or its total in a second header above the task list.
 - A horizontal swipe that begins on non-interactive empty day space moves one
@@ -67,6 +68,29 @@ Mobile planner:
   centered dialog over the planner.
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
+
+Authenticated navigation and Tasks:
+
+- Planner remains the default and primary execution view. Do not add a
+  permanent sidebar or another pinned planner rail.
+- Tasks is the single library destination for Today, Upcoming, All, Important,
+  Overdue, Completed, saved views, Lists, labels, search, filters, Import,
+  Archived items, and Trash.
+- Desktop adds one Tasks link to the light authenticated header. Inside Tasks,
+  use a local sidebar and one result pane.
+- Mobile exposes Tasks in bottom navigation and uses a compact labelled view
+  selector instead of compressing a sidebar.
+- Smart and saved views, individual Lists, labels, search, Import, Archived
+  items, and Trash are secondary task-library navigation, not top-level app
+  destinations.
+- Keep selected task view, search, filters, sort, and pagination in the URL
+  where applicable so browser Back restores context.
+- Today shows each active task at most once, grouped in this order: Overdue,
+  Due today, Planned today. Upcoming uses the next future due or planned date;
+  Important means incomplete high-priority work; Completed is recent-first.
+- Search matches titles and notes. Use explicit Load more with stable cursor
+  ordering rather than infinite scrolling. Manual order is available only
+  where one stable destination owns that order.
 
 Week and day labels:
 
@@ -94,9 +118,12 @@ applies the same saved runtime appearance as the browser after launch. Manifest
 splash color remains a deterministic light neutral because a static manifest
 cannot reliably encode a per-user preference.
 
-Offline state is explicit and read-only. Never imply that a task mutation was
-queued or saved unless a later accepted data-sync design provides server
-reconciliation, ownership enforcement, conflict behavior, and error recovery.
+Offline task state follows the durable owner-partitioned replica and semantic
+outbox accepted by
+[ADR 0010](../adr/0010-offline-first-task-sync.md). Label every local mutation
+as saved on this device until server acknowledgement. Browser-only operations
+such as notification permission and file selection remain unavailable
+offline, and server authority still governs entitlement and reconciliation.
 
 ## Surface and elevation
 
@@ -128,6 +155,13 @@ A compact task row contains:
 5. A drag handle.
 6. Overflow actions when additional commands are needed.
 
+Optional List, due, repeat, reminder, checklist progress, and label metadata
+share one quiet metadata region. Planner rows omit label chips and show only
+the most decision-relevant values. Task-library rows show at most two neutral
+label chips plus a count. Due today and overdue states use text, not color
+alone. Do not add a second ambiguous calendar icon to every compact row; the
+existing calendar action always means execution placement.
+
 The entire non-control body opens the non-modal task inspector. Controls remain
 independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
@@ -139,13 +173,32 @@ A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
 secondary submit control is absent from the focus and accessibility order until
 a draft exists; do not imitate completion, date, or reorder controls before the
-task is created. Braindump uses the same task and composer anatomy without a
-date.
+task is created. Braindump uses the same task and composer anatomy and may show
+planned or due metadata because organization is independent of those dates.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
-Braindump remains the unplanned capture home. Do not merge the two concepts or
-add Weekly Backlog as a permanent navigation destination.
+Braindump is the organization home for every task not assigned to a List. A
+task may therefore render in weekly Backlog and Braindump at the same time.
+These are two projections of one task, not duplicate records. Do not merge the
+two concepts or add Weekly Backlog as a permanent navigation destination.
+
+Organization, execution placement, deadline, and lifecycle are independent:
+
+- Organization is one List or Braindump.
+- Execution placement is one planned day, one weekly Backlog, or neither.
+- Due date and optional due time do not move or organize a task.
+- Active, completed, and Trash lifecycle preserves the other task fields.
+
+Assigning a List never changes a planned day or Backlog week. Moving among a
+day, Backlog, and no placement never changes List membership or due fields.
+The same canonical task can appear in Planner, its List or Braindump, and one
+or more smart views.
+
+Within each planner column, completed tasks are collapsed by default behind a
+labelled disclosure with a visible count. Completed minutes are excluded from
+remaining totals. Expanding the disclosure preserves direct reopening and the
+same predictable focus fallback as active rows.
 
 ## Interaction
 
@@ -161,14 +214,28 @@ a planned day, duration, priority, or notes must not require a blocking dialog.
 Centered dialogs remain appropriate for destructive confirmation, billing, and
 conflicts that require an explicit decision.
 
-The shared quick-add composer inherits its destination from the containing day
-or Braindump. Enter creates a task and keeps capture available. Command/Ctrl +
-Enter creates the task and opens its inspector. Escape clears and leaves the
-composer. A successful ordinary submit restores title focus even when its
-revealed submit control was activated; an async completion never steals focus
-after the user moves elsewhere. The global New task control and mobile add
-control focus the composer for the currently selected destination instead of
-opening a separate form.
+The shared inline composer inherits its destination from the containing day,
+weekly Backlog, List, or Braindump. Enter creates a task and keeps capture
+available. Command/Ctrl + Enter creates the task and opens its inspector.
+Escape clears and leaves the composer. A successful ordinary submit restores
+title focus even when its revealed submit control was activated; an async
+completion never steals focus after the user moves elsewhere.
+
+The authenticated shell owns one non-modal global Quick Add surface. The
+desktop New task control, app-level `Q` shortcut, and persistent mobile add
+action open that same surface without navigating. It always defaults to
+Braindump with no execution placement; List, planned date, due date/time,
+priority, duration, and existing labels remain progressively disclosed. `Q`
+does not fire from an editable control or while another overlay or drag
+operation owns input. Escape unwinds a nested picker before closing Quick Add
+and returning focus to the exact invoker. A failed submit preserves the
+complete draft, and retry is idempotent.
+
+Offline Quick Add uses the same active owner-partitioned planner replica and
+semantic outbox as contextual creation; it must not create a second local
+queue. A successful atomic local write announces **Saved on this device** and
+remains pending until server acknowledgement. Storage failure keeps the draft
+available for copy rather than claiming success.
 
 Every pointer drag action has a keyboard equivalent on the same dedicated
 handle. A task's date popover provides a compact non-drag destination list:
@@ -176,8 +243,12 @@ handle. A task's date popover provides a compact non-drag destination list:
 - Move to Today or Tomorrow.
 - Move to one week from Today.
 - Move to the visible week's Backlog.
-- Send to Braindump.
+- Remove from plan.
 - Choose any valid calendar date.
+
+The placement control never changes List or Braindump organization. **Remove
+from plan** clears day or Backlog placement while preserving that independent
+membership.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
 hold before touch dragging. Pointer and keyboard reordering use the same atomic
@@ -202,10 +273,14 @@ consistent across browsers. Selecting a destination commits immediately,
 appends to that destination by default, keeps the user in the current view, and
 offers Undo. Exact ordering remains a separate drag or keyboard action.
 
-The task inspector saves title, notes, planned minutes, and priority as
-independent field changes. Title saves on Enter or blur and reverts on Escape.
-Notes and minutes save on blur; discrete choices save immediately. Show saving
-and inline failure state without blocking unrelated planner interaction.
+The task inspector saves title, notes, planned minutes, priority, List,
+execution placement, due date/time, one reminder, recurrence, labels, and
+checklist items as independent field changes. Title saves on Enter or blur and
+reverts on Escape. Notes and minutes save on blur; discrete choices save
+immediately. Due uses a labelled anchored picker with short relative choices
+and the shared Calendar. Optional Time appears only after a due date exists.
+Show saving and inline failure state without blocking unrelated planner
+interaction.
 
 ## Task detail Back behavior UX impact
 
@@ -295,22 +370,88 @@ decision.
 - Verify no new shared component, route, modal, loading state, or narrow-layout
   change is introduced.
 
-Deleting a task requires a destructive confirmation that names the task.
-Deletion is invoked from the inspector or task actions and uses exactly one
-confirmation dialog; it must not require opening one dialog to reach another.
-Confirmation restores focus to the invoking task when cancelled. A successful
-delete moves focus to the next task, previous task, or the list's add control,
-in that order. A failed delete restores the task at its exact position and
-announces the failure without undoing newer work.
+Repeat is an anchored, progressively disclosed rule editor. It materializes one
+active task occurrence at a time and requires planned date or due date as its
+explicit anchor. An optional occurrence count sits beside the optional end
+date. Completing a recurring occurrence stays a one-action task flow. Scope
+controls distinguish **This task**, **Future tasks**, and **All tasks** without
+a confirmation modal. All means the template plus the current active
+occurrence; completed history is never rewritten. Skip, pause, resume, and stop
+are direct and offer Undo where applicable.
+
+Reminder supports an exact local date/time independent of due fields or a
+bounded minutes-before-due rule when both due date and time exist. Setting it
+never requests browser permission. Account's explicit Enable notifications
+action owns that prompt; the server owns schedule, due-linked rescheduling,
+delivery, Snooze, and Dismiss. Show Notifications off, Permission denied,
+Unsupported, scheduled, delivered, dismissed, snoozed, and suspended read-only
+states honestly.
+
+Checklist items remain one level deep in details. They have only title,
+completion, and order; parent completion never blocks on item state. Task rows
+show completed/total progress, never expanded children. Item addition,
+completion, rename, reorder, and deletion use the same inline, focus, Undo, and
+rollback rules as other task fields.
+
+Labels are flat named metadata independent of List and placement. Each label
+may use one curated Stone, blue, teal, green, amber, orange, rose, or violet
+token as a subordinate recognition aid; text remains present in every picker,
+chip, filter, and management row. Create and assign through a searchable
+multi-select; Quick Add reuses that multi-select for optional assignment
+without showing label controls in its title-first state. Planner rows do not
+show label chips. Saved views store only validated task-library filters and
+appear in Tasks local navigation. Every stored search, List, label, placement,
+due-state, absolute planned/due date, multi-priority, completion, and sort
+criterion is editable through the Tasks filter surface and executed by the
+same canonical query capability. Do not add a free-form query language,
+arbitrary colors, color-only state, inheritance, or nesting.
+
+Archive and restore remain direct and reversible. Permanent label deletion is
+available only from Archived labels, names the label in a destructive
+confirmation, and returns focus to the next archived item, previous item, then
+the section action. Deletion removes assignments without deleting tasks.
+Saved views keep a deleted stable label ID as a visible invalid criterion;
+never remove that filter or run a broadened result implicitly.
+
+List creation and renaming are inline. List archive, restore, assignment, and
+empty-List removal are direct and offer Undo. Removing a non-empty List uses
+one named confirmation and returns its tasks to Braindump while preserving
+their execution placement and due fields. Archived-List tasks remain eligible
+for date- and priority-derived smart views; the List leaves active navigation
+and assignment choices. Batch assignment uses an explicit selection mode
+instead of persistent row checkboxes.
+
+Import is an infrequent dedicated Tasks route, not a dialog or integration.
+The Choose step accepts a generic CSV, the documented Nunc CSV, or Todoist CSV
+exports. A generic CSV adds an in-page **Map CSV columns** step before Preview:
+show a source example beside each destination, require one unique Title
+mapping, suggest only deterministic approved heading aliases, and identify
+every populated ignored column in Preview. File selection and any required
+mapping must lead to an owner-scoped Preview before commit. Preview names every
+mapped, unsupported, invalid, and duplicate outcome; no task is visible until
+the bounded batch commits atomically. Refresh and retry reuse the same
+idempotency key and reviewed mapping. Result offers Undo import without
+modifying pre-existing matched content.
+
+Ordinary task deletion means Move to Trash. It commits directly, removes all
+visible projections, and offers immediate Undo. Restore from Trash is direct
+and returns the stored organization and execution placement. Only permanent
+deletion requires a destructive confirmation that names the task.
+Cancellation returns focus to its invoking Trash row. Success moves focus to
+the next row, previous row, or the view's add control, in that order. A failed
+Trash, restore, or permanent-delete mutation restores the exact initiating
+view instance and announces failure without undoing newer work.
+Trash has no automatic time-based purge. A task remains recoverable until the
+user permanently deletes it or deletes the owning account.
 
 Controls have at least a 44 × 44 px effective touch target. Visible controls
 may be smaller when surrounding padding supplies the target.
 
 ## Timezone and date ownership
 
-The saved IANA timezone in Settings defines Today, rollover, trial date labels,
-and the first day shown by the planner. Browser timezone detection may suggest
-a change but never silently changes the saved timezone.
+The saved IANA timezone in Account defines Today, rollover, due-date grouping,
+trial date labels, and the first day shown by the planner. Browser timezone
+detection may suggest a change but never silently changes the saved timezone.
 
 - Show the saved timezone with a human-readable current UTC offset.
 - When the browser and saved zones differ, present a quiet, explicit update
@@ -319,8 +460,20 @@ a change but never silently changes the saved timezone.
   on failure.
 - Daylight-saving transitions and travel must not turn date-only task values
   into timestamps or shift their calendar date.
+- Due date is date-only. Optional due time is a local `HH:mm` wall-clock value,
+  is valid only with a due date, and does not make a task overdue partway
+  through that day. A confirmed timezone change preserves both displayed
+  values.
+- Recurrence calculates date-only anchors in the saved timezone. A missing
+  monthly day uses the last valid day; completing an overdue fixed occurrence
+  creates the next future occurrence instead of every missed copy.
+- Reminder date/time also preserves its displayed wall clock after a confirmed
+  timezone change. A DST gap uses the first valid instant after the gap; an
+  ambiguous repeated time uses the earlier instant. The server, not a browser
+  timer, owns delivery and deduplication.
 - A timezone change refreshes planner context so Today and rollover are
-  recalculated from the authoritative saved zone.
+  recalculated from the authoritative saved zone, then refreshes due smart
+  views, recurrence, and reminder schedules from that same authority.
 
 ## AI access in Settings
 
@@ -386,6 +539,24 @@ Every async surface defines:
   clear subscription action.
 
 Do not replace application content with a spinner after initial load.
+Task-library pagination preserves existing rows and uses an explicit Load more
+action. Trashed tasks are excluded from every active projection. Archived Lists
+remain readable and keep their task assignments.
+
+Planner range pagination also uses an explicit Load more action. While omitted
+pages remain, disable date moves and Braindump/day reordering, explain the
+complete-order requirement beside the action and in task details, and leave
+non-placement task edits available. Restore the correct cursor whenever the
+user returns to a previously viewed week. A stale Load more checkpoint
+refreshes page one before retry. An exact move to an unloaded destination
+loads every destination page without replacing the visible Braindump.
+
+Import keeps Choose, Preview, Commit, and Result states distinct and never
+reveals a partial batch. Offline Quick Add distinguishes local Waiting,
+Syncing, Needs attention, storage unavailable, and server-synced states.
+Reminder surfaces distinguish saved data from browser subscription and actual
+delivery state. Recurrence never renders an optimistic second occurrence before
+the authoritative transition.
 
 ### Offline and synchronization
 
@@ -420,6 +591,9 @@ The complete interaction and recovery contract is recorded in
 - Preserve logical DOM order when columns scroll horizontally.
 - Announce drag pickup, destination, drop, and cancellation.
 - Announce the destination list and one-based position while moving.
+- Treat each rendered task as a view instance: canonical task ID plus
+  projection and group. Update all appearances after a mutation, but keep
+  focus in the initiating projection.
 - Labels must remain available to assistive technology when visually hidden.
 - Dialogs and sheets trap focus, return focus to their trigger, close with
   Escape, and expose a labelled title.
@@ -427,6 +601,15 @@ The complete interaction and recovery contract is recorded in
   trap focus and exposes a labelled region plus an explicit close/back action.
 - Movement and destructive actions restore a predictable focus target after
   success, cancellation, disappearance, and rollback.
+- If an initiating task instance disappears, focus its next row, previous row,
+  or local add control, in that order. Never jump to another projection of the
+  same task. Undo restores the source instance and exact local order where
+  manual ordering applies.
+- Checklist item deletion focuses its next item, previous item, then Add item.
+  Recurring completion uses the initiating task instance's fallback and never
+  jumps to the new occurrence in another projection.
+- Import error summaries link to the exact preview row. After commit, focus the
+  View imported tasks action; Back or refresh must not resubmit.
 - Dates include weekday, month, day, and year in accessible names.
 
 Never remove outlines without supplying the shared focus treatment.
@@ -445,7 +628,7 @@ state changes immediate.
 
 ## Responsive verification
 
-Every planner change is checked at:
+Every planner or task-library change is checked at:
 
 - 375 × 812 px mobile.
 - 768 × 1024 px tablet.
@@ -453,7 +636,10 @@ Every planner change is checked at:
 - 1440 × 900 px desktop.
 
 Verify long titles, empty and dense days, 200% zoom, keyboard-only navigation,
-touch movement, reduced motion, read-only entitlement, and error rollback.
+touch movement, duplicate task projections, collapsed completion, search and
+filters, recurrence scope, reminder permission, long checklists, label
+overflow, import Preview, offline queue and software keyboard, reduced motion,
+read-only entitlement, and error rollback.
 
 ## Shared component and Storybook rule
 

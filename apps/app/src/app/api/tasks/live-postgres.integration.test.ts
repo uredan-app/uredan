@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { createTaskRepository } from "@nunc/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@nunc/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,9 +8,13 @@ import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 
 import { PATCH as updatePreferences } from "../preferences/route";
-import { PATCH, DELETE } from "./[taskId]/route";
-import { PUT as reorderTasks } from "./reorder/route";
-import { GET, POST } from "./route";
+import {
+  DELETE as deleteVersionedTask,
+  PATCH as mutateVersionedTask
+} from "../task-system/tasks/[taskId]/route";
+import { PUT as reorderVersionedTasks } from "../task-system/planning/reorder/route";
+import { POST as createVersionedTask } from "../task-system/tasks/route";
+import { GET } from "./route";
 
 const integrationEnabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
@@ -19,17 +24,19 @@ const authSecret = "db-integration-auth-secret-at-least-32-characters";
 const rateLimitSecret = "db-integration-rate-limit-secret-at-least-32-characters";
 const ownerA = "10000000-0000-4000-8000-000000000001";
 const ownerB = "20000000-0000-4000-8000-000000000002";
-const initialNow = new Date("2026-08-10T10:00:00.000Z");
 const currentDay = "2026-08-10";
+const initialNow = new Date("2026-08-10T10:00:00.000Z");
 
 type RouteTask = {
   id: string;
   title: string;
   plannedDate: string | null;
   backlogWeekStart: string | null;
-  completed: boolean;
+  completedAt: string | null;
   rolloverCount: number;
   sortKey: number;
+  version: number;
+  deletedAt?: string;
 };
 
 type PersistedTask = {
@@ -37,15 +44,20 @@ type PersistedTask = {
   ownerId: string;
   title: string;
   plannedDate: string | null;
-  backlogWeekStart: string | null;
   completedAt: Date | null;
   rolloverCount: number;
   sortKey: number;
+  version: number;
+  trashed: boolean;
 };
 
 let harness: PostgresTestHarness;
 
-function signedHeaders(ownerId: string, now = initialNow): Headers {
+function mutationId(sequence: number): string {
+  return `30000000-0000-4000-8000-${sequence.toString(16).padStart(12, "0")}`;
+}
+
+function signedHeaders(ownerId: string, now = initialNow, timezone = "UTC"): Headers {
   const payload = Buffer.from(
     JSON.stringify({
       userId: ownerId,
@@ -56,10 +68,9 @@ function signedHeaders(ownerId: string, now = initialNow): Headers {
     })
   ).toString("base64url");
   const signature = createHmac("sha256", authSecret).update(payload).digest("hex");
-
   return new Headers({
     "content-type": "application/json",
-    cookie: "nunc_timezone=UTC",
+    cookie: `nunc_timezone=${encodeURIComponent(timezone)}`,
     origin: applicationOrigin,
     [TEST_NOW_HEADER]: now.toISOString(),
     [TEST_SESSION_HEADER]: payload,
@@ -72,16 +83,16 @@ function routeRequest(
   method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT",
   ownerId?: string,
   body?: unknown,
-  now = initialNow
+  now = initialNow,
+  timezone = "UTC"
 ): Request {
   const headers = ownerId
-    ? signedHeaders(ownerId, now)
+    ? signedHeaders(ownerId, now, timezone)
     : new Headers({
         "content-type": "application/json",
         origin: applicationOrigin,
         [TEST_NOW_HEADER]: now.toISOString()
       });
-
   return new Request(new URL(path, applicationOrigin), {
     method,
     headers,
@@ -89,8 +100,32 @@ function routeRequest(
   });
 }
 
+function request(
+  ownerId?: string,
+  options: {
+    startDate?: string;
+    now?: Date;
+    timezone?: string;
+  } = {}
+): Request {
+  const startDate = options.startDate ?? currentDay;
+  return routeRequest(
+    `/api/tasks?startDate=${startDate}&days=7&limit=100`,
+    "GET",
+    ownerId,
+    undefined,
+    options.now,
+    options.timezone
+  );
+}
+
+function taskContext(taskId: string) {
+  return { params: Promise.resolve({ taskId }) };
+}
+
 async function createTask(
   ownerId: string,
+  sequence: number,
   values: {
     title: string;
     plannedDate: string | null;
@@ -98,29 +133,53 @@ async function createTask(
   },
   now = initialNow
 ): Promise<RouteTask> {
-  const response = await POST(routeRequest("/api/tasks", "POST", ownerId, values, now));
+  const response = await createVersionedTask(
+    routeRequest(
+      "/api/task-system/tasks",
+      "POST",
+      ownerId,
+      {
+        mutationId: mutationId(sequence),
+        title: values.title,
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        listId: null,
+        plannedDate: values.plannedDate,
+        backlogWeekStart: values.backlogWeekStart ?? null,
+        dueDate: null,
+        dueTime: null
+      },
+      now
+    )
+  );
   expect(response.status).toBe(201);
-  const body = (await response.json()) as { task: RouteTask };
-  return body.task;
+  return ((await response.json()) as { task: RouteTask }).task;
 }
 
 async function persistedTasks(): Promise<PersistedTask[]> {
   return harness.queryRows<PersistedTask>(
     `select
-       id,
-       owner_id as "ownerId",
-       title,
-       planned_date::text as "plannedDate",
-       backlog_week_start::text as "backlogWeekStart",
-       completed_at as "completedAt",
-       rollover_count as "rolloverCount",
-       sort_key as "sortKey"
-     from tasks
-     order by owner_id, planned_date nulls first, backlog_week_start nulls first, sort_key, id`
+       task.id,
+       task.owner_id as "ownerId",
+       task.title,
+       task.planned_date::text as "plannedDate",
+       task.completed_at as "completedAt",
+       task.rollover_count as "rolloverCount",
+       task.sort_key as "sortKey",
+       coalesce(task.version, 0)::integer as version,
+       exists (
+         select 1
+         from task_trash as trash
+         where trash.owner_id = task.owner_id
+           and trash.task_id = task.id
+       ) as trashed
+     from tasks as task
+     order by task.owner_id, task.planned_date nulls first, task.sort_key, task.id`
   );
 }
 
-describePostgres("live task routes with disposable PostgreSQL", () => {
+describePostgres("canonical planner-range route with disposable PostgreSQL", () => {
   beforeAll(async () => {
     vi.stubEnv("NUNC_AUTH_MODE", "test");
     vi.stubEnv("NUNC_BILLING_MODE", "live");
@@ -129,6 +188,12 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
     harness = await createPostgresTestHarness();
     await harness.assertMigrationsApplied();
   }, 30_000);
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await harness.reset();
+    await harness.seedAuthUsers([ownerA, ownerB]);
+  });
 
   afterAll(async () => {
     if (harness) {
@@ -141,645 +206,482 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
     vi.unstubAllEnvs();
   });
 
-  beforeEach(async () => {
-    vi.restoreAllMocks();
-    await harness.reset();
-    await harness.seedAuthUsers([ownerA, ownerB]);
+  it("reads through the canonical application with owner isolation and planner compatibility", async () => {
+    const repository = createTaskRepository();
+    const visible = await repository.create(ownerA, {
+      title: "Visible task",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    await repository.create(ownerB, {
+      title: "Another owner's task",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+
+    const response = await GET(request(ownerA));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      nextCursor: null,
+      tasks: [
+        {
+          id: visible.id,
+          title: "Visible task",
+          completed: false,
+          listId: null,
+          dueDate: null,
+          checklistProgress: null,
+          labels: [],
+          recurrenceStatus: null
+        }
+      ]
+    });
   });
 
-  it("persists owner-scoped CRUD, combined destination updates, ordering, and ranges", async () => {
-    const capture = await createTask(ownerA, {
-      title: "fixture-01",
+  it("keeps unauthenticated planner data private", async () => {
+    const response = await GET(request());
+
+    expect(response.status).toBe(401);
+  });
+
+  it("enforces session authority and the exact trial mutation boundary", async () => {
+    const trialStartedAt = new Date("2026-08-10T10:00:00.000Z");
+    const trialEndsAt = new Date("2026-08-13T10:00:00.000Z");
+    const task = await createTask(
+      ownerA,
+      1,
+      {
+        title: "Trial-bound task",
+        plannedDate: "2026-08-20"
+      },
+      trialStartedAt
+    );
+
+    const foreignUpdate = await mutateVersionedTask(
+      routeRequest(
+        `/api/task-system/tasks/${task.id}`,
+        "PATCH",
+        ownerB,
+        {
+          mutationId: mutationId(2),
+          expectedVersion: task.version,
+          action: "update",
+          values: { title: "Foreign edit" }
+        },
+        trialStartedAt
+      ),
+      taskContext(task.id)
+    );
+    expect(foreignUpdate.status).toBe(404);
+
+    const unauthenticatedCreate = await createVersionedTask(
+      routeRequest(
+        "/api/task-system/tasks",
+        "POST",
+        undefined,
+        {
+          mutationId: mutationId(3),
+          title: "Unsigned task",
+          notes: null,
+          plannedMinutes: null,
+          priority: "none",
+          listId: null,
+          plannedDate: null,
+          backlogWeekStart: null,
+          dueDate: null,
+          dueTime: null
+        },
+        trialStartedAt
+      )
+    );
+    expect(unauthenticatedCreate.status).toBe(401);
+
+    const unsafeRequest = routeRequest(
+      `/api/task-system/tasks/${task.id}`,
+      "PATCH",
+      ownerA,
+      {
+        mutationId: mutationId(4),
+        expectedVersion: task.version,
+        action: "update",
+        values: { title: "Cross-site edit" }
+      },
+      trialStartedAt
+    );
+    unsafeRequest.headers.set("origin", "https://attacker.example");
+    const unsafeUpdate = await mutateVersionedTask(unsafeRequest, taskContext(task.id));
+    expect(unsafeUpdate.status).toBe(403);
+    await expect(unsafeUpdate.json()).resolves.toMatchObject({ code: "unsafe_request" });
+
+    const beforeExpiry = await mutateVersionedTask(
+      routeRequest(
+        `/api/task-system/tasks/${task.id}`,
+        "PATCH",
+        ownerA,
+        {
+          mutationId: mutationId(5),
+          expectedVersion: task.version,
+          action: "update",
+          values: { title: "Last writable edit" }
+        },
+        new Date(trialEndsAt.getTime() - 1)
+      ),
+      taskContext(task.id)
+    );
+    expect(beforeExpiry.status).toBe(200);
+    const beforeExpiryTask = ((await beforeExpiry.json()) as { task: RouteTask }).task;
+    expect(beforeExpiryTask).toMatchObject({
+      id: task.id,
+      title: "Last writable edit",
+      version: task.version + 1
+    });
+
+    const atExpiry = await mutateVersionedTask(
+      routeRequest(
+        `/api/task-system/tasks/${task.id}`,
+        "PATCH",
+        ownerA,
+        {
+          mutationId: mutationId(6),
+          expectedVersion: beforeExpiryTask.version,
+          action: "update",
+          values: { title: "Too late" }
+        },
+        trialEndsAt
+      ),
+      taskContext(task.id)
+    );
+    expect(atExpiry.status).toBe(403);
+    await expect(atExpiry.json()).resolves.toMatchObject({ code: "read_only" });
+
+    const afterExpiry = await mutateVersionedTask(
+      routeRequest(
+        `/api/task-system/tasks/${task.id}`,
+        "PATCH",
+        ownerA,
+        {
+          mutationId: mutationId(7),
+          expectedVersion: beforeExpiryTask.version,
+          action: "trash"
+        },
+        new Date(trialEndsAt.getTime() + 1)
+      ),
+      taskContext(task.id)
+    );
+    expect(afterExpiry.status).toBe(403);
+    await expect(afterExpiry.json()).resolves.toMatchObject({ code: "read_only" });
+
+    const readOnlyRange = await GET(
+      request(ownerA, {
+        startDate: "2026-08-20",
+        now: new Date(trialEndsAt.getTime() + 1)
+      })
+    );
+    expect(readOnlyRange.status).toBe(200);
+    await expect(readOnlyRange.json()).resolves.toMatchObject({
+      tasks: [
+        {
+          id: task.id,
+          title: "Last writable edit",
+          version: beforeExpiryTask.version
+        }
+      ]
+    });
+
+    const disposable = await createTask(ownerB, 8, {
+      title: "Trash before delete",
       plannedDate: null
     });
-    const scheduled = await createTask(ownerA, {
-      title: "fixture-02",
+    const trashResponse = await mutateVersionedTask(
+      routeRequest(`/api/task-system/tasks/${disposable.id}`, "PATCH", ownerB, {
+        mutationId: mutationId(9),
+        expectedVersion: disposable.version,
+        action: "trash"
+      }),
+      taskContext(disposable.id)
+    );
+    expect(trashResponse.status).toBe(200);
+    const trashed = ((await trashResponse.json()) as { task: RouteTask }).task;
+    expect(trashed).toMatchObject({
+      id: disposable.id,
+      version: disposable.version + 1,
+      deletedAt: expect.any(String)
+    });
+
+    const deleteResponse = await deleteVersionedTask(
+      routeRequest(`/api/task-system/tasks/${disposable.id}`, "DELETE", ownerB, {
+        mutationId: mutationId(10),
+        expectedVersion: trashed.version
+      }),
+      taskContext(disposable.id)
+    );
+    expect(deleteResponse.status).toBe(200);
+    await expect(deleteResponse.json()).resolves.toEqual({
+      deleted: true,
+      taskId: disposable.id,
+      version: trashed.version
+    });
+
+    const [profile] = await harness.queryRows<{
+      trialStartedAt: Date;
+      trialEndsAt: Date;
+    }>(
+      `select
+         trial_started_at as "trialStartedAt",
+         trial_ends_at as "trialEndsAt"
+       from profiles
+       where user_id = $1`,
+      [ownerA]
+    );
+    expect(profile).toEqual({ trialStartedAt, trialEndsAt });
+    expect((await persistedTasks()).find(({ id }) => id === task.id)).toMatchObject({
+      title: "Last writable edit",
+      version: beforeExpiryTask.version,
+      trashed: false
+    });
+  });
+
+  it("replays exact reorders, rejects stale versions, and lets one concurrent reorder win", async () => {
+    const first = await createTask(ownerA, 20, {
+      title: "First",
       plannedDate: currentDay
     });
-    const weeklyBacklog = await createTask(ownerA, {
-      title: "fixture-weekly-backlog",
-      plannedDate: null,
-      backlogWeekStart: currentDay
-    });
-    const outsideRange = await createTask(ownerA, {
-      title: "fixture-03",
-      plannedDate: "2026-09-01"
-    });
-    const foreignTask = await createTask(ownerB, {
-      title: "fixture-04",
+    const second = await createTask(ownerA, 21, {
+      title: "Second",
       plannedDate: currentDay
     });
-
-    const initialRange = await GET(
-      routeRequest(`/api/tasks?startDate=${currentDay}&days=7`, "GET", ownerA)
-    );
-    expect(initialRange.status).toBe(200);
-    const initialTasks = ((await initialRange.json()) as { tasks: RouteTask[] }).tasks;
-    expect(new Set(initialTasks.map(({ id }) => id))).toEqual(
-      new Set([capture.id, scheduled.id, weeklyBacklog.id])
-    );
-    expect(initialTasks.find(({ id }) => id === weeklyBacklog.id)).toMatchObject({
-      plannedDate: null,
-      backlogWeekStart: currentDay
+    const third = await createTask(ownerA, 22, {
+      title: "Third",
+      plannedDate: currentDay
     });
-    expect(initialTasks.map(({ id }) => id)).not.toContain(outsideRange.id);
-    expect(initialTasks.map(({ id }) => id)).not.toContain(foreignTask.id);
-
-    const update = await PATCH(
-      routeRequest(`/api/tasks/${capture.id}`, "PATCH", ownerA, {
-        action: "update",
-        values: {
-          title: "fixture-01-updated",
+    const originalVersions = {
+      [first.id]: first.version,
+      [second.id]: second.version,
+      [third.id]: third.version
+    };
+    const initialOrder = [third.id, first.id, second.id];
+    const firstReorder = {
+      mutationId: mutationId(23),
+      lists: [
+        {
           plannedDate: currentDay,
-          priority: "high"
+          backlogWeekStart: null,
+          taskIds: initialOrder
         }
-      }),
-      { params: Promise.resolve({ taskId: capture.id }) }
-    );
-    expect(update.status).toBe(200);
-    await expect(update.json()).resolves.toMatchObject({
-      task: {
-        id: capture.id,
-        plannedDate: currentDay,
-        title: "fixture-01-updated"
-      }
-    });
+      ],
+      expectedVersions: originalVersions
+    };
 
-    const moveFromBacklog = await PATCH(
-      routeRequest(`/api/tasks/${weeklyBacklog.id}`, "PATCH", ownerA, {
-        action: "move",
-        values: {
-          plannedDate: currentDay,
-          backlogWeekStart: null
-        }
-      }),
-      { params: Promise.resolve({ taskId: weeklyBacklog.id }) }
+    const applied = await reorderVersionedTasks(
+      routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, firstReorder)
     );
-    expect(moveFromBacklog.status).toBe(200);
-    await expect(moveFromBacklog.json()).resolves.toMatchObject({
-      task: {
-        id: weeklyBacklog.id,
-        plannedDate: currentDay,
-        backlogWeekStart: null
-      }
-    });
+    expect(applied.status).toBe(200);
+    const appliedTasks = ((await applied.json()) as { tasks: RouteTask[] }).tasks;
+    expect(appliedTasks.map(({ id }) => id)).toEqual(initialOrder);
+    expect(appliedTasks.map(({ version }) => version)).toEqual([2, 2, 2]);
 
-    const completion = await PATCH(
-      routeRequest(`/api/tasks/${scheduled.id}`, "PATCH", ownerA, {
-        action: "complete",
-        completed: true
-      }),
-      { params: Promise.resolve({ taskId: scheduled.id }) }
+    const replay = await reorderVersionedTasks(
+      routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, firstReorder)
     );
-    expect(completion.status).toBe(200);
-    await expect(completion.json()).resolves.toMatchObject({
-      task: { id: scheduled.id, completed: true }
-    });
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toEqual({ tasks: appliedTasks });
 
-    const reorder = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
+    const reusedMutationId = await reorderVersionedTasks(
+      routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, {
+        ...firstReorder,
         lists: [
           {
             plannedDate: currentDay,
-            taskIds: [capture.id, weeklyBacklog.id, scheduled.id]
+            backlogWeekStart: null,
+            taskIds: [...initialOrder].reverse()
           }
         ]
       })
     );
-    expect(reorder.status).toBe(200);
-
-    const ownerRows = (await persistedTasks()).filter(({ ownerId }) => ownerId === ownerA);
-    const currentDayRows = ownerRows.filter(({ plannedDate }) => plannedDate === currentDay);
-    expect(
-      currentDayRows.map(({ id, sortKey }) => ({
-        id,
-        sortKey
-      }))
-    ).toEqual([
-      { id: capture.id, sortKey: 1024 },
-      { id: weeklyBacklog.id, sortKey: 2048 },
-      { id: scheduled.id, sortKey: 3072 }
-    ]);
-    expect(currentDayRows.find(({ id }) => id === capture.id)).toMatchObject({
-      ownerId: ownerA,
-      plannedDate: currentDay,
-      title: "fixture-01-updated"
-    });
-    expect(currentDayRows.find(({ id }) => id === scheduled.id)?.completedAt).not.toBeNull();
-
-    const deletion = await DELETE(routeRequest(`/api/tasks/${scheduled.id}`, "DELETE", ownerA), {
-      params: Promise.resolve({ taskId: scheduled.id })
-    });
-    expect(deletion.status).toBe(204);
-
-    const finalRows = await persistedTasks();
-    expect(finalRows.map(({ id }) => id)).not.toContain(scheduled.id);
-    expect(finalRows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: capture.id, ownerId: ownerA }),
-        expect.objectContaining({ id: weeklyBacklog.id, ownerId: ownerA }),
-        expect.objectContaining({ id: outsideRange.id, ownerId: ownerA }),
-        expect.objectContaining({ id: foreignTask.id, ownerId: ownerB })
-      ])
-    );
-  });
-
-  it("returns 400, 401, 403, and owner-safe 404 without changing the task", async () => {
-    const task = await createTask(ownerA, {
-      title: "fixture-status",
-      plannedDate: currentDay
-    });
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const foreignUpdate = await PATCH(
-      routeRequest(`/api/tasks/${task.id}`, "PATCH", ownerB, {
-        action: "update",
-        values: { title: "fixture-foreign-write" }
-      }),
-      { params: Promise.resolve({ taskId: task.id }) }
-    );
-    expect(foreignUpdate.status).toBe(404);
-
-    const invalidCreate = await POST(
-      routeRequest("/api/tasks", "POST", ownerA, {
-        title: "",
-        plannedDate: null
-      })
-    );
-    expect(invalidCreate.status).toBe(400);
-
-    const unauthenticatedCreate = await POST(
-      routeRequest("/api/tasks", "POST", undefined, {
-        title: "fixture-unsigned",
-        plannedDate: null
-      })
-    );
-    expect(unauthenticatedCreate.status).toBe(401);
-
-    await harness.queryRows(
-      `update profiles
-       set trial_started_at = $2, trial_ends_at = $3
-       where user_id = $1::uuid`,
-      [ownerA, new Date(initialNow.getTime() - 72 * 60 * 60 * 1000), initialNow]
-    );
-    const expiredUpdate = await PATCH(
-      routeRequest(`/api/tasks/${task.id}`, "PATCH", ownerA, {
-        action: "update",
-        values: { title: "fixture-expired-write" }
-      }),
-      { params: Promise.resolve({ taskId: task.id }) }
-    );
-    expect(expiredUpdate.status).toBe(403);
-
-    const rowsBeforeRateFailures = await persistedTasks();
-    expect(rowsBeforeRateFailures).toHaveLength(1);
-    expect(rowsBeforeRateFailures[0]).toMatchObject({
-      id: task.id,
-      ownerId: ownerA,
-      title: "fixture-status",
-      plannedDate: currentDay
+    expect(reusedMutationId.status).toBe(409);
+    await expect(reusedMutationId.json()).resolves.toMatchObject({
+      code: "mutation_id_reused"
     });
 
-    const rateWindowStartedAt = new Date();
-    const ownerRateKey = createHmac("sha256", rateLimitSecret)
-      .update("task-mutation")
-      .update("\0")
-      .update(`owner:${ownerA}`)
-      .digest("hex");
-    await harness.queryRows(
-      `insert into rate_limits (
-         scope,
-         key_hash,
-         window_started_at,
-         request_count,
-         expires_at,
-         updated_at
-       )
-       values ('task-mutation', $1, $2, 120, $3, $2)
-       on conflict (scope, key_hash) do update
-       set
-         window_started_at = excluded.window_started_at,
-         request_count = excluded.request_count,
-         expires_at = excluded.expires_at,
-         updated_at = excluded.updated_at`,
-      [ownerRateKey, rateWindowStartedAt, new Date(rateWindowStartedAt.getTime() + 60_000)]
-    );
-    const rateLimitedCreate = await POST(
-      routeRequest("/api/tasks", "POST", ownerA, {
-        title: "fixture-rate-limited",
-        plannedDate: currentDay
+    const stale = await reorderVersionedTasks(
+      routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, {
+        mutationId: mutationId(24),
+        lists: firstReorder.lists,
+        expectedVersions: originalVersions
       })
     );
-    expect(rateLimitedCreate.status).toBe(429);
-    expect(rateLimitedCreate.headers.get("retry-after")).toMatch(/^\d+$/);
-    expect(await persistedTasks()).toEqual(rowsBeforeRateFailures);
-
-    vi.stubEnv("RATE_LIMIT_SECRET", "");
-    const unavailableCreate = await POST(
-      routeRequest("/api/tasks", "POST", ownerB, {
-        title: "fixture-rate-limit-unavailable",
-        plannedDate: currentDay
-      })
-    );
-    expect(unavailableCreate.status).toBe(503);
-    expect(await persistedTasks()).toEqual(rowsBeforeRateFailures);
-    vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
-
-    expect(consoleError).not.toHaveBeenCalled();
-  });
-
-  it("enforces the exact 72-hour boundary across every task mutation while reads remain available", async () => {
-    const trialStartedAt = new Date("2026-08-10T10:00:00.000Z");
-    const trialEndsAt = new Date("2026-08-13T10:00:00.000Z");
-    const futureDay = "2026-08-20";
-    const movedDay = "2026-08-21";
-    const mutationNames = ["create", "update", "complete", "move", "reorder", "delete"] as const;
-    const boundaries = [
-      { label: "before", now: new Date(trialEndsAt.getTime() - 1), allowed: true },
-      { label: "at", now: trialEndsAt, allowed: false },
-      { label: "after", now: new Date(trialEndsAt.getTime() + 1), allowed: false }
-    ] as const;
-
-    for (const mutationName of mutationNames) {
-      for (const boundary of boundaries) {
-        await harness.reset();
-        await harness.seedAuthUsers([ownerA]);
-
-        const trialRead = await GET(
-          routeRequest(
-            `/api/tasks?startDate=${futureDay}&days=7`,
-            "GET",
-            ownerA,
-            undefined,
-            trialStartedAt
-          )
-        );
-        expect(trialRead.status).toBe(200);
-        const first = await createTask(
-          ownerA,
-          { title: "fixture-boundary-first", plannedDate: futureDay },
-          trialStartedAt
-        );
-        const second = await createTask(
-          ownerA,
-          { title: "fixture-boundary-second", plannedDate: futureDay },
-          trialStartedAt
-        );
-        const beforeRows = await persistedTasks();
-
-        let response: Response;
-        switch (mutationName) {
-          case "create":
-            response = await POST(
-              routeRequest(
-                "/api/tasks",
-                "POST",
-                ownerA,
-                { title: "fixture-boundary-created", plannedDate: futureDay },
-                boundary.now
-              )
-            );
-            break;
-          case "update":
-            response = await PATCH(
-              routeRequest(
-                `/api/tasks/${first.id}`,
-                "PATCH",
-                ownerA,
-                {
-                  action: "update",
-                  values: {
-                    title: "fixture-boundary-updated",
-                    plannedDate: movedDay
-                  }
-                },
-                boundary.now
-              ),
-              { params: Promise.resolve({ taskId: first.id }) }
-            );
-            break;
-          case "complete":
-            response = await PATCH(
-              routeRequest(
-                `/api/tasks/${first.id}`,
-                "PATCH",
-                ownerA,
-                { action: "complete", completed: true },
-                boundary.now
-              ),
-              { params: Promise.resolve({ taskId: first.id }) }
-            );
-            break;
-          case "move":
-            response = await PATCH(
-              routeRequest(
-                `/api/tasks/${first.id}`,
-                "PATCH",
-                ownerA,
-                { action: "move", values: { plannedDate: movedDay } },
-                boundary.now
-              ),
-              { params: Promise.resolve({ taskId: first.id }) }
-            );
-            break;
-          case "reorder":
-            response = await reorderTasks(
-              routeRequest(
-                "/api/tasks/reorder",
-                "PUT",
-                ownerA,
-                {
-                  lists: [
-                    {
-                      plannedDate: futureDay,
-                      taskIds: [second.id, first.id]
-                    }
-                  ]
-                },
-                boundary.now
-              )
-            );
-            break;
-          case "delete":
-            response = await DELETE(
-              routeRequest(`/api/tasks/${first.id}`, "DELETE", ownerA, undefined, boundary.now),
-              { params: Promise.resolve({ taskId: first.id }) }
-            );
-            break;
-        }
-
-        const expectedStatus =
-          boundary.allowed && mutationName === "create"
-            ? 201
-            : boundary.allowed && mutationName === "delete"
-              ? 204
-              : boundary.allowed
-                ? 200
-                : 403;
-        expect(
-          response.status,
-          `${mutationName} should be ${boundary.allowed ? "writable" : "read-only"} ${boundary.label} the trial boundary`
-        ).toBe(expectedStatus);
-
-        const afterRows = await persistedTasks();
-        if (!boundary.allowed) {
-          expect(afterRows, `${mutationName} changed task rows ${boundary.label} expiry`).toEqual(
-            beforeRows
-          );
-          const readable = await GET(
-            routeRequest(
-              `/api/tasks?startDate=${futureDay}&days=7`,
-              "GET",
-              ownerA,
-              undefined,
-              boundary.now
-            )
-          );
-          expect(readable.status).toBe(200);
-          continue;
-        }
-
-        switch (mutationName) {
-          case "create":
-            expect(afterRows).toHaveLength(3);
-            break;
-          case "update":
-            expect(afterRows.find(({ id }) => id === first.id)).toMatchObject({
-              title: "fixture-boundary-updated",
-              plannedDate: movedDay
-            });
-            break;
-          case "complete":
-            expect(afterRows.find(({ id }) => id === first.id)?.completedAt).not.toBeNull();
-            break;
-          case "move":
-            expect(afterRows.find(({ id }) => id === first.id)?.plannedDate).toBe(movedDay);
-            break;
-          case "reorder":
-            expect(
-              afterRows
-                .filter(({ plannedDate }) => plannedDate === futureDay)
-                .map(({ id, sortKey }) => ({ id, sortKey }))
-            ).toEqual([
-              { id: second.id, sortKey: 1024 },
-              { id: first.id, sortKey: 2048 }
-            ]);
-            break;
-          case "delete":
-            expect(afterRows.map(({ id }) => id)).not.toContain(first.id);
-            break;
-        }
-      }
-    }
-  }, 60_000);
-
-  it("keeps same-list, cross-list, replayed, rejected, and concurrent reorders atomic", async () => {
-    const nextDay = "2026-08-11";
-    const first = await createTask(ownerA, {
-      title: "fixture-reorder-first",
-      plannedDate: currentDay
-    });
-    const second = await createTask(ownerA, {
-      title: "fixture-reorder-second",
-      plannedDate: currentDay
-    });
-    const next = await createTask(ownerA, {
-      title: "fixture-reorder-next",
-      plannedDate: nextDay
-    });
-    const capture = await createTask(ownerA, {
-      title: "fixture-reorder-capture",
-      plannedDate: null
-    });
-    const foreign = await createTask(ownerB, {
-      title: "fixture-reorder-foreign",
-      plannedDate: currentDay
+    expect(stale.status).toBe(409);
+    await expect(stale.json()).resolves.toMatchObject({
+      code: "version_conflict",
+      expectedVersion: 1,
+      currentVersion: 2
     });
 
-    const sameList = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-        lists: [{ plannedDate: currentDay, taskIds: [second.id, first.id] }]
-      })
+    const rowsAfterReplay = (await persistedTasks()).filter(({ ownerId }) => ownerId === ownerA);
+    expect(rowsAfterReplay.map(({ id }) => id)).toEqual(initialOrder);
+    expect(rowsAfterReplay.map(({ version }) => version)).toEqual([2, 2, 2]);
+
+    const currentVersions = Object.fromEntries(
+      appliedTasks.map(({ id, version }) => [id, version])
     );
-    expect(sameList.status).toBe(200);
-
-    const crossDay = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-        lists: [
-          { plannedDate: currentDay, taskIds: [second.id] },
-          { plannedDate: nextDay, taskIds: [next.id, first.id] }
-        ]
-      })
-    );
-    expect(crossDay.status).toBe(200);
-
-    const toBraindump = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-        lists: [
-          { plannedDate: currentDay, taskIds: [] },
-          { plannedDate: null, taskIds: [capture.id, second.id] }
-        ]
-      })
-    );
-    expect(toBraindump.status).toBe(200);
-
-    const beforeRejectedReorders = await persistedTasks();
-    const staleUnion = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-        lists: [{ plannedDate: nextDay, taskIds: [first.id] }]
-      })
-    );
-    expect(staleUnion.status).toBe(409);
-    expect(await persistedTasks()).toEqual(beforeRejectedReorders);
-
-    const foreignUnion = await reorderTasks(
-      routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-        lists: [{ plannedDate: currentDay, taskIds: [foreign.id] }]
-      })
-    );
-    expect(foreignUnion.status).toBe(409);
-    expect(await persistedTasks()).toEqual(beforeRejectedReorders);
-
-    for (let replay = 0; replay < 2; replay += 1) {
-      const response = await reorderTasks(
-        routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-          lists: [{ plannedDate: null, taskIds: [capture.id, second.id] }]
-        })
-      );
-      expect(response.status).toBe(200);
-    }
-
-    const concurrentOrders = [
-      [first.id, next.id],
-      [next.id, first.id]
+    const contenderOrders = [
+      [first.id, second.id, third.id],
+      [second.id, third.id, first.id]
     ];
-    const concurrentResponses = await Promise.all(
-      concurrentOrders.map((taskIds) =>
-        reorderTasks(
-          routeRequest("/api/tasks/reorder", "PUT", ownerA, {
-            lists: [{ plannedDate: nextDay, taskIds }]
+    const contenderBodies = contenderOrders.map((taskIds, index) => ({
+      mutationId: mutationId(25 + index),
+      lists: [
+        {
+          plannedDate: currentDay,
+          backlogWeekStart: null,
+          taskIds
+        }
+      ],
+      expectedVersions: currentVersions
+    }));
+    const contenderResponses = await Promise.all(
+      contenderBodies.map((body) =>
+        reorderVersionedTasks(
+          routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, body)
+        )
+      )
+    );
+    expect(contenderResponses.map(({ status }) => status).sort()).toEqual([200, 409]);
+
+    const winnerIndex = contenderResponses.findIndex(({ status }) => status === 200);
+    const loserIndex = contenderResponses.findIndex(({ status }) => status === 409);
+    const winnerBody = contenderBodies[winnerIndex]!;
+    const winnerTasks = (
+      (await contenderResponses[winnerIndex]!.json()) as {
+        tasks: RouteTask[];
+      }
+    ).tasks;
+    expect(winnerTasks.map(({ id }) => id)).toEqual(winnerBody.lists[0]!.taskIds);
+    expect(winnerTasks.map(({ version }) => version)).toEqual([3, 3, 3]);
+    const loser = (await contenderResponses[loserIndex]!.json()) as {
+      code: string;
+      expectedVersion?: number;
+      currentVersion?: number;
+    };
+    expect(["task_conflict", "version_conflict"]).toContain(loser.code);
+    if (loser.code === "version_conflict") {
+      expect(loser).toMatchObject({
+        expectedVersion: 2,
+        currentVersion: 3
+      });
+    }
+
+    const winnerReplay = await reorderVersionedTasks(
+      routeRequest("/api/task-system/planning/reorder", "PUT", ownerA, winnerBody)
+    );
+    expect(winnerReplay.status).toBe(200);
+    await expect(winnerReplay.json()).resolves.toEqual({ tasks: winnerTasks });
+
+    const finalRows = (await persistedTasks()).filter(({ ownerId }) => ownerId === ownerA);
+    expect(finalRows.map(({ id }) => id)).toEqual(winnerBody.lists[0]!.taskIds);
+    expect(finalRows.map(({ version }) => version)).toEqual([3, 3, 3]);
+  });
+
+  it("rolls overdue tasks once under concurrent reads and never moves a checkpoint backward", async () => {
+    const rolloverStart = new Date("2026-08-05T10:00:00.000Z");
+    const rolloverNow = new Date("2026-08-06T00:00:00.000Z");
+    const bootstrap = await GET(
+      request(ownerA, {
+        startDate: "2026-08-01",
+        now: rolloverStart
+      })
+    );
+    expect(bootstrap.status).toBe(200);
+
+    const repository = createTaskRepository();
+    const active = await repository.create(ownerA, {
+      title: "Overdue open task",
+      plannedDate: "2026-08-01"
+    });
+    const completed = await repository.create(ownerA, {
+      title: "Overdue completed task",
+      plannedDate: "2026-08-01"
+    });
+    const completedVersion = await repository.setCompletion(
+      ownerA,
+      completed.id,
+      true,
+      rolloverStart,
+      { expectedVersion: completed.version }
+    );
+    const hidden = await repository.create(ownerA, {
+      title: "Overdue task in Trash",
+      plannedDate: "2026-08-01"
+    });
+    const hiddenVersion = await repository.trash(ownerA, hidden.id, {
+      expectedVersion: hidden.version
+    });
+    const foreign = await repository.create(ownerB, {
+      title: "Other owner's overdue task",
+      plannedDate: "2026-08-01"
+    });
+
+    const concurrentReads = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        GET(
+          request(ownerA, {
+            startDate: "2026-08-06",
+            now: rolloverNow
           })
         )
       )
     );
-    expect(concurrentResponses.every(({ status }) => status === 200)).toBe(true);
-
-    const finalRows = await persistedTasks();
-    const finalNext = finalRows
-      .filter(({ ownerId, plannedDate }) => ownerId === ownerA && plannedDate === nextDay)
-      .map(({ id, sortKey }) => ({ id, sortKey }));
-    expect(concurrentOrders).toContainEqual(finalNext.map(({ id }) => id));
-    expect(finalNext.map(({ sortKey }) => sortKey)).toEqual([1024, 2048]);
-    expect(
-      finalRows
-        .filter(({ ownerId, plannedDate }) => ownerId === ownerA && plannedDate === null)
-        .map(({ id, sortKey }) => ({ id, sortKey }))
-    ).toEqual([
-      { id: capture.id, sortKey: 1024 },
-      { id: second.id, sortKey: 2048 }
-    ]);
-    expect(finalRows.find(({ id }) => id === foreign.id)).toMatchObject({
-      ownerId: ownerB,
-      plannedDate: currentDay,
-      sortKey: 1024
-    });
-  });
-
-  it("rolls overdue tasks exactly once under concurrent readable requests", async () => {
-    const rolloverStart = new Date("2026-08-05T10:00:00.000Z");
-    const rolloverNow = new Date("2026-08-06T00:00:00.000Z");
-    const incomplete = await createTask(
-      ownerA,
-      {
-        title: "fixture-rollover-open",
-        plannedDate: "2026-08-01"
-      },
-      rolloverStart
-    );
-    const completed = await createTask(
-      ownerA,
-      {
-        title: "fixture-rollover-done",
-        plannedDate: "2026-08-01"
-      },
-      rolloverStart
-    );
-    const foreign = await createTask(
-      ownerB,
-      {
-        title: "fixture-rollover-foreign",
-        plannedDate: "2026-08-01"
-      },
-      rolloverStart
-    );
-    const completion = await PATCH(
-      routeRequest(
-        `/api/tasks/${completed.id}`,
-        "PATCH",
-        ownerA,
-        {
-          action: "complete",
-          completed: true
-        },
-        rolloverStart
-      ),
-      { params: Promise.resolve({ taskId: completed.id }) }
-    );
-    expect(completion.status).toBe(200);
-
-    const responses = await Promise.all(
-      Array.from({ length: 8 }, () =>
-        GET(
-          routeRequest(
-            "/api/tasks?startDate=2026-08-06&days=7",
-            "GET",
-            ownerA,
-            undefined,
-            rolloverNow
-          )
-        )
-      )
-    );
-    expect(responses.every(({ status }) => status === 200)).toBe(true);
+    expect(concurrentReads.every(({ status }) => status === 200)).toBe(true);
 
     let rows = await persistedTasks();
-    expect(rows.find(({ id }) => id === incomplete.id)).toMatchObject({
+    expect(rows.find(({ id }) => id === active.id)).toMatchObject({
       plannedDate: "2026-08-06",
-      rolloverCount: 5
+      rolloverCount: 5,
+      version: active.version + 1,
+      trashed: false
     });
     expect(rows.find(({ id }) => id === completed.id)).toMatchObject({
       plannedDate: "2026-08-01",
-      rolloverCount: 0
+      rolloverCount: 0,
+      version: completedVersion.version,
+      completedAt: expect.any(Date),
+      trashed: false
+    });
+    expect(rows.find(({ id }) => id === hidden.id)).toMatchObject({
+      plannedDate: "2026-08-01",
+      rolloverCount: 0,
+      version: hiddenVersion.version,
+      trashed: true
     });
     expect(rows.find(({ id }) => id === foreign.id)).toMatchObject({
       ownerId: ownerB,
       plannedDate: "2026-08-01",
-      rolloverCount: 0
+      rolloverCount: 0,
+      version: foreign.version,
+      trashed: false
     });
 
-    const repeatedResponses = await Promise.all(
+    const repeatedReads = await Promise.all(
       Array.from({ length: 4 }, () =>
         GET(
-          routeRequest(
-            "/api/tasks?startDate=2026-08-06&days=7",
-            "GET",
-            ownerA,
-            undefined,
-            rolloverNow
-          )
+          request(ownerA, {
+            startDate: "2026-08-06",
+            now: rolloverNow
+          })
         )
       )
     );
-    expect(repeatedResponses.every(({ status }) => status === 200)).toBe(true);
-
+    expect(repeatedReads.every(({ status }) => status === 200)).toBe(true);
     rows = await persistedTasks();
-    expect(rows.find(({ id }) => id === incomplete.id)).toMatchObject({
+    expect(rows.find(({ id }) => id === active.id)).toMatchObject({
       plannedDate: "2026-08-06",
-      rolloverCount: 5
+      rolloverCount: 5,
+      version: active.version + 1
     });
 
     const travelNow = new Date("2026-08-06T12:30:00.000Z");
-    const forwardZone = await updatePreferences(
+    const forwardTimezone = await updatePreferences(
       routeRequest(
         "/api/preferences",
         "PATCH",
@@ -788,35 +690,62 @@ describePostgres("live task routes with disposable PostgreSQL", () => {
         travelNow
       )
     );
-    expect(forwardZone.status).toBe(200);
+    expect(forwardTimezone.status).toBe(200);
     const forwardRead = await GET(
-      routeRequest("/api/tasks?startDate=2026-08-07&days=7", "GET", ownerA, undefined, travelNow)
+      request(ownerA, {
+        startDate: "2026-08-07",
+        now: travelNow,
+        timezone: "Pacific/Kiritimati"
+      })
     );
     expect(forwardRead.status).toBe(200);
     rows = await persistedTasks();
-    expect(rows.find(({ id }) => id === incomplete.id)).toMatchObject({
+    expect(rows.find(({ id }) => id === active.id)).toMatchObject({
       plannedDate: "2026-08-07",
-      rolloverCount: 6
+      rolloverCount: 6,
+      version: active.version + 2
     });
 
-    const backwardZone = await updatePreferences(
+    const backwardTimezone = await updatePreferences(
       routeRequest(
         "/api/preferences",
         "PATCH",
         ownerA,
         { timezone: "America/Los_Angeles" },
-        travelNow
+        travelNow,
+        "Pacific/Kiritimati"
       )
     );
-    expect(backwardZone.status).toBe(200);
+    expect(backwardTimezone.status).toBe(200);
     const backwardRead = await GET(
-      routeRequest("/api/tasks?startDate=2026-08-06&days=7", "GET", ownerA, undefined, travelNow)
+      request(ownerA, {
+        startDate: "2026-08-06",
+        now: travelNow,
+        timezone: "America/Los_Angeles"
+      })
     );
     expect(backwardRead.status).toBe(200);
     rows = await persistedTasks();
-    expect(rows.find(({ id }) => id === incomplete.id)).toMatchObject({
+    expect(rows.find(({ id }) => id === active.id)).toMatchObject({
       plannedDate: "2026-08-07",
-      rolloverCount: 6
+      rolloverCount: 6,
+      version: active.version + 2
+    });
+
+    const [profile] = await harness.queryRows<{
+      rolloverCheckpoint: string;
+      timezone: string;
+    }>(
+      `select
+         rollover_checkpoint::text as "rolloverCheckpoint",
+         timezone
+       from profiles
+       where user_id = $1`,
+      [ownerA]
+    );
+    expect(profile).toEqual({
+      rolloverCheckpoint: "2026-08-07",
+      timezone: "America/Los_Angeles"
     });
   });
 });

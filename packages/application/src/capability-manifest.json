@@ -1,0 +1,885 @@
+{
+  "version": 1,
+  "capabilities": [
+    {
+      "id": "tasks.list_v2",
+      "description": "List tasks in the rolling planner with independent organization and placement.",
+      "application": "tasks.list_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.list_v2.input.v1",
+      "outputSchema": "tasks.list_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/tasks/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_list_v2",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.query",
+      "description": "Search, execute saved views, filter, sort, and page through smart task views and Lists.",
+      "application": "tasks.query",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.query.input.v2",
+      "outputSchema": "tasks.query.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_query",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.get_v2",
+      "description": "Read one task selected from the authenticated planner.",
+      "application": "tasks.get_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.get_v2.input.v1",
+      "outputSchema": "tasks.get_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_get_v2",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.create_v2",
+      "description": "Create a task with independent organization, placement, priority, and due date.",
+      "application": "tasks.create_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.create_v2.input.v1",
+      "outputSchema": "tasks.create_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_create_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.update_v2",
+      "description": "Update task content, estimate, or priority without changing organization or placement.",
+      "application": "tasks.update_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.update_v2.input.v1",
+      "outputSchema": "tasks.update_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:update"
+      },
+      "mcp": {
+        "tool": "tasks_update_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.set_completion_v2",
+      "description": "Mark a task complete or return it to active work.",
+      "application": "tasks.set_completion_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.set_completion_v2.input.v1",
+      "outputSchema": "tasks.set_completion_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:complete"
+      },
+      "mcp": {
+        "tool": "tasks_set_completion_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.move_v2",
+      "description": "Move a task between no placement, planned days, and weekly backlogs.",
+      "application": "tasks.move_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.move_v2.input.v1",
+      "outputSchema": "tasks.move_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:move"
+      },
+      "mcp": {
+        "tool": "tasks_move_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.reorder_v2",
+      "description": "Atomically reorder tasks across one or more planner placements.",
+      "application": "tasks.reorder_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.reorder_v2.input.v1",
+      "outputSchema": "tasks.reorder_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/planning/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reorder_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.assign_organization",
+      "description": "Assign a batch of tasks to Braindump or a List without changing planner placement.",
+      "application": "tasks.assign_organization",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.assign_organization.input.v1",
+      "outputSchema": "tasks.assign_organization.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/organization/assign/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_assign_organization",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.reorder_organization",
+      "description": "Reorder tasks within Braindump or one List without changing planner placement.",
+      "application": "tasks.reorder_organization",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.reorder_organization.input.v1",
+      "outputSchema": "tasks.reorder_organization.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/organization/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reorder_organization",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.set_due",
+      "description": "Set or replace a task due date and optional local due time.",
+      "application": "tasks.set_due",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.set_due.input.v1",
+      "outputSchema": "tasks.set_due.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:set_due"
+      },
+      "mcp": {
+        "tool": "tasks_set_due",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.clear_due",
+      "description": "Clear a task due date without changing planner placement.",
+      "application": "tasks.clear_due",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.clear_due.input.v1",
+      "outputSchema": "tasks.clear_due.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:clear_due"
+      },
+      "mcp": {
+        "tool": "tasks_clear_due",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.trash",
+      "description": "Move a task to Trash while preserving it for recovery.",
+      "application": "tasks.trash",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.trash.input.v1",
+      "outputSchema": "tasks.trash.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:trash"
+      },
+      "mcp": {
+        "tool": "tasks_trash",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.restore",
+      "description": "Restore a task from Trash to its prior active or completed lifecycle.",
+      "application": "tasks.restore",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.restore.input.v1",
+      "outputSchema": "tasks.restore.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "PATCH:restore"
+      },
+      "mcp": {
+        "tool": "tasks_restore",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.delete_v2",
+      "description": "Permanently delete one trashed task after adapter-specific confirmation policy.",
+      "application": "tasks.delete_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "tasks.delete_v2.input.v1",
+      "outputSchema": "tasks.delete_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "tasks_delete_v2",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.list",
+      "description": "List active or archived Lists for the authenticated planner.",
+      "application": "lists.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "lists.list.input.v1",
+      "outputSchema": "lists.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "lists_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.create",
+      "description": "Create a List or restore a removed List identity with an owner-scoped removal proof.",
+      "application": "lists.create",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.create.input.v3",
+      "outputSchema": "lists.create.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "lists_create",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.update",
+      "description": "Rename a List using optimistic concurrency.",
+      "application": "lists.update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.update.input.v1",
+      "outputSchema": "lists.update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:rename"
+      },
+      "mcp": {
+        "tool": "lists_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.archive",
+      "description": "Archive a List while preserving its tasks and independent planner placements.",
+      "application": "lists.archive",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.archive.input.v1",
+      "outputSchema": "lists.archive.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:archive"
+      },
+      "mcp": {
+        "tool": "lists_archive",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.restore",
+      "description": "Restore an archived List.",
+      "application": "lists.restore",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.restore.input.v1",
+      "outputSchema": "lists.restore.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:restore"
+      },
+      "mcp": {
+        "tool": "lists_restore",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.reorder",
+      "description": "Reorder Lists with exact optimistic-concurrency coverage.",
+      "application": "lists.reorder",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.reorder.input.v1",
+      "outputSchema": "lists.reorder.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "lists_reorder",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.remove",
+      "description": "Permanently remove an archived List after explicit task-unassignment policy.",
+      "application": "lists.remove",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "lists.remove.input.v1",
+      "outputSchema": "lists.remove.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "lists_remove",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
+      "id": "recurrence.get",
+      "description": "Read the recurring series associated with a series or task.",
+      "application": "recurrence.get",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "recurrence.get.input.v1",
+      "outputSchema": "recurrence.get.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_get",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "recurrence.create",
+      "description": "Create a recurring series from an active task using the saved timezone.",
+      "application": "recurrence.create",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "recurrence.create.input.v2",
+      "outputSchema": "recurrence.create.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_create",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "recurrence.apply",
+      "description": "Apply a versioned recurring-series command and materialize at most one next occurrence.",
+      "application": "recurrence.apply",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "recurrence.apply.input.v2",
+      "outputSchema": "recurrence.apply.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/[seriesId]/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.get",
+      "description": "Read the reminder state for a task.",
+      "application": "reminders.get",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "reminders.get.input.v1",
+      "outputSchema": "reminders.get.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_get",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.set",
+      "description": "Create or replace one exact or due-relative task reminder using the saved timezone.",
+      "application": "reminders.set",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.set.input.v2",
+      "outputSchema": "reminders.set.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_set",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.cancel",
+      "description": "Cancel a task reminder and its pending delivery schedule.",
+      "application": "reminders.cancel",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.cancel.input.v1",
+      "outputSchema": "reminders.cancel.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_cancel",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.snooze",
+      "description": "Snooze the current delivered reminder to one new exact schedule.",
+      "application": "reminders.snooze",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.snooze.input.v1",
+      "outputSchema": "reminders.snooze.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PATCH:snooze"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_snooze",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.dismiss",
+      "description": "Dismiss the current delivered reminder without scheduling another handoff.",
+      "application": "reminders.dismiss",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.dismiss.input.v1",
+      "outputSchema": "reminders.dismiss.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PATCH:dismiss"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_dismiss",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "checklists.get",
+      "description": "Read a task checklist and its current optimistic-concurrency version.",
+      "application": "checklists.get",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "checklists.get.input.v1",
+      "outputSchema": "checklists.get.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_get",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "checklists.apply",
+      "description": "Apply one bounded, versioned checklist command to a task.",
+      "application": "checklists.apply",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "checklists.apply.input.v1",
+      "outputSchema": "checklists.apply.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.list",
+      "description": "List active, archived, or all owner labels.",
+      "application": "labels.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "labels.list.input.v1",
+      "outputSchema": "labels.list.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "labels_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.get_for_task",
+      "description": "Read the labels assigned to one task before a versioned update.",
+      "application": "labels.get_for_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "labels.get_for_task.input.v1",
+      "outputSchema": "labels.get_for_task.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "labels_get_for_task",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.apply",
+      "description": "Create, rename, recolor, archive, or restore one owner label.",
+      "application": "labels.apply",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.apply.input.v2",
+      "outputSchema": "labels.apply.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "labels_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.assign",
+      "description": "Replace a task's flat label assignments using its exact version.",
+      "application": "labels.assign",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.assign.input.v1",
+      "outputSchema": "labels.assign.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "labels_assign",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "labels.remove",
+      "description": "Permanently remove an archived owner label without deleting its tasks or broadening saved views.",
+      "application": "labels.remove",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "labels.remove.input.v1",
+      "outputSchema": "labels.remove.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/[labelId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "labels_remove",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
+      "id": "saved_views.list",
+      "description": "List active, archived, or all validated saved task views.",
+      "application": "saved_views.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "saved_views.list.input.v1",
+      "outputSchema": "saved_views.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/saved-views/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "saved_views_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "saved_views.apply",
+      "description": "Create or apply a versioned management command to a saved task view.",
+      "application": "saved_views.apply",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "saved_views.apply.input.v1",
+      "outputSchema": "saved_views.apply.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/saved-views/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "saved_views_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "imports.preview",
+      "description": "Validate and stage a bounded generic, Nunc, or Todoist import without publishing tasks.",
+      "application": "imports.preview",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "imports.preview.input.v2",
+      "outputSchema": "imports.preview.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/imports/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "imports_preview",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "imports.commit",
+      "description": "Atomically publish a validated import preview.",
+      "application": "imports.commit",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "imports.commit.input.v1",
+      "outputSchema": "imports.commit.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/imports/[batchId]/commit/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "imports_commit",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "imports.status",
+      "description": "Read the current state of one owner-scoped import batch.",
+      "application": "imports.status",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "imports.status.input.v1",
+      "outputSchema": "imports.status.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/imports/[batchId]/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "imports_status",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "imports.cancel",
+      "description": "Cancel an uncommitted import preview and discard its staging batch.",
+      "application": "imports.cancel",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "imports.cancel.input.v1",
+      "outputSchema": "imports.cancel.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/imports/[batchId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "imports_cancel",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "imports.rollback",
+      "description": "Preview edited-task conflicts and undo a committed import with explicit confirmation.",
+      "application": "imports.rollback",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "imports.rollback.input.v1",
+      "outputSchema": "imports.rollback.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/imports/[batchId]/rollback/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "imports_rollback",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    }
+  ]
+}

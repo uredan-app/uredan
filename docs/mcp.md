@@ -38,6 +38,34 @@ Expired trial or subscription data stays readable. Preference updates remain
 available. Every task mutation is server-rejected in read-only mode.
 `tasks_delete` is permanently destructive and requires its separate scope.
 
+### Versioned personal task tools
+
+The original tools above remain stable for existing clients. The richer
+personal task system uses versioned core tools instead of silently changing
+their schemas:
+
+- `tasks_list_v2`, `tasks_get_v2`, `tasks_create_v2`, `tasks_update_v2`,
+  `tasks_set_completion_v2`, `tasks_move_v2`, `tasks_reorder_v2`, and
+  `tasks_delete_v2`;
+- `tasks_query`, `tasks_assign_organization`,
+  `tasks_reorder_organization`, `tasks_set_due`, `tasks_clear_due`,
+  `tasks_trash`, and `tasks_restore`;
+- `lists_list`, `lists_create`, `lists_update`, `lists_archive`,
+  `lists_restore`, `lists_reorder`, and `lists_remove`;
+- `tasks_recurrence_*`, `tasks_reminder_*`, `tasks_checklist_*`,
+  `labels_*`, `saved_views_*`, and `imports_*` tools declared in
+  `packages/application/src/capability-manifest.json`.
+
+The versioned mutation contracts require idempotency keys and authoritative
+resource versions where applicable. Browser `/api/task-system/*` adapters and
+these MCP tools call the same task application capabilities. The previous
+legacy browser mutation URLs return `410 Gone`.
+
+Reminder configuration and state are portable capabilities. Web Push delivery
+remains separately dormant behind `NUNC_WEB_PUSH_ENABLED=false` and
+`NUNC_REMINDER_DELIVERY_SCHEDULED=false` until the scheduler and physical
+background-delivery release evidence is accepted.
+
 ## Client setup
 
 The canonical URL is the `NUNC_MCP_RESOURCE_URL` shown in authenticated

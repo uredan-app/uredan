@@ -54,6 +54,7 @@ jobs:
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       NUNC_AUTH_MODE: mock
       NUNC_BILLING_MODE: mock
+      NUNC_MCP_ENABLED: "false"
       NUNC_RUN_DB_INTEGRATION: "1"
       NUNC_RUN_MIGRATION_INTEGRATION: "1"
       MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_migration_test
@@ -123,6 +124,13 @@ jobs:
 
       - name: Run unit and integration tests
         run: pnpm test
+
+      - name: Run database capability integration tests
+        run: >-
+          pnpm --filter @nunc/db exec vitest run
+          tests/task-foundation.integration.test.ts
+          tests/advanced-task-foundation.integration.test.ts
+          --no-file-parallelism
 
       - name: Build Storybook
         run: pnpm storybook:build

@@ -1,0 +1,124 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { TaskRecurrenceControl } from "./task-recurrence-control";
+
+const recurrence = {
+  id: "series-1",
+  version: 3,
+  status: "active" as const,
+  anchorKind: "planned_date" as const,
+  rule: {
+    kind: "weekly" as const,
+    interval: 1,
+    weekdays: [1, 3, 5],
+    endsOn: null,
+    occurrenceCount: null
+  },
+  summary: "Every week",
+  currentOccurrenceId: "task-1"
+};
+
+const meta = {
+  title: "Product/TaskRecurrenceControl",
+  component: TaskRecurrenceControl,
+  args: {
+    recurrence: null,
+    onSave: fn(),
+    onSkip: fn(),
+    onPause: fn(),
+    onResume: fn(),
+    onStop: fn(),
+    onUpdateDefaults: fn(),
+    onUndo: fn()
+  }
+} satisfies Meta<typeof TaskRecurrenceControl>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Empty: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const screen = within(canvasElement.ownerDocument.body);
+    await expect(
+      canvas.queryByRole("combobox", { name: "Repeat pattern" })
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Add repeat" }));
+    await userEvent.click(canvas.getByRole("combobox", { name: "Repeat pattern" }));
+    await userEvent.click(screen.getByRole("option", { name: "Selected weekdays" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Add repeat" }));
+    await expect(args.onSave).toHaveBeenCalledWith("planned_date", {
+      kind: "weekly",
+      interval: 1,
+      weekdays: [1, 2, 3, 4, 5],
+      endsOn: null,
+      occurrenceCount: null
+    });
+  }
+};
+
+export const Active: Story = {
+  args: { recurrence }
+};
+
+export const FutureDefaultsScope: Story = {
+  args: { recurrence },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("radio", { name: "Future tasks" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Apply current task to future tasks" })
+    );
+    await expect(args.onUpdateDefaults).toHaveBeenCalledWith(recurrence, "future");
+  }
+};
+
+export const AllScopePreservesHistory: Story = {
+  args: { recurrence },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("radio", { name: "All tasks" }));
+    await expect(
+      canvas.getByText(
+        "All updates the current active task and future defaults. Completed history stays unchanged."
+      )
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Apply current task to all tasks" }));
+    await expect(args.onUpdateDefaults).toHaveBeenCalledWith(recurrence, "all");
+  }
+};
+
+export const UndoStopped: Story = {
+  args: {
+    recurrence: { ...recurrence, status: "stopped", currentOccurrenceId: null },
+    undoLabel: "Stopped repeating."
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("status")).toHaveTextContent("Stopped repeating.");
+    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
+    await expect(args.onUndo).toHaveBeenCalled();
+  }
+};
+
+export const Paused: Story = {
+  args: { recurrence: { ...recurrence, status: "paused" } }
+};
+
+export const Loading: Story = {
+  args: { loading: true }
+};
+
+export const Error: Story = {
+  args: { error: "The repeat schedule could not be saved." }
+};
+
+export const ReadOnly: Story = {
+  args: { recurrence, readOnly: true }
+};
+
+export const Narrow: Story = {
+  args: { recurrence },
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

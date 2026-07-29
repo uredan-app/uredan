@@ -1,0 +1,730 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ApplicationError,
+  taskCapabilityRegistry,
+  createMcpPrincipal,
+  createTaskApplication,
+  taskCapabilityIds,
+  type ApplicationPrincipal,
+  type PersonalTask as Task,
+  type TaskApplication,
+  type TaskApplicationPorts,
+  type TaskCapabilityId,
+  type TaskIdempotencyPort,
+  type TaskList
+} from "@nunc/application";
+
+import { annotationsForCapability, createMcpRouteHandlers, invokeTaskCapability } from "../src";
+
+const ownerId = "11111111-1111-4111-8111-111111111111";
+const taskId = "22222222-2222-4222-8222-222222222222";
+const listId = "33333333-3333-4333-8333-333333333333";
+const mutationId = "44444444-4444-4444-8444-444444444444";
+
+const applicationMethodByCapability = {
+  "tasks.list_v2": "list",
+  "tasks.query": "query",
+  "tasks.get_v2": "get",
+  "tasks.create_v2": "create",
+  "tasks.update_v2": "update",
+  "tasks.set_completion_v2": "setCompleted",
+  "tasks.move_v2": "move",
+  "tasks.reorder_v2": "reorder",
+  "tasks.assign_organization": "assignOrganization",
+  "tasks.reorder_organization": "reorderOrganization",
+  "tasks.set_due": "setDue",
+  "tasks.clear_due": "clearDue",
+  "tasks.trash": "trash",
+  "tasks.restore": "restore",
+  "tasks.delete_v2": "delete",
+  "lists.list": "listLists",
+  "lists.create": "createList",
+  "lists.update": "updateList",
+  "lists.archive": "archiveList",
+  "lists.restore": "restoreList",
+  "lists.reorder": "reorderLists",
+  "lists.remove": "removeList",
+  "recurrence.get": "getRecurrence",
+  "recurrence.create": "createRecurrence",
+  "recurrence.apply": "applyRecurrence",
+  "reminders.get": "getReminder",
+  "reminders.set": "setReminder",
+  "reminders.cancel": "cancelReminder",
+  "reminders.snooze": "snoozeReminder",
+  "reminders.dismiss": "dismissReminder",
+  "checklists.get": "getChecklist",
+  "checklists.apply": "applyChecklist",
+  "labels.list": "listLabels",
+  "labels.get_for_task": "getTaskLabels",
+  "labels.apply": "applyLabel",
+  "labels.assign": "assignLabels",
+  "labels.remove": "removeLabel",
+  "saved_views.list": "listSavedViews",
+  "saved_views.apply": "applySavedView",
+  "imports.preview": "previewImport",
+  "imports.commit": "commitImport",
+  "imports.status": "getImportStatus",
+  "imports.cancel": "cancelImport",
+  "imports.rollback": "rollbackImport"
+} as const satisfies Record<TaskCapabilityId, keyof TaskApplication>;
+
+const task: Task = {
+  id: taskId,
+  version: 3,
+  title: "Review the day",
+  notes: null,
+  plannedMinutes: 20,
+  priority: "medium",
+  organization: { kind: "braindump" },
+  placement: { kind: "planned_day", date: "2026-07-29" },
+  due: { date: "2026-07-30", time: null },
+  lifecycle: {
+    state: "active",
+    completedAt: null,
+    trashedAt: null
+  },
+  rolloverCount: 0,
+  createdAt: "2026-07-28T08:00:00.000Z",
+  updatedAt: "2026-07-29T08:00:00.000Z"
+};
+
+const list: TaskList = {
+  id: listId,
+  name: "Launch",
+  version: 2,
+  archivedAt: null,
+  createdAt: "2026-07-28T08:00:00.000Z",
+  updatedAt: "2026-07-29T08:00:00.000Z"
+};
+
+const executeIdempotently: TaskIdempotencyPort["execute"] = async (_input, mutation) => mutation();
+
+type JsonRpcResponse = {
+  error?: {
+    code: number;
+    message: string;
+  };
+  id: number | string | null;
+  jsonrpc: "2.0";
+  result?: Record<string, unknown>;
+};
+
+function createPorts(): TaskApplicationPorts {
+  return {
+    profiles: {
+      ensure: vi.fn().mockResolvedValue({ timezone: "Europe/Zagreb" })
+    },
+    entitlements: {
+      evaluate: vi.fn().mockResolvedValue({ canWrite: true })
+    },
+    rollover: {
+      run: vi.fn().mockResolvedValue(undefined)
+    },
+    idempotency: {
+      execute: vi.fn(executeIdempotently) as unknown as TaskIdempotencyPort["execute"]
+    },
+    tasks: {
+      list: vi.fn().mockResolvedValue({ tasks: [task], nextCursor: null }),
+      query: vi.fn().mockResolvedValue({
+        tasks: [
+          {
+            ...task,
+            checklistProgress: null,
+            labels: [],
+            recurrenceStatus: "paused"
+          }
+        ],
+        nextCursor: null,
+        total: 1
+      }),
+      get: vi.fn().mockResolvedValue(task),
+      create: vi.fn().mockResolvedValue(task),
+      update: vi.fn().mockResolvedValue(task),
+      setCompleted: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        lifecycle: {
+          state: "completed",
+          completedAt: "2026-07-29T08:00:00.000Z",
+          trashedAt: null
+        }
+      }),
+      move: vi.fn().mockResolvedValue(task),
+      reorder: vi.fn().mockResolvedValue([task]),
+      assignOrganization: vi.fn().mockResolvedValue([task]),
+      reorderOrganization: vi.fn().mockResolvedValue([task]),
+      setDue: vi.fn().mockResolvedValue(task),
+      clearDue: vi.fn().mockResolvedValue({ ...task, due: null }),
+      trash: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        lifecycle: {
+          state: "trashed",
+          completedAt: null,
+          trashedAt: "2026-07-29T08:00:00.000Z"
+        }
+      }),
+      restore: vi.fn().mockResolvedValue(task),
+      delete: vi.fn().mockResolvedValue(true)
+    },
+    lists: {
+      list: vi.fn().mockResolvedValue([list]),
+      create: vi.fn().mockResolvedValue(list),
+      update: vi.fn().mockResolvedValue(list),
+      archive: vi.fn().mockResolvedValue({
+        ...list,
+        version: 3,
+        archivedAt: "2026-07-29T08:00:00.000Z"
+      }),
+      restore: vi.fn().mockResolvedValue(list),
+      reorder: vi.fn().mockResolvedValue([list]),
+      remove: vi.fn().mockResolvedValue({
+        listId,
+        removed: true,
+        version: 2,
+        unassignedTaskCount: 0
+      })
+    },
+    clock: () => new Date("2026-07-29T08:00:00.000Z")
+  };
+}
+
+function protocolRequest(
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {}
+): Request {
+  return new Request("https://app.nunc.example/mcp", {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      authorization: "Bearer deterministic-test-token",
+      "content-type": "application/json",
+      "mcp-protocol-version": "2025-06-18",
+      ...extraHeaders
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function createProtocolHandler(
+  application: TaskApplication,
+  principal: ApplicationPrincipal = createMcpPrincipal(
+    ownerId,
+    ["tasks:read", "tasks:write", "tasks:delete"],
+    "test-client"
+  )
+) {
+  return createMcpRouteHandlers({
+    application,
+    enabled: () => true,
+    verifyPrincipal: async () => principal
+  }).POST;
+}
+
+async function parseResponse(response: Response): Promise<JsonRpcResponse> {
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("application/json");
+  expect(response.headers.get("mcp-session-id")).toBeNull();
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  return (await response.json()) as JsonRpcResponse;
+}
+
+describe("MCP protocol transport", () => {
+  it("initializes through stateless JSON Streamable HTTP", async () => {
+    const application = createTaskApplication(createPorts());
+    const post = createProtocolHandler(application);
+
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: {
+            name: "nunc-protocol-test",
+            version: "1.0.0"
+          }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+
+    expect(rpc.result).toEqual(
+      expect.objectContaining({
+        protocolVersion: "2025-06-18",
+        serverInfo: {
+          name: "nunc",
+          version: "0.1.0"
+        }
+      })
+    );
+  });
+
+  it("generates discovery schemas, metadata, and annotations from the registry", async () => {
+    const application = createTaskApplication(createPorts());
+    const post = createProtocolHandler(application);
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/list",
+        params: {}
+      })
+    );
+    const rpc = await parseResponse(response);
+    const tools = rpc.result?.tools as
+      | Array<{
+          _meta?: Record<string, unknown>;
+          annotations?: Record<string, unknown>;
+          inputSchema?: Record<string, unknown>;
+          name: string;
+          outputSchema?: Record<string, unknown>;
+        }>
+      | undefined;
+
+    expect(tools).toHaveLength(taskCapabilityIds.length);
+    expect(tools?.map(({ name }) => name)).toEqual(
+      taskCapabilityIds.map((id) => taskCapabilityRegistry[id].mcp?.tool)
+    );
+
+    for (const id of taskCapabilityIds) {
+      const capability = taskCapabilityRegistry[id];
+      const tool = tools?.find(({ name }) => name === capability.mcp?.tool);
+
+      expect(tool).toBeDefined();
+      expect(tool?.inputSchema).toEqual(expect.objectContaining({ type: "object" }));
+      expect(tool?.outputSchema).toEqual(expect.objectContaining({ type: "object" }));
+      expect(tool?.annotations).toEqual(annotationsForCapability(id));
+      expect(tool?._meta).toEqual(
+        expect.objectContaining({
+          "nunc/capability": id,
+          "nunc/inputSchema": capability.inputSchema,
+          "nunc/outputSchema": capability.outputSchema,
+          "nunc/requiredScope": capability.mcp?.scope
+        })
+      );
+    }
+  });
+
+  it("dispatches every registered capability to its canonical application use case", async () => {
+    const principal = createMcpPrincipal(
+      ownerId,
+      ["tasks:read", "tasks:write", "tasks:delete"],
+      "test-client"
+    );
+
+    for (const id of taskCapabilityIds) {
+      const calls: Array<{ arguments: unknown[]; method: PropertyKey }> = [];
+      const application = new Proxy({} as TaskApplication, {
+        get:
+          (_target, method) =>
+          (...args: unknown[]) => {
+            calls.push({ arguments: args, method });
+            return Promise.reject(new ApplicationError("NOT_FOUND", "Expected dispatch probe."));
+          }
+      });
+      const input = { capability: id };
+
+      const result = await invokeTaskCapability(id, application, principal, input);
+
+      expect(calls, id).toEqual([
+        {
+          arguments: [principal, input],
+          method: applicationMethodByCapability[id]
+        }
+      ]);
+      expect(result.isError, id).toBe(true);
+    }
+  });
+
+  it("delegates canonical input through the injected TaskApplication", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const post = createProtocolHandler(application);
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "tasks_list_v2",
+          arguments: {
+            days: 3,
+            limit: 10
+          }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+    const result = rpc.result as {
+      content: Array<{ text: string; type: "text" }>;
+      structuredContent: Record<string, unknown>;
+    };
+
+    expect(ports.tasks.list).toHaveBeenCalledWith(ownerId, {
+      days: 3,
+      limit: 10,
+      localToday: "2026-07-29"
+    });
+    expect(result.structuredContent).toEqual({
+      tasks: [
+        {
+          ...task,
+          checklistProgress: null,
+          labels: [],
+          recurrenceStatus: null,
+          reminder: null
+        }
+      ],
+      nextCursor: null
+    });
+    expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+  });
+
+  it("dispatches smart-view and List tools through the same application boundary", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const post = createProtocolHandler(application);
+
+    const queryResponse = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 31,
+        method: "tools/call",
+        params: {
+          name: "tasks_query",
+          arguments: {
+            view: "list",
+            listId,
+            filters: [
+              { field: "priority", values: ["medium", "high"] },
+              { field: "completion", value: "completed" }
+            ],
+            sort: "default",
+            limit: 20
+          }
+        }
+      })
+    );
+    const queryRpc = await parseResponse(queryResponse);
+
+    expect(ports.tasks.query).toHaveBeenCalledWith(ownerId, {
+      view: "list",
+      listId,
+      query: "",
+      labelMatch: "any",
+      filters: [
+        { field: "priority", values: ["medium", "high"] },
+        { field: "completion", value: "completed" }
+      ],
+      sort: "default",
+      limit: 20,
+      localToday: "2026-07-29"
+    });
+    expect((queryRpc.result as { structuredContent: unknown }).structuredContent).toEqual({
+      tasks: [
+        {
+          ...task,
+          checklistProgress: null,
+          labels: [],
+          recurrenceStatus: "paused",
+          reminder: null
+        }
+      ],
+      nextCursor: null,
+      total: 1
+    });
+
+    const createListResponse = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 32,
+        method: "tools/call",
+        params: {
+          name: "lists_create",
+          arguments: {
+            mutationId,
+            name: "Launch"
+          }
+        }
+      })
+    );
+    const createListRpc = await parseResponse(createListResponse);
+
+    expect(ports.lists.create).toHaveBeenCalledWith(ownerId, { name: "Launch" });
+    expect(ports.idempotency.execute).toHaveBeenCalledWith(
+      {
+        ownerId,
+        mutationId,
+        operation: "lists.create",
+        payload: { name: "Launch" }
+      },
+      expect.any(Function)
+    );
+    expect((createListRpc.result as { structuredContent: unknown }).structuredContent).toEqual({
+      list
+    });
+  });
+
+  it("dispatches advanced task-label reads through the canonical application method", async () => {
+    const getTaskLabels = vi.fn().mockResolvedValue({
+      taskId,
+      taskVersion: 3,
+      labels: [
+        {
+          id: listId,
+          name: "Focus",
+          normalizedName: "focus",
+          colorToken: "blue",
+          archived: false,
+          version: 1
+        }
+      ]
+    });
+    const application = {
+      ...createTaskApplication(createPorts()),
+      getTaskLabels
+    } as TaskApplication;
+    const post = createProtocolHandler(application);
+
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 33,
+        method: "tools/call",
+        params: {
+          name: "labels_get_for_task",
+          arguments: { taskId }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+
+    expect(getTaskLabels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        source: "mcp"
+      }),
+      { taskId }
+    );
+    expect((rpc.result as { structuredContent: unknown }).structuredContent).toEqual({
+      taskId,
+      taskVersion: 3,
+      labels: [
+        {
+          id: listId,
+          name: "Focus",
+          normalizedName: "focus",
+          colorToken: "blue",
+          archived: false,
+          version: 1
+        }
+      ]
+    });
+  });
+
+  it("lets the shared application service enforce least-privilege scope", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const post = createProtocolHandler(
+      application,
+      createMcpPrincipal(ownerId, ["tasks:read"], "test-client")
+    );
+    const response = await post(
+      protocolRequest({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "tasks_delete_v2",
+          arguments: { mutationId, taskId, expectedVersion: 3 }
+        }
+      })
+    );
+    const rpc = await parseResponse(response);
+    const result = rpc.result as {
+      content: Array<{ text: string; type: "text" }>;
+      isError: boolean;
+    };
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({
+      error: {
+        code: "PERMISSION_DENIED",
+        message: "This connection does not grant the required task permission."
+      }
+    });
+    expect(ports.tasks.delete).not.toHaveBeenCalled();
+  });
+
+  it("maps domain and unexpected failures to fixed safe codes", async () => {
+    const base = createTaskApplication(createPorts());
+    const domainApplication = {
+      ...base,
+      get: vi
+        .fn()
+        .mockRejectedValue(
+          new ApplicationError("NOT_FOUND", "Secret task title and persistence detail")
+        )
+    } as TaskApplication;
+    const unexpectedApplication = {
+      ...base,
+      get: vi.fn().mockRejectedValue(new Error("Secret database connection detail"))
+    } as TaskApplication;
+
+    for (const [application, expectedCode, forbidden] of [
+      [domainApplication, "NOT_FOUND", "Secret task title"],
+      [unexpectedApplication, "UNAVAILABLE", "Secret database"]
+    ] as const) {
+      const response = await createProtocolHandler(application)(
+        protocolRequest({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: {
+            name: "tasks_get_v2",
+            arguments: { taskId }
+          }
+        })
+      );
+      const text = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(text).toContain(expectedCode);
+      expect(text).not.toContain(forbidden);
+    }
+  });
+
+  it("returns recurrence Undo persistence conflicts as safe MCP conflicts", async () => {
+    const application = {
+      ...createTaskApplication(createPorts()),
+      applyRecurrence: vi.fn().mockRejectedValue(
+        new ApplicationError(
+          "CONFLICT",
+          "Undo is no longer available because the generated occurrence changed.",
+          {
+            conflictKind: "recurrence_undo_generated_occurrence_changed",
+            seriesId: listId,
+            occurrenceId: taskId
+          }
+        )
+      )
+    } as TaskApplication;
+
+    const result = await invokeTaskCapability(
+      "recurrence.apply",
+      application,
+      createMcpPrincipal(ownerId, ["tasks:write"], "test-client"),
+      {
+        seriesId: listId,
+        command: {
+          kind: "undo_skip",
+          expectedVersion: 2,
+          idempotencyKey: mutationId,
+          previousOccurrence: {
+            id: "55555555-5555-4555-8555-555555555555",
+            sequence: 1,
+            anchorDate: "2026-07-29"
+          },
+          generatedOccurrenceId: taskId
+        }
+      }
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    const [content] = result.content;
+    expect(content?.type).toBe("text");
+    if (content?.type !== "text") throw new Error("Expected an MCP text fallback.");
+    expect(JSON.parse(content.text)).toEqual({
+      error: {
+        code: "CONFLICT",
+        message: "The requested item changed while the request was being applied."
+      }
+    });
+  });
+
+  it("rejects invalid canonical output before creating structured content", async () => {
+    const base = createTaskApplication(createPorts());
+    const invalidApplication = {
+      ...base,
+      list: vi.fn().mockResolvedValue({
+        tasks: Array.from({ length: 101 }, () => task),
+        nextCursor: null
+      })
+    } as unknown as TaskApplication;
+    const result = await invokeTaskCapability(
+      "tasks.list_v2",
+      invalidApplication,
+      createMcpPrincipal(ownerId, ["tasks:read"], "test-client"),
+      {}
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
+    const [content] = result.content;
+    expect(content?.type).toBe("text");
+    if (content?.type !== "text") throw new Error("Expected an MCP text fallback.");
+    expect(JSON.parse(content.text)).toEqual({
+      error: {
+        code: "UNAVAILABLE",
+        message: "The task service is temporarily unavailable."
+      }
+    });
+  });
+
+  it("publishes conservative annotations for reads, writes, and delete", () => {
+    expect(annotationsForCapability("tasks.list_v2")).toEqual({
+      title: "List tasks",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("tasks.create_v2")).toEqual({
+      title: "Create task",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("tasks.delete_v2")).toEqual({
+      title: "Permanently delete task",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("tasks.trash")).toEqual({
+      title: "Move task to Trash",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("recurrence.apply")).toEqual({
+      title: "Apply recurrence command",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("lists.remove")).toEqual({
+      title: "Remove List",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+    expect(annotationsForCapability("labels.remove")).toEqual({
+      title: "Permanently delete label",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
+    });
+  });
+});

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import rawCapabilityManifest from "./capability-manifest.json";
 import rawCapabilityRegistry from "./capability-registry.json";
 import {
   applicationScopeSchema,
@@ -19,6 +20,14 @@ import {
   taskSetCompletedInputSchema,
   taskUpdateInputSchema
 } from "./schemas";
+import {
+  advancedCapabilitySchemasById,
+  type AdvancedTaskReadCapabilityId
+} from "./tasks/advanced/capability-schemas";
+import {
+  capabilitySchemasById as personalTaskCapabilitySchemasById,
+  type CoreTaskReadCapabilityId
+} from "./tasks/schemas";
 
 export const capabilityIds = [
   "tasks.list",
@@ -221,3 +230,109 @@ export const mcpCapabilityRegistrations = capabilityRegistry.capabilities.flatMa
 export type CapabilityRegistry = typeof capabilityRegistry;
 export type CapabilityRegistryEntry = CapabilityRegistry["capabilities"][number];
 export type McpCapabilityRegistration = (typeof mcpCapabilityRegistrations)[number];
+
+const taskCapabilitySchemasById = {
+  ...personalTaskCapabilitySchemasById,
+  ...advancedCapabilitySchemasById
+};
+
+export type TaskCapabilityId = keyof typeof taskCapabilitySchemasById;
+export type TaskReadCapabilityId = CoreTaskReadCapabilityId | AdvancedTaskReadCapabilityId;
+
+const taskExemptionCategorySchema = z.enum([
+  "presentation",
+  "sign-in",
+  "billing",
+  "account-administration",
+  "internal-operations"
+]);
+
+const taskBrowserMappingSchema = z
+  .object({
+    kind: z.enum(["route", "component"]),
+    entrypoint: z.string().min(1),
+    operation: z.string().min(1)
+  })
+  .strict();
+
+const taskMcpMappingSchema = z
+  .object({
+    tool: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    scope: applicationScopeSchema
+  })
+  .strict();
+
+const taskExemptionSchema = z
+  .object({
+    category: taskExemptionCategorySchema,
+    adr: z.string().regex(/^docs\/adr\/\d{4}[-a-z0-9]*\.md(?:#[-a-z0-9]+)?$/),
+    reason: z.string().min(1)
+  })
+  .strict();
+
+export const capabilityDefinitionSchema = z
+  .object({
+    id: z.string().regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/),
+    description: z.string().min(1),
+    application: z.string().regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/),
+    authentication: z.enum(["required", "none"]),
+    data: z.enum(["user", "public", "none"]),
+    mode: z.enum(["read", "write", "delete"]),
+    inputSchema: z.string().regex(/^[a-z][a-z0-9_.]*\.v\d+$/),
+    outputSchema: z.string().regex(/^[a-z][a-z0-9_.]*\.v\d+$/),
+    browser: taskBrowserMappingSchema.nullable(),
+    mcp: taskMcpMappingSchema.nullable(),
+    exemption: taskExemptionSchema.nullable()
+  })
+  .strict();
+
+export const capabilityManifestSchema = z
+  .object({
+    version: z.literal(1),
+    capabilities: z.array(capabilityDefinitionSchema).min(1)
+  })
+  .strict();
+
+const taskManifest = capabilityManifestSchema.parse(rawCapabilityManifest);
+const taskSchemaCapabilityIds = Object.keys(taskCapabilitySchemasById) as TaskCapabilityId[];
+const taskManifestCapabilityIds = taskManifest.capabilities.map(({ id }) => id);
+
+if (
+  taskSchemaCapabilityIds.length !== taskManifestCapabilityIds.length ||
+  taskSchemaCapabilityIds.some((id) => !taskManifestCapabilityIds.includes(id))
+) {
+  throw new Error(
+    "The task capability manifest and application schemas must declare the same IDs."
+  );
+}
+
+export type CapabilityDefinition = z.output<typeof capabilityDefinitionSchema>;
+export type TaskCapabilityRegistryEntry<Id extends TaskCapabilityId = TaskCapabilityId> =
+  CapabilityDefinition & {
+    id: Id;
+    schemas: (typeof taskCapabilitySchemasById)[Id];
+  };
+
+export const taskCapabilityRegistry = Object.fromEntries(
+  taskManifest.capabilities.map((definition) => {
+    const id = definition.id as TaskCapabilityId;
+    return [
+      id,
+      {
+        ...definition,
+        id,
+        schemas: taskCapabilitySchemasById[id]
+      }
+    ];
+  })
+) as { [Id in TaskCapabilityId]: TaskCapabilityRegistryEntry<Id> };
+
+export const taskCapabilityIds = Object.freeze(taskSchemaCapabilityIds);
+
+export function getTaskCapability<Id extends TaskCapabilityId>(
+  id: Id
+): TaskCapabilityRegistryEntry<Id> {
+  return taskCapabilityRegistry[id];
+}
+
+export const getCapability = getTaskCapability;

@@ -10,6 +10,7 @@ import {
 } from "@/lib/mcp-settings-server";
 import {
   getReadablePlannerContext,
+  loadPlanner,
   requestedAppearance,
   requestedTimezone
 } from "@/lib/planner-server";
@@ -65,12 +66,15 @@ export default async function SettingsPage({
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
     const appearance = requestedAppearance(requestHeaders);
-    const mcpAccess = await settingsMcpAccess({
-      mockAuth: true,
-      ownerId: session.user.id,
-      readOnly: false,
-      resumeMcp
-    });
+    const [mcpAccess, planner] = await Promise.all([
+      settingsMcpAccess({
+        mockAuth: true,
+        ownerId: session.user.id,
+        readOnly: false,
+        resumeMcp
+      }),
+      loadPlanner(requestHeaders)
+    ]);
     return (
       <SettingsClient
         appearance={appearance}
@@ -89,6 +93,13 @@ export default async function SettingsPage({
           status: "trialing",
           periodEnd: null,
           hasBillingAccount: false
+        }}
+        quickAdd={{
+          offlineReplicaOwnerId: null,
+          offlineReplicaSessionBinding: null,
+          canWrite: planner.entitlement.canWrite,
+          mode: planner.mode,
+          today: planner.today
         }}
       />
     );
@@ -110,15 +121,16 @@ export default async function SettingsPage({
     colorMode: preferences.colorMode,
     visualTheme: preferences.visualTheme
   });
+  const replicaSessionBinding = createPlannerSyncScopeToken(
+    context.session.user.id,
+    context.session.session.id
+  );
   return (
     <SettingsClient
       appearance={appearance}
       billingMode={billingMode}
       mcpAccess={mcpAccess}
-      replicaSessionBinding={createPlannerSyncScopeToken(
-        context.session.user.id,
-        context.session.session.id
-      )}
+      replicaSessionBinding={replicaSessionBinding}
       resumeMcp={resumeMcp}
       timezone={preferences.timezone}
       user={{
@@ -131,6 +143,13 @@ export default async function SettingsPage({
         status: context.subscription?.providerStatus ?? "none",
         periodEnd: context.subscription?.currentPeriodEnd?.toISOString() ?? null,
         hasBillingAccount: Boolean(context.subscription?.stripeCustomerId)
+      }}
+      quickAdd={{
+        offlineReplicaOwnerId: context.session.user.id,
+        offlineReplicaSessionBinding: replicaSessionBinding,
+        canWrite: context.entitlement.canWrite,
+        mode: "live",
+        today: context.today
       }}
     />
   );

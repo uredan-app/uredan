@@ -1,0 +1,446 @@
+import type { z } from "zod";
+
+import { ApplicationError } from "../../errors";
+import type { ApplicationPrincipal, TaskScope } from "../../principal";
+import {
+  advancedCapabilitySchemasById,
+  type AdvancedTaskMutationCapabilityId
+} from "./capability-schemas";
+import type { ChecklistCommand, ChecklistItem, ChecklistUndoToken } from "./checklists";
+import type { ImportBatchState, ImportPreview } from "./imports";
+import type {
+  Label,
+  LabelCommand,
+  SavedTaskView,
+  SavedTaskViewCommand
+} from "./labels-saved-views";
+import type { RecurrenceCommand, RecurrenceSeries } from "./recurrence";
+import type { Reminder } from "./reminders";
+
+type SchemaInput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
+  (typeof advancedCapabilitySchemasById)[Id]["input"]
+>;
+type SchemaOutput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
+  (typeof advancedCapabilitySchemasById)[Id]["output"]
+>;
+
+export type AdvancedTaskApplicationPort = {
+  getRecurrence(
+    ownerId: string,
+    input: SchemaInput<"recurrence.get">
+  ): Promise<RecurrenceSeries | null>;
+  createRecurrence(
+    ownerId: string,
+    input: SchemaInput<"recurrence.create"> & { timezone: string }
+  ): Promise<RecurrenceSeries>;
+  applyRecurrence(
+    ownerId: string,
+    input: {
+      seriesId: string;
+      command: RecurrenceCommand;
+    }
+  ): Promise<RecurrenceSeries>;
+  getReminder(ownerId: string, taskId: string): Promise<Reminder | null>;
+  setReminder(
+    ownerId: string,
+    input: SchemaInput<"reminders.set"> & { timezone: string; now: string }
+  ): Promise<Reminder>;
+  cancelReminder(ownerId: string, input: SchemaInput<"reminders.cancel">): Promise<Reminder>;
+  snoozeReminder(
+    ownerId: string,
+    input: SchemaInput<"reminders.snooze"> & { timezone: string; now: string }
+  ): Promise<Reminder>;
+  dismissReminder(ownerId: string, input: SchemaInput<"reminders.dismiss">): Promise<Reminder>;
+  getChecklist(
+    ownerId: string,
+    taskId: string
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    items: ChecklistItem[];
+  }>;
+  applyChecklist(
+    ownerId: string,
+    input: {
+      taskId: string;
+      expectedTaskVersion: number;
+      command: ChecklistCommand;
+    }
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    items: ChecklistItem[];
+    undo: ChecklistUndoToken | null;
+  }>;
+  listLabels(ownerId: string, input: SchemaInput<"labels.list">): Promise<readonly Label[]>;
+  getTaskLabels(
+    ownerId: string,
+    taskId: string
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    labels: readonly Label[];
+  }>;
+  applyLabel(ownerId: string, command: LabelCommand): Promise<Label>;
+  assignLabels(
+    ownerId: string,
+    input: SchemaInput<"labels.assign">
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    labels: readonly Label[];
+  }>;
+  removeLabel(
+    ownerId: string,
+    input: SchemaInput<"labels.remove">
+  ): Promise<SchemaOutput<"labels.remove">>;
+  listSavedViews(
+    ownerId: string,
+    input: SchemaInput<"saved_views.list">
+  ): Promise<readonly SavedTaskView[]>;
+  getSavedView(ownerId: string, viewId: string): Promise<SavedTaskView | null>;
+  applySavedView(ownerId: string, command: SavedTaskViewCommand): Promise<SavedTaskView>;
+  previewImport(
+    ownerId: string,
+    input: SchemaInput<"imports.preview"> & { timezone: string }
+  ): Promise<{ preview: ImportPreview; batch: ImportBatchState }>;
+  commitImport(ownerId: string, input: SchemaInput<"imports.commit">): Promise<ImportBatchState>;
+  getImportStatus(ownerId: string, batchId: string): Promise<ImportBatchState | null>;
+  cancelImport(ownerId: string, input: SchemaInput<"imports.cancel">): Promise<ImportBatchState>;
+  rollbackImport(
+    ownerId: string,
+    input: SchemaInput<"imports.rollback">
+  ): Promise<SchemaOutput<"imports.rollback">["result"]>;
+};
+
+export type AdvancedTaskApplicationDependencies = {
+  port?: AdvancedTaskApplicationPort;
+  prepare(
+    principal: ApplicationPrincipal,
+    scope: TaskScope
+  ): Promise<{ localToday: string; timezone: string; now: string }>;
+  executeIdempotently<TResult>(
+    input: {
+      ownerId: string;
+      idempotencyKey: string;
+      operation: AdvancedTaskMutationCapabilityId;
+      payload: unknown;
+    },
+    mutation: () => Promise<TResult>
+  ): Promise<TResult>;
+};
+
+function parseInput<Id extends keyof typeof advancedCapabilitySchemasById>(
+  id: Id,
+  value: unknown
+): SchemaInput<Id> {
+  const result = advancedCapabilitySchemasById[id].input.safeParse(value);
+  if (!result.success) {
+    throw new ApplicationError("INVALID_INPUT", "The task request was not valid.");
+  }
+  return result.data as SchemaInput<Id>;
+}
+
+function parseOutput<Id extends keyof typeof advancedCapabilitySchemasById>(
+  id: Id,
+  value: unknown
+): SchemaOutput<Id> {
+  const result = advancedCapabilitySchemasById[id].output.safeParse(value);
+  if (!result.success) {
+    throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+  }
+  return result.data as SchemaOutput<Id>;
+}
+
+function requirePort(port: AdvancedTaskApplicationPort | undefined): AdvancedTaskApplicationPort {
+  if (!port) {
+    throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+  }
+  return port;
+}
+
+export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicationDependencies) {
+  async function read<Id extends keyof typeof advancedCapabilitySchemasById>(
+    id: Id,
+    principal: ApplicationPrincipal,
+    input: unknown,
+    execute: (
+      port: AdvancedTaskApplicationPort,
+      ownerId: string,
+      input: SchemaInput<Id>
+    ) => Promise<unknown>
+  ): Promise<SchemaOutput<Id>> {
+    const parsed = parseInput(id, input);
+    await dependencies.prepare(principal, "tasks:read");
+    return parseOutput(
+      id,
+      await execute(requirePort(dependencies.port), principal.ownerId, parsed)
+    );
+  }
+
+  async function mutation<Id extends AdvancedTaskMutationCapabilityId>(
+    id: Id,
+    principal: ApplicationPrincipal,
+    input: unknown,
+    idempotencyKey: (input: SchemaInput<Id>) => string,
+    execute: (
+      port: AdvancedTaskApplicationPort,
+      ownerId: string,
+      input: SchemaInput<Id>,
+      context: { localToday: string; timezone: string; now: string }
+    ) => Promise<unknown>,
+    scope: Exclude<TaskScope, "tasks:read"> = "tasks:write"
+  ): Promise<SchemaOutput<Id>> {
+    const parsed = parseInput(id, input);
+    const context = await dependencies.prepare(principal, scope);
+    const key = idempotencyKey(parsed);
+    const result = await dependencies.executeIdempotently(
+      {
+        ownerId: principal.ownerId,
+        idempotencyKey: key,
+        operation: id,
+        payload: parsed
+      },
+      () => execute(requirePort(dependencies.port), principal.ownerId, parsed, context)
+    );
+    return parseOutput(id, result);
+  }
+
+  return {
+    getRecurrence(principal: ApplicationPrincipal, input: unknown) {
+      return read("recurrence.get", principal, input, async (port, ownerId, parsed) => ({
+        series: await port.getRecurrence(ownerId, parsed)
+      }));
+    },
+
+    createRecurrence(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "recurrence.create",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone }) => ({
+          series: await port.createRecurrence(ownerId, { ...parsed, timezone })
+        })
+      );
+    },
+
+    applyRecurrence(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "recurrence.apply",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, parsed, { localToday }) => {
+          const command: RecurrenceCommand =
+            parsed.command.kind === "complete" ||
+            parsed.command.kind === "skip" ||
+            parsed.command.kind === "trash"
+              ? {
+                  ...parsed.command,
+                  localToday,
+                  actionLocalDate: localToday
+                }
+              : (parsed.command as RecurrenceCommand);
+          return {
+            series: await port.applyRecurrence(ownerId, {
+              seriesId: parsed.seriesId,
+              command
+            })
+          };
+        }
+      );
+    },
+
+    getReminder(principal: ApplicationPrincipal, input: unknown) {
+      return read("reminders.get", principal, input, async (port, ownerId, { taskId }) => ({
+        reminder: await port.getReminder(ownerId, taskId)
+      }));
+    },
+
+    setReminder(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.set",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.setReminder(ownerId, { ...parsed, timezone, now })
+        })
+      );
+    },
+
+    cancelReminder(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.cancel",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          reminder: await port.cancelReminder(ownerId, parsed)
+        })
+      );
+    },
+
+    snoozeReminder(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.snooze",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.snoozeReminder(ownerId, { ...parsed, timezone, now })
+        })
+      );
+    },
+
+    dismissReminder(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.dismiss",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          reminder: await port.dismissReminder(ownerId, parsed)
+        })
+      );
+    },
+
+    getChecklist(principal: ApplicationPrincipal, input: unknown) {
+      return read("checklists.get", principal, input, async (port, ownerId, { taskId }) => ({
+        ...(await port.getChecklist(ownerId, taskId)),
+        undo: null
+      }));
+    },
+
+    applyChecklist(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "checklists.apply",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        (port, ownerId, parsed) => port.applyChecklist(ownerId, parsed)
+      );
+    },
+
+    listLabels(principal: ApplicationPrincipal, input: unknown) {
+      return read("labels.list", principal, input, async (port, ownerId, parsed) => ({
+        labels: await port.listLabels(ownerId, parsed)
+      }));
+    },
+
+    getTaskLabels(principal: ApplicationPrincipal, input: unknown) {
+      return read("labels.get_for_task", principal, input, (port, ownerId, { taskId }) =>
+        port.getTaskLabels(ownerId, taskId)
+      );
+    },
+
+    applyLabel(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.apply",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          label: await port.applyLabel(ownerId, command)
+        })
+      );
+    },
+
+    assignLabels(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.assign",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.assignLabels(ownerId, parsed)
+      );
+    },
+
+    removeLabel(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.remove",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.removeLabel(ownerId, parsed),
+        "tasks:delete"
+      );
+    },
+
+    listSavedViews(principal: ApplicationPrincipal, input: unknown) {
+      return read("saved_views.list", principal, input, async (port, ownerId, parsed) => ({
+        views: await port.listSavedViews(ownerId, parsed)
+      }));
+    },
+
+    applySavedView(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "saved_views.apply",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          view: await port.applySavedView(ownerId, command)
+        })
+      );
+    },
+
+    previewImport(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "imports.preview",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed, { timezone }) =>
+          port.previewImport(ownerId, { ...parsed, timezone })
+      );
+    },
+
+    commitImport(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "imports.commit",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          batch: await port.commitImport(ownerId, parsed)
+        })
+      );
+    },
+
+    getImportStatus(principal: ApplicationPrincipal, input: unknown) {
+      return read("imports.status", principal, input, async (port, ownerId, { batchId }) => {
+        const batch = await port.getImportStatus(ownerId, batchId);
+        if (!batch) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+        return { batch };
+      });
+    },
+
+    cancelImport(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "imports.cancel",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          batch: await port.cancelImport(ownerId, parsed)
+        })
+      );
+    },
+
+    rollbackImport(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "imports.rollback",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          result: await port.rollbackImport(ownerId, parsed)
+        })
+      );
+    }
+  };
+}
+
+export type AdvancedTaskApplication = ReturnType<typeof createAdvancedTaskApplication>;

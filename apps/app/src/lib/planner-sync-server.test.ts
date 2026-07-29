@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
 import type { SyncMutation } from "./planner-sync-protocol";
 import {
+  canonicalSyncCreateInput,
   syncPlanner,
   type PlannerSyncContext,
   type PlannerSyncPersistence
@@ -30,6 +31,43 @@ function mutation(mutationId: string, title: string, clientSequence: string): Sy
 }
 
 describe("planner sync server", () => {
+  it("validates reconnect creates through the canonical task policy with a stable ID", () => {
+    const create: Extract<SyncMutation, { kind: "create" }> = {
+      schemaVersion: 1,
+      mutationId: "44444444-4444-4444-8444-444444444444",
+      clientId: "33333333-3333-4333-8333-333333333333",
+      clientSequence: "1",
+      taskId,
+      baseRevision: null,
+      kind: "create",
+      task: {
+        id: taskId,
+        title: "Offline capture",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: null,
+        positionKey: "0000000000000000000000001024000000000000"
+      }
+    };
+
+    expect(canonicalSyncCreateInput(create)).toMatchObject({
+      mutationId: create.mutationId,
+      taskId,
+      title: "Offline capture",
+      organization: { kind: "braindump" },
+      placement: { kind: "none" },
+      due: null
+    });
+    expect(
+      canonicalSyncCreateInput({
+        ...create,
+        task: { ...create.task, title: "x".repeat(241) }
+      })
+    ).toBeNull();
+  });
+
   it("serializes database-only sync fields without using timestamps as revisions", () => {
     const task: Task = {
       id: taskId,
@@ -44,6 +82,7 @@ describe("planner sync server", () => {
       positionKey: "0000000000000000000000001024000000000000",
       completedAt: new Date("2026-07-28T09:00:00.000Z"),
       rolloverCount: 2,
+      version: null,
       revision: 17n,
       createdAt: new Date("2026-07-27T08:00:00.000Z"),
       updatedAt: new Date("2026-07-28T09:00:00.000Z")
@@ -60,6 +99,15 @@ describe("planner sync server", () => {
       positionKey: "0000000000000000000000001024000000000000",
       completedAt: "2026-07-28T09:00:00.000Z",
       rolloverCount: 2,
+      version: 0,
+      listId: null,
+      organizationSortKey: null,
+      dueDate: null,
+      dueTime: null,
+      checklistProgress: null,
+      labels: [],
+      recurrenceStatus: null,
+      reminder: null,
       revision: "17",
       createdAt: "2026-07-27T08:00:00.000Z",
       updatedAt: "2026-07-28T09:00:00.000Z"
@@ -80,6 +128,7 @@ describe("planner sync server", () => {
       positionKey: null,
       completedAt: null,
       rolloverCount: 0,
+      version: null,
       revision: 18n,
       createdAt: new Date("2026-07-27T08:00:00.000Z"),
       updatedAt: new Date("2026-07-28T09:00:00.000Z")
@@ -102,6 +151,7 @@ describe("planner sync server", () => {
       positionKey: null,
       completedAt: null,
       rolloverCount: 0,
+      version: null,
       revision: null,
       createdAt: new Date("2026-07-27T08:00:00.000Z"),
       updatedAt: new Date("2026-07-28T09:00:00.000Z")

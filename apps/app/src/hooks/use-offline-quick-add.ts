@@ -1,0 +1,166 @@
+"use client";
+
+import {
+  createOfflineQuickAddStore,
+  offlineQuickAddServerSnapshot,
+  type OfflineQuickAddCaptureResult,
+  type OfflineQuickAddDomainError,
+  type OfflineQuickAddStorageError,
+  type OfflineQuickAddStore
+} from "@/lib/offline-quick-add-store";
+import type { PlannerTask } from "@/lib/planner";
+import type { PlannerReplica } from "@/lib/planner-replica";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+export type UseOfflineQuickAddOptions = Readonly<{
+  replica: PlannerReplica;
+  authenticatedOnlineBefore: boolean;
+  canWrite: boolean;
+  onSyncedTask(task: PlannerTask): void;
+  store?: OfflineQuickAddStore;
+}>;
+
+export type UseOfflineQuickAddResult = Readonly<{
+  initialized: boolean;
+  online: boolean;
+  draining: boolean;
+  items: ReturnType<OfflineQuickAddStore["getSnapshot"]>["items"];
+  storageError: OfflineQuickAddStorageError | null;
+  lastError: OfflineQuickAddStorageError | OfflineQuickAddDomainError | null;
+  retainedDraft: string | null;
+  capture(title: string): Promise<OfflineQuickAddCaptureResult>;
+  drain(): Promise<void>;
+  refresh(): Promise<void>;
+  retry(itemId: string): Promise<void>;
+  deleteCapture(itemId: string): Promise<void>;
+  undoDelete(itemId: string): Promise<void>;
+  copy(itemId: string): Promise<string>;
+  copyAll(): Promise<string>;
+  clearRetainedDraft(): void;
+}>;
+
+export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOfflineQuickAddResult {
+  const syncedTaskCallback = useRef(options.onSyncedTask);
+  syncedTaskCallback.current = options.onSyncedTask;
+  const store = useMemo(
+    () =>
+      options.store ??
+      createOfflineQuickAddStore({
+        replica: options.replica,
+        authenticatedOnlineBefore: options.authenticatedOnlineBefore,
+        lastKnownCanWrite: options.canWrite,
+        online: typeof navigator === "undefined" ? true : navigator.onLine,
+        onSyncedTask: (task) => syncedTaskCallback.current(task)
+      }),
+    [options.replica, options.store]
+  );
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    () => offlineQuickAddServerSnapshot
+  );
+  const [retainedDraft, setRetainedDraft] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<
+    OfflineQuickAddStorageError | OfflineQuickAddDomainError | null
+  >(null);
+
+  useEffect(() => {
+    store.setCaptureAuthority({
+      authenticatedOnlineBefore: options.authenticatedOnlineBefore,
+      lastKnownCanWrite: options.canWrite
+    });
+  }, [options.authenticatedOnlineBefore, options.canWrite, store]);
+
+  useEffect(() => {
+    let active = true;
+    store.setOnSyncedTask((task) => syncedTaskCallback.current(task));
+    const updateOnline = () => store.setOnline(navigator.onLine);
+    const refreshAndDrain = () => {
+      void store
+        .refresh()
+        .then(() => (navigator.onLine ? store.drain() : undefined))
+        .catch((error: OfflineQuickAddStorageError | OfflineQuickAddDomainError) => {
+          if (active) setLastError(error);
+        });
+    };
+
+    updateOnline();
+    void store
+      .initialize()
+      .then(() => (navigator.onLine ? store.drain() : undefined))
+      .catch((error: OfflineQuickAddStorageError | OfflineQuickAddDomainError) => {
+        if (active) setLastError(error);
+      });
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    window.addEventListener("focus", refreshAndDrain);
+    return () => {
+      active = false;
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+      window.removeEventListener("focus", refreshAndDrain);
+      store.dispose();
+    };
+  }, [store]);
+
+  const capture = useCallback(
+    async (title: string) => {
+      const result = await store.capture(title);
+      if (result.ok) {
+        setRetainedDraft(null);
+        setLastError(null);
+      } else {
+        setRetainedDraft(result.draft);
+        setLastError(result.error);
+      }
+      return result;
+    },
+    [store]
+  );
+
+  const withErrorState = useCallback(async (action: () => Promise<void>) => {
+    try {
+      await action();
+      setLastError(null);
+    } catch (error) {
+      setLastError(error as OfflineQuickAddStorageError | OfflineQuickAddDomainError);
+      throw error;
+    }
+  }, []);
+
+  const drain = useCallback(() => withErrorState(() => store.drain()), [store, withErrorState]);
+  const refresh = useCallback(() => withErrorState(() => store.refresh()), [store, withErrorState]);
+  const retry = useCallback(
+    (itemId: string) => withErrorState(() => store.retry(itemId)),
+    [store, withErrorState]
+  );
+  const deleteCapture = useCallback(
+    (itemId: string) => withErrorState(() => store.delete(itemId)),
+    [store, withErrorState]
+  );
+  const undoDelete = useCallback(
+    (itemId: string) => withErrorState(() => store.undoDelete(itemId)),
+    [store, withErrorState]
+  );
+  const copy = useCallback((itemId: string) => store.copy(itemId), [store]);
+  const copyAll = useCallback(() => store.copyAll(), [store]);
+
+  return {
+    initialized: snapshot.initialized,
+    online: snapshot.online,
+    draining: snapshot.draining,
+    items: snapshot.items,
+    storageError: snapshot.storageError,
+    lastError,
+    retainedDraft,
+    capture,
+    drain,
+    refresh,
+    retry,
+    deleteCapture,
+    undoDelete,
+    copy,
+    copyAll,
+    clearRetainedDraft: () => setRetainedDraft(null)
+  };
+}

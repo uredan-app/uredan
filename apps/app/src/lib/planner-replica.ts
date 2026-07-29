@@ -142,11 +142,22 @@ export type PlannerReplicaSnapshot = {
   tasks: PlannerTask[];
   syncTasks: SyncTask[];
   pendingCount: number;
+  pendingCreates: PlannerReplicaPendingCreate[];
   conflicts: PlannerReplicaConflict[];
   phase: ReplicaPhase;
   lastSyncedAt: string | null;
   storageError: string | null;
   entitlement: ReplicaEntitlement | null;
+};
+
+export type PlannerReplicaPendingCreate = {
+  taskId: string;
+  mutationId: string;
+  title: string;
+  createdAt: string;
+  attempts: number;
+  status: "waiting" | "syncing" | "needs_attention";
+  reason: string | null;
 };
 
 export type PlannerReplicaCreateInput = {
@@ -347,6 +358,7 @@ const emptySnapshot = (): PlannerReplicaSnapshot => ({
   tasks: [],
   syncTasks: [],
   pendingCount: 0,
+  pendingCreates: [],
   conflicts: [],
   phase: "idle",
   lastSyncedAt: null,
@@ -475,7 +487,17 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       backlogWeekStart: task.backlogWeekStart,
       completed: task.completedAt !== null,
       rolloverCount: task.rolloverCount,
-      sortKey: (index + 1) * 1024
+      sortKey: (index + 1) * 1024,
+      version: task.version,
+      listId: task.listId,
+      organizationSortKey: task.organizationSortKey ?? (index + 1) * 1024,
+      dueDate: task.dueDate,
+      dueTime: task.dueTime,
+      checklistProgress: task.checklistProgress,
+      labels: task.labels.map(({ name }) => name),
+      labelIds: task.labels.map(({ id }) => id),
+      recurrenceStatus: task.recurrenceStatus,
+      reminder: task.reminder
     };
   });
 }
@@ -501,6 +523,15 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         ...mutation.task,
         completedAt: null,
         rolloverCount: 0,
+        version: 0,
+        listId: null,
+        organizationSortKey: null,
+        dueDate: null,
+        dueTime: null,
+        checklistProgress: null,
+        labels: [],
+        recurrenceStatus: null,
+        reminder: null,
         revision: "0",
         createdAt: at,
         updatedAt: at
@@ -675,6 +706,18 @@ export class PlannerReplica {
       positionKey: positionKeyFromLegacySortKey(task.sortKey),
       completedAt: task.completed ? at : null,
       rolloverCount: task.rolloverCount,
+      version: task.version ?? 0,
+      listId: task.listId ?? null,
+      organizationSortKey: task.organizationSortKey ?? null,
+      dueDate: task.dueDate ?? null,
+      dueTime: task.dueTime ?? null,
+      checklistProgress: task.checklistProgress ?? null,
+      labels: (task.labelIds ?? []).flatMap((id, index) => {
+        const name = task.labels?.[index];
+        return name ? [{ id, name }] : [];
+      }),
+      recurrenceStatus: task.recurrenceStatus ?? null,
+      reminder: task.reminder ?? null,
       revision: "0",
       createdAt: at,
       updatedAt: at
@@ -794,11 +837,48 @@ export class PlannerReplica {
       return this.snapshot;
     }
     const syncTasks = records.flatMap(({ task }) => (task ? [task] : []));
+    const pendingCreates: PlannerReplicaPendingCreate[] = [
+      ...outbox.flatMap((record) =>
+        record.mutation.kind === "create"
+          ? [
+              {
+                taskId: record.taskId,
+                mutationId: record.mutationId,
+                title: record.mutation.task.title,
+                createdAt: record.createdAt,
+                attempts: record.attempts,
+                status: this.syncing ? ("syncing" as const) : ("waiting" as const),
+                reason: null
+              }
+            ]
+          : []
+      ),
+      ...conflicts.flatMap((conflict) =>
+        conflict.mutation.kind === "create"
+          ? [
+              {
+                taskId: conflict.taskId,
+                mutationId: conflict.mutationId,
+                title: conflict.taskTitle,
+                createdAt: conflict.createdAt,
+                attempts: 1,
+                status: "needs_attention" as const,
+                reason: conflict.reason
+              }
+            ]
+          : []
+      )
+    ].sort(
+      (left, right) =>
+        Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
+        left.mutationId.localeCompare(right.mutationId)
+    );
     this.snapshot = {
       initialized: true,
       syncTasks: [...syncTasks].sort(compareTasks),
       tasks: syncTasksToPlannerTasks(syncTasks),
       pendingCount: outbox.length,
+      pendingCreates,
       conflicts,
       phase: this.syncing
         ? "syncing"
@@ -1090,6 +1170,53 @@ export class PlannerReplica {
         }
       };
     });
+  }
+
+  async discardPendingCreate(taskId: string): Promise<PlannerReplicaCreateInput | null> {
+    const discard = async () => {
+      let discarded: PlannerReplicaCreateInput | null = null;
+      await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, async () => {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const record = await this.db.tasks.get(taskKey(this.options.ownerId, taskId));
+        if (!record || record.serverTask !== null || !record.task) return;
+        const mutations = await this.db.outbox
+          .where("[ownerId+taskId]")
+          .equals([this.options.ownerId, taskId])
+          .toArray();
+        if (!mutations.some(({ mutation }) => mutation.kind === "create")) return;
+        discarded = {
+          id: record.task.id,
+          title: record.task.title,
+          notes: record.task.notes,
+          plannedMinutes: record.task.plannedMinutes,
+          priority: record.task.priority,
+          plannedDate: record.task.plannedDate,
+          backlogWeekStart: record.task.backlogWeekStart
+        };
+        await Promise.all([
+          this.db.outbox.where("[ownerId+taskId]").equals([this.options.ownerId, taskId]).delete(),
+          this.db.tasks.delete(taskKey(this.options.ownerId, taskId))
+        ]);
+      });
+      return discarded;
+    };
+    const lockManager =
+      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    if (!lockManager && (this.isOnline() || this.syncPromise)) {
+      throw new Error("A local capture can be deleted after synchronization pauses.");
+    }
+    const discarded = lockManager
+      ? await lockManager.request(
+          `nunc-planner-sync:${this.coordinationKey}`,
+          async () => await discard()
+        )
+      : await discard();
+    if (!discarded) return null;
+    await this.refresh();
+    this.notifyPeers({ kind: "changed", requestSync: false });
+    return discarded;
   }
 
   private async rebase(response: PlannerSyncResponse) {

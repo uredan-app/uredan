@@ -1,15 +1,25 @@
+import { randomUUID } from "node:crypto";
+
+import { taskAdvancedReminders } from "@nunc/application";
 import { evaluateEntitlement, type Entitlement } from "@nunc/billing";
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@nunc/brand";
 import {
   createProfileRepository,
   createSubscriptionRepository,
+  createTaskChecklistRepository,
+  createTaskLabelRepository,
+  createTaskReminderRepository,
+  createTaskRecurrenceRepository,
   createTaskRepository,
   positionKeyFromLegacySortKey,
   type Profile,
+  type ReconcileReadOnlyReminder,
   type Subscription,
-  type Task
+  type Task,
+  type TaskView
 } from "@nunc/db";
 
+import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
 import { requestNow } from "./clock";
 import {
   createDemoTasks,
@@ -17,6 +27,7 @@ import {
   type EntitlementView,
   type PlannerTask
 } from "./planner";
+import { encodePlannerListCursor } from "./planner-list-cursor";
 import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
@@ -35,6 +46,7 @@ export type PlannerPayload = {
   sessionId: string;
   user: PlannerViewer;
   tasks: PlannerTask[];
+  nextCursor: string | null;
   entitlement: EntitlementView;
   appearance: AppearancePreferences;
   timezone: string;
@@ -51,6 +63,16 @@ export class PlannerAuthenticationError extends Error {
     this.name = "PlannerAuthenticationError";
   }
 }
+
+const reconcileReadOnlyReminder: ReconcileReadOnlyReminder = (reminder, now) => {
+  const transition = taskAdvancedReminders.resumeReminder(canonicalReminder(reminder), {
+    expectedVersion: reminder.version,
+    idempotencyKey: randomUUID(),
+    now: now.toISOString()
+  });
+  if (!transition.ok) throw new Error(transition.error.message);
+  return persistedReminder(transition.value.reminder);
+};
 
 export class PlannerReadOnlyError extends Error {
   constructor() {
@@ -109,7 +131,35 @@ function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
   });
 }
 
-function serializeTask(task: Task): PlannerTask {
+type TaskCardMetadata = {
+  checklistProgress: PlannerTask["checklistProgress"];
+  labels: { id: string; name: string }[];
+  recurrenceStatus: PlannerTask["recurrenceStatus"];
+  reminder: PlannerTask["reminder"];
+};
+
+type TaskMetadataRepositories = {
+  checklist: Pick<ReturnType<typeof createTaskChecklistRepository>, "listProgressForTasks">;
+  labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
+  recurrence: Pick<ReturnType<typeof createTaskRecurrenceRepository>, "getStatusesByTasks">;
+  reminders: Pick<ReturnType<typeof createTaskReminderRepository>, "listForTasks">;
+};
+
+const emptyTaskCardMetadata = (): TaskCardMetadata => ({
+  checklistProgress: null,
+  labels: [],
+  recurrenceStatus: null,
+  reminder: null
+});
+
+function isTaskView(task: Task | TaskView): task is TaskView {
+  return "listId" in task;
+}
+
+function serializeTask(
+  task: TaskView,
+  metadata: TaskCardMetadata = emptyTaskCardMetadata()
+): PlannerTask {
   return {
     id: task.id,
     title: task.title,
@@ -120,14 +170,28 @@ function serializeTask(task: Task): PlannerTask {
     backlogWeekStart: task.backlogWeekStart,
     completed: task.completedAt !== null,
     rolloverCount: task.rolloverCount,
-    sortKey: task.sortKey
+    sortKey: task.sortKey,
+    version: task.version,
+    listId: task.listId,
+    organizationSortKey: task.organizationSortKey,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+    checklistProgress: metadata.checklistProgress,
+    labels: metadata.labels.map(({ name }) => name),
+    labelIds: metadata.labels.map(({ id }) => id),
+    recurrenceStatus: metadata.recurrenceStatus,
+    reminder: metadata.reminder
   };
 }
 
-function serializeSyncTask(task: Task): SyncTask {
+function serializeSyncTask(
+  task: Task | TaskView,
+  metadata: TaskCardMetadata = emptyTaskCardMetadata()
+): SyncTask {
   if (task.revision === null) {
     throw new Error("Task sync metadata was not reconciled before serialization.");
   }
+  const view = isTaskView(task) ? task : null;
 
   return {
     id: task.id,
@@ -140,6 +204,15 @@ function serializeSyncTask(task: Task): SyncTask {
     positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
     completedAt: task.completedAt?.toISOString() ?? null,
     rolloverCount: task.rolloverCount,
+    version: task.version ?? 0,
+    listId: view?.listId ?? null,
+    organizationSortKey: view?.organizationSortKey ?? null,
+    dueDate: view?.dueDate ?? null,
+    dueTime: view?.dueTime ?? null,
+    checklistProgress: metadata.checklistProgress ?? null,
+    labels: metadata.labels,
+    recurrenceStatus: metadata.recurrenceStatus ?? null,
+    reminder: metadata.reminder ?? null,
     revision: task.revision.toString(),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString()
@@ -161,6 +234,80 @@ function serializeSyncEntitlement(entitlement: Entitlement): SyncEntitlementView
     canWrite: entitlement.canWrite,
     writeEndsAt: entitlement.expiresAt?.toISOString() ?? null
   };
+}
+
+async function loadTaskCardMetadata(
+  ownerId: string,
+  tasks: TaskView[],
+  repositories: TaskMetadataRepositories
+): Promise<Map<string, TaskCardMetadata>> {
+  const taskIds = tasks.map(({ id }) => id);
+  const [progressRows, labelRows, recurrenceRows, reminderRows] = await Promise.all([
+    repositories.checklist.listProgressForTasks(ownerId, taskIds),
+    repositories.labels.listForTasks(ownerId, taskIds),
+    repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
+    repositories.reminders.listForTasks(ownerId, taskIds)
+  ]);
+  const progressByTask = new Map(
+    progressRows.map(({ taskId, completed, total }) => [taskId, { completed, total }])
+  );
+  const labelsByTask = new Map<string, { id: string; name: string }[]>();
+  for (const { taskId, label } of labelRows) {
+    const labels = labelsByTask.get(taskId) ?? [];
+    labels.push({ id: label.id, name: label.name });
+    labelsByTask.set(taskId, labels);
+  }
+  const recurrenceByTask = new Map(recurrenceRows.map(({ taskId, status }) => [taskId, status]));
+  const reminderByTask = new Map(
+    reminderRows.flatMap((reminder) =>
+      reminder.status === "scheduled" || reminder.status === "suspended"
+        ? [
+            [
+              reminder.taskId,
+              {
+                localDate: reminder.localDate,
+                localTime: reminder.localTime,
+                timezone: reminder.timezone,
+                status: reminder.status
+              }
+            ] as const
+          ]
+        : []
+    )
+  );
+  return new Map(
+    tasks.map((task) => [
+      task.id,
+      {
+        checklistProgress: progressByTask.get(task.id) ?? null,
+        labels: labelsByTask.get(task.id) ?? [],
+        recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
+        reminder: reminderByTask.get(task.id) ?? null
+      }
+    ])
+  );
+}
+
+async function serializeTasksWithMetadata(
+  ownerId: string,
+  tasks: TaskView[],
+  repositories: TaskMetadataRepositories
+): Promise<PlannerTask[]> {
+  const metadataByTask = await loadTaskCardMetadata(ownerId, tasks, repositories);
+  return tasks.map((task) =>
+    serializeTask(task, metadataByTask.get(task.id) ?? emptyTaskCardMetadata())
+  );
+}
+
+async function serializeSyncTasksWithMetadata(
+  ownerId: string,
+  tasks: TaskView[],
+  repositories: TaskMetadataRepositories
+): Promise<SyncTask[]> {
+  const metadataByTask = await loadTaskCardMetadata(ownerId, tasks, repositories);
+  return tasks.map((task) =>
+    serializeSyncTask(task, metadataByTask.get(task.id) ?? emptyTaskCardMetadata())
+  );
 }
 
 function entitlementView(
@@ -201,10 +348,6 @@ async function getLiveContext(
     now
   });
   const today = localDate(now, profile.timezone);
-  if (rollover) {
-    await profileRepository.rolloverIncompleteTasks(session.user.id, today, now);
-  }
-
   const subscription = await subscriptionRepository.getForOwner(session.user.id);
   const entitlementSubscription = getBillingMode() === "disabled" ? null : subscription;
   const entitlement = evaluateEntitlement({
@@ -212,6 +355,13 @@ async function getLiveContext(
     subscription: entitlementSubscription,
     now
   });
+  if (rollover && entitlement.canWrite) {
+    await profileRepository.rolloverIncompleteTasks(session.user.id, today, now);
+  }
+  const taskReminderRepository = createTaskReminderRepository();
+  if (entitlement.canWrite) {
+    await taskReminderRepository.reconcileReadOnly(session.user.id, now, reconcileReadOnlyReminder);
+  }
 
   return {
     now,
@@ -221,7 +371,11 @@ async function getLiveContext(
     entitlement,
     today,
     profileRepository,
-    taskRepository: createTaskRepository()
+    taskRepository: createTaskRepository(),
+    taskChecklistRepository: createTaskChecklistRepository(),
+    taskLabelRepository: createTaskLabelRepository(),
+    taskRecurrenceRepository: createTaskRecurrenceRepository(),
+    taskReminderRepository
   };
 }
 
@@ -252,6 +406,7 @@ export async function loadPlanner(
         image: session.user.image
       },
       tasks: createDemoTasks(today),
+      nextCursor: null,
       entitlement: {
         state: "trialing",
         canWrite: true,
@@ -267,13 +422,20 @@ export async function loadPlanner(
 
   const context = await getLiveContext(requestHeaders, now, true);
   const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
-  const tasks = await context.taskRepository.getPlannerRange(context.session.user.id, {
+  const page = await context.taskRepository.getPlannerRangePage(context.session.user.id, {
     startDate,
-    days: 7
+    days: 7,
+    limit: 100
   });
   const appearance = normalizeAppearancePreferences({
     colorMode: context.profile.colorMode,
     visualTheme: context.profile.visualTheme
+  });
+  const serializedTasks = await serializeTasksWithMetadata(context.session.user.id, page.tasks, {
+    checklist: context.taskChecklistRepository,
+    labels: context.taskLabelRepository,
+    recurrence: context.taskRecurrenceRepository,
+    reminders: context.taskReminderRepository
   });
 
   return {
@@ -285,7 +447,15 @@ export async function loadPlanner(
       name: context.session.user.name ?? context.session.user.email,
       image: context.session.user.image
     },
-    tasks: tasks.map(serializeTask),
+    tasks: serializedTasks,
+    nextCursor:
+      page.nextCursor === null
+        ? null
+        : encodePlannerListCursor({
+            startDate,
+            days: 7,
+            ...page.nextCursor
+          }),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
     appearance,
     timezone: context.profile.timezone,
@@ -322,5 +492,7 @@ export {
   requestedTimezone,
   serializeSyncEntitlement,
   serializeSyncTask,
-  serializeTask
+  serializeSyncTasksWithMetadata,
+  serializeTask,
+  serializeTasksWithMetadata
 };
