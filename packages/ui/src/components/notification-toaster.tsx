@@ -46,16 +46,9 @@ function NotificationToaster({
   closeButton = true,
   containerAriaLabel = "Notifications",
   duration = PASSIVE_NOTIFICATION_DURATION,
-  mobileOffset = {
-    top: "calc(4.5rem + env(safe-area-inset-top))",
-    right: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))",
-    left: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))"
-  },
-  offset = {
-    top: "calc(4.5rem + env(safe-area-inset-top))",
-    right: "max(1rem, env(safe-area-inset-right))"
-  },
-  position = "top-right",
+  mobileOffset,
+  offset,
+  position = "bottom-right",
   richColors = true,
   style,
   swipeDirections,
@@ -63,8 +56,33 @@ function NotificationToaster({
   visibleToasts = 3,
   ...props
 }: ToasterProps) {
+  const isTopPosition = position.startsWith("top");
+  const resolvedMobileOffset =
+    mobileOffset ??
+    (isTopPosition
+      ? {
+          top: "calc(4.5rem + env(safe-area-inset-top))",
+          right: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))",
+          left: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))"
+        }
+      : {
+          bottom: "calc(5rem + env(safe-area-inset-bottom))",
+          right: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))",
+          left: "max(1rem, env(safe-area-inset-left), env(safe-area-inset-right))"
+        });
+  const resolvedOffset =
+    offset ??
+    (isTopPosition
+      ? {
+          top: "calc(4.5rem + env(safe-area-inset-top))",
+          right: "max(1rem, env(safe-area-inset-right))"
+        }
+      : {
+          bottom: "max(1rem, env(safe-area-inset-bottom))",
+          right: "max(1rem, env(safe-area-inset-right))"
+        });
   const resolvedSwipeDirections: NonNullable<ToasterProps["swipeDirections"]> = swipeDirections ?? [
-    position.startsWith("top") ? "top" : "bottom"
+    isTopPosition ? "top" : "bottom"
   ];
 
   return (
@@ -74,8 +92,8 @@ function NotificationToaster({
       closeButton={closeButton}
       containerAriaLabel={containerAriaLabel}
       duration={duration}
-      mobileOffset={mobileOffset}
-      offset={offset}
+      mobileOffset={resolvedMobileOffset}
+      offset={resolvedOffset}
       position={position}
       richColors={richColors}
       style={
