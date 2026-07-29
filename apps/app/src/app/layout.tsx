@@ -10,6 +10,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 
+import { AppNotificationToaster } from "@/components/app-notification-toaster";
 import { PwaRegistration } from "@/components/pwa-registration";
 import { ThemeRuntime } from "@/components/theme-runtime";
 
@@ -120,6 +121,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         >
           <PwaRegistration />
           {children}
+          <AppNotificationToaster />
         </ThemeRuntime>
       </body>
     </html>
