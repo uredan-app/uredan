@@ -1,6 +1,6 @@
 import { createECDH } from "node:crypto";
 
-import type * as DbModule from "@nunc/db";
+import type * as DbModule from "@uredan/db";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
@@ -17,7 +17,7 @@ const pushRouteMocks = vi.hoisted(() => ({
   getWebPushAvailability: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
+vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,
@@ -58,12 +58,12 @@ vi.mock("@/lib/web-push-config", () => ({
   getWebPushAvailability: pushRouteMocks.getWebPushAvailability
 }));
 
-import { PushSubscriptionOwnershipConflictError } from "@nunc/db";
+import { PushSubscriptionOwnershipConflictError } from "@uredan/db";
 
 import { DELETE, GET, POST, PUT } from "./route";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
-const routeUrl = "https://app.nunc.example/api/push-subscriptions";
+const routeUrl = "https://app.uredan.example/api/push-subscriptions";
 
 function p256Key(privateByte: number): string {
   const key = createECDH("prime256v1");
@@ -78,7 +78,7 @@ function request(method: "DELETE" | "GET" | "POST" | "PUT", body?: unknown): Req
     method,
     headers: {
       ...(body === undefined ? {} : { "content-type": "application/json" }),
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
@@ -106,7 +106,7 @@ describe("push subscription route", () => {
       configuration: {
         publicKey: configuredPublicKey,
         privateKey: "server-only-private-key",
-        subject: "mailto:notifications@nunc.example"
+        subject: "mailto:notifications@uredan.example"
       }
     });
     pushRouteMocks.upsertForOwner.mockResolvedValue({});

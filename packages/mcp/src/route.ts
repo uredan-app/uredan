@@ -1,4 +1,4 @@
-import type { ApplicationPrincipal, TaskApplication } from "@nunc/application";
+import type { ApplicationPrincipal, TaskApplication } from "@uredan/application";
 
 import { handleMcpProtocolRequest } from "./protocol";
 
@@ -46,7 +46,7 @@ function unauthorizedResponse(): Response {
     {
       status: 401,
       headers: noStoreHeaders({
-        "WWW-Authenticate": 'Bearer realm="nunc-mcp"'
+        "WWW-Authenticate": 'Bearer realm="uredan-mcp"'
       })
     }
   );
@@ -94,7 +94,7 @@ function isMcpPrincipal(principal: ApplicationPrincipal | null): principal is Ap
 export function isMcpEnabled(
   environment: Readonly<Record<string, string | undefined>> = process.env
 ): boolean {
-  return environment.NUNC_MCP_ENABLED === "true";
+  return environment.UREDAN_MCP_ENABLED === "true";
 }
 
 export function createMcpRouteHandlers(dependencies: McpRouteDependencies) {

@@ -1,6 +1,6 @@
-# nunc
+# uredan
 
-Nunc is a calm, mobile-friendly day planner for deciding what belongs now and
+Uredan is a calm, mobile-friendly day planner for deciding what belongs now and
 keeping everything else close. The MVP combines a rolling seven-day planner,
 an unscheduled Braindump, automatic rollover, Google sign-in, a cardless
 72-hour trial, and Stripe Managed Payments subscriptions.
@@ -22,7 +22,7 @@ The repository is a pnpm/Turborepo monorepo:
 
 ## Product decisions
 
-- Google-only sign-in is provided by Neon Auth. Nunc’s custom sign-in surface
+- Google-only sign-in is provided by Neon Auth. Uredan’s custom sign-in surface
   uses Base UI; no Radix components are used.
 - The free trial starts on the first authenticated product request, lasts
   exactly 72 hours, and never asks for a card.
@@ -58,7 +58,7 @@ that mode the planner persists demo changes in the browser and Checkout does
 not create a payment. This makes the complete UI reviewable without production
 credentials.
 
-`NUNC_BILLING_MODE` accepts three explicit modes:
+`UREDAN_BILLING_MODE` accepts three explicit modes:
 
 - `mock` keeps local and CI checkout deterministic and is rejected in
   production;
@@ -67,7 +67,7 @@ credentials.
 - `live` enables Stripe Checkout, portal, webhook, cancellation, and
   reconciliation behavior.
 
-`NUNC_MCP_ENABLED` defaults to `false`. Do not enable it in Development,
+`UREDAN_MCP_ENABLED` defaults to `false`. Do not enable it in Development,
 Preview, or Production until the accepted OAuth verifier and production task
 application are composed and interoperability, rate-limit, and rollout gates
 have passed. Even when set early, the incomplete production composition
@@ -95,12 +95,12 @@ Use disposable development resources, never production credentials.
    - weekly: €9.99 every week;
    - annual: €407.49 every year.
 5. Set the Stripe secret, webhook secret, and price IDs from `.env.example`.
-6. Change `NUNC_AUTH_MODE` and `NUNC_BILLING_MODE` to `live`.
+6. Change `UREDAN_AUTH_MODE` and `UREDAN_BILLING_MODE` to `live`.
 7. Review the SQL in `packages/db/migrations`, then migrate only the intended
    disposable database:
 
 ```sh
-pnpm --filter @nunc/db db:migrate
+pnpm --filter @uredan/db db:migrate
 ```
 
 Forward Stripe test events to:
@@ -130,7 +130,7 @@ browser/MCP capability mappings plus the server-only application boundary.
 
 The opt-in disposable-PostgreSQL route suite is documented in
 [`docs/testing.md`](./docs/testing.md). It stays skipped unless
-`NUNC_RUN_DB_INTEGRATION=1` is explicitly set.
+`UREDAN_RUN_DB_INTEGRATION=1` is explicitly set.
 
 ## Deploy to Vercel
 
@@ -138,8 +138,8 @@ Create two Vercel projects from this repository:
 
 | Vercel project | Root directory | Secrets                         |
 | -------------- | -------------- | ------------------------------- |
-| Nunc app       | `apps/app`     | Neon, Stripe, cron, public URLs |
-| Nunc website   | `apps/web`     | public URLs only                |
+| Uredan app     | `apps/app`     | Neon, Stripe, cron, public URLs |
+| Uredan website | `apps/web`     | public URLs only                |
 
 Connect the app project to a Neon database through the Vercel Marketplace.
 Keep Production on a dedicated Neon project and use an isolated development
@@ -148,7 +148,7 @@ production and nonproduction.
 
 Set the app project’s `CRON_SECRET`; `apps/app/vercel.json` invokes the daily
 subscription reconciliation route. Also set a high-entropy
-`RATE_LIMIT_SECRET` of at least 32 characters. Nunc uses it only to HMAC owner
+`RATE_LIMIT_SECRET` of at least 32 characters. Uredan uses it only to HMAC owner
 and request-source identifiers before storing rate-limit windows in Postgres;
 use different values for production and nonproduction.
 
@@ -161,7 +161,7 @@ Vercel's native `main` deployment disabled so it cannot bypass that
 migration-first order.
 
 If Stripe is being connected in a later rollout, set
-`NUNC_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI will
+`UREDAN_BILLING_MODE=disabled` and omit Stripe secrets. The subscription UI will
 remain visibly unavailable, reconciliation will no-op, and no Stripe client is
 created. This is a temporary deployment state and does not grant paid
 entitlement.
@@ -169,7 +169,7 @@ entitlement.
 When Stripe is ready, add the production-only keys and price IDs, configure its
 production webhook for `/api/billing/webhook`, subscribe at minimum to Checkout
 completion, subscription lifecycle, and invoice payment events, then change
-`NUNC_BILLING_MODE` to `live`.
+`UREDAN_BILLING_MODE` to `live`.
 
 GitHub Actions validates formatting, architecture, types, tests, Storybook,
 migrations, application builds, and browser smoke tests. Vercel’s Git

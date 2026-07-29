@@ -1,5 +1,5 @@
 {
-  "name": "@nunc/application",
+  "name": "@uredan/application",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -32,7 +32,7 @@
     "typescript": "catalog:",
     "vitest": "^4.1.10"
   },
-  "nunc": {
+  "uredan": {
     "serverOnly": true
   }
 }

@@ -1,4 +1,4 @@
-import { TaskConflictError, TaskNotFoundError } from "@nunc/db";
+import { TaskConflictError, TaskNotFoundError } from "@uredan/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assertSameOrigin, routeError, UnsafeRequestError } from "./http";
@@ -17,15 +17,15 @@ describe("assertSameOrigin", () => {
 
   it("accepts the actual request origin, including a preview deployment", () => {
     delete process.env.VERCEL;
-    const request = new Request("https://nunc-app-git-feature.vercel.app/api/tasks", {
-      headers: { origin: "https://nunc-app-git-feature.vercel.app" }
+    const request = new Request("https://uredan-app-git-feature.vercel.app/api/tasks", {
+      headers: { origin: "https://uredan-app-git-feature.vercel.app" }
     });
 
     expect(() => assertSameOrigin(request)).not.toThrow();
   });
 
   it("rejects a browser origin that differs from the request origin", () => {
-    const request = new Request("https://app.nunc.example/api/tasks", {
+    const request = new Request("https://app.uredan.example/api/tasks", {
       headers: { origin: "https://attacker.example" }
     });
 
@@ -36,8 +36,8 @@ describe("assertSameOrigin", () => {
     process.env.VERCEL = "1";
     const request = new Request("http://internal:3000/api/tasks", {
       headers: {
-        origin: "https://nunc-app-git-feature.vercel.app",
-        "x-forwarded-host": "nunc-app-git-feature.vercel.app",
+        origin: "https://uredan-app-git-feature.vercel.app",
+        "x-forwarded-host": "uredan-app-git-feature.vercel.app",
         "x-forwarded-proto": "https"
       }
     });
@@ -47,7 +47,7 @@ describe("assertSameOrigin", () => {
 
   it("ignores spoofed forwarded headers outside Vercel", () => {
     delete process.env.VERCEL;
-    const request = new Request("https://app.nunc.example/api/tasks", {
+    const request = new Request("https://app.uredan.example/api/tasks", {
       headers: {
         origin: "https://attacker.example",
         "x-forwarded-host": "attacker.example",

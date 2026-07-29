@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn } from "@nunc/ui";
+import { Button, cn } from "@uredan/ui";
 import { AlertTriangleIcon, CloudOffIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 

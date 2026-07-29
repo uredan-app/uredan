@@ -21,7 +21,7 @@ skipped.
 
 ## Existing journey and regression surface
 
-Nunc currently stores independent List/Braindump organization, day or weekly
+Uredan currently stores independent List/Braindump organization, day or weekly
 Backlog execution placement, due date/time, and completion. Completing a task
 is one direct action. Reopening, moving, rollover, Trash, and projection focus
 operate on one canonical task.
@@ -37,7 +37,7 @@ collapse, due/overdue grouping, reminders, checklist reset, labels, List
 assignment, Trash, optimistic concurrency, timezone changes, duplicate
 projections, import, read-only entitlement, and MCP parity.
 
-The current Nunc baseline was inspected through task, planner, date, inspector,
+The current Uredan baseline was inspected through task, planner, date, inspector,
 and completion guidance and tests. There is no implemented recurrence UI to
 run; implementation verification therefore requires new stories, deterministic
 clock tests, and end-to-end series journeys.
@@ -79,7 +79,7 @@ was reviewed on 2026-07-29. It keeps Repeat in task details and offers daily,
 weekday, weekly, monthly, yearly, and custom choices without adding a new
 primary destination.
 
-Nunc combines the useful boundaries: a server-owned series template, one real
+Uredan combines the useful boundaries: a server-owned series template, one real
 active occurrence, fixed or after-completion rules, and progressive task
 details. It does not copy natural-language parsing, nested recurring projects,
 calendar integration, or speculative future rows.

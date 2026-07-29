@@ -88,7 +88,7 @@ function NotificationToaster({
   return (
     <SonnerToaster
       {...props}
-      className={cn("nunc-notification-toaster", className)}
+      className={cn("uredan-notification-toaster", className)}
       closeButton={closeButton}
       containerAriaLabel={containerAriaLabel}
       duration={duration}
@@ -98,21 +98,21 @@ function NotificationToaster({
       richColors={richColors}
       style={
         {
-          "--normal-bg": "var(--nunc-surface-raised)",
-          "--normal-border": "var(--nunc-border)",
-          "--normal-text": "var(--nunc-text-primary)",
-          "--error-bg": "var(--nunc-error-surface)",
-          "--error-border": "var(--nunc-error-border)",
-          "--error-text": "var(--nunc-error-text)",
-          "--info-bg": "var(--nunc-info-surface)",
-          "--info-border": "var(--nunc-info-border)",
-          "--info-text": "var(--nunc-info-text)",
-          "--warning-bg": "var(--nunc-warning-surface)",
-          "--warning-border": "var(--nunc-warning-border)",
-          "--warning-text": "var(--nunc-warning-text)",
-          "--success-bg": "var(--nunc-success-surface)",
-          "--success-border": "var(--nunc-success-border)",
-          "--success-text": "var(--nunc-success-text)",
+          "--normal-bg": "var(--uredan-surface-raised)",
+          "--normal-border": "var(--uredan-border)",
+          "--normal-text": "var(--uredan-text-primary)",
+          "--error-bg": "var(--uredan-error-surface)",
+          "--error-border": "var(--uredan-error-border)",
+          "--error-text": "var(--uredan-error-text)",
+          "--info-bg": "var(--uredan-info-surface)",
+          "--info-border": "var(--uredan-info-border)",
+          "--info-text": "var(--uredan-info-text)",
+          "--warning-bg": "var(--uredan-warning-surface)",
+          "--warning-border": "var(--uredan-warning-border)",
+          "--warning-text": "var(--uredan-warning-text)",
+          "--success-bg": "var(--uredan-success-surface)",
+          "--success-border": "var(--uredan-success-border)",
+          "--success-text": "var(--uredan-success-text)",
           "--border-radius": "var(--radius)",
           fontFamily: '"Figtree Variable", "Figtree", ui-sans-serif, system-ui, sans-serif',
           ...style

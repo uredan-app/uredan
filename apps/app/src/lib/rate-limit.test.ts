@@ -50,7 +50,7 @@ function createMemoryStore(): RateLimitStore {
 }
 
 function request(source = "203.0.113.10"): Request {
-  return new Request("https://app.nunc.example/api/test", {
+  return new Request("https://app.uredan.example/api/test", {
     headers: { "x-forwarded-for": source }
   });
 }

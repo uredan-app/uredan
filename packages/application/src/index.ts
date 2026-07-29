@@ -60,7 +60,7 @@ export {
   createApplicationService,
   type CapabilityInputMap,
   type CapabilityOutputMap,
-  type NuncApplicationService
+  type UredanApplicationService
 } from "./service";
 export {
   applicationScopes,

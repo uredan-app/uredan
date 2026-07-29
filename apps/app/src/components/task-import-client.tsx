@@ -13,7 +13,7 @@ import {
   InlineError,
   buttonVariants,
   cn
-} from "@nunc/ui";
+} from "@uredan/ui";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -41,7 +41,7 @@ import {
 } from "@/components/generic-import-mapping";
 import { RouteQuickAdd, type RouteQuickAddProps } from "@/components/route-quick-add";
 import {
-  NUNC_IMPORT_TEMPLATE,
+  UREDAN_IMPORT_TEMPLATE,
   TASK_IMPORT_MAX_BYTES,
   TASK_IMPORT_MAX_ROWS,
   inspectGenericTaskImportFile,
@@ -143,7 +143,7 @@ type ImportStage = "choose" | "review" | "result";
 type PendingOperation = "preparing" | "preview" | "commit" | "cancel" | "status" | "rollback";
 
 const PREVIEW_PAGE_SIZE = 50;
-const templateHref = `data:text/csv;charset=utf-8,${encodeURIComponent(NUNC_IMPORT_TEMPLATE)}`;
+const templateHref = `data:text/csv;charset=utf-8,${encodeURIComponent(UREDAN_IMPORT_TEMPLATE)}`;
 
 function subscribeOnline(callback: () => void): () => void {
   window.addEventListener("online", callback);
@@ -164,7 +164,7 @@ function getOnlineServerSnapshot(): true {
 
 function createOperationKeys(): ImportOperationKeys {
   if (!globalThis.crypto?.randomUUID) {
-    throw new Error("This browser cannot create the secure import identifiers Nunc requires.");
+    throw new Error("This browser cannot create the secure import identifiers Uredan requires.");
   }
   return {
     batchId: globalThis.crypto.randomUUID(),
@@ -178,7 +178,7 @@ function createOperationKeys(): ImportOperationKeys {
 
 function restoredOperationKeys(batch: ImportBatch): ImportOperationKeys {
   if (!globalThis.crypto?.randomUUID) {
-    throw new Error("This browser cannot create the secure import identifiers Nunc requires.");
+    throw new Error("This browser cannot create the secure import identifiers Uredan requires.");
   }
   return {
     batchId: batch.id,
@@ -229,7 +229,7 @@ function stageLabel(stage: ImportStage): string {
 function importSourceLabel(source: TaskImportSource): string {
   if (source === "generic_csv") return "Generic CSV";
   if (source === "todoist_csv") return "Todoist CSV";
-  return "Nunc CSV";
+  return "Uredan CSV";
 }
 
 function StageProgress({ stage }: { stage: ImportStage }) {
@@ -441,7 +441,7 @@ export function TaskImportClient({
 }: TaskImportClientProps) {
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getOnlineServerSnapshot);
   const [stage, setStage] = useState<ImportStage>(initialBatchId ? "result" : "choose");
-  const [source, setSource] = useState<TaskImportSource>("nunc_csv");
+  const [source, setSource] = useState<TaskImportSource>("uredan_csv");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [batch, setBatch] = useState<ImportBatch | null>(null);
   const [origins, setOrigins] = useState<Readonly<Record<number, TaskImportOrigin>>>({});
@@ -835,7 +835,7 @@ export function TaskImportClient({
       if (payload.result.kind === "needs_confirmation") {
         if (!globalThis.crypto?.randomUUID) {
           throw new Error(
-            "This browser cannot create the secure import identifiers Nunc requires."
+            "This browser cannot create the secure import identifiers Uredan requires."
           );
         }
         const confirmedKey =
@@ -891,7 +891,7 @@ export function TaskImportClient({
   }
 
   return (
-    <main data-task-import className="nunc-app-canvas min-h-dvh text-foreground">
+    <main data-task-import className="uredan-app-canvas min-h-dvh text-foreground">
       <div className="mx-auto max-w-5xl pb-[max(7rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-16 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between gap-3">
           <Link
@@ -910,7 +910,7 @@ export function TaskImportClient({
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Import tasks</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Map a generic CSV or preview a Nunc or Todoist CSV before anything becomes visible in
+            Map a generic CSV or preview a Uredan or Todoist CSV before anything becomes visible in
             your task library.
           </p>
         </header>
@@ -924,7 +924,7 @@ export function TaskImportClient({
             role="status"
             className="mt-6 rounded-lg border border-warning-border bg-warning-surface px-4 py-3 text-sm text-warning-foreground"
           >
-            Import needs a connection so Nunc can validate and commit the complete batch. Your
+            Import needs a connection so Uredan can validate and commit the complete batch. Your
             existing preview remains safe.
           </div>
         ) : null}
@@ -976,9 +976,9 @@ export function TaskImportClient({
               </div>
             </dl>
             <p className="mt-3 text-sm leading-6">
-              Nunc publishes the complete batch or none of it, so a partial set cannot appear. Your
-              validated preview remains safe. Checking status or retrying reuses the same import
-              identity.
+              Uredan publishes the complete batch or none of it, so a partial set cannot appear.
+              Your validated preview remains safe. Checking status or retrying reuses the same
+              import identity.
             </p>
             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <Button
@@ -1026,8 +1026,8 @@ export function TaskImportClient({
                     Choose a source
                   </h2>
                   <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                    Files are parsed on this device, then normalized rows are sent to Nunc for an
-                    owner-scoped preview. Nunc never logs task content.
+                    Files are parsed on this device, then normalized rows are sent to Uredan for an
+                    owner-scoped preview. Uredan never logs task content.
                   </p>
                 </div>
               </div>
@@ -1060,14 +1060,14 @@ export function TaskImportClient({
                     <span>
                       <span className="block text-sm font-medium">Generic CSV</span>
                       <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                        Map your own headings to supported Nunc fields.
+                        Map your own headings to supported Uredan fields.
                       </span>
                     </span>
                   </label>
                   <label
                     className={cn(
                       "flex min-h-11 cursor-pointer gap-3 rounded-lg border p-4",
-                      source === "nunc_csv"
+                      source === "uredan_csv"
                         ? "border-border-strong bg-accent"
                         : "border-border bg-background",
                       mutationDisabled && "cursor-not-allowed opacity-60"
@@ -1076,20 +1076,20 @@ export function TaskImportClient({
                     <input
                       type="radio"
                       name="import-source"
-                      value="nunc_csv"
-                      checked={source === "nunc_csv"}
+                      value="uredan_csv"
+                      checked={source === "uredan_csv"}
                       disabled={mutationDisabled}
                       onChange={() => {
-                        setSource("nunc_csv");
+                        setSource("uredan_csv");
                         setGenericMappingDraft(null);
                         setError(null);
                       }}
                       className="mt-1 size-4 accent-primary"
                     />
                     <span>
-                      <span className="block text-sm font-medium">Nunc CSV</span>
+                      <span className="block text-sm font-medium">Uredan CSV</span>
                       <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                        One file using Nunc&apos;s documented field names.
+                        One file using Uredan&apos;s documented field names.
                       </span>
                     </span>
                   </label>
@@ -1197,14 +1197,14 @@ export function TaskImportClient({
               <div className="mt-6 border-t border-border pt-5">
                 <a
                   href={templateHref}
-                  download="nunc-import-template.csv"
+                  download="uredan-import-template.csv"
                   className={buttonVariants({ variant: "outline", size: "sm" })}
                 >
-                  Download Nunc CSV template
+                  Download Uredan CSV template
                 </a>
                 <details className="mt-4 text-sm text-muted-foreground">
                   <summary className="min-h-11 cursor-pointer py-2 font-medium">
-                    Nunc CSV fields
+                    Uredan CSV fields
                   </summary>
                   <div className="mt-2 space-y-2 leading-6">
                     <p>

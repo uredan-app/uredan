@@ -75,11 +75,11 @@ const batchId = "33333333-3333-4333-8333-333333333333";
 const labelId = "44444444-4444-4444-8444-444444444444";
 
 function request(path: string, method = "GET", body?: unknown): Request {
-  return new Request(`https://app.nunc.example${path}`, {
+  return new Request(`https://app.uredan.example${path}`, {
     method,
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });

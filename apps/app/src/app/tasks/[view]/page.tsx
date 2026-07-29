@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Tasks",
-  description: "Find, organize, and recover every Nunc task."
+  description: "Find, organize, and recover every Uredan task."
 };
 
 function parseView(value: string): TaskLibraryView | null {

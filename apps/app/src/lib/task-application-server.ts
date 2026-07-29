@@ -12,7 +12,7 @@ import {
   type TaskMutationCapabilityId,
   type TaskOrganization,
   type PersonalTaskPlacement as TaskPlacement
-} from "@nunc/application";
+} from "@uredan/application";
 import {
   TaskConflictError,
   TaskListConflictError,
@@ -22,7 +22,7 @@ import {
   type TaskList,
   type TaskView,
   type TrashedTaskView
-} from "@nunc/db";
+} from "@uredan/db";
 
 import {
   getReadableTaskSystemContext,

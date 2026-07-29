@@ -13,11 +13,11 @@ import {
   readUnpooledDatabaseUrl
 } from "../scripts/migrations.mjs";
 
-const enabled = process.env.NUNC_RUN_MIGRATION_INTEGRATION === "1";
+const enabled = process.env.UREDAN_RUN_MIGRATION_INTEGRATION === "1";
 const temporaryDirectories = [];
 
 export function requireSafeTestDatabase(environment = process.env) {
-  if (environment.NUNC_RUN_MIGRATION_INTEGRATION !== "1") return "";
+  if (environment.UREDAN_RUN_MIGRATION_INTEGRATION !== "1") return "";
   if (environment.NODE_ENV !== "test" || environment.VERCEL_ENV) {
     throw new Error(
       "Migration integration tests can run only in a local or CI test process, never on Vercel."
@@ -84,7 +84,7 @@ async function ledgerRows() {
 }
 
 async function copyMigrations() {
-  const directory = await mkdtemp(join(tmpdir(), "nunc-migration-chain-"));
+  const directory = await mkdtemp(join(tmpdir(), "uredan-migration-chain-"));
   temporaryDirectories.push(directory);
   await cp(defaultMigrationsDirectory, directory, { recursive: true });
   return directory;
@@ -105,7 +105,7 @@ async function waitForMigrationSessions(client, expectedCount, timeoutMs = 5_000
       `select count(*)::integer as count
          from pg_stat_activity
         where datname = current_database()
-          and application_name = 'nunc-migrations'`
+          and application_name = 'uredan-migrations'`
     );
     if ((result.rows[0]?.count ?? 0) >= expectedCount) return;
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 25));
@@ -117,9 +117,9 @@ async function waitForMigrationSessions(client, expectedCount, timeoutMs = 5_000
 describe("migration integration database safety", () => {
   const safeEnvironment = {
     MIGRATION_TEST_DATABASE_URL_UNPOOLED:
-      "postgresql://postgres:postgres@localhost:5432/nunc_migration_test",
+      "postgresql://postgres:postgres@localhost:5432/uredan_migration_test",
     NODE_ENV: "test",
-    NUNC_RUN_MIGRATION_INTEGRATION: "1"
+    UREDAN_RUN_MIGRATION_INTEGRATION: "1"
   };
 
   it("accepts only an explicitly test-scoped PostgreSQL database", () => {
@@ -129,12 +129,12 @@ describe("migration integration database safety", () => {
     expect(() =>
       requireSafeTestDatabase({
         ...safeEnvironment,
-        MIGRATION_TEST_DATABASE_URL_UNPOOLED: "https://localhost/nunc_migration_test"
+        MIGRATION_TEST_DATABASE_URL_UNPOOLED: "https://localhost/uredan_migration_test"
       })
     ).toThrow("PostgreSQL URL");
   });
 
-  it.each(["host=production.example", "database=nunc_production", "service=production"])(
+  it.each(["host=production.example", "database=uredan_production", "service=production"])(
     "rejects a connection routing override (%s)",
     (query) => {
       expect(() =>
@@ -146,7 +146,7 @@ describe("migration integration database safety", () => {
     }
   );
 
-  it.each(["nunc_production_test", "nunc_staging_test", "nunc_prod_test"])(
+  it.each(["uredan_production_test", "uredan_staging_test", "uredan_prod_test"])(
     "rejects destructive integration access to %s",
     (databaseName) => {
       expect(() =>
@@ -194,7 +194,7 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     await controller.query("select pg_advisory_lock($1, $2)", migrationLockKeys);
 
     const environment = {
-      NUNC_MIGRATION_ADVISORY_LOCK_WAIT_MS: "10000"
+      UREDAN_MIGRATION_ADVISORY_LOCK_WAIT_MS: "10000"
     };
     const first = migrateDatabase({ databaseUrl, environment });
     const second = migrateDatabase({ databaseUrl, environment });

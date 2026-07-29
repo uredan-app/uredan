@@ -1,11 +1,11 @@
-import type * as DbModule from "@nunc/db";
+import type * as DbModule from "@uredan/db";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cronMocks = vi.hoisted(() => ({
   purgeExpiredPreviews: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
+vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,
@@ -19,7 +19,7 @@ import { GET } from "./route";
 
 const previousCronSecret = process.env.CRON_SECRET;
 const cronSecret = "test-import-purge-cron-secret-0001";
-const routeUrl = "https://app.nunc.example/api/cron/purge-import-previews";
+const routeUrl = "https://app.uredan.example/api/cron/purge-import-previews";
 
 describe("expired import preview cron route", () => {
   beforeEach(() => {
@@ -82,7 +82,7 @@ describe("expired import preview cron route", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Something went wrong. Please try again."
     });
-    expect(log).toHaveBeenCalledWith("Nunc request failed", { errorType: "Error" });
+    expect(log).toHaveBeenCalledWith("Uredan request failed", { errorType: "Error" });
     expect(JSON.stringify(log.mock.calls)).not.toContain("private staged title");
     log.mockRestore();
   });

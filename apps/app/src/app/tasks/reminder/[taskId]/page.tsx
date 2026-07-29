@@ -1,4 +1,4 @@
-import { ApplicationError } from "@nunc/application";
+import { ApplicationError } from "@uredan/application";
 import { ArrowLeftIcon, CalendarDaysIcon, CheckCircle2Icon, Trash2Icon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Reminder",
-  description: "Review the current state of a Nunc reminder."
+  description: "Review the current state of a Uredan reminder."
 };
 
 const linkButtonBaseClassName =

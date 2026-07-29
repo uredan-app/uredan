@@ -928,7 +928,7 @@ export const taskImportBatches = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
-    source: text("source").$type<"generic_csv" | "nunc_csv" | "todoist_csv">().notNull(),
+    source: text("source").$type<"generic_csv" | "uredan_csv" | "todoist_csv">().notNull(),
     sourceFingerprint: text("source_fingerprint").notNull(),
     mappingVersion: text("mapping_version").notNull(),
     timezone: text("timezone").notNull(),
@@ -996,7 +996,7 @@ export const taskImportBatches = pgTable(
     index("task_import_batches_owner_expiry_idx").on(table.ownerId, table.expiresAt, table.id),
     check(
       "task_import_batches_source_valid",
-      sql`${table.source} in ('generic_csv', 'nunc_csv', 'todoist_csv')`
+      sql`${table.source} in ('generic_csv', 'uredan_csv', 'todoist_csv')`
     ),
     check(
       "task_import_batches_status_valid",

@@ -153,7 +153,7 @@ describe("advanced capability contracts", () => {
     const base = {
       idempotencyKey,
       batchId: entityId,
-      source: "nunc_csv",
+      source: "uredan_csv",
       sourceFingerprint: "a".repeat(64),
       mappingVersion: "v1",
       fileSizeBytes: 1024,

@@ -7,12 +7,12 @@ import {
   type CapabilityInputMap,
   type CapabilityId,
   type CapabilityOutputMap,
-  type NuncApplicationService,
+  type UredanApplicationService,
   type TaskApplication
-} from "@nunc/application";
-import { createMcpAuditEventRepository, createMcpOAuthGrantRepository } from "@nunc/db";
+} from "@uredan/application";
+import { createMcpAuditEventRepository, createMcpOAuthGrantRepository } from "@uredan/db";
 import {
-  createNuncMcpPostHandler,
+  createUredanMcpPostHandler,
   externalAuthIdSchema,
   protectedResourceMetadata,
   proxyAuthorizationServerMetadata,
@@ -25,7 +25,7 @@ import {
   type McpToolCategory,
   type McpToolRateLimiter,
   type WorkosMcpConfig
-} from "@nunc/mcp/server";
+} from "@uredan/mcp/server";
 
 import { createApplicationServerRuntime } from "./application-server";
 import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
@@ -35,7 +35,7 @@ import { dateInTimeZone } from "./zoned-date";
 
 const MAX_MCP_BODY_BYTES = 1_048_576;
 const MCP_RESUME_TTL_SECONDS = 10 * 60;
-const MCP_RESUME_COOKIE_NAME = "nunc_mcp_resume";
+const MCP_RESUME_COOKIE_NAME = "uredan_mcp_resume";
 const MCP_RESUME_VERSION = 1;
 const AUDIT_REASON_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const TASK_MUTATION_CAPABILITIES = new Set<CapabilityId>([
@@ -165,7 +165,7 @@ export function isCanonicalMcpRequest(
 
 function opaqueClientDigest(clientId: string, secret: string): string {
   return createHmac("sha256", secret)
-    .update("nunc-mcp-audit-v1")
+    .update("uredan-mcp-audit-v1")
     .update("\0client\0")
     .update(clientId)
     .digest("hex");
@@ -255,9 +255,9 @@ function createToolRateLimiter(request: Request): McpToolRateLimiter {
 }
 
 function withCanonicalTaskMutationLimit(
-  application: NuncApplicationService,
+  application: UredanApplicationService,
   request: Request
-): NuncApplicationService {
+): UredanApplicationService {
   return new Proxy(application, {
     get(target, property, receiver) {
       if (property !== "execute") return Reflect.get(target, property, receiver);
@@ -456,7 +456,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
 
   try {
     const runtime = createApplicationServerRuntime(request.headers);
-    const handler = createNuncMcpPostHandler({
+    const handler = createUredanMcpPostHandler({
       application: withCanonicalTaskMutationLimit(runtime.application, request),
       audit: createAuditSink(config),
       config,
@@ -523,7 +523,7 @@ export async function handleAuthorizationServerMetadata(request: Request): Promi
 
 function resumeSignature(encoded: string, secret: string): Buffer {
   return createHmac("sha256", secret)
-    .update("nunc-mcp-resume-v1")
+    .update("uredan-mcp-resume-v1")
     .update("\0")
     .update(encoded)
     .digest();

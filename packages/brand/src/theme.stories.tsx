@@ -29,9 +29,9 @@ export const ThemeGallery: Story = {
   render: () => (
     <div
       style={{
-        background: "var(--nunc-surface-subtle)",
+        background: "var(--uredan-surface-subtle)",
         boxSizing: "border-box",
-        color: "var(--nunc-text-primary)",
+        color: "var(--uredan-text-primary)",
         minHeight: "100vh",
         padding: 32,
         width: "100%"
@@ -52,12 +52,12 @@ export const ThemeGallery: Story = {
               aria-label={`${themeLabels[visualTheme]} theme in ${colorMode} mode`}
               data-color-mode={colorMode}
               data-logo-phase="sunset"
-              data-nunc-theme-scope
+              data-uredan-theme-scope
               data-visual-theme={visualTheme}
               key={`${colorMode}-${visualTheme}`}
               style={{
-                border: "1px solid var(--nunc-border)",
-                borderRadius: "var(--nunc-radius-lg)",
+                border: "1px solid var(--uredan-border)",
+                borderRadius: "var(--uredan-radius-lg)",
                 boxSizing: "border-box",
                 minHeight: 230,
                 overflow: "hidden",
@@ -74,12 +74,12 @@ export const ThemeGallery: Story = {
                 <Logo
                   appearance={visualTheme === "time" ? "sunset" : "day"}
                   size={28}
-                  title="Nunc"
+                  title="Uredan"
                   variant="lockup"
                 />
                 <span
                   style={{
-                    color: "var(--nunc-app-text-secondary)",
+                    color: "var(--uredan-app-text-secondary)",
                     fontSize: 12,
                     textTransform: "capitalize"
                   }}
@@ -90,9 +90,9 @@ export const ThemeGallery: Story = {
 
               <section
                 style={{
-                  background: "var(--nunc-surface-raised)",
-                  border: "1px solid var(--nunc-border)",
-                  borderRadius: "var(--nunc-radius-md)",
+                  background: "var(--uredan-surface-raised)",
+                  border: "1px solid var(--uredan-border)",
+                  borderRadius: "var(--uredan-radius-md)",
                   marginTop: 64,
                   padding: 16
                 }}
@@ -100,7 +100,7 @@ export const ThemeGallery: Story = {
                 <h2 style={{ fontSize: 16, margin: 0 }}>{themeLabels[visualTheme]}</h2>
                 <p
                   style={{
-                    color: "var(--nunc-app-text-secondary)",
+                    color: "var(--uredan-app-text-secondary)",
                     fontSize: 13,
                     lineHeight: 1.5,
                     margin: "6px 0 0"

@@ -37,18 +37,18 @@ export interface LogoProps extends Omit<SVGProps<SVGSVGElement>, "children" | "h
 
 const viewBoxes = {
   mark: "0 0 64 64",
-  lockup: "0 0 194 64"
+  lockup: "0 0 226 64"
 } as const;
 
 const aspectRatios = {
   mark: 1,
-  lockup: 194 / 64
+  lockup: 226 / 64
 } as const;
 
 function GradientMark({ phase }: { phase: LogoPhase }) {
   const stops = brandTokens.gradient[phase];
-  const gradientId = `nunc-${phase}-gradient`;
-  const highlightId = `nunc-${phase}-highlight`;
+  const gradientId = `uredan-${phase}-gradient`;
+  const highlightId = `uredan-${phase}-highlight`;
 
   return (
     <>
@@ -145,7 +145,7 @@ export function Logo({
           fontWeight={brandTokens.type.weightSemibold}
           letterSpacing="-1"
         >
-          nunc
+          uredan
         </text>
       ) : null}
     </svg>

@@ -10,7 +10,7 @@
 
 ## Context
 
-Nunc needs a provider-neutral way for a user to plan through an AI client
+Uredan needs a provider-neutral way for a user to plan through an AI client
 without making the browser UI, an internal HTTP route, or any one AI vendor the
 domain boundary. The original MVP excluded AI, so this is an explicit product
 expansion. It must preserve the same owner isolation, local-date behavior,
@@ -23,8 +23,8 @@ transport-specific would immediately create drift.
 
 ## Decision
 
-Nunc adopts MCP as a primary authenticated application adapter. Domain behavior
-lives in a server-only `@nunc/application` package behind an internally trusted
+Uredan adopts MCP as a primary authenticated application adapter. Domain behavior
+lives in a server-only `@uredan/application` package behind an internally trusted
 principal. Browser routes derive that principal only from the validated Neon
 Auth session. MCP derives it only after the complete OAuth token and local grant
 checks succeed. No public input accepts an owner ID.
@@ -69,7 +69,7 @@ The server is a stateless Streamable HTTP endpoint at `POST /mcp`. It creates a
 fresh protocol server per request. `mcp-handler` disables its legacy SSE
 endpoint but defaults Streamable HTTP POST responses to SSE framing, so a
 bounded transport boundary normalizes the single response or response batch to
-plain JSON before it leaves Nunc. `GET` and `DELETE` return
+plain JSON before it leaves Uredan. `GET` and `DELETE` return
 `405 Method Not Allowed`; v1 exposes no SSE transport, resources, prompts,
 sampling, or experimental MCP tasks. `mcp-handler` is pinned to stable 1.1.x
 and the TypeScript SDK to stable 1.29.x. The protocol adapter is isolated
@@ -85,7 +85,7 @@ errors are reserved for protocol failures.
 
 ### OAuth and grants
 
-Neon Auth remains the Nunc login authority. WorkOS Standalone Connect is the
+Neon Auth remains the Uredan login authority. WorkOS Standalone Connect is the
 OAuth authorization server for third-party MCP clients. The guarded
 `/auth/mcp` completion flow may preserve only a short-lived, signed
 `external_auth_id` across Google sign-in. It completes server-side from the
@@ -95,16 +95,16 @@ origin.
 Access tokens are accepted only as an `Authorization: Bearer` credential. The
 server verifies signature, exact issuer, exact `/mcp` audience/resource,
 expiry, OAuth client ID, scopes, active provider state, the signed namespaced
-`urn:nunc:owner_id` claim, and a matching active local grant before constructing
+`urn:uredan:owner_id` claim, and a matching active local grant before constructing
 the principal. Root and endpoint-specific protected-resource metadata plus an
 authorization-metadata compatibility proxy support standards-based discovery,
 CIMD with DCR fallback, PKCE S256, and refresh-token revocation.
 
 Local MCP grants are owner-scoped and additive to provider state. WorkOS is the
 source of truth for the applications shown in Settings, including authorized
-applications that have not made their first tool request. Nunc joins that
+applications that have not made their first tool request. Uredan joins that
 provider state to content-free local last-use metadata and exposes only an
-opaque Nunc handle. Revocation disables the provider application first and
+opaque Uredan handle. Revocation disables the provider application first and
 then revokes every matching local grant, rejecting existing tokens immediately
 even if a remote client has not discarded them. Sign-out does not revoke
 account grants. Account deletion cancels renewable billing first, revokes
@@ -113,13 +113,13 @@ before confirmed revocation stops deletion.
 
 Production and non-production WorkOS domains, clients, resources, grants, and
 secrets remain isolated. Partial configuration fails closed. `/mcp` and its
-Settings guidance share one `NUNC_MCP_ENABLED` rollout gate and remain
+Settings guidance share one `UREDAN_MCP_ENABLED` rollout gate and remain
 unavailable until production readiness is explicitly approved.
 
 ### Security and operations
 
 An absent `Origin` is allowed for native clients. A present origin must exactly
-match the configured Nunc app origin. Canonical host/resource checks and a
+match the configured Uredan app origin. Canonical host/resource checks and a
 small request-size limit run before protocol parsing.
 
 Rate limiting continues to use the environment-isolated Postgres implementation

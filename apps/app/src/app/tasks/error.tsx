@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@nunc/ui";
+import { Button } from "@uredan/ui";
 
 export default function TasksError({
   reset

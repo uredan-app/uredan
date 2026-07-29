@@ -39,11 +39,11 @@ const browser = {
 };
 
 function request(body: unknown): Request {
-  return new Request("https://app.nunc.example/api/task-system/planning/reorder", {
+  return new Request("https://app.uredan.example/api/task-system/planning/reorder", {
     method: "PUT",
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify(body)
   });

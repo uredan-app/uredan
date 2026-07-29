@@ -19,7 +19,7 @@ remains the only object in Lists, Planner, search results, and smart views.
 
 ## Existing journey and regression surface
 
-Nunc task details currently edit title, notes, planned minutes, priority, List,
+Uredan task details currently edit title, notes, planned minutes, priority, List,
 execution placement, and due information as independent fields. Task rows are
 compact, completion is direct, and the planner avoids nested content. There is
 no child-item schema, progress count, item ordering, or recurrence reset rule.
@@ -49,7 +49,7 @@ documents direct completion, deletion, and grip-based reorder, while its
 [external-content guide](https://culturedcode.com/things/support/articles/2803569/)
 converts pasted lines into checklist rows with a bounded item limit.
 
-Nunc adopts direct one-level items, progress metadata, multiline paste, and
+Uredan adopts direct one-level items, progress metadata, multiline paste, and
 dedicated reorder handles. It does not adopt subtasks with their own dates,
 notes, Lists, reminders, or nested hierarchy.
 

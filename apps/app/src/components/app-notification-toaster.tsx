@@ -1,6 +1,6 @@
 "use client";
 
-import { NotificationToaster } from "@nunc/ui";
+import { NotificationToaster } from "@uredan/ui";
 import type { ComponentProps } from "react";
 
 import { useThemeRuntime } from "./theme-runtime";

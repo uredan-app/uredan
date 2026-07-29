@@ -73,15 +73,15 @@ export function getRelatedCompetitors(
 export function getCompetitorFaq(competitor: CompetitorComparison) {
   return [
     {
-      question: `Is Nunc a good ${competitor.name} alternative?`,
+      question: `Is Uredan a good ${competitor.name} alternative?`,
       answer: competitor.bottomLine
     },
     {
-      question: `What is the biggest difference between Nunc and ${competitor.name}?`,
-      answer: `${competitor.name} focuses on ${competitor.productFocus.toLowerCase()} Nunc focuses on a calm, manually arranged daily plan with rolling day columns, planned-minute estimates, Braindump, and unfinished-task rollover.`
+      question: `What is the biggest difference between Uredan and ${competitor.name}?`,
+      answer: `${competitor.name} focuses on ${competitor.productFocus.toLowerCase()} Uredan focuses on a calm, manually arranged daily plan with rolling day columns, planned-minute estimates, Braindump, and unfinished-task rollover.`
     },
     {
-      question: `Who should choose ${competitor.name} instead of Nunc?`,
+      question: `Who should choose ${competitor.name} instead of Uredan?`,
       answer: `${competitor.bestFor} ${competitor.watchFor}`
     }
   ] as const;

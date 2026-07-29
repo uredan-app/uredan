@@ -8,7 +8,7 @@ import {
   sign
 } from "node:crypto";
 
-import { isAllowedWebPushEndpoint } from "@nunc/db";
+import { isAllowedWebPushEndpoint } from "@uredan/db";
 import { z } from "zod";
 
 const base64UrlSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
@@ -25,8 +25,8 @@ export const privacySafePushPayloadSchema = z
   .object({
     taskId: z.uuid(),
     deliveryKey: z.string().min(16).max(256),
-    title: z.literal("Nunc reminder"),
-    body: z.literal("Open Nunc to review your reminder.")
+    title: z.literal("Uredan reminder"),
+    body: z.literal("Open Uredan to review your reminder.")
   })
   .strict();
 

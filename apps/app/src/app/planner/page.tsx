@@ -1,4 +1,4 @@
-import { dateOnlySchema } from "@nunc/db";
+import { dateOnlySchema } from "@uredan/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";

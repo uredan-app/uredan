@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { StageImportBatchInput, TaskImportBatchView, TaskImportRepository } from "@nunc/db";
+import type { StageImportBatchInput, TaskImportBatchView, TaskImportRepository } from "@uredan/db";
 
 import {
   createAdvancedTaskPersistencePort,
@@ -113,7 +113,7 @@ describe("import staging expiry observation", () => {
     const result = await port.previewImport(ownerId, {
       idempotencyKey: "import-preview-command-0001",
       batchId,
-      source: "nunc_csv",
+      source: "uredan_csv",
       sourceFingerprint: "sourceFingerprint0000000000000000000000000000000000000000",
       mappingVersion: "v1",
       timezone: "Europe/Zagreb",
@@ -140,7 +140,7 @@ describe("import staging expiry observation", () => {
     const calls: string[] = [];
     const input: StageImportBatchInput = {
       id: batchId,
-      source: "nunc_csv",
+      source: "uredan_csv",
       sourceFingerprint: "sourceFingerprint0000000000000000000000000000000000000000",
       mappingVersion: "v1",
       timezone: "Europe/Zagreb",
@@ -204,7 +204,7 @@ describe("import staging expiry observation", () => {
       port.previewImport(ownerId, {
         idempotencyKey: "import-preview-command-0002",
         batchId,
-        source: "nunc_csv",
+        source: "uredan_csv",
         sourceFingerprint: "sourceFingerprint0000000000000000000000000000000000000000",
         mappingVersion: "v1",
         timezone: "Europe/Zagreb",

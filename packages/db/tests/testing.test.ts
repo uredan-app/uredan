@@ -27,33 +27,33 @@ describe("PostgreSQL test harness safety", () => {
 
   it("requires an explicit integration guard before opening a pool", async () => {
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nunc_test");
-    vi.stubEnv("NUNC_RUN_DB_INTEGRATION", "0");
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/uredan_test");
+    vi.stubEnv("UREDAN_RUN_DB_INTEGRATION", "0");
 
     await expect(createPostgresTestHarness()).rejects.toThrow(
-      "Set NUNC_RUN_DB_INTEGRATION=1 to enable PostgreSQL integration tests."
+      "Set UREDAN_RUN_DB_INTEGRATION=1 to enable PostgreSQL integration tests."
     );
   });
 
   it("rejects a non-test database name before opening a pool", async () => {
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nunc_production");
-    vi.stubEnv("NUNC_RUN_DB_INTEGRATION", "1");
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/uredan_production");
+    vi.stubEnv("UREDAN_RUN_DB_INTEGRATION", "1");
 
     await expect(createPostgresTestHarness()).rejects.toThrow(
       "The integration database name must be explicitly test-scoped."
     );
   });
 
-  it.each(["host=production.example", "database=nunc_production", "service=production"])(
+  it.each(["host=production.example", "database=uredan_production", "service=production"])(
     "rejects a connection routing override (%s) before opening a pool",
     async (query) => {
       vi.stubEnv("NODE_ENV", "test");
       vi.stubEnv(
         "DATABASE_URL",
-        `postgresql://postgres:postgres@localhost:5432/nunc_test?${query}`
+        `postgresql://postgres:postgres@localhost:5432/uredan_test?${query}`
       );
-      vi.stubEnv("NUNC_RUN_DB_INTEGRATION", "1");
+      vi.stubEnv("UREDAN_RUN_DB_INTEGRATION", "1");
 
       await expect(createPostgresTestHarness()).rejects.toThrow(
         "may not override connection routing"

@@ -8,20 +8,20 @@ Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
 ## User outcome and frequency
 
-The user can migrate a bounded task collection into Nunc, inspect exactly how
+The user can migrate a bounded task collection into Uredan, inspect exactly how
 it will map, correct blocking problems, and commit once without duplicate or
 partial data. Import is a rare onboarding or migration action, not a routine
 task workflow.
 
 Entry is a secondary **Import** action inside Tasks. Success means the user
-chooses a generic CSV, documented Nunc CSV, or Todoist export file, reviews any
+chooses a generic CSV, documented Uredan CSV, or Todoist export file, reviews any
 generic column mapping, receives a complete preview before any task is visible,
 commits one owner-scoped batch idempotently, and can undo the batch without
 affecting pre-existing content.
 
 ## Existing journey and regression surface
 
-Nunc has no import route, upload boundary, staging records, source mapping,
+Uredan has no import route, upload boundary, staging records, source mapping,
 preview, import history, or batch rollback. Tasks can be created one at a time
 through server-validated, owner-scoped flows. Lists, due dates, recurrence,
 checklists, labels, Trash, and idempotent create each have independent
@@ -40,7 +40,7 @@ cleanup plus owner-scoped cleanup when a later import preview or status read
 observes expired staging. An expired preview is no longer committable and its
 batch history remains readable as cancelled after cleanup.
 
-The current task-library and mutation guidance supplied the Nunc baseline.
+The current task-library and mutation guidance supplied the Uredan baseline.
 There is no live importer to inspect. Implementation must test realistic
 synthetic exports; production Todoist credentials or user files are neither
 needed nor permitted in previews or tests.
@@ -59,7 +59,7 @@ focus stop, touch target, keyboard command, or standard-flow step.
 [Todoist's CSV import/export guide](https://www.todoist.com/help/articles/import-or-export-a-project-as-a-csv-file-in-todoist-YC8YvN)
 was reviewed on 2026-07-29. It documents a defined file shape and maps task
 attributes, but imports immediately and states that there is no direct Undo.
-Nunc should accept the useful portable export while improving preview and
+Uredan should accept the useful portable export while improving preview and
 rollback.
 
 [Things' migration guide](https://culturedcode.com/things/support/articles/2803555/)
@@ -80,7 +80,7 @@ review automatic matches before continuing.
 was reviewed on 2026-07-29. It exposes field mapping and ignored columns before
 records are created, while keeping a preview available for correction.
 
-Nunc adopts explicit source selection, bounded generic field mapping with one
+Uredan adopts explicit source selection, bounded generic field mapping with one
 required Title column, and a rare secondary route. It adds mandatory preview,
 stable warnings for populated ignored columns, idempotent commit, and batch
 Undo. It does not add Todoist OAuth, ongoing sync, calendar import, arbitrary
@@ -100,11 +100,11 @@ archive formats, custom fields, or AI-inferred mappings.
 4. **Stage server-side, preview a normalized batch, then commit once.**
    Selected. It makes mapping reviewable and allows atomic visibility,
    idempotency, and rollback.
-5. **Accept generic CSV only when its headings match Nunc's template.**
+5. **Accept generic CSV only when its headings match Uredan's template.**
    Rejected because that is a fixed schema, not the confirmed column-mapping
    workflow, and it forces users to edit source files before review.
 6. **Inspect one generic CSV locally, suggest deterministic heading matches,
-   and require the user to review a unique source-column-to-Nunc-field map.**
+   and require the user to review a unique source-column-to-Uredan-field map.**
    Selected. Title is the only required destination field. Every populated
    ignored column remains visible as a row warning, and the reviewed mapping
    participates in the source fingerprint.
@@ -132,16 +132,16 @@ a dedicated route with three labelled stages: Choose file, Review, Result.
 This rare bounded workflow may prevent progression on invalid data, but it does
 not use a recurring standard-flow modal or add top-level navigation.
 
-Choose file accepts one generic CSV, one documented Nunc CSV, or one or more
+Choose file accepts one generic CSV, one documented Uredan CSV, or one or more
 Todoist project CSV exports, up to 10 MiB and 5,000 task rows per batch.
-Generic CSV adds an in-page **Map CSV columns** step: Nunc suggests only
+Generic CSV adds an in-page **Map CSV columns** step: Uredan suggests only
 deterministic allowlisted heading aliases, shows one source example beside
 every choice, requires one unique Title mapping, and lets the user ignore other
 columns. Ignored populated values become Preview warnings rather than
 disappearing. The normalized preview request is additionally capped at 4 MiB
 so it remains below the production function payload boundary; a larger mapped
 preview fails locally and asks the user to split the import before any network
-request. The route links a downloadable Nunc template and field documentation.
+request. The route links a downloadable Uredan template and field documentation.
 Drag and drop is optional; a native file input is always present for keyboard
 and assistive technology.
 
@@ -150,18 +150,18 @@ Preview is generated by the authoritative application service and shows:
 - source row, title, target List/Braindump, planned/Backlog placement, due
   values, completion, priority, duration, labels, and checklist count;
 - each new or matched List and label;
-- supported recurrence mapped to a Nunc rule;
+- supported recurrence mapped to a Uredan rule;
 - a blocking row error when a source marks the same task completed and
-  recurring, because Nunc cannot preserve both states without inventing a next
+  recurring, because Uredan cannot preserve both states without inventing a next
   occurrence;
 - blocking errors, non-blocking warnings, and unsupported fields;
 - exact totals and an optional filter for rows needing attention.
 
-Todoist projects map to one-level Nunc Lists. Sections do not create hierarchy;
+Todoist projects map to one-level Uredan Lists. Sections do not create hierarchy;
 they are preserved as a source heading in Notes when useful. Direct child tasks
 may preview as checklist items; deeper hierarchy is flattened into explicit
 note text or rejected when mapping would be ambiguous. Dates and recurrence are
-accepted only when deterministic for the chosen source locale and saved Nunc
+accepted only when deterministic for the chosen source locale and saved Uredan
 timezone. Reminders, attachments, comments, collaborators, and unsupported
 rules are never silently invented or dropped; Preview names their outcome.
 Assignees and source owners are never mapped. HTML, source URLs, and attachment
@@ -239,9 +239,9 @@ tasks edited after import are listed before confirmation. Lists and labels
 created by the batch are archived only when no non-batch task uses them.
 Pre-existing matched entities are never archived or renamed.
 
-Import is intentionally not a round-trip format. Nunc does not export Todoist
+Import is intentionally not a round-trip format. Uredan does not export Todoist
 files, preserve unsupported provider fields, recreate source hierarchy or
-collaboration, or promise that a later Nunc export can reconstruct the original
+collaboration, or promise that a later Uredan export can reconstruct the original
 CSV. Portable export remains owned by issue #23; Import documents every lossy
 or unsupported field before commit instead of treating it as export state.
 
@@ -271,7 +271,7 @@ retries; reusing the probe key with the changed payload is a replay conflict.
 ## Verification plan
 
 - Unit-test CSV quoting/encoding, generic inspection and unique column mapping,
-  required Title, populated ignored-column warnings, Nunc and Todoist
+  required Title, populated ignored-column warnings, Uredan and Todoist
   detection, limits, locale dates, timezone mapping, List/label matching,
   hierarchy/checklist mapping, recurrence rules, completed-recurrence
   rejection, mapping-bound fingerprints, preview versions, and Undo scope.
@@ -297,7 +297,7 @@ preview builder rejects an expanded response before application persistence.
   valid preview, row errors/warnings, filters, duplicate file, commit pending,
   commit failure, result, rollback exceptions, read-only, narrow mobile,
   keyboard, and reduced motion.
-- End-to-end test desktop and 375 px generic mapping, Nunc CSV, and synthetic
+- End-to-end test desktop and 375 px generic mapping, Uredan CSV, and synthetic
   Todoist files, error correction/exclusion, Back/refresh, idempotent retry,
   result filters, Undo, Lists/labels/checklists/recurrence mapping, and exact
   focus.
@@ -327,7 +327,7 @@ read-only/offline messages, and rollback results.
 
 ### Current pattern evidence
 
-The existing Import brief and Nunc semantic-token contract exactly specify the
+The existing Import brief and Uredan semantic-token contract exactly specify the
 desired behavior. Additional external research would not change this
 accessibility and theme-compliance repair.
 

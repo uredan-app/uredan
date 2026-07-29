@@ -16,13 +16,13 @@ afterEach(() => {
 
 describe("website sitemap", () => {
   it("lists every canonical comparison URL exactly once", () => {
-    process.env.NEXT_PUBLIC_WEB_URL = "https://nunc.example/";
+    process.env.NEXT_PUBLIC_WEB_URL = "https://uredan.example/";
     const entries = sitemap();
     const urls = entries.map(({ url }) => url);
     const expectedComparisonUrls = [
-      "https://nunc.example/compare",
-      ...comparisonGroups.map(({ slug }) => `https://nunc.example/compare/${slug}`),
-      ...competitors.map(({ slug }) => `https://nunc.example/compare/${slug}`)
+      "https://uredan.example/compare",
+      ...comparisonGroups.map(({ slug }) => `https://uredan.example/compare/${slug}`),
+      ...competitors.map(({ slug }) => `https://uredan.example/compare/${slug}`)
     ];
 
     expect(new Set(urls).size).toBe(urls.length);

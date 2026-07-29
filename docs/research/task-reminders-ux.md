@@ -8,9 +8,9 @@ Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
 ## User outcome and frequency
 
-The user can ask Nunc for one timely nudge about an active task without turning
+The user can ask Uredan for one timely nudge about an active task without turning
 its planned or due date into a notification rule. Setting a reminder is
-occasional; receiving and opening one must be predictable even when Nunc is
+occasional; receiving and opening one must be predictable even when Uredan is
 not the active tab.
 
 Entry is a labelled **Reminder** field in task details and an explicit
@@ -22,7 +22,7 @@ relying on an open browser.
 
 ## Existing journey and regression surface
 
-Nunc has independent planned dates and due date/time, a saved IANA timezone,
+Uredan has independent planned dates and due date/time, a saved IANA timezone,
 read-only entitlement, an installable web app, and a service worker limited to
 the current offline shell. The accepted due design explicitly says a due time
 does not create a reminder. There is no notification permission request, Web
@@ -35,7 +35,7 @@ due/overdue views, recurring occurrence generation, completion, Trash,
 subscription state, service-worker updates, browser permission denial,
 multiple subscribed browsers, logs, and provider-neutral parity.
 
-The current Nunc repository and accepted date guidance supplied the baseline.
+The current Uredan repository and accepted date guidance supplied the baseline.
 Physical background-delivery and browser permission behavior were not
 available during research; implementation must validate supported browsers and
 clearly report platform limitations rather than claiming universal delivery.
@@ -44,7 +44,7 @@ clearly report platform limitations rather than claiming universal delivery.
 
 [Todoist's reminder guide](https://www.todoist.com/help/articles/introduction-to-reminders-9PezfU)
 was reviewed on 2026-07-29. It distinguishes automatic, custom, recurring, and
-location reminders and exposes notification settings separately. Nunc borrows
+location reminders and exposes notification settings separately. Uredan borrows
 the visible reminder property and explicit notification channel, but limits
 scope to one time-based reminder and no location or automatic reminder.
 
@@ -57,12 +57,12 @@ and
 [notification troubleshooting](https://culturedcode.com/things/support/articles/1665164/)
 were reviewed on 2026-07-29. They frame a reminder as a brief notification,
 recommend using interruptions sparingly, and document that platform or
-background state can prevent or delay delivery. Nunc must likewise expose
+background state can prevent or delay delivery. Uredan must likewise expose
 delivery limitations.
 
 [Todoist's fixed and floating time guide](https://www.todoist.com/help/articles/set-a-fixed-time-or-floating-time-for-a-task-YUYVp27q)
 was reviewed on 2026-07-29. It demonstrates that travel semantics must be
-explicit. Nunc chooses the floating wall-clock behavior already established
+explicit. Uredan chooses the floating wall-clock behavior already established
 for saved due times.
 
 ## Options and rejected alternatives
@@ -177,8 +177,8 @@ Dismiss stores a terminal acknowledged state and cannot be replayed as a
 pending schedule. Snooze advances the version, clears the prior accepted
 delivery timestamp from the active schedule, and uses the same claim, receipt,
 retry, privacy, and kill-switch path as an exact reminder. Neither action
-enables delivery when `NUNC_WEB_PUSH_ENABLED` or
-`NUNC_REMINDER_DELIVERY_SCHEDULED` is false.
+enables delivery when `UREDAN_WEB_PUSH_ENABLED` or
+`UREDAN_REMINDER_DELIVERY_SCHEDULED` is false.
 Completion, Trash, reminder edit, series skip, and series stop invalidate the
 old version transactionally. Past reminders are not replayed after entitlement
 or permission returns. Undo Stop restores a cancelled reminder only when its

@@ -12,7 +12,7 @@ import {
 import { tasks } from "../src/schema";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
-const enabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const enabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = enabled ? describe.sequential : describe.skip;
 const ownerId = "10000000-0000-4000-8000-000000000001";
 const otherOwnerId = "10000000-0000-4000-8000-000000000002";

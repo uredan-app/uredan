@@ -1,4 +1,4 @@
-# Contributing to Nunc
+# Contributing to Uredan
 
 ## Prerequisites
 
@@ -32,11 +32,11 @@ Pull-request titles use Conventional Commit style, for example:
 ## Design-first changes
 
 Feature UI starts only after the corresponding brand and interface guidance
-exists. Use shadcn preset `bKZTObBI` with Base UI and the shared Nunc tokens.
+exists. Use shadcn preset `bKZTObBI` with Base UI and the shared Uredan tokens.
 Do not add Radix.
 
-Move a component to `@nunc/ui` when it gains a second production consumer.
-Every `@nunc/ui` export has a colocated story, including meaningful variants,
+Move a component to `@uredan/ui` when it gains a second production consumer.
+Every `@uredan/ui` export has a colocated story, including meaningful variants,
 responsive behavior, interaction coverage, and accessibility validation.
 
 ## Database changes
@@ -60,7 +60,7 @@ do not weaken or bypass the checker.
 
 ## MCP-first capability changes
 
-`@nunc/application` is the canonical server-only use-case boundary. Browser
+`@uredan/application` is the canonical server-only use-case boundary. Browser
 routes and MCP tools derive trusted principals from their own validated
 authentication adapters and call it directly; they do not call one another or
 import repositories.

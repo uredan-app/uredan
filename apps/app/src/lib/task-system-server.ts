@@ -28,8 +28,8 @@ import {
   type TaskList,
   type TaskRepositoryDatabase,
   type TaskView
-} from "@nunc/db";
-import { taskQueryFilterSchema } from "@nunc/application";
+} from "@uredan/db";
+import { taskQueryFilterSchema } from "@uredan/application";
 import { z } from "zod";
 
 import {
@@ -1905,7 +1905,7 @@ export function taskSystemRouteError(error: unknown): Response {
     }
     return errorBody(503, "unavailable", "The task service is temporarily unavailable.");
   }
-  console.error("Nunc task-system request failed", {
+  console.error("Uredan task-system request failed", {
     errorType: error instanceof Error ? error.name : "UnknownError"
   });
   return errorBody(500, "internal_error", "Something went wrong. Please try again.");

@@ -6,9 +6,9 @@ const authModeSchema = z.enum(["disabled", "mock", "workos"]);
 export interface McpEnvironment {
   readonly NEXT_PUBLIC_APP_URL?: string;
   readonly NODE_ENV?: string;
-  readonly NUNC_MCP_AUTH_MODE?: string;
-  readonly NUNC_MCP_ENABLED?: string;
-  readonly NUNC_MCP_RESOURCE_URL?: string;
+  readonly UREDAN_MCP_AUTH_MODE?: string;
+  readonly UREDAN_MCP_ENABLED?: string;
+  readonly UREDAN_MCP_RESOURCE_URL?: string;
   readonly RATE_LIMIT_SECRET?: string;
   readonly VERCEL_ENV?: string;
   readonly WORKOS_API_KEY?: string;
@@ -70,12 +70,12 @@ function exactOrigin(value: string | undefined, name: string, fallback?: string)
 
 function resourceUrl(environment: McpEnvironment, appOrigin: string): string {
   const candidate =
-    environment.NUNC_MCP_RESOURCE_URL?.trim() || new URL("/mcp", appOrigin).toString();
+    environment.UREDAN_MCP_RESOURCE_URL?.trim() || new URL("/mcp", appOrigin).toString();
   let url: URL;
   try {
     url = new URL(candidate);
   } catch {
-    throw new Error("NUNC_MCP_RESOURCE_URL must be an absolute URL.");
+    throw new Error("UREDAN_MCP_RESOURCE_URL must be an absolute URL.");
   }
   if (
     !["http:", "https:"].includes(url.protocol) ||
@@ -85,16 +85,16 @@ function resourceUrl(environment: McpEnvironment, appOrigin: string): string {
     url.hash ||
     url.pathname !== "/mcp"
   ) {
-    throw new Error("NUNC_MCP_RESOURCE_URL must be the exact absolute /mcp URL.");
+    throw new Error("UREDAN_MCP_RESOURCE_URL must be the exact absolute /mcp URL.");
   }
   if (url.origin !== appOrigin) {
-    throw new Error("NUNC_MCP_RESOURCE_URL must use NEXT_PUBLIC_APP_URL origin.");
+    throw new Error("UREDAN_MCP_RESOURCE_URL must use NEXT_PUBLIC_APP_URL origin.");
   }
   if (
     (environment.VERCEL_ENV || environment.NODE_ENV === "production") &&
     url.protocol !== "https:"
   ) {
-    throw new Error("Deployed NUNC_MCP_RESOURCE_URL must use HTTPS.");
+    throw new Error("Deployed UREDAN_MCP_RESOURCE_URL must use HTTPS.");
   }
   return url.toString().replace(/\/$/, "");
 }
@@ -108,7 +108,7 @@ function requiredSecret(value: string | undefined, name: string, minimum = 1): s
 }
 
 export function resolveMcpConfig(environment: McpEnvironment = process.env): McpConfig {
-  const enabledFlag = booleanFlagSchema.parse(environment.NUNC_MCP_ENABLED);
+  const enabledFlag = booleanFlagSchema.parse(environment.UREDAN_MCP_ENABLED);
   const enabled = enabledFlag === "true";
   const appOrigin = exactOrigin(
     environment.NEXT_PUBLIC_APP_URL,
@@ -126,16 +126,16 @@ export function resolveMcpConfig(environment: McpEnvironment = process.env): Mcp
     };
   }
 
-  const configuredMode = environment.NUNC_MCP_AUTH_MODE;
+  const configuredMode = environment.UREDAN_MCP_AUTH_MODE;
   if (!configuredMode) {
-    throw new Error("NUNC_MCP_AUTH_MODE is required when MCP is enabled.");
+    throw new Error("UREDAN_MCP_AUTH_MODE is required when MCP is enabled.");
   }
   const authMode = authModeSchema.parse(configuredMode);
   const deployed = Boolean(environment.VERCEL_ENV) || environment.NODE_ENV === "production";
   const production =
     environment.VERCEL_ENV === "production" || environment.NODE_ENV === "production";
   if (authMode === "disabled") {
-    throw new Error("NUNC_MCP_AUTH_MODE=disabled cannot enable MCP.");
+    throw new Error("UREDAN_MCP_AUTH_MODE=disabled cannot enable MCP.");
   }
   if (production && authMode !== "workos") {
     throw new Error("Production MCP must use WorkOS authentication.");

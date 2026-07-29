@@ -106,7 +106,7 @@ CREATE TABLE "task_import_batches" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "task_import_batches_owner_id_unique" UNIQUE("owner_id","id"),
 	CONSTRAINT "task_import_batches_owner_source_fingerprint_unique" UNIQUE("owner_id","source","source_fingerprint","mapping_version"),
-	CONSTRAINT "task_import_batches_source_valid" CHECK ("task_import_batches"."source" in ('generic_csv', 'nunc_csv', 'todoist_csv')),
+	CONSTRAINT "task_import_batches_source_valid" CHECK ("task_import_batches"."source" in ('generic_csv', 'uredan_csv', 'todoist_csv')),
 	CONSTRAINT "task_import_batches_status_valid" CHECK ("task_import_batches"."status" in ('preview_ready', 'committing', 'committed', 'cancelled', 'rolling_back', 'rolled_back')),
 	CONSTRAINT "task_import_batches_version_valid" CHECK ("task_import_batches"."version" >= 1),
 	CONSTRAINT "task_import_batches_preview_version_valid" CHECK ("task_import_batches"."preview_version" >= 1),

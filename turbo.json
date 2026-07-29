@@ -5,21 +5,21 @@
     "CI",
     "NEXT_PUBLIC_APP_URL",
     "NEXT_PUBLIC_WEB_URL",
-    "NUNC_AUTH_MODE",
-    "NUNC_BILLING_MODE",
-    "NUNC_REMINDER_DELIVERY_SCHEDULED",
-    "NUNC_MCP_AUTH_MODE",
-    "NUNC_MCP_ENABLED",
-    "NUNC_MCP_RESOURCE_URL",
-    "NUNC_WEB_PUSH_ENABLED",
-    "NUNC_PREVIEW_DATABASE_ISOLATED"
+    "UREDAN_AUTH_MODE",
+    "UREDAN_BILLING_MODE",
+    "UREDAN_REMINDER_DELIVERY_SCHEDULED",
+    "UREDAN_MCP_AUTH_MODE",
+    "UREDAN_MCP_ENABLED",
+    "UREDAN_MCP_RESOURCE_URL",
+    "UREDAN_WEB_PUSH_ENABLED",
+    "UREDAN_PREVIEW_DATABASE_ISOLATED"
   ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**", "storybook-static/**"]
     },
-    "@nunc/app#build": {
+    "@uredan/app#build": {
       "cache": false,
       "dependsOn": ["^build"],
       "env": [
@@ -27,11 +27,11 @@
         "DATABASE_URL_UNPOOLED",
         "NEON_AUTH_BASE_URL",
         "NEON_AUTH_COOKIE_SECRET",
-        "NUNC_MCP_AUTH_MODE",
-        "NUNC_MCP_ENABLED",
-        "NUNC_MCP_RESOURCE_URL",
-        "NUNC_REMINDER_DELIVERY_SCHEDULED",
-        "NUNC_WEB_PUSH_ENABLED",
+        "UREDAN_MCP_AUTH_MODE",
+        "UREDAN_MCP_ENABLED",
+        "UREDAN_MCP_RESOURCE_URL",
+        "UREDAN_REMINDER_DELIVERY_SCHEDULED",
+        "UREDAN_WEB_PUSH_ENABLED",
         "WEB_PUSH_VAPID_PRIVATE_KEY",
         "WEB_PUSH_VAPID_PUBLIC_KEY",
         "WEB_PUSH_VAPID_SUBJECT",
@@ -43,17 +43,17 @@
       ],
       "outputs": [".next/**", "!.next/cache/**"]
     },
-    "@nunc/app#test": {
+    "@uredan/app#test": {
       "cache": false,
       "dependsOn": ["^build"],
-      "env": ["DATABASE_URL", "NUNC_RUN_DB_INTEGRATION", "VERCEL_ENV"]
+      "env": ["DATABASE_URL", "UREDAN_RUN_DB_INTEGRATION", "VERCEL_ENV"]
     },
-    "@nunc/db#test": {
+    "@uredan/db#test": {
       "cache": false,
       "dependsOn": ["^build"],
       "env": [
         "MIGRATION_TEST_DATABASE_URL_UNPOOLED",
-        "NUNC_RUN_MIGRATION_INTEGRATION",
+        "UREDAN_RUN_MIGRATION_INTEGRATION",
         "VERCEL_ENV"
       ]
     },
@@ -76,7 +76,7 @@
     },
     "test:e2e": {
       "cache": false,
-      "env": ["NUNC_E2E_APP_PORT", "NUNC_E2E_WEB_METADATA_URL", "NUNC_E2E_WEB_PORT"]
+      "env": ["UREDAN_E2E_APP_PORT", "UREDAN_E2E_WEB_METADATA_URL", "UREDAN_E2E_WEB_PORT"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]

@@ -1,4 +1,4 @@
-import { checkDatabaseHealth } from "@nunc/db";
+import { checkDatabaseHealth } from "@uredan/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

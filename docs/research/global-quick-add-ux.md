@@ -12,7 +12,7 @@ Extended by:
 
 ## User outcome and frequency
 
-The user can capture a thought from any authenticated Nunc route without first
+The user can capture a thought from any authenticated Uredan route without first
 navigating to Planner or deciding where the work belongs. This is a frequent,
 time-sensitive action. It should preserve the page behind it, accept a title
 immediately, and put the task in Braindump unless the user deliberately adds
@@ -25,7 +25,7 @@ available, and failure never loses the draft or creates a duplicate.
 
 ## Existing journey and regression surface
 
-Nunc currently provides inline composers under day, weekly Backlog, and
+Uredan currently provides inline composers under day, weekly Backlog, and
 Braindump headers. The header New task control and mobile add control focus the
 composer for the selected planner destination. Enter creates and keeps capture
 available; Command/Ctrl + Enter creates and opens the inspector; Escape clears
@@ -55,9 +55,9 @@ capture remains out of scope.
 and
 [task guide](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric)
 were reviewed on 2026-07-29. They expose a keyboard Quick Add path, keep the
-title primary, and allow optional task properties before submission. Nunc
+title primary, and allow optional task properties before submission. Uredan
 should borrow discoverable fast capture and progressive fields, not natural
-language parsing, recurrence, or project-heavy defaults. Nunc's later accepted
+language parsing, recurrence, or project-heavy defaults. Uredan's later accepted
 flat-label model may reuse the progressive details region for optional
 assignment, but labels never enter the title-first default.
 
@@ -67,14 +67,14 @@ assignment, but labels never enter the title-first default.
 was reviewed on 2026-07-29. It demonstrates the value of opening capture
 without leaving current work and restoring the prior context after entry.
 Things can invoke a native window outside the application; a browser product
-cannot honestly offer that capability, so Nunc limits the shortcut to its
+cannot honestly offer that capability, so Uredan limits the shortcut to its
 focused authenticated shell.
 
 ### Sunsama
 
 [Sunsama's official task-creation guide](https://help.sunsama.com/docs/usage-guides/tasks/creating-tasks/)
 was reviewed on 2026-07-29. It supports rapid title-first entry plus optional
-planning details. Nunc keeps its existing inline contextual composers and
+planning details. Uredan keeps its existing inline contextual composers and
 uses one lighter non-modal global surface instead of adopting a blocking
 capture dialog.
 

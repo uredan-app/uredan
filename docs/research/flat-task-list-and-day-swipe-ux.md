@@ -6,7 +6,7 @@ Reviewed: 2026-07-29
 
 ## User outcome and frequency
 
-The single Nunc user should be able to scan the selected day's work with the
+The single Uredan user should be able to scan the selected day's work with the
 task title first, read the daily workload without duplicated date chrome, and
 move to an adjacent day with a direct touch gesture. Task scanning and day
 navigation are high-frequency planner actions.
@@ -57,7 +57,7 @@ return.
 
 ## Current pattern evidence
 
-- Nunc's accepted
+- Uredan's accepted
   [Sunsama task workflow research](./sunsama-task-workflows.md) and Sunsama's
   current
   [planned and actual time guide](https://help.sunsama.com/docs/usage-guides/tasks/planned-and-actual-times/)
@@ -68,20 +68,20 @@ return.
   through calendar ranges while retaining explicit date selection and a
   return-to-today control:
   [View your day, week, or month](https://support.google.com/calendar/answer/6110849?co=GENIE.Platform%3DAndroid&hl=en).
-  Nunc should likewise treat swiping as a shortcut, not the only navigation
+  Uredan should likewise treat swiping as a shortcut, not the only navigation
   path.
 - Todoist's current mobile guidance scopes swipe actions to the task row:
   [How to change your swipe actions](https://www.todoist.com/help/articles/how-to-change-your-swipe-actions-D5DQOQz6).
-  Nunc therefore reserves task-originated gestures for task interaction and
+  Uredan therefore reserves task-originated gestures for task interaction and
   starts day navigation only from empty space.
 
 These sources were reviewed through official help material because authenticated
 competitor application state was not available. They establish workload
-placement, redundant navigation, and gesture-conflict boundaries; Nunc retains
+placement, redundant navigation, and gesture-conflict boundaries; Uredan retains
 its own light visual language and day-first model.
 
 The accepted [Sunsama task workflow study](./sunsama-task-workflows.md) already
-establishes contextual inline capture and progressive disclosure as Nunc's
+establishes contextual inline capture and progressive disclosure as Uredan's
 chosen pattern. Treating that composer as the first task surface is a narrow
 visual and focus-order correction, not a new workflow, so additional external
 research would not change the decision.

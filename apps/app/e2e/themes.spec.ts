@@ -44,7 +44,7 @@ test("dark mode preserves the active mobile day summary contrast", async ({
     "One mobile Chromium reference covers the compact day selector."
   );
 
-  await context.addCookies([{ name: "nunc_color_mode", value: "dark", url: APP_URL }]);
+  await context.addCookies([{ name: "uredan_color_mode", value: "dark", url: APP_URL }]);
   await gotoPlanner(page);
 
   const currentDay = page
@@ -148,7 +148,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   );
 
   await gotoAppearanceSettings(page);
-  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  const canvas = page.locator("[data-uredan-theme-scope]").first();
   const neutralBackground = await canvas.evaluate(
     (element) => getComputedStyle(element).backgroundImage
   );
@@ -178,7 +178,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   await page.evaluate(() => {
     const element = document.createElement("div");
     element.id = "inherited-theme-canvas";
-    element.dataset.nuncThemeScope = "";
+    element.dataset.uredanThemeScope = "";
     document.body.append(element);
   });
   expect(
@@ -205,7 +205,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   await expect(canvas).toHaveAttribute("data-logo-phase", /^(dawn|day|sunset|night)$/);
 
   await gotoPlanner(page);
-  await expect(page.locator("[data-nunc-theme-scope]").first()).toHaveAttribute(
+  await expect(page.locator("[data-uredan-theme-scope]").first()).toHaveAttribute(
     "data-visual-theme",
     "time"
   );
@@ -305,7 +305,7 @@ test("a completed save reconciles the planner after navigating away", async ({
   await page.getByRole("link", { name: "Back to planner" }).click();
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
 
-  const plannerCanvas = page.locator("[data-nunc-theme-scope]").first();
+  const plannerCanvas = page.locator("[data-uredan-theme-scope]").first();
   await expect(plannerCanvas).toHaveAttribute("data-visual-theme", "neutral");
   releasePreference();
   await expect(plannerCanvas).toHaveAttribute("data-visual-theme", "ocean");
@@ -321,7 +321,7 @@ test("appearance changes stop transitioning when reduced motion is requested", a
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await gotoAppearanceSettings(page);
-  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  const canvas = page.locator("[data-uredan-theme-scope]").first();
   await chooseRadio(page, /^Violet/);
   await expect(canvas).toHaveAttribute("data-visual-theme", "violet");
   await expectReducedTransition(canvas);
@@ -345,25 +345,25 @@ test("time theme and planner identity advance together and survive a client rere
   );
 
   await context.addCookies([
-    { name: "nunc_color_mode", value: "light", url: APP_URL },
-    { name: "nunc_visual_theme", value: "time", url: APP_URL },
-    { name: "nunc_timezone", value: "UTC", url: APP_URL }
+    { name: "uredan_color_mode", value: "light", url: APP_URL },
+    { name: "uredan_visual_theme", value: "time", url: APP_URL },
+    { name: "uredan_timezone", value: "UTC", url: APP_URL }
   ]);
   await page.clock.install({ time: new Date("2026-07-28T16:59:50.000Z") });
   await gotoPlanner(page);
 
   const root = page.locator("html");
-  const canvas = page.locator("[data-nunc-theme-scope]").first();
+  const canvas = page.locator("[data-uredan-theme-scope]").first();
   await expect(root).toHaveAttribute("data-logo-phase", "day");
   await expect(canvas).toHaveAttribute("data-logo-phase", "day");
-  await expect(page.locator('header [id="nunc-day-gradient"]')).toHaveCount(1);
+  await expect(page.locator('header [id="uredan-day-gradient"]')).toHaveCount(1);
 
   await page.clock.fastForward(11_000);
   await expect(root).toHaveAttribute("data-logo-phase", "sunset");
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expect(page.locator('header [id="nunc-sunset-gradient"]')).toHaveCount(1);
+  await expect(page.locator('header [id="uredan-sunset-gradient"]')).toHaveCount(1);
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expect(page.locator('header [id="nunc-sunset-gradient"]')).toHaveCount(1);
+  await expect(page.locator('header [id="uredan-sunset-gradient"]')).toHaveCount(1);
 });

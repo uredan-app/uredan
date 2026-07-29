@@ -1,5 +1,5 @@
-import type * as BillingModule from "@nunc/billing";
-import type * as BillingServerModule from "@nunc/billing/server";
+import type * as BillingModule from "@uredan/billing";
+import type * as BillingServerModule from "@uredan/billing/server";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,12 +18,12 @@ const billingMocks = vi.hoisted(() => ({
   retrieveSubscription: vi.fn()
 }));
 
-vi.mock("@nunc/auth/server", () => ({
+vi.mock("@uredan/auth/server", () => ({
   deleteCurrentAuthUser: billingMocks.deleteCurrentAuthUser,
   getAuthSession: billingMocks.getAuthSession
 }));
 
-vi.mock("@nunc/billing/server", async (importOriginal) => {
+vi.mock("@uredan/billing/server", async (importOriginal) => {
   const original = await importOriginal<typeof BillingServerModule>();
   return {
     ...original,
@@ -33,7 +33,7 @@ vi.mock("@nunc/billing/server", async (importOriginal) => {
   };
 });
 
-vi.mock("@nunc/billing", async (importOriginal) => {
+vi.mock("@uredan/billing", async (importOriginal) => {
   const original = await importOriginal<typeof BillingModule>();
   return {
     ...original,
@@ -66,11 +66,11 @@ import { POST as receiveWebhook } from "./webhook/route";
 
 const previousEnvironment = {
   appUrl: process.env.NEXT_PUBLIC_APP_URL,
-  authMode: process.env.NUNC_AUTH_MODE,
-  billingMode: process.env.NUNC_BILLING_MODE,
+  authMode: process.env.UREDAN_AUTH_MODE,
+  billingMode: process.env.UREDAN_BILLING_MODE,
   cronSecret: process.env.CRON_SECRET,
-  mcpAuthMode: process.env.NUNC_MCP_AUTH_MODE,
-  mcpEnabled: process.env.NUNC_MCP_ENABLED,
+  mcpAuthMode: process.env.UREDAN_MCP_AUTH_MODE,
+  mcpEnabled: process.env.UREDAN_MCP_ENABLED,
   rateLimitSecret: process.env.RATE_LIMIT_SECRET,
   vercelEnvironment: process.env.VERCEL_ENV
 };
@@ -78,11 +78,11 @@ const previousEnvironment = {
 const sessionScopeSecret = "account-deletion-scope-secret-at-least-32-characters";
 
 function accountDeletionRequest(ownerId = "user-1", sessionId = "session-1"): Request {
-  return new Request("https://app.nunc.example/api/account", {
+  return new Request("https://app.uredan.example/api/account", {
     method: "DELETE",
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify({
       scopeToken: createPlannerSyncScopeToken(ownerId, sessionId, sessionScopeSecret)
@@ -92,11 +92,11 @@ function accountDeletionRequest(ownerId = "user-1", sessionId = "session-1"): Re
 
 describe("disabled billing routes", () => {
   beforeEach(() => {
-    process.env.NEXT_PUBLIC_APP_URL = "https://app.nunc.example";
-    process.env.NUNC_AUTH_MODE = "live";
-    process.env.NUNC_BILLING_MODE = "disabled";
-    process.env.NUNC_MCP_AUTH_MODE = "disabled";
-    process.env.NUNC_MCP_ENABLED = "false";
+    process.env.NEXT_PUBLIC_APP_URL = "https://app.uredan.example";
+    process.env.UREDAN_AUTH_MODE = "live";
+    process.env.UREDAN_BILLING_MODE = "disabled";
+    process.env.UREDAN_MCP_AUTH_MODE = "disabled";
+    process.env.UREDAN_MCP_ENABLED = "false";
     process.env.CRON_SECRET = "test-cron-secret";
     process.env.RATE_LIMIT_SECRET = sessionScopeSecret;
     process.env.VERCEL_ENV = "production";
@@ -117,11 +117,11 @@ describe("disabled billing routes", () => {
 
   it("returns unavailable from Checkout without calling Stripe", async () => {
     const response = await createCheckout(
-      new Request("https://app.nunc.example/api/billing/checkout", {
+      new Request("https://app.uredan.example/api/billing/checkout", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://app.nunc.example"
+          origin: "https://app.uredan.example"
         },
         body: JSON.stringify({ plan: "weekly_eur" })
       })
@@ -136,9 +136,9 @@ describe("disabled billing routes", () => {
 
   it("returns unavailable from the portal without calling Stripe", async () => {
     const response = await openPortal(
-      new Request("https://app.nunc.example/api/billing/portal", {
+      new Request("https://app.uredan.example/api/billing/portal", {
         method: "POST",
-        headers: { origin: "https://app.nunc.example" }
+        headers: { origin: "https://app.uredan.example" }
       })
     );
 
@@ -148,7 +148,7 @@ describe("disabled billing routes", () => {
 
   it("rejects webhooks before constructing a Stripe event", async () => {
     const response = await receiveWebhook(
-      new Request("https://app.nunc.example/api/billing/webhook", {
+      new Request("https://app.uredan.example/api/billing/webhook", {
         method: "POST",
         body: "{}"
       })
@@ -160,7 +160,7 @@ describe("disabled billing routes", () => {
 
   it("makes reconciliation an explicit no-op without retrieving subscriptions", async () => {
     const response = await reconcileSubscriptions(
-      new Request("https://app.nunc.example/api/cron/reconcile-subscriptions", {
+      new Request("https://app.uredan.example/api/cron/reconcile-subscriptions", {
         headers: { authorization: "Bearer test-cron-secret" }
       })
     );
@@ -228,10 +228,10 @@ describe("disabled billing routes", () => {
 
 afterEach(() => {
   setEnvironment("NEXT_PUBLIC_APP_URL", previousEnvironment.appUrl);
-  setEnvironment("NUNC_AUTH_MODE", previousEnvironment.authMode);
-  setEnvironment("NUNC_BILLING_MODE", previousEnvironment.billingMode);
-  setEnvironment("NUNC_MCP_AUTH_MODE", previousEnvironment.mcpAuthMode);
-  setEnvironment("NUNC_MCP_ENABLED", previousEnvironment.mcpEnabled);
+  setEnvironment("UREDAN_AUTH_MODE", previousEnvironment.authMode);
+  setEnvironment("UREDAN_BILLING_MODE", previousEnvironment.billingMode);
+  setEnvironment("UREDAN_MCP_AUTH_MODE", previousEnvironment.mcpAuthMode);
+  setEnvironment("UREDAN_MCP_ENABLED", previousEnvironment.mcpEnabled);
   setEnvironment("CRON_SECRET", previousEnvironment.cronSecret);
   setEnvironment("RATE_LIMIT_SECRET", previousEnvironment.rateLimitSecret);
   setEnvironment("VERCEL_ENV", previousEnvironment.vercelEnvironment);

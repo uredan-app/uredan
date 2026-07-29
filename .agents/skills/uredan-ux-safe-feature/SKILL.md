@@ -1,9 +1,9 @@
 ---
-name: nunc-ux-safe-feature
-description: Research and design how a new or materially changed user-facing Nunc feature fits existing journeys before implementation, minimizing interruption and preventing UX regressions. Use for new features, changed flows, navigation, commands, forms, settings, auth or billing states, and server or data changes that alter loading, empty, error, read-only, or recovery behavior.
+name: uredan-ux-safe-feature
+description: Research and design how a new or materially changed user-facing Uredan feature fits existing journeys before implementation, minimizing interruption and preventing UX regressions. Use for new features, changed flows, navigation, commands, forms, settings, auth or billing states, and server or data changes that alter loading, empty, error, read-only, or recovery behavior.
 ---
 
-# Nunc UX-safe feature
+# Uredan UX-safe feature
 
 Integrate a feature into the user's existing mental model instead of attaching
 an isolated screen or control. Complete the UX investigation before writing
@@ -31,7 +31,7 @@ verification.
   and escape or recovery path.
 - Inventory loading, empty, error, disabled, read-only, optimistic rollback,
   destructive, and permission or entitlement states affected by the feature.
-- Identify existing Nunc primitives and interaction patterns that can carry the
+- Identify existing Uredan primitives and interaction patterns that can carry the
   behavior without a new surface.
 
 ## 3. Investigate relevant patterns
@@ -44,11 +44,11 @@ verification.
 - Compare behavior, information hierarchy, interruption cost, discoverability,
   reversibility, and mobile or keyboard treatment. Do not copy branding,
   wording, or ornamental details.
-- When accepted Nunc research already covers the exact interaction, verify that
+- When accepted Uredan research already covers the exact interaction, verify that
   it is still applicable, cite it, and explain why additional external
   research would not change the decision.
 - Treat competitor patterns as evidence, not requirements. Reject patterns
-  that conflict with Nunc's product contract or design language.
+  that conflict with Uredan's product contract or design language.
 
 ## 4. Choose the least disruptive integration
 

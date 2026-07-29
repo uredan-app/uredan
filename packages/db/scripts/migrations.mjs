@@ -679,7 +679,7 @@ async function assertMigrationLedgerManifest(plan) {
 
   if (JSON.stringify(current) !== JSON.stringify(migrationLedgerManifest(plan))) {
     throw new MigrationSafetyError(
-      "packages/db/src/migration-ledger.json does not match the checked-in migration chain; run pnpm --filter @nunc/db db:generate."
+      "packages/db/src/migration-ledger.json does not match the checked-in migration chain; run pnpm --filter @uredan/db db:generate."
     );
   }
 }
@@ -724,7 +724,7 @@ async function verifyNeonAuth(client) {
   const result = await client.query(`select to_regclass('neon_auth."user"')::text as relation`);
   if (!result.rows[0]?.relation) {
     throw new MigrationSafetyError(
-      'Neon Auth must be provisioned before Nunc migrations: neon_auth."user" was not found.'
+      'Neon Auth must be provisioned before Uredan migrations: neon_auth."user" was not found.'
     );
   }
 }
@@ -866,21 +866,21 @@ export async function migrateDatabase({
     await assertMigrationLedgerManifest(plan);
   }
   const advisoryLockWaitMs = readBoundedInteger(
-    environment.NUNC_MIGRATION_ADVISORY_LOCK_WAIT_MS,
+    environment.UREDAN_MIGRATION_ADVISORY_LOCK_WAIT_MS,
     DEFAULT_ADVISORY_LOCK_WAIT_MS,
-    "NUNC_MIGRATION_ADVISORY_LOCK_WAIT_MS",
+    "UREDAN_MIGRATION_ADVISORY_LOCK_WAIT_MS",
     1_000,
     600_000
   );
   const attempts = readBoundedInteger(
-    environment.NUNC_MIGRATION_MAX_ATTEMPTS,
+    environment.UREDAN_MIGRATION_MAX_ATTEMPTS,
     DEFAULT_MIGRATION_ATTEMPTS,
-    "NUNC_MIGRATION_MAX_ATTEMPTS",
+    "UREDAN_MIGRATION_MAX_ATTEMPTS",
     1,
     5
   );
   const client = new pg.Client({
-    application_name: "nunc-migrations",
+    application_name: "uredan-migrations",
     connectionString: validatedDatabaseUrl
   });
   let lockAcquired = false;
@@ -903,13 +903,13 @@ export async function migrateDatabase({
       throw new MigrationSafetyError("could not pin deterministic migration session settings.");
     }
     await client.query("select set_config('lock_timeout', $1, false)", [
-      environment.NUNC_MIGRATION_DDL_LOCK_TIMEOUT ?? DEFAULT_LOCK_TIMEOUT
+      environment.UREDAN_MIGRATION_DDL_LOCK_TIMEOUT ?? DEFAULT_LOCK_TIMEOUT
     ]);
     await client.query("select set_config('statement_timeout', $1, false)", [
-      environment.NUNC_MIGRATION_STATEMENT_TIMEOUT ?? DEFAULT_STATEMENT_TIMEOUT
+      environment.UREDAN_MIGRATION_STATEMENT_TIMEOUT ?? DEFAULT_STATEMENT_TIMEOUT
     ]);
     await client.query("select set_config('idle_in_transaction_session_timeout', $1, false)", [
-      environment.NUNC_MIGRATION_IDLE_TRANSACTION_TIMEOUT ?? DEFAULT_IDLE_TRANSACTION_TIMEOUT
+      environment.UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT ?? DEFAULT_IDLE_TRANSACTION_TIMEOUT
     ]);
 
     await verifyNeonAuth(client);

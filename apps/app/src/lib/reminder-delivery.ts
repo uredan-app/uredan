@@ -1,5 +1,5 @@
-import { taskAdvancedReminders } from "@nunc/application";
-import { evaluateEntitlement } from "@nunc/billing";
+import { taskAdvancedReminders } from "@uredan/application";
+import { evaluateEntitlement } from "@uredan/billing";
 import {
   AdvancedEntityConflictError,
   createProfileRepository,
@@ -9,7 +9,7 @@ import {
   createTaskReminderRepository,
   createTaskRepository,
   type TaskReminder
-} from "@nunc/db";
+} from "@uredan/db";
 
 import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
 import { getBillingMode } from "./runtime";

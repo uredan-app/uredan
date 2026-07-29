@@ -57,7 +57,7 @@ The existing experience was inspected in planner code, shared task
 components, Storybook stories, end-to-end journeys, accessibility coverage,
 and desktop and 375 px visual baselines. No live authenticated account or
 physical touch device was available; mock planner behavior and repository
-tests supplied the current Nunc baseline.
+tests supplied the current Uredan baseline.
 
 ## Current pattern evidence
 
@@ -69,7 +69,7 @@ views, the complete task collection, and Logbook without making every view a
 top-level product mode. Its
 [Quick Find guide](https://culturedcode.com/things/support/articles/2803584/)
 shows that search can switch directly to matching lists and items while
-preserving a compact navigation hierarchy. Nunc should borrow the separation
+preserving a compact navigation hierarchy. Uredan should borrow the separation
 of capture, execution, organization, and historical review, not Things'
 platform-specific sidebar density or native-only commands.
 
@@ -81,7 +81,7 @@ and
 were reviewed on 2026-07-29. They provide one task record that can carry
 project organization, dates, priority, and completion, while projects can be
 reordered or archived separately. This supports independent task properties
-and reversible List lifecycle. Nunc uses one-level Lists and a quieter,
+and reversible List lifecycle. Uredan uses one-level Lists and a quieter,
 day-first hierarchy instead of projects, sections, labels, or nested
 taxonomies.
 
@@ -111,7 +111,7 @@ entitlement claim.
    as planning.
 3. **Rename Braindump to Inbox and make it the entire library.** Rejected
    because capture, organization, execution placement, search, and historical
-   recovery are different jobs. It would also erase established Nunc language.
+   recovery are different jobs. It would also erase established Uredan language.
 4. **Add one Tasks destination with local navigation.** Selected. It is the
    smallest explicit product expansion that keeps task administration out of
    Planner while making smart views, Lists, search, Completed, and Trash
@@ -286,7 +286,7 @@ or inspector the user is working in.
 ### Existing journey and regression surface
 
 Both live surfaces already refresh on window focus, restored visibility,
-reconnect, and the local `nunc:task-system-changed` event. Planner defers those
+reconnect, and the local `uredan:task-system-changed` event. Planner defers those
 refreshes while an optimistic mutation or placement command is unsettled.
 Tasks currently reloads its result region for each event. The extension adds a
 bounded active-page timer to that accepted recovery pattern; it does not add a
@@ -301,7 +301,7 @@ multi-tab mobile session was available.
 
 ### Current pattern evidence
 
-The accepted Nunc task-library and offline-recovery research already requires
+The accepted Uredan task-library and offline-recovery research already requires
 stable rows, preserved prior results, explicit reconnect recovery, and
 focus-safe updates. Additional competitor research would not change this
 narrow transport behavior because it introduces no visible workflow or

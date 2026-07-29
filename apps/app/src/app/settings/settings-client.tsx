@@ -16,7 +16,7 @@ import {
   offlineCaptureSignOutWarning,
   requiresOfflineCaptureSignOutWarning
 } from "@/lib/offline-sign-out";
-import { getAuthClient } from "@nunc/auth/client";
+import { getAuthClient } from "@uredan/auth/client";
 import {
   colorModes,
   normalizeAppearancePreferences,
@@ -24,7 +24,7 @@ import {
   type AppearancePreferences,
   type ColorMode,
   type VisualTheme
-} from "@nunc/brand";
+} from "@uredan/brand";
 import {
   Button,
   Dialog,
@@ -43,7 +43,7 @@ import {
   type PricingPlanKey,
   buttonVariants,
   cn
-} from "@nunc/ui";
+} from "@uredan/ui";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -561,8 +561,8 @@ export function SettingsClient({
 
   return (
     <main
-      className="nunc-app-canvas min-h-dvh"
-      data-nunc-theme-scope
+      className="uredan-app-canvas min-h-dvh"
+      data-uredan-theme-scope
       data-color-mode={appearanceSelection.colorMode}
       data-visual-theme={appearanceSelection.visualTheme}
       data-logo-phase={appearancePhase}
@@ -586,7 +586,7 @@ export function SettingsClient({
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage your profile, appearance, plan, and Nunc account.
+            Manage your profile, appearance, plan, and Uredan account.
           </p>
         </header>
 
@@ -690,7 +690,7 @@ export function SettingsClient({
                 <p className="font-medium">Your device time zone differs</p>
                 <p className="mt-1 leading-6">
                   This device reports <span className="font-mono">{browserTimezone}</span>, while
-                  Nunc uses <span className="font-mono">{savedTimezone}</span>. Your saved setting
+                  Uredan uses <span className="font-mono">{savedTimezone}</span>. Your saved setting
                   stays in place unless you choose to update it.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -785,7 +785,7 @@ export function SettingsClient({
           <fieldset className="mt-6 border-t pt-5" aria-busy={preferencePending}>
             <legend className="text-sm font-medium">Theme</legend>
             <p id="visual-theme-description" className="mt-1 text-sm text-muted-foreground">
-              Ambient color appears behind Nunc surfaces. Time of day uses your saved time zone.
+              Ambient color appears behind Uredan surfaces. Time of day uses your saved time zone.
             </p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {visualThemeOptions.map((option) => {
@@ -813,7 +813,7 @@ export function SettingsClient({
                       onChange={() => void saveAppearance("visualTheme", option.value)}
                     />
                     <span
-                      className="nunc-theme-swatch block h-16 rounded-lg border"
+                      className="uredan-theme-swatch block h-16 rounded-lg border"
                       data-theme-swatch={option.value}
                       aria-hidden="true"
                     />
@@ -976,7 +976,7 @@ export function SettingsClient({
             </DialogTrigger>
             <DialogContent closeButtonDisabled={deleting}>
               <DialogHeader>
-                <DialogTitle>Delete your Nunc account?</DialogTitle>
+                <DialogTitle>Delete your Uredan account?</DialogTitle>
                 <DialogDescription>
                   Your tasks and profile will be permanently removed. This cannot be undone.
                 </DialogDescription>

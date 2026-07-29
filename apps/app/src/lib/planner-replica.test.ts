@@ -106,7 +106,7 @@ function bootstrap(
     schemaVersion: 1,
     user: {
       id: bootstrapOwnerId,
-      name: "Nunc User",
+      name: "Uredan User",
       email: `${bootstrapOwnerId}@example.test`,
       avatarUrl: null,
       timeZone: "Europe/Zagreb"

@@ -1,11 +1,11 @@
-import { ApplicationError } from "@nunc/application";
+import { ApplicationError } from "@uredan/application";
 import {
   TaskConflictError,
   type TaskRecurrenceSeriesView,
   type TaskReminder,
   type TaskRepositoryDatabase,
   type TaskView
-} from "@nunc/db";
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

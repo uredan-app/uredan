@@ -5,7 +5,7 @@ import {
   getLogoPhase,
   normalizeAppearancePreferences,
   type AppearancePreferences
-} from "@nunc/brand";
+} from "@uredan/brand";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
@@ -17,11 +17,11 @@ import { ThemeRuntime } from "@/components/theme-runtime";
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
   title: {
-    default: "nunc",
-    template: "%s · nunc"
+    default: "Uredan",
+    template: "%s · Uredan"
   },
   description: "A calm daily planner for deciding what matters now.",
-  applicationName: "nunc",
+  applicationName: "Uredan",
   manifest: "/manifest.webmanifest",
   icons: {
     apple: [
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Nunc"
+    title: "Uredan"
   },
   robots: {
     index: false,
@@ -69,10 +69,16 @@ async function renderPreferences(): Promise<{
   const cookieStore = await cookies();
   return {
     appearance: normalizeAppearancePreferences({
-      colorMode: decodedCookie(cookieStore.get("nunc_color_mode")?.value),
-      visualTheme: decodedCookie(cookieStore.get("nunc_visual_theme")?.value)
+      colorMode: decodedCookie(
+        cookieStore.get("uredan_color_mode")?.value ?? cookieStore.get("nunc_color_mode")?.value
+      ),
+      visualTheme: decodedCookie(
+        cookieStore.get("uredan_visual_theme")?.value ?? cookieStore.get("nunc_visual_theme")?.value
+      )
     }),
-    timeZone: safeTimeZone(cookieStore.get("nunc_timezone")?.value)
+    timeZone: safeTimeZone(
+      cookieStore.get("uredan_timezone")?.value ?? cookieStore.get("nunc_timezone")?.value
+    )
   };
 }
 

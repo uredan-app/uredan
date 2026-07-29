@@ -1,4 +1,4 @@
-# Nunc product UI guidelines
+# Uredan product UI guidelines
 
 Status: product design gate
 
@@ -14,11 +14,11 @@ turning the planner into a stack of ornamental cards.
 
 ## Foundation
 
-Nunc uses shadcn source components backed by Base UI (`@base-ui/react`).
+Uredan uses shadcn source components backed by Base UI (`@base-ui/react`).
 Radix packages and imports are not allowed. Figtree is the product typeface,
 Lucide supplies icons, and Stone is the neutral scale.
 
-Use the shared tokens in `@nunc/brand` for color, spacing, type, radius, motion,
+Use the shared tokens in `@uredan/brand` for color, spacing, type, radius, motion,
 and elevation. Product code must not introduce a second neutral palette or
 recreate brand gradients.
 
@@ -310,7 +310,7 @@ of steps.
 
 ### Current pattern evidence
 
-This is a narrow correction to the accepted Nunc inspector pattern already
+This is a narrow correction to the accepted Uredan inspector pattern already
 defined in this guide: mobile details are an in-app view with an explicit Back
 action, desktop details are a non-modal inspector, and both return focus when
 closed. The existing planner interaction and end-to-end coverage establish the
@@ -422,7 +422,7 @@ and assignment choices. Batch assignment uses an explicit selection mode
 instead of persistent row checkboxes.
 
 Import is an infrequent dedicated Tasks route, not a dialog or integration.
-The Choose step accepts a generic CSV, the documented Nunc CSV, or Todoist CSV
+The Choose step accepts a generic CSV, the documented Uredan CSV, or Todoist CSV
 exports. A generic CSV adds an in-page **Map CSV columns** step before Preview:
 show a source example beside each destination, require one unique Title
 mapping, suggest only deterministic approved heading aliases, and identify
@@ -593,6 +593,41 @@ launch failure, and the optional Undo for a successful cross-list move.
 The complete decision and verification contract is recorded in
 `docs/research/action-notifications-ux.md`.
 
+### Action notifications
+
+Use the shared notification layer for asynchronous action feedback that is not
+tied to a field, open confirmation, failed list, or persistent system state.
+Examples include a failed completion or reorder, checkout or billing-portal
+launch failure, and the optional Undo for a successful cross-list move.
+
+- Keep routine task success quiet when the changed interface already confirms
+  it.
+- Show passive action failures for eight seconds and deduplicate repeated
+  failures by operation.
+- Keep a notification with Undo or another unique recovery action present until
+  the user acts or dismisses it. Expose at most one action.
+- Do not move focus when a notification appears. Use the notification's polite
+  live region as the only announcement for that message.
+- Keep validation, retained-draft, popover, destructive-confirmation, and
+  auto-save errors beside their recovery control. Never duplicate the same
+  failure inline and in a notification.
+- Keep failed list/page loads and offline, delayed, rejected, conflict,
+  entitlement, and unsafe-storage states in their persistent contextual
+  surfaces.
+- Route notifications from an open modal through a scoped instance of the same
+  toaster mounted inside that modal. This keeps the message in the modal
+  accessibility tree and focus boundary; do not leave visually overlaid
+  feedback hidden outside it.
+- Dismiss route-owned notifications on navigation and prevent unresolved
+  actions from publishing new notifications after their originating route
+  unmounts.
+- Use semantic surface, foreground, border, status, and focus tokens. Position
+  compact notifications away from mobile navigation and safe-area edges, and
+  preserve reduced-motion behavior.
+
+The complete decision and verification contract is recorded in
+`docs/research/action-notifications-ux.md`.
+
 ### Offline and synchronization
 
 The planner is automatically available offline after its first authenticated
@@ -678,8 +713,8 @@ read-only entitlement, and error rollback.
 
 ## Shared component and Storybook rule
 
-A component used by a second production consumer moves to `@nunc/ui` and gains
-a colocated story in the same change. Every export from `@nunc/ui` always has
+A component used by a second production consumer moves to `@uredan/ui` and gains
+a colocated story in the same change. Every export from `@uredan/ui` always has
 a story.
 
 Stories cover relevant variants, loading/empty/error/disabled states, keyboard
@@ -687,4 +722,4 @@ focus, reduced motion, and a narrow viewport. Interactive components include
 interaction tests and accessibility checks.
 
 The brand `Logo` is independently reusable and therefore ships with its own
-Storybook story in `@nunc/brand`.
+Storybook story in `@uredan/brand`.

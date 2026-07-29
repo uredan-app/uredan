@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Terms of service",
-  description: "The terms that govern your use of Nunc.",
+  description: "The terms that govern your use of Uredan.",
   alternates: {
     canonical: "/terms"
   }
@@ -21,16 +21,16 @@ export default function TermsPage() {
       <div className="legal-summary">
         <strong>In plain language</strong>
         <p>
-          Nunc helps you plan tasks. Keep your account secure, use the service lawfully, and review
-          the renewal total before subscribing.
+          Uredan helps you plan tasks. Keep your account secure, use the service lawfully, and
+          review the renewal total before subscribing.
         </p>
       </div>
 
       <section>
         <h2>1. Agreement</h2>
         <p>
-          These terms govern your access to and use of the Nunc website, planner, and related
-          services. By creating an account or using Nunc, you agree to these terms and our{" "}
+          These terms govern your access to and use of the Uredan website, planner, and related
+          services. By creating an account or using Uredan, you agree to these terms and our{" "}
           <Link href="/privacy">privacy notice</Link>. If you do not agree, do not use the service.
         </p>
       </section>
@@ -38,17 +38,17 @@ export default function TermsPage() {
       <section>
         <h2>2. Your account</h2>
         <p>
-          Nunc is currently intended for individual users who can legally enter into a contract. You
-          sign in through Google and are responsible for maintaining control of that Google account.
-          Tell us promptly through the support option in your account if you believe access has been
-          compromised.
+          Uredan is currently intended for individual users who can legally enter into a contract.
+          You sign in through Google and are responsible for maintaining control of that Google
+          account. Tell us promptly through the support option in your account if you believe access
+          has been compromised.
         </p>
       </section>
 
       <section>
         <h2>3. The service</h2>
         <p>
-          Nunc provides task capture, daily planning, task movement, completion, and rollover. We
+          Uredan provides task capture, daily planning, task movement, completion, and rollover. We
           may improve or change features over time. We will not materially reduce a paid service
           without reasonable notice, except where a change is needed for security, legal compliance,
           or service reliability.
@@ -74,7 +74,7 @@ export default function TermsPage() {
         <h2>5. Acceptable use</h2>
         <p>You must not:</p>
         <ul>
-          <li>Use Nunc for unlawful, fraudulent, or abusive activity.</li>
+          <li>Use Uredan for unlawful, fraudulent, or abusive activity.</li>
           <li>Attempt to bypass access controls, probe security, or disrupt the service.</li>
           <li>
             Use automated methods to overload, scrape, or reverse engineer the service except where
@@ -96,16 +96,16 @@ export default function TermsPage() {
       <section>
         <h2>7. Availability and changes</h2>
         <p>
-          We work to keep Nunc reliable, but no online service can be guaranteed to be uninterrupted
-          or error-free. We may temporarily suspend access for maintenance, security, or
-          circumstances beyond our reasonable control.
+          We work to keep Uredan reliable, but no online service can be guaranteed to be
+          uninterrupted or error-free. We may temporarily suspend access for maintenance, security,
+          or circumstances beyond our reasonable control.
         </p>
       </section>
 
       <section>
         <h2>8. Suspension and termination</h2>
         <p>
-          You may stop using Nunc and delete your account at any time. We may suspend or terminate
+          You may stop using Uredan and delete your account at any time. We may suspend or terminate
           access where reasonably necessary to address a serious breach of these terms, security
           risk, fraud, or legal requirement. Where practical, we will give notice and an opportunity
           to remedy the issue.
@@ -115,7 +115,7 @@ export default function TermsPage() {
       <section>
         <h2>9. Liability</h2>
         <p>
-          Nunc is a planning aid, not professional, medical, financial, or legal advice. To the
+          Uredan is a planning aid, not professional, medical, financial, or legal advice. To the
           fullest extent permitted by law, we are not responsible for indirect or consequential loss
           or for decisions made from your task plan. Nothing in these terms excludes liability or
           consumer rights that cannot lawfully be excluded.
@@ -134,7 +134,7 @@ export default function TermsPage() {
       <section>
         <h2>11. Contact</h2>
         <p>
-          Questions about these terms can be sent through the support option in your Nunc account.
+          Questions about these terms can be sent through the support option in your Uredan account.
           The legal operator and merchant details applicable to a paid purchase also appear at
           checkout and on your receipt.
         </p>

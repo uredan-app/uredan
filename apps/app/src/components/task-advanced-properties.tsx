@@ -18,7 +18,7 @@ import {
   type TaskRecurrenceValue,
   type TaskReminderScheduleInput,
   type TaskReminderValue
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type RecurrenceSeries = {
@@ -955,7 +955,7 @@ function TaskAdvancedProperties({
               : null
           });
           setRecurrenceUndo({ kind, before });
-          window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+          window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
           return;
         }
         commitRecurrence({
@@ -992,7 +992,7 @@ function TaskAdvancedProperties({
       commitRecurrence(payload.series);
       setRecurrenceUndo(kind === "resume" ? null : { kind, before });
       if (kind === "skip") {
-        window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+        window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
       }
     } catch (error) {
       const pastTense = {
@@ -1029,7 +1029,7 @@ function TaskAdvancedProperties({
         });
         setRecurrenceUndo(null);
         if (undo.kind === "skip") {
-          window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+          window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
         }
         return;
       }
@@ -1064,7 +1064,7 @@ function TaskAdvancedProperties({
       commitRecurrence(payload.series);
       setRecurrenceUndo(null);
       if (undo.kind === "skip") {
-        window.dispatchEvent(new CustomEvent("nunc:task-system-changed"));
+        window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
       }
     } catch (error) {
       await handleAdvancedFailure(

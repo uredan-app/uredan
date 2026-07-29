@@ -1,8 +1,8 @@
 import { ImageResponse } from "next/og";
 
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 
-export const alt = "Nunc — Make today fit. Keep everything else close.";
+export const alt = "Uredan — Make today fit. Keep everything else close.";
 export const size = {
   width: 1200,
   height: 630
@@ -48,7 +48,7 @@ export default function OpenGraphImage() {
           }}
         >
           <Logo appearance="sunset" size={68} variant="mark" />
-          nunc
+          uredan
         </div>
         <div
           style={{

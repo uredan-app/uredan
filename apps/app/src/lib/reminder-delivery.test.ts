@@ -1,4 +1,4 @@
-import type * as DbModule from "@nunc/db";
+import type * as DbModule from "@uredan/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const deliveryMocks = vi.hoisted(() => ({
@@ -16,7 +16,7 @@ const deliveryMocks = vi.hoisted(() => ({
   getSubscription: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
+vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,
@@ -60,7 +60,7 @@ const deliveryKey = `${reminderId}:v1`;
 const configuration: WebPushConfiguration = {
   publicKey: "unused-in-this-reconciliation-path",
   privateKey: "unused-in-this-reconciliation-path",
-  subject: "mailto:notifications@nunc.example"
+  subject: "mailto:notifications@uredan.example"
 };
 
 function dueReminder() {

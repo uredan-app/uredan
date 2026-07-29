@@ -40,7 +40,7 @@ import {
   type TaskLibrarySort,
   type TaskLibraryView
 } from "@/lib/task-library-views";
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 import {
   Button,
   Checkbox,
@@ -72,7 +72,7 @@ import {
   type TaskDayOption,
   type TaskLabelColorToken,
   type TaskLibraryNavigationSection
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
@@ -381,7 +381,7 @@ function LabelColorSwatch({ colorToken }: { colorToken: TaskLabelColorToken }) {
       aria-hidden="true"
       data-label-color={colorToken}
       className="size-2.5 shrink-0 rounded-full border border-black/10 ring-1 ring-background/60"
-      style={{ backgroundColor: `var(--nunc-label-${colorToken})` }}
+      style={{ backgroundColor: `var(--uredan-label-${colorToken})` }}
     />
   );
 }
@@ -2035,9 +2035,9 @@ export function TasksClient({
 
   useEffect(() => {
     if (mode !== "live") return;
-    window.addEventListener("nunc:task-system-changed", requestTasksRevalidation);
+    window.addEventListener("uredan:task-system-changed", requestTasksRevalidation);
     return () => {
-      window.removeEventListener("nunc:task-system-changed", requestTasksRevalidation);
+      window.removeEventListener("uredan:task-system-changed", requestTasksRevalidation);
     };
   }, [mode, requestTasksRevalidation]);
 
@@ -3748,7 +3748,7 @@ export function TasksClient({
                 : `Moved ${task.title} to Trash. The next occurrence was created.`
             );
             window.dispatchEvent(
-              new CustomEvent("nunc:task-system-changed", {
+              new CustomEvent("uredan:task-system-changed", {
                 detail: { closedTaskId: task.id }
               })
             );
@@ -4172,7 +4172,7 @@ export function TasksClient({
     <div
       data-tasks-shell
       data-tasks-ready={clientReady ? "true" : "false"}
-      className="nunc-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
+      className="uredan-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
     >
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
@@ -4180,8 +4180,10 @@ export function TasksClient({
             href="/planner"
             className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Logo appearance="auto" timeZone={timeZone} size={30} title="Nunc" />
-            <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">nunc</span>
+            <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
+            <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
+              uredan
+            </span>
           </Link>
           <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">

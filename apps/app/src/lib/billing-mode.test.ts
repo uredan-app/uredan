@@ -7,7 +7,7 @@ describe("billing mode resolution", () => {
     expect(
       resolveBillingMode({
         NODE_ENV: "production",
-        NUNC_BILLING_MODE: "disabled",
+        UREDAN_BILLING_MODE: "disabled",
         VERCEL_ENV: "production"
       })
     ).toBe("disabled");
@@ -17,24 +17,24 @@ describe("billing mode resolution", () => {
     expect(() =>
       resolveBillingMode({
         NODE_ENV: "production",
-        NUNC_BILLING_MODE: "mock",
+        UREDAN_BILLING_MODE: "mock",
         VERCEL_ENV: "production"
       })
-    ).toThrow("NUNC_BILLING_MODE=mock is not allowed in production.");
+    ).toThrow("UREDAN_BILLING_MODE=mock is not allowed in production.");
   });
 
   it("keeps mock as the local default and live as the production default", () => {
     expect(
       resolveBillingMode({
         NODE_ENV: "development",
-        NUNC_BILLING_MODE: undefined,
+        UREDAN_BILLING_MODE: undefined,
         VERCEL_ENV: undefined
       })
     ).toBe("mock");
     expect(
       resolveBillingMode({
         NODE_ENV: "production",
-        NUNC_BILLING_MODE: undefined,
+        UREDAN_BILLING_MODE: undefined,
         VERCEL_ENV: "production"
       })
     ).toBe("live");
@@ -44,9 +44,9 @@ describe("billing mode resolution", () => {
     expect(() =>
       resolveBillingMode({
         NODE_ENV: "production",
-        NUNC_BILLING_MODE: "later",
+        UREDAN_BILLING_MODE: "later",
         VERCEL_ENV: "production"
       })
-    ).toThrow("NUNC_BILLING_MODE must be one of: mock, disabled, live.");
+    ).toThrow("UREDAN_BILLING_MODE must be one of: mock, disabled, live.");
   });
 });

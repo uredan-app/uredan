@@ -220,8 +220,8 @@ export type ReminderDeliveryPreparation =
         scheduleVersion: number;
         deliveryKey: string;
         notification: {
-          title: "Nunc reminder";
-          body: "Open Nunc to review your reminder.";
+          title: "Uredan reminder";
+          body: "Open Uredan to review your reminder.";
         };
       };
     }>
@@ -530,8 +530,8 @@ export function prepareReminderDelivery(
       scheduleVersion: reminder.version,
       deliveryKey: reminder.deliveryKey,
       notification: {
-        title: "Nunc reminder",
-        body: "Open Nunc to review your reminder."
+        title: "Uredan reminder",
+        body: "Open Uredan to review your reminder."
       }
     }
   };

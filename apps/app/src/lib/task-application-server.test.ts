@@ -1,5 +1,5 @@
-import { ApplicationError } from "@nunc/application";
-import type { TaskList, TaskView } from "@nunc/db";
+import { ApplicationError } from "@uredan/application";
+import type { TaskList, TaskView } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

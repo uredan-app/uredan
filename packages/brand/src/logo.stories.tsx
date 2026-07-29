@@ -12,7 +12,7 @@ const meta = {
   args: {
     appearance: "day",
     size: 64,
-    title: "Nunc",
+    title: "Uredan",
     variant: "mark"
   },
   argTypes: {
@@ -46,7 +46,7 @@ export const PhaseGallery: Story = {
     >
       {logoPhases.map((phase) => (
         <figure key={phase} style={{ margin: 0 }}>
-          <Logo appearance={phase} size={72} title={`Nunc ${phase}`} />
+          <Logo appearance={phase} size={72} title={`Uredan ${phase}`} />
           <figcaption style={{ marginTop: 8, textTransform: "capitalize" }}>{phase}</figcaption>
         </figure>
       ))}
@@ -66,10 +66,10 @@ export const Monochrome: Story = {
   render: () => (
     <div style={{ display: "flex", gap: 24 }}>
       <div style={{ background: "#ffffff", padding: 24 }}>
-        <Logo appearance="mono-black" size={64} title="Nunc" />
+        <Logo appearance="mono-black" size={64} title="Uredan" />
       </div>
       <div style={{ background: "#0c0a09", padding: 24 }}>
-        <Logo appearance="mono-white" size={64} title="Nunc" />
+        <Logo appearance="mono-white" size={64} title="Uredan" />
       </div>
     </div>
   )

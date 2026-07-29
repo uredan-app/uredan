@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600">
-  <title>Nunc editable brand master</title>
+  <title>Uredan editable brand master</title>
   <desc>Fixed 64 unit logo geometry with four time phases and monochrome variants.</desc>
   <rect width="1200" height="600" fill="#fff"/>
   <defs>
@@ -33,7 +33,7 @@
   <g id="lockup-day" transform="translate(72 72) scale(2)">
     <circle id="mark-base" cx="32" cy="32" r="30" fill="url(#day)"/>
     <circle id="mark-highlight" cx="32" cy="32" r="30" fill="url(#highlight)"/>
-    <text id="wordmark" x="82" y="45" fill="#0c0a09" font-family="Figtree,system-ui,sans-serif" font-size="42" font-weight="600" letter-spacing="-1">nunc</text>
+    <text id="wordmark" x="82" y="45" fill="#0c0a09" font-family="Figtree,system-ui,sans-serif" font-size="42" font-weight="600" letter-spacing="-1">uredan</text>
   </g>
   <g id="phase-marks" transform="translate(72 310)">
     <g id="mark-dawn">

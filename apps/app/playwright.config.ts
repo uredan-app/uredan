@@ -1,7 +1,7 @@
 import { defineConfig, devices, type Project } from "@playwright/test";
 
-const APP_PORT = process.env.NUNC_E2E_APP_PORT ?? "3000";
-const WEB_PORT = process.env.NUNC_E2E_WEB_PORT ?? "3001";
+const APP_PORT = process.env.UREDAN_E2E_APP_PORT ?? "3000";
+const WEB_PORT = process.env.UREDAN_E2E_WEB_PORT ?? "3001";
 const APP_URL = `http://localhost:${APP_PORT}`;
 const WEB_URL = `http://localhost:${WEB_PORT}`;
 
@@ -80,21 +80,21 @@ export default defineConfig({
   projects: [...browserProjects("chromium"), ...browserProjects("webkit")],
   webServer: [
     {
-      command: `pnpm --filter @nunc/app exec next start --port ${APP_PORT}`,
+      command: `pnpm --filter @uredan/app exec next start --port ${APP_PORT}`,
       url: `${APP_URL}/planner?start=2026-07-27`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       env: {
         NEXT_PUBLIC_APP_URL: APP_URL,
         NEXT_PUBLIC_WEB_URL: WEB_URL,
-        NUNC_AUTH_MODE: "mock",
-        NUNC_BILLING_MODE: "mock",
+        UREDAN_AUTH_MODE: "mock",
+        UREDAN_BILLING_MODE: "mock",
         PORT: APP_PORT,
         TZ: "UTC"
       }
     },
     {
-      command: `pnpm --filter @nunc/web exec next start --port ${WEB_PORT}`,
+      command: `pnpm --filter @uredan/web exec next start --port ${WEB_PORT}`,
       url: WEB_URL,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

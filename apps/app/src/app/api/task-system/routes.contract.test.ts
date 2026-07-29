@@ -49,11 +49,11 @@ const browser = {
 const listContext = { params: Promise.resolve({ listId }) };
 
 function request(path: string, method: "DELETE" | "PATCH" | "POST" | "PUT", body: unknown) {
-  return new Request(`https://app.nunc.example/api/task-system/${path}`, {
+  return new Request(`https://app.uredan.example/api/task-system/${path}`, {
     method,
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify(body)
   });
@@ -95,7 +95,7 @@ describe("remaining strict task-system route contracts", () => {
 
   it("delegates List reads and creation to the canonical application", async () => {
     const readResponse = await listLists(
-      new Request("https://app.nunc.example/api/task-system/lists?archived=true")
+      new Request("https://app.uredan.example/api/task-system/lists?archived=true")
     );
     expect(readResponse.status).toBe(200);
     expect(routeMocks.application.listLists).toHaveBeenCalledTimes(1);

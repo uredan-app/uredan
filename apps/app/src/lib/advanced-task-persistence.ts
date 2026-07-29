@@ -10,7 +10,7 @@ import {
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
   type AdvancedTaskMutationCapabilityId
-} from "@nunc/application";
+} from "@uredan/application";
 import {
   AdvancedEntityConflictError,
   AdvancedEntityNotFoundError,
@@ -41,7 +41,7 @@ import {
   type TaskRepositoryDatabase,
   type TaskSavedView,
   type TaskView
-} from "@nunc/db";
+} from "@uredan/db";
 
 export type AdvancedRepositories = {
   checklists: ReturnType<typeof createTaskChecklistRepository>;

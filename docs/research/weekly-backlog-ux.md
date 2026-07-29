@@ -52,7 +52,7 @@ server contract is covered independently.
 was reviewed on 2026-07-28. It keeps undated work adjacent to the daily plan,
 lets the calendar control move a task into a rough time bucket, and supports
 dragging tasks back to a specific day. Its current backlog is global and uses
-coarse buckets such as the next week or two; Nunc should borrow the rough
+coarse buckets such as the next week or two; Uredan should borrow the rough
 planning commitment, not Sunsama's folders, global destination, shortcuts, or
 branding.
 
@@ -64,11 +64,11 @@ sidebar and lets users drag undated tasks into the week; mobile exposes the
 same tasks before asking for a date. This supports keeping an undated reservoir
 inside the planning context instead of forcing a date or opening task details.
 Todoist's project-wide no-date list is not week-scoped and would duplicate
-the role of Nunc's task library if copied directly. Nunc instead keeps
+the role of Uredan's task library if copied directly. Uredan instead keeps
 organization and week-level execution intent as independent projections.
 
 Both products keep rough work next to the calendar and make a date picker or
-direct manipulation the exit path. Neither pattern justifies a new Nunc
+direct manipulation the exit path. Neither pattern justifies a new Uredan
 top-level destination or blocking planning flow.
 
 ## Options and rejected alternatives

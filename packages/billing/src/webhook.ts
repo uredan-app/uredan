@@ -74,7 +74,7 @@ function dateFromUnix(value: number | null | undefined): Date | null {
 }
 
 function planFromMetadata(metadata: Record<string, string> | undefined) {
-  const result = billingPlanKeySchema.safeParse(metadata?.nunc_plan);
+  const result = billingPlanKeySchema.safeParse(metadata?.uredan_plan ?? metadata?.nunc_plan);
   return result.success ? result.data : null;
 }
 
@@ -110,6 +110,8 @@ export function normalizeStripeEvent(
   const object = event.data.object as unknown as StripeObject;
   const parentMetadata = object.parent?.subscription_details?.metadata;
   const ownerId =
+    object.metadata?.uredan_user_id ??
+    parentMetadata?.uredan_user_id ??
     object.metadata?.nunc_user_id ??
     parentMetadata?.nunc_user_id ??
     object.client_reference_id ??

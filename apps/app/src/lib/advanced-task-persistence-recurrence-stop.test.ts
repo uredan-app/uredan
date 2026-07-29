@@ -1,4 +1,4 @@
-import type { TaskRecurrenceSeriesView, TaskReminder, TaskRepositoryDatabase } from "@nunc/db";
+import type { TaskRecurrenceSeriesView, TaskReminder, TaskRepositoryDatabase } from "@uredan/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

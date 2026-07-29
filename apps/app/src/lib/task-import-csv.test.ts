@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
-  NUNC_IMPORT_TEMPLATE,
+  UREDAN_IMPORT_TEMPLATE,
   TASK_IMPORT_MAX_BYTES,
   TASK_IMPORT_MAX_NORMALIZED_BYTES,
   TaskImportFileError,
@@ -14,10 +14,10 @@ import {
 } from "./task-import-csv";
 
 describe("task import CSV adapter", () => {
-  it("maps the documented Nunc CSV shape into canonical candidate rows", () => {
+  it("maps the documented Uredan CSV shape into canonical candidate rows", () => {
     const result = parseTaskImportCsv({
-      source: "nunc_csv",
-      fileName: "nunc.csv",
+      source: "uredan_csv",
+      fileName: "uredan.csv",
       text: `\uFEFFsource_id,title,notes,list,planned_date,backlog_week,due_date,due_time,priority,completed,labels,checklist,recurrence
 source-1,"Plan, then act","First line
 Second line",Planning,2026-08-03,,2026-08-04,09:30,high,true,focus|weekly,"Review|Choose",weekly:1:1|3`
@@ -46,7 +46,7 @@ Second line",Planning,2026-08-03,,2026-08-04,09:30,high,true,focus|weekly,"Revie
         warnings: []
       }
     ]);
-    expect(result.origins[1]).toEqual({ fileName: "nunc.csv", line: 2 });
+    expect(result.origins[1]).toEqual({ fileName: "uredan.csv", line: 2 });
   });
 
   it("maps Todoist projects, direct subtasks, labels, dates, and unsupported data visibly", () => {
@@ -97,7 +97,7 @@ task,Deep child,,3,3,,,every day,en,Europe/Zagreb,,,`
 
   it("accepts semicolon-delimited UTF-8 and keeps the downloadable template parseable", () => {
     const semicolon = parseTaskImportCsv({
-      source: "nunc_csv",
+      source: "uredan_csv",
       fileName: "tasks.csv",
       text: "title;notes;priority\nOne;Calm note;low"
     });
@@ -108,9 +108,9 @@ task,Deep child,,3,3,,,every day,en,Europe/Zagreb,,,`
     });
 
     const template = parseTaskImportCsv({
-      source: "nunc_csv",
-      fileName: "nunc-import-template.csv",
-      text: NUNC_IMPORT_TEMPLATE
+      source: "uredan_csv",
+      fileName: "uredan-import-template.csv",
+      text: UREDAN_IMPORT_TEMPLATE
     });
     expect(template.rows).toHaveLength(1);
     expect(template.rows[0]?.title).toBe("Plan the week");
@@ -183,7 +183,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
         ...input,
         mapping: { title: "Name", notes: "Name" }
       })
-    ).toThrow("only one Nunc field");
+    ).toThrow("only one Uredan field");
     expect(() =>
       parseTaskImportCsv({
         ...input,
@@ -209,7 +209,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
 
   it("reports populated unsupported fields and rejects ambiguous row shapes", () => {
     const unsupported = parseTaskImportCsv({
-      source: "nunc_csv",
+      source: "uredan_csv",
       fileName: "extra.csv",
       text: "title,attachment\nKeep text,https://example.test/private"
     });
@@ -229,7 +229,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
     ).toThrow("unsupported TYPE");
     expect(() =>
       parseTaskImportCsv({
-        source: "nunc_csv",
+        source: "uredan_csv",
         fileName: "extra-cell.csv",
         text: "title,notes\nOne,Two,Three"
       })
@@ -246,14 +246,14 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
     ).toThrowError(TaskImportFileError);
     expect(() =>
       parseTaskImportCsv({
-        source: "nunc_csv",
+        source: "uredan_csv",
         fileName: "broken.csv",
         text: 'title\n"Unclosed'
       })
     ).toThrow("unclosed quoted field");
     expect(() =>
       parseTaskImportCsv({
-        source: "nunc_csv",
+        source: "uredan_csv",
         fileName: "empty.csv",
         text: "title\n"
       })
@@ -261,7 +261,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
 
     const oversized = new File([new Uint8Array(TASK_IMPORT_MAX_BYTES + 1)], "large.csv");
     await expect(
-      prepareTaskImportFiles({ files: [oversized], source: "nunc_csv" })
+      prepareTaskImportFiles({ files: [oversized], source: "uredan_csv" })
     ).rejects.toMatchObject({ code: "too_large" });
 
     const oversizedPreview = new File(
@@ -269,7 +269,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
       "large-preview.csv"
     );
     await expect(
-      prepareTaskImportFiles({ files: [oversizedPreview], source: "nunc_csv" })
+      prepareTaskImportFiles({ files: [oversizedPreview], source: "uredan_csv" })
     ).rejects.toMatchObject({ code: "preview_too_large" });
 
     const tooManyRows = `title\n${Array.from({ length: 5001 }, (_, index) => `Task ${index}`).join(
@@ -277,7 +277,7 @@ Plan launch,Keep it calm,Work,2026-08-03,focus,https://example.test/private`;
     )}`;
     expect(() =>
       parseTaskImportCsv({
-        source: "nunc_csv",
+        source: "uredan_csv",
         fileName: "many.csv",
         text: tooManyRows
       })

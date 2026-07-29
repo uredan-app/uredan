@@ -1,5 +1,5 @@
-import { billingPlanKeySchema, retrieveSubscription, type BillingPlanKey } from "@nunc/billing";
-import { createSubscriptionRepository } from "@nunc/db";
+import { billingPlanKeySchema, retrieveSubscription, type BillingPlanKey } from "@uredan/billing";
+import { createSubscriptionRepository } from "@uredan/db";
 import type Stripe from "stripe";
 
 import { routeError } from "@/lib/http";
@@ -36,7 +36,10 @@ export async function GET(request: Request): Promise<Response> {
           ? stripeSubscription.customer
           : stripeSubscription.customer.id;
       const periodEnd = subscriptionPeriodEnd(stripeSubscription);
-      const plan = readPlan(stripeSubscription.metadata.nunc_plan) ?? record.plan;
+      const plan =
+        readPlan(
+          stripeSubscription.metadata.uredan_plan ?? stripeSubscription.metadata.nunc_plan
+        ) ?? record.plan;
 
       await repository.upsertForOwner(record.ownerId, {
         stripeCustomerId: customerId,

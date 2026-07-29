@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+// Stable cryptographic domain separator: changing it would invalidate active
+// offline sync sessions during the rebrand rollout.
 const TOKEN_SCOPE = "nunc:planner-sync-session:v1";
 
 export class PlannerSyncScopeUnavailableError extends Error {

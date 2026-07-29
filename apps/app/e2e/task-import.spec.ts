@@ -9,14 +9,14 @@ import {
 
 test.use({ serviceWorkers: "block" });
 
-const IMPORT_APP_URL = process.env.NUNC_E2E_APP_URL ?? APP_URL;
+const IMPORT_APP_URL = process.env.UREDAN_E2E_APP_URL ?? APP_URL;
 const batchId = "11111111-1111-4111-8111-111111111111";
 const sourceFingerprint = "a".repeat(64);
 const previewFingerprint = "b".repeat(64);
 
 const previewBatch = {
   id: batchId,
-  source: "nunc_csv",
+  source: "uredan_csv",
   sourceFingerprint,
   mappingVersion: "v1",
   previewVersion: 1,
@@ -139,7 +139,7 @@ test("summarizes an unconfirmed commit and retries with the same import identity
         batch: previewBatch,
         preview: {
           batchId,
-          source: "nunc_csv",
+          source: "uredan_csv",
           sourceFingerprint,
           mappingVersion: "v1",
           timezone: "UTC",
@@ -220,7 +220,7 @@ test("summarizes an unconfirmed commit and retries with the same import identity
 
   await page.goto(`${IMPORT_APP_URL}/tasks/import`);
   await page.getByLabel("CSV file").setInputFiles({
-    name: "nunc.csv",
+    name: "uredan.csv",
     mimeType: "text/csv",
     buffer: Buffer.from("title\nRecover this import")
   });
@@ -231,7 +231,7 @@ test("summarizes an unconfirmed commit and retries with the same import identity
   await expect(failure).toContainText("Phase");
   await expect(failure).toContainText("Publish preview");
   await expect(failure).toContainText("Source");
-  await expect(failure).toContainText("Nunc CSV");
+  await expect(failure).toContainText("Uredan CSV");
   await expect(failure).toContainText("Batch");
   await expect(failure).toContainText("1 task");
   await expect(failure).toContainText("a partial set cannot appear");
@@ -334,7 +334,7 @@ test("previews, commits, and confirms Undo for an edited imported task", async (
       sourceFingerprint: string;
     };
     expect(request).toMatchObject({
-      source: "nunc_csv",
+      source: "uredan_csv",
       mappingVersion: "v1",
       rows: [{ title: "Bring launch notes" }]
     });
@@ -346,7 +346,7 @@ test("previews, commits, and confirms Undo for an edited imported task", async (
         batch: previewBatch,
         preview: {
           batchId,
-          source: "nunc_csv",
+          source: "uredan_csv",
           sourceFingerprint,
           mappingVersion: "v1",
           timezone: "UTC",
@@ -475,7 +475,7 @@ test("previews, commits, and confirms Undo for an edited imported task", async (
   await page.goto(`${IMPORT_APP_URL}/tasks/import`);
   await expect(page.getByRole("heading", { name: "Import tasks" })).toBeVisible();
   await page.getByLabel("CSV file").setInputFiles({
-    name: "nunc.csv",
+    name: "uredan.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(
       [

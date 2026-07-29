@@ -8,7 +8,7 @@ import {
   type AdvancedTaskApplicationPort,
   type ApplicationPrincipal,
   type TaskScope
-} from "@nunc/application";
+} from "@uredan/application";
 import {
   AdvancedEntityConflictError,
   AdvancedEntityNotFoundError,
@@ -16,7 +16,7 @@ import {
   AdvancedMutationReplayConflictError,
   createAdvancedMutationReceiptRepository,
   createProfileRepository
-} from "@nunc/db";
+} from "@uredan/db";
 import { z } from "zod";
 
 import {

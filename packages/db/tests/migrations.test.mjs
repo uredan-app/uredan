@@ -38,7 +38,7 @@ async function createMigrationDirectory({
     "0000_initial.sql": 'CREATE TABLE "widgets" ("id" uuid PRIMARY KEY);'
   }
 } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "nunc-migrations-"));
+  const directory = await mkdtemp(join(tmpdir(), "uredan-migrations-"));
   temporaryDirectories.push(directory);
   await mkdir(join(directory, "meta"));
   await writeFile(
@@ -337,22 +337,22 @@ describe("migration journal integrity", () => {
   it("requires the explicitly unpooled connection variable", () => {
     expect(() =>
       readUnpooledDatabaseUrl({
-        DATABASE_URL: "postgresql://pooler.example/nunc"
+        DATABASE_URL: "postgresql://pooler.example/uredan"
       })
     ).toThrow("DATABASE_URL_UNPOOLED is required");
 
     expect(
       readUnpooledDatabaseUrl({
-        DATABASE_URL_UNPOOLED: "postgresql://direct.example/nunc"
+        DATABASE_URL_UNPOOLED: "postgresql://direct.example/uredan"
       })
-    ).toBe("postgresql://direct.example/nunc");
+    ).toBe("postgresql://direct.example/uredan");
 
     for (const unsafeUrl of [
-      "https://direct.example/nunc",
-      "postgresql://ep-example-pooler.eu-central-1.aws.neon.tech/nunc",
-      "postgresql://direct.example/nunc?pgbouncer=true",
-      "postgresql://direct.example/nunc?pool_mode=transaction",
-      "postgresql://direct.example/nunc?host=ep-example-pooler.neon.tech",
+      "https://direct.example/uredan",
+      "postgresql://ep-example-pooler.eu-central-1.aws.neon.tech/uredan",
+      "postgresql://direct.example/uredan?pgbouncer=true",
+      "postgresql://direct.example/uredan?pool_mode=transaction",
+      "postgresql://direct.example/uredan?host=ep-example-pooler.neon.tech",
       "postgresql://direct.example"
     ]) {
       expect(() =>
@@ -366,7 +366,8 @@ describe("migration journal integrity", () => {
   it("applies unpooled URL validation to explicit migration runner inputs", async () => {
     await expect(
       migrateDatabase({
-        databaseUrl: "postgresql://ep-example-pooler.eu-central-1.aws.neon.tech/nunc_migration_test"
+        databaseUrl:
+          "postgresql://ep-example-pooler.eu-central-1.aws.neon.tech/uredan_migration_test"
       })
     ).rejects.toThrow("points to a pooled endpoint");
   });

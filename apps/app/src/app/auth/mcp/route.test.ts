@@ -9,7 +9,7 @@ const authMcpMocks = vi.hoisted(() => ({
   getWorkosAvailability: vi.fn()
 }));
 
-vi.mock("@nunc/mcp/server", async () => {
+vi.mock("@uredan/mcp/server", async () => {
   const { z } = await import("zod");
   return {
     completeStandaloneConnect: authMcpMocks.completeStandaloneConnect,
@@ -43,21 +43,21 @@ import { GET } from "./route";
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const config = {
   apiKey: "sk_test",
-  appOrigin: "https://app.nunc.test",
-  authKitDomain: "https://auth.nunc.test",
+  appOrigin: "https://app.uredan.test",
+  authKitDomain: "https://auth.uredan.test",
   authMode: "workos" as const,
   enabled: true as const,
   grantHashSecret: "g".repeat(32),
   introspectionClientId: "client_introspection",
   introspectionClientSecret: "s".repeat(32),
-  issuer: "https://auth.nunc.test",
-  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
-  resourceUrl: "https://app.nunc.test/mcp"
+  issuer: "https://auth.uredan.test",
+  jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  resourceUrl: "https://app.uredan.test/mcp"
 };
 
 function cookieValue(response: Response): string {
   const cookie = response.headers.get("set-cookie") ?? "";
-  const encoded = cookie.match(/nunc_mcp_resume=([^;]*)/)?.[1];
+  const encoded = cookie.match(/uredan_mcp_resume=([^;]*)/)?.[1];
   if (encoded === undefined) throw new Error("Missing MCP resume cookie.");
   return decodeURIComponent(encoded);
 }
@@ -73,13 +73,13 @@ describe("WorkOS MCP completion route", () => {
     authMcpMocks.enforceAuthCompletionLimit.mockResolvedValue(null);
     authMcpMocks.getViewerSession.mockResolvedValue(null);
     authMcpMocks.completeStandaloneConnect.mockResolvedValue(
-      "https://auth.nunc.test/oauth/authorize/complete?state=provider"
+      "https://auth.uredan.test/oauth/authorize/complete?state=provider"
     );
   });
 
   it("moves an unauthenticated external ID into a signed HttpOnly cookie", async () => {
     const response = await GET(
-      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
     );
 
     expect(response.status).toBe(302);
@@ -109,7 +109,7 @@ describe("WorkOS MCP completion route", () => {
     });
     const state = createMcpResumeState("ext_auth_123", config.grantHashSecret);
     const response = await GET(
-      new Request(`https://app.nunc.test/auth/mcp?${mcpResumeContract.callbackQuery}`, {
+      new Request(`https://app.uredan.test/auth/mcp?${mcpResumeContract.callbackQuery}`, {
         headers: {
           cookie: `${mcpResumeContract.cookieName}=${encodeURIComponent(state)}`
         }
@@ -118,7 +118,7 @@ describe("WorkOS MCP completion route", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe(
-      "https://auth.nunc.test/oauth/authorize/complete?state=provider"
+      "https://auth.uredan.test/oauth/authorize/complete?state=provider"
     );
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(authMcpMocks.completeStandaloneConnect).toHaveBeenCalledWith(config, {
@@ -136,14 +136,14 @@ describe("WorkOS MCP completion route", () => {
   it("rejects tampered, expired, duplicated, and external-host resume requests", async () => {
     const state = createMcpResumeState("ext_auth_123", config.grantHashSecret);
     const tampered = await GET(
-      new Request("https://app.nunc.test/auth/mcp?resume=1", {
+      new Request("https://app.uredan.test/auth/mcp?resume=1", {
         headers: {
           cookie: `${mcpResumeContract.cookieName}=${encodeURIComponent(`${state}x`)}`
         }
       })
     );
     const duplicated = await GET(
-      new Request("https://app.nunc.test/auth/mcp?resume=1&external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?resume=1&external_auth_id=ext_auth_123")
     );
     const externalHost = await GET(new Request("https://attacker.test/auth/mcp?resume=1"));
 
@@ -157,11 +157,11 @@ describe("WorkOS MCP completion route", () => {
   it("keeps disabled and partially configured environments closed", async () => {
     authMcpMocks.getWorkosAvailability.mockReturnValueOnce({ status: "disabled" });
     const disabled = await GET(
-      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
     );
     authMcpMocks.getWorkosAvailability.mockReturnValueOnce({ status: "unavailable" });
     const unavailable = await GET(
-      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
     );
 
     expect(disabled.status).toBe(404);
@@ -181,7 +181,7 @@ describe("WorkOS MCP completion route", () => {
     });
     authMcpMocks.completeStandaloneConnect.mockRejectedValue(new Error("raw provider response"));
     const response = await GET(
-      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
     );
 
     expect(response.status).toBe(503);

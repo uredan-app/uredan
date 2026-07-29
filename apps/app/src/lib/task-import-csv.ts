@@ -2,7 +2,7 @@ export const TASK_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
 export const TASK_IMPORT_MAX_NORMALIZED_BYTES = 4 * 1024 * 1024;
 export const TASK_IMPORT_MAX_ROWS = 5000;
 
-export type TaskImportSource = "generic_csv" | "nunc_csv" | "todoist_csv";
+export type TaskImportSource = "generic_csv" | "uredan_csv" | "todoist_csv";
 export type TaskImportPriority = "none" | "low" | "medium" | "high";
 
 export const GENERIC_IMPORT_FIELDS = [
@@ -105,7 +105,7 @@ export type PreparedTaskImport = ParsedTaskImport & {
   mappingVersion: "v1" | "v2";
 };
 
-export const NUNC_IMPORT_TEMPLATE = [
+export const UREDAN_IMPORT_TEMPLATE = [
   [
     "source_id",
     "title",
@@ -171,7 +171,7 @@ type ParsedDraft = {
 };
 
 const TODOIST_HEADERS = ["type", "content"] as const;
-const NUNC_REQUIRED_HEADERS = ["title"] as const;
+const UREDAN_REQUIRED_HEADERS = ["title"] as const;
 const GENERIC_FIELD_NAMES = new Set<string>(GENERIC_IMPORT_FIELDS.map(({ value }) => value));
 
 function csvCell(value: string): string {
@@ -385,7 +385,7 @@ function parsePositiveInteger(value: string): number | null {
   return Number(value);
 }
 
-function parseNuncRecurrence(value: string | undefined): {
+function parseUredanRecurrence(value: string | undefined): {
   recurrence: TaskImportRecurrence | null;
   warning?: TaskImportWarning;
 } {
@@ -397,7 +397,7 @@ function parseNuncRecurrence(value: string | undefined): {
     code: "recurrence_not_mapped",
     field: "recurrence",
     message:
-      "This recurrence value is not in a supported Nunc format and will remain an import warning."
+      "This recurrence value is not in a supported Uredan format and will remain an import warning."
   };
   if (!interval) return { recurrence: null, warning };
   if (parts[0] === "daily" && parts.length === 2) {
@@ -446,11 +446,11 @@ function parseNuncRecurrence(value: string | undefined): {
   return { recurrence: null, warning };
 }
 
-function parseNuncRows(
+function parseUredanRows(
   table: ReturnType<typeof tableFromRecords>,
   fileName: string
 ): ParsedDraft[] {
-  requireHeaders(table.headers, NUNC_REQUIRED_HEADERS, "Nunc");
+  requireHeaders(table.headers, UREDAN_REQUIRED_HEADERS, "Uredan");
   const supportedHeaders = new Set([
     "source_id",
     "title",
@@ -495,7 +495,7 @@ function parseNuncRows(
       placement = { kind: "weekly_backlog", weekStart: backlogWeek };
     }
 
-    const parsedRecurrence = parseNuncRecurrence(values.recurrence);
+    const parsedRecurrence = parseUredanRecurrence(values.recurrence);
     if (parsedRecurrence.warning) warnings.push(parsedRecurrence.warning);
     if (nullable(values.planned_minutes)) {
       warnings.push({
@@ -552,7 +552,10 @@ function validateGenericMapping(
     );
   }
   if (new Set(mappedHeaders).size !== mappedHeaders.length) {
-    throw new TaskImportFileError("invalid_csv", "Each CSV column can map to only one Nunc field.");
+    throw new TaskImportFileError(
+      "invalid_csv",
+      "Each CSV column can map to only one Uredan field."
+    );
   }
   return normalized;
 }
@@ -573,7 +576,7 @@ function parseGenericRows(
       )
     }))
   };
-  const drafts = parseNuncRows(mappedTable, fileName);
+  const drafts = parseUredanRows(mappedTable, fileName);
   const usedHeaders = new Set(Object.values(mapping));
   for (let index = 0; index < drafts.length; index += 1) {
     const sourceRow = table.rows[index];
@@ -747,7 +750,7 @@ function parseTodoistRows(
         lastTask.row.warnings.push({
           code: "comment_preserved_in_notes",
           field: "notes",
-          message: "A Todoist comment will be preserved in Nunc Notes."
+          message: "A Todoist comment will be preserved in Uredan Notes."
         });
       }
       continue;
@@ -803,7 +806,7 @@ function parseTodoistRows(
       warnings.push({
         code: "planned_time_not_mapped",
         field: "date",
-        message: "Todoist scheduled time is not mapped because Nunc planning uses a date only."
+        message: "Todoist scheduled time is not mapped because Uredan planning uses a date only."
       });
     }
     if (rawDate && !plannedDate && !recurrence && !looksRecurring) {
@@ -827,14 +830,14 @@ function parseTodoistRows(
       warnings.push({
         code: "assignee_not_mapped",
         field: "responsible",
-        message: "Todoist assignees are not part of Nunc and will not be imported."
+        message: "Todoist assignees are not part of Uredan and will not be imported."
       });
     }
     if (nullable(values.author)) {
       warnings.push({
         code: "owner_not_mapped",
         field: "author",
-        message: "Todoist task authors are not part of Nunc and will not be imported."
+        message: "Todoist task authors are not part of Uredan and will not be imported."
       });
     }
     if (nullable(values.duration)) {
@@ -848,7 +851,7 @@ function parseTodoistRows(
       warnings.push({
         code: "section_preserved_in_notes",
         field: "notes",
-        message: "The Todoist section name will be preserved in Nunc Notes."
+        message: "The Todoist section name will be preserved in Uredan Notes."
       });
     }
     if (indent >= 3) {
@@ -916,8 +919,8 @@ export function parseTaskImportCsv(input: {
   const drafts =
     input.source === "generic_csv"
       ? parseGenericRows(table, fileName, input.mapping)
-      : input.source === "nunc_csv"
-        ? parseNuncRows(table, fileName)
+      : input.source === "uredan_csv"
+        ? parseUredanRows(table, fileName)
         : parseTodoistRows(table, fileName);
   return assignRows(input.source, drafts);
 }
@@ -981,7 +984,7 @@ async function fingerprintFiles(buffers: readonly ArrayBuffer[]): Promise<string
   const digests = await Promise.all(buffers.map(sha256));
   if (digests.length === 1) return digests[0]!;
   const aggregate = new TextEncoder().encode(
-    ["nunc-multi-file-import-v1", ...digests.sort()].join("\n")
+    ["uredan-multi-file-import-v1", ...digests.sort()].join("\n")
   );
   return sha256(aggregate.buffer);
 }
@@ -998,7 +1001,7 @@ async function fingerprintGenericMapping(
     .map(([field, header]) => [field, normalizeHeader(header)] as const)
     .sort(([left], [right]) => left.localeCompare(right));
   const aggregate = new TextEncoder().encode(
-    ["nunc-generic-csv-mapping-v2", fileFingerprint, JSON.stringify(stableMapping)].join("\n")
+    ["uredan-generic-csv-mapping-v2", fileFingerprint, JSON.stringify(stableMapping)].join("\n")
   );
   return sha256(aggregate.buffer);
 }
@@ -1019,7 +1022,7 @@ export async function prepareTaskImportFiles(input: {
   if (input.source !== "todoist_csv" && input.files.length !== 1) {
     throw new TaskImportFileError(
       "mixed_sources",
-      `Choose one ${input.source === "generic_csv" ? "generic" : "Nunc"} CSV at a time.`
+      `Choose one ${input.source === "generic_csv" ? "generic" : "Uredan"} CSV at a time.`
     );
   }
   if (input.files.some((file) => !file.name.toLowerCase().endsWith(".csv"))) {
@@ -1052,8 +1055,8 @@ export async function prepareTaskImportFiles(input: {
     const fileDrafts =
       input.source === "generic_csv"
         ? parseGenericRows(table, fileName, input.mapping)
-        : input.source === "nunc_csv"
-          ? parseNuncRows(table, fileName)
+        : input.source === "uredan_csv"
+          ? parseUredanRows(table, fileName)
           : parseTodoistRows(table, fileName);
     drafts.push(...fileDrafts);
     if (drafts.length > TASK_IMPORT_MAX_ROWS) {

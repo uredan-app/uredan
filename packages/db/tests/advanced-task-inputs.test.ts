@@ -177,7 +177,7 @@ describe("advanced task persistence contracts", () => {
   it("accepts bounded validated import rows and rejects non-JSON staged content", () => {
     const preview = {
       id: batchId,
-      source: "nunc_csv",
+      source: "uredan_csv",
       sourceFingerprint: "source_fingerprint_0001",
       mappingVersion: "v1",
       timezone: "Europe/Zagreb",

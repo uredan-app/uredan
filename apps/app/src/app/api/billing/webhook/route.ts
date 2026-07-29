@@ -1,9 +1,13 @@
-import { constructStripeEvent, normalizeStripeEvent, processWebhookEventOnce } from "@nunc/billing";
+import {
+  constructStripeEvent,
+  normalizeStripeEvent,
+  processWebhookEventOnce
+} from "@uredan/billing";
 import {
   createBillingEventRepository,
   createSubscriptionRepository,
   type Subscription
-} from "@nunc/db";
+} from "@uredan/db";
 
 import { BillingUnavailableError, routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";

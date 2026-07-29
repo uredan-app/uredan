@@ -9,13 +9,13 @@ function configuredEnvironment(): NodeJS.ProcessEnv {
   keys.generateKeys();
   return {
     NODE_ENV: "test",
-    NUNC_WEB_PUSH_ENABLED: "true",
-    NUNC_REMINDER_DELIVERY_SCHEDULED: "true",
+    UREDAN_WEB_PUSH_ENABLED: "true",
+    UREDAN_REMINDER_DELIVERY_SCHEDULED: "true",
     CRON_SECRET: "c".repeat(32),
     RATE_LIMIT_SECRET: "r".repeat(32),
     WEB_PUSH_VAPID_PUBLIC_KEY: keys.getPublicKey().toString("base64url"),
     WEB_PUSH_VAPID_PRIVATE_KEY: keys.getPrivateKey().toString("base64url"),
-    WEB_PUSH_VAPID_SUBJECT: "mailto:notifications@nunc.example"
+    WEB_PUSH_VAPID_SUBJECT: "mailto:notifications@uredan.example"
   };
 }
 
@@ -27,7 +27,7 @@ describe("Web Push deployment gate", () => {
       configuration: { publicKey: environment.WEB_PUSH_VAPID_PUBLIC_KEY }
     });
     expect(
-      getWebPushAvailability({ ...environment, NUNC_REMINDER_DELIVERY_SCHEDULED: "false" })
+      getWebPushAvailability({ ...environment, UREDAN_REMINDER_DELIVERY_SCHEDULED: "false" })
     ).toEqual({ available: false });
     expect(getWebPushAvailability({ ...environment, CRON_SECRET: "short" })).toEqual({
       available: false

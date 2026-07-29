@@ -4,7 +4,7 @@ import {
   createRateLimitRepository,
   type ConsumeRateLimitInput,
   type RateLimitConsumption
-} from "@nunc/db";
+} from "@uredan/db";
 
 export interface RateLimitPolicy {
   scope: string;

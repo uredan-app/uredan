@@ -34,7 +34,7 @@ Accept only these additions:
 - one time-based reminder per active task occurrence;
 - one level of checklist items inside a task;
 - owner-managed flat labels and saved task-library views;
-- previewed import from generic, Nunc, or Todoist CSV files; and
+- previewed import from generic, Uredan, or Todoist CSV files; and
 - title-only offline Quick Add into Braindump on a previously authenticated
   browser.
 
@@ -142,7 +142,7 @@ acknowledged and schedules nothing else. Snooze creates one new exact reminder
 schedule in the saved timezone with a new version and delivery key; it never
 reuses an accepted delivery receipt or bypasses the normal scheduler. These
 actions do not weaken the production delivery gate:
-`NUNC_WEB_PUSH_ENABLED` and `NUNC_REMINDER_DELIVERY_SCHEDULED` remain disabled
+`UREDAN_WEB_PUSH_ENABLED` and `UREDAN_REMINDER_DELIVERY_SCHEDULED` remain disabled
 until the existing bounded reliable-delivery rollout evidence is accepted.
 
 ### One-level checklists
@@ -182,7 +182,7 @@ invalid reference, never a silently broadened query.
 
 Saved views are named, owner-scoped task-library queries composed from the
 existing validated search, List, label, planned date, due date, priority,
-completion, and sort controls. Nunc does not expose a free-form query
+completion, and sort controls. Uredan does not expose a free-form query
 language. Views store stable IDs and validated operators, remain
 URL-addressable, and appear only in Tasks local navigation. Creating, renaming,
 reordering, archiving, and restoring use the same inline or anchored patterns
@@ -216,10 +216,10 @@ decision.
 
 Import is a one-time, file-based migration, not a continuing integration.
 Tasks local navigation exposes an **Import** action that opens a dedicated
-route. Nunc accepts a generic CSV with an explicitly reviewed column map, its
+route. Uredan accepts a generic CSV with an explicitly reviewed column map, its
 documented CSV schema, and Todoist CSV exports. Generic mapping is
-deterministic: Title is required, a source column can map to only one Nunc
-field, and populated ignored columns remain visible as Preview warnings. Nunc
+deterministic: Title is required, a source column can map to only one Uredan
+field, and populated ignored columns remain visible as Preview warnings. Uredan
 does not request Todoist credentials, retain OAuth access, or sync changes
 back.
 

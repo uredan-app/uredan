@@ -9,8 +9,8 @@ const deliveryKey = "reminder-11111111-v1";
 const payload = {
   taskId,
   deliveryKey,
-  title: "Nunc reminder" as const,
-  body: "Open Nunc to review your reminder." as const
+  title: "Uredan reminder" as const,
+  body: "Open Uredan to review your reminder." as const
 };
 
 function extract(salt: Buffer, value: Buffer): Buffer {
@@ -84,7 +84,7 @@ describe("Web Push standards adapter", () => {
     const configuration: WebPushConfiguration = {
       publicKey: vapid.publicKey.toString("base64url"),
       privateKey: vapid.privateKey.toString("base64url"),
-      subject: "mailto:notifications@nunc.example"
+      subject: "mailto:notifications@uredan.example"
     };
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 201 }));
     const result = await sendWebPush(
@@ -120,7 +120,7 @@ describe("Web Push standards adapter", () => {
     expect(JSON.parse(Buffer.from(encodedClaims!, "base64url").toString("utf8"))).toEqual({
       aud: "https://updates.push.services.mozilla.com",
       exp: 1785355200,
-      sub: "mailto:notifications@nunc.example"
+      sub: "mailto:notifications@uredan.example"
     });
     const publicKey = createPublicKey({
       key: {
@@ -161,7 +161,7 @@ describe("Web Push standards adapter", () => {
       const configuration: WebPushConfiguration = {
         publicKey: vapid.publicKey.toString("base64url"),
         privateKey: vapid.privateKey.toString("base64url"),
-        subject: "mailto:notifications@nunc.example"
+        subject: "mailto:notifications@uredan.example"
       };
 
       await expect(

@@ -19,7 +19,7 @@ describe("MCP transport dependency contract", () => {
       mcpHandlerVersion: "1.1.0",
       mcpHandlerActive: true,
       reason:
-        "Nunc wraps mcp-handler 1.1.0 with authenticated request handling and converts its bounded Streamable HTTP SSE framing to JSON before responding."
+        "Uredan wraps mcp-handler 1.1.0 with authenticated request handling and converts its bounded Streamable HTTP SSE framing to JSON before responding."
     });
   });
 });

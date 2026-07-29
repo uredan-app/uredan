@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import {
   ApplicationError,
   createTaskInputSchema as canonicalCreateTaskInputSchema
-} from "@nunc/application";
+} from "@uredan/application";
 import {
   createTaskChecklistRepository,
   createTaskLabelRepository,
@@ -22,7 +22,7 @@ import {
   type Database,
   type Task,
   type TaskRepositoryDatabase
-} from "@nunc/db";
+} from "@uredan/db";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
 import {

@@ -4,14 +4,14 @@ import {
   createBrowserPrincipal,
   createMcpPrincipal,
   type TaskApplication
-} from "@nunc/application";
+} from "@uredan/application";
 
 import { createMcpRouteHandlers, isMcpEnabled } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 
 function request(method: string): Request {
-  return new Request("https://app.nunc.example/mcp", { method });
+  return new Request("https://app.uredan.example/mcp", { method });
 }
 
 describe("MCP route policy", () => {
@@ -43,7 +43,7 @@ describe("MCP route policy", () => {
     const response = await handlers.POST(request("POST"));
 
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="nunc-mcp"');
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="uredan-mcp"');
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -80,9 +80,9 @@ describe("MCP route policy", () => {
 
   it("enables only the exact explicit flag value", () => {
     expect(isMcpEnabled({})).toBe(false);
-    expect(isMcpEnabled({ NUNC_MCP_ENABLED: "false" })).toBe(false);
-    expect(isMcpEnabled({ NUNC_MCP_ENABLED: "TRUE" })).toBe(false);
-    expect(isMcpEnabled({ NUNC_MCP_ENABLED: "true" })).toBe(true);
+    expect(isMcpEnabled({ UREDAN_MCP_ENABLED: "false" })).toBe(false);
+    expect(isMcpEnabled({ UREDAN_MCP_ENABLED: "TRUE" })).toBe(false);
+    expect(isMcpEnabled({ UREDAN_MCP_ENABLED: "true" })).toBe(true);
   });
 
   it("accepts a deterministic verifier only when a test composes every dependency", async () => {
@@ -97,7 +97,7 @@ describe("MCP route policy", () => {
     });
 
     const response = await handlers.POST(
-      new Request("https://app.nunc.example/mcp", {
+      new Request("https://app.uredan.example/mcp", {
         method: "POST",
         headers: {
           accept: "application/json",

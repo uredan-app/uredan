@@ -13,7 +13,7 @@ export function getStripe(): Stripe {
   }
 
   stripe = new Stripe(secretKey, {
-    appInfo: { name: "nunc" },
+    appInfo: { name: "uredan" },
     typescript: true
   });
 

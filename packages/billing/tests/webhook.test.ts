@@ -25,7 +25,7 @@ describe("Stripe webhook normalization", () => {
           status: "active",
           cancel_at_period_end: true,
           current_period_end: 1_816_704_000,
-          metadata: { nunc_user_id: "user_123" },
+          metadata: { uredan_user_id: "user_123" },
           items: { data: [{ price: { id: "price_annual" } }] }
         }
       }
@@ -40,6 +40,30 @@ describe("Stripe webhook normalization", () => {
       plan: "annual_eur",
       providerStatus: "active",
       cancelAtPeriodEnd: true
+    });
+  });
+
+  it("accepts legacy metadata written before the rebrand", () => {
+    const event = {
+      id: "evt_legacy",
+      type: "customer.subscription.updated",
+      created: 1_785_168_000,
+      data: {
+        object: {
+          id: "sub_legacy",
+          customer: "cus_legacy",
+          status: "active",
+          metadata: {
+            nunc_user_id: "user_legacy",
+            nunc_plan: "weekly_eur"
+          }
+        }
+      }
+    } as unknown as Stripe.Event;
+
+    expect(normalizeStripeEvent(event, priceIds)).toMatchObject({
+      ownerId: "user_legacy",
+      plan: "weekly_eur"
     });
   });
 });

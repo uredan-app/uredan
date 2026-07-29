@@ -74,7 +74,7 @@ function OfflineCaptureStatus({
         <PopoverHeader>
           <PopoverTitle>Device-local captures</PopoverTitle>
           <PopoverDescription>
-            These titles are stored only in this browser until Nunc confirms a server task.
+            These titles are stored only in this browser until Uredan confirms a server task.
           </PopoverDescription>
         </PopoverHeader>
         <ul className="grid max-h-72 gap-2 overflow-y-auto" aria-label="Pending offline captures">

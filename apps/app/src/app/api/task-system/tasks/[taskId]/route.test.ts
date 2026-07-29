@@ -49,11 +49,11 @@ const browser = {
 };
 
 function request(method: "DELETE" | "GET" | "PATCH", body?: unknown): Request {
-  return new Request(`https://app.nunc.example/api/task-system/tasks/${taskId}`, {
+  return new Request(`https://app.uredan.example/api/task-system/tasks/${taskId}`, {
     method,
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: body === undefined ? undefined : JSON.stringify(body)
   });

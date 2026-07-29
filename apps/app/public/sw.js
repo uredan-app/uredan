@@ -1,8 +1,9 @@
-const CACHE_PREFIX = "nunc-offline";
-const CACHE_NAME = "nunc-offline-v3";
+const CACHE_PREFIX = "uredan-offline";
+const LEGACY_CACHE_PREFIX = "nunc-offline";
+const CACHE_NAME = "uredan-offline-v3";
 const OFFLINE_URL = "/offline";
 const OFFLINE_PLANNER_URL = "/offline/planner";
-const PUSH_DEDUPE_DATABASE = "nunc-push-dedupe";
+const PUSH_DEDUPE_DATABASE = "uredan-push-dedupe";
 const PUSH_DEDUPE_STORE = "deliveries";
 const PUSH_DEDUPE_LIMIT = 100;
 const PUSH_DEDUPE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -119,7 +120,11 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .filter(
+              (key) =>
+                (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
+                key.startsWith(LEGACY_CACHE_PREFIX)
+            )
             .map((key) => caches.delete(key))
         )
       )
@@ -160,7 +165,7 @@ self.addEventListener("fetch", (event) => {
       const cachedResponse = await cache.match(fallbackUrl);
       return (
         cachedResponse ??
-        new Response("Nunc is offline. Reconnect and try again.", {
+        new Response("Uredan is offline. Reconnect and try again.", {
           status: 503,
           headers: { "Content-Type": "text/plain; charset=utf-8" }
         })
@@ -200,11 +205,11 @@ self.addEventListener("push", (event) => {
       .then(async (claimed) => {
         if (!claimed) return;
         try {
-          await self.registration.showNotification("Nunc reminder", {
-            body: "Open Nunc to review your reminder.",
+          await self.registration.showNotification("Uredan reminder", {
+            body: "Open Uredan to review your reminder.",
             icon: "/icons/icon-192.png",
             badge: "/icons/icon-192.png",
-            tag: `nunc-reminder-${deliveryKey}`,
+            tag: `uredan-reminder-${deliveryKey}`,
             renotify: false,
             data: { path: `/tasks/reminder/${encodeURIComponent(taskId)}` }
           });

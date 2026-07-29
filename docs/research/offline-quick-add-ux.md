@@ -23,7 +23,7 @@ conflict never deletes the title.
 
 The accepted online Quick Add defaults to Braindump, submits one
 server-authoritative create with an idempotency key, and preserves a failed
-draft. Nunc now has the durable, owner-and-session-bound IndexedDB replica,
+draft. Uredan now has the durable, owner-and-session-bound IndexedDB replica,
 semantic outbox, sync status, and conflict recovery accepted in
 [ADR 0010](../adr/0010-offline-first-task-sync.md). The integration question is
 therefore how global title capture joins that system without creating a
@@ -37,7 +37,7 @@ duplicate retry, tab concurrency, background sync availability, offline page
 accessibility, and privacy.
 
 The current service-worker, PWA, Quick Add, entitlement, and offline-read-only
-guidance supplied the Nunc baseline. Physical intermittent-network and storage
+guidance supplied the Uredan baseline. Physical intermittent-network and storage
 eviction were not exercised during research; implementation requires
 deterministic browser automation plus real supported-device checks.
 
@@ -57,11 +57,11 @@ connectivity returns.
 
 [Linear's app and offline guide](https://linear.app/docs/get-the-app)
 was reviewed on 2026-07-29. It visibly counts pending changes, retries after
-restart, and warns that offline edits may overwrite remote work. Nunc avoids
+restart, and warns that offline edits may overwrite remote work. Uredan avoids
 that edit-conflict class by limiting offline mutation to creation with stable
 idempotency.
 
-Nunc adopts prior-authentication gating, explicit pending state, durable retry,
+Uredan adopts prior-authentication gating, explicit pending state, durable retry,
 and honest browser-storage limitations. It does not claim full offline mode,
 general mutation sync, native background guarantees, or invisible conflict
 resolution.

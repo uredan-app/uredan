@@ -17,7 +17,7 @@ explicit opt-in and use privacy-safe generic push copy.
 ## Existing journey and regression surface
 
 The standard journey remains website → sign in → planner. Installation is
-provided by the browser or operating system; Nunc adds no recurring prompt,
+provided by the browser or operating system; Uredan adds no recurring prompt,
 modal, navigation item, or confirmation. The online step-count delta is zero.
 
 The adjacent regression surface is:
@@ -39,7 +39,7 @@ owner-scoped task opening described in ADR 0014.
 
 Reviewed on 2026-07-28:
 
-- The existing Nunc planner already used `viewport-fit=cover` and bottom
+- The existing Uredan planner already used `viewport-fit=cover` and bottom
   safe-area spacing, so extending that contract to all app surfaces and the
   website is a narrow continuation rather than a new workflow.
 - The
@@ -67,7 +67,7 @@ repository’s Chromium/WebKit viewport suite; no external account was needed.
    durable replay or conflict handling. ADR 0010 instead uses a data-free shell
    plus a user-partitioned IndexedDB replica.
 3. Making the marketing website a second installable product was rejected
-   because it would create duplicate Nunc app identities and the wrong launch
+   because it would create duplicate Uredan app identities and the wrong launch
    destination.
 4. A standalone app manifest, generic recovery page, and data-free planner
    shell were chosen as the privacy-safe packaging layer. The planner shell
@@ -95,7 +95,7 @@ permission and registers that browser without changing the planner flow.
 
 - Desktop, mobile, portrait, landscape, browser, and standalone backgrounds
   fill the viewport; interactive content uses all four safe-area insets.
-- Installation adds no Nunc-owned focus transition, keyboard command, touch
+- Installation adds no Uredan-owned focus transition, keyboard command, touch
   target, animation, loading state, or destructive action.
 - Generic offline recovery has a named heading, readable copy, one standard
   link, safe-area padding, and no motion.
@@ -132,7 +132,7 @@ permission and registers that browser without changing the planner flow.
 
 ## Manifest and packaging scope
 
-The authenticated app at `apps/app` is the installable Nunc surface. The public
+The authenticated app at `apps/app` is the installable Uredan surface. The public
 website at `apps/web` shares the edge-to-edge browser-chrome treatment but is
 not presented as a separate installable product.
 

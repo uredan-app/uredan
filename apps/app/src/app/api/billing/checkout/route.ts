@@ -1,4 +1,4 @@
-import { billingPlanKeySchema, createCheckoutSession } from "@nunc/billing/server";
+import { billingPlanKeySchema, createCheckoutSession } from "@uredan/billing/server";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";

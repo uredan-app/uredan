@@ -3,7 +3,7 @@ import {
   persistPushSubscriptionInputSchema,
   PushSubscriptionLimitError,
   PushSubscriptionOwnershipConflictError
-} from "@nunc/db";
+} from "@uredan/db";
 import { z } from "zod";
 
 import { assertSameOrigin, routeError } from "@/lib/http";

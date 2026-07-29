@@ -1,6 +1,6 @@
 @import "tailwindcss";
-@import "@nunc/ui/styles.css";
-@import "@nunc/brand/tokens.css";
+@import "@uredan/ui/styles.css";
+@import "@uredan/brand/tokens.css";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
@@ -66,52 +66,52 @@
 
 :root[data-color-mode],
 :root[data-color-mode] body {
-  background-color: var(--nunc-app-canvas);
+  background-color: var(--uredan-app-canvas);
 }
 
-.nunc-theme-swatch {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-neutral);
+.uredan-theme-swatch {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-neutral);
 
-  background-color: var(--nunc-app-canvas, var(--nunc-canvas));
+  background-color: var(--uredan-app-canvas, var(--uredan-canvas));
   background-image:
-    var(--nunc-theme-swatch-gradient),
-    linear-gradient(135deg, var(--nunc-surface-raised), var(--nunc-surface-subtle));
+    var(--uredan-theme-swatch-gradient),
+    linear-gradient(135deg, var(--uredan-surface-raised), var(--uredan-surface-subtle));
   background-position: center;
   background-size: cover;
 }
 
-.nunc-theme-swatch[data-theme-swatch="ocean"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-ocean);
+.uredan-theme-swatch[data-theme-swatch="ocean"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-ocean);
 }
 
-.nunc-theme-swatch[data-theme-swatch="violet"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-violet);
+.uredan-theme-swatch[data-theme-swatch="violet"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-violet);
 }
 
-.nunc-theme-swatch[data-theme-swatch="aurora"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-aurora);
+.uredan-theme-swatch[data-theme-swatch="aurora"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-aurora);
 }
 
-.nunc-theme-swatch[data-theme-swatch="ember"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-ember);
+.uredan-theme-swatch[data-theme-swatch="ember"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-ember);
 }
 
-.nunc-theme-swatch[data-theme-swatch="time"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-time-day);
+.uredan-theme-swatch[data-theme-swatch="time"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-time-day);
 }
 
-:root[data-logo-phase="dawn"] .nunc-theme-swatch[data-theme-swatch="time"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-time-dawn);
+:root[data-logo-phase="dawn"] .uredan-theme-swatch[data-theme-swatch="time"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-time-dawn);
 }
 
-:root[data-logo-phase="day"] .nunc-theme-swatch[data-theme-swatch="time"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-time-day);
+:root[data-logo-phase="day"] .uredan-theme-swatch[data-theme-swatch="time"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-time-day);
 }
 
-:root[data-logo-phase="sunset"] .nunc-theme-swatch[data-theme-swatch="time"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-time-sunset);
+:root[data-logo-phase="sunset"] .uredan-theme-swatch[data-theme-swatch="time"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-time-sunset);
 }
 
-:root[data-logo-phase="night"] .nunc-theme-swatch[data-theme-swatch="time"] {
-  --nunc-theme-swatch-gradient: var(--nunc-ambient-time-night);
+:root[data-logo-phase="night"] .uredan-theme-swatch[data-theme-swatch="time"] {
+  --uredan-theme-swatch-gradient: var(--uredan-ambient-time-night);
 }

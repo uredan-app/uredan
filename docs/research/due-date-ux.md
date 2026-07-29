@@ -25,7 +25,7 @@ once.
 
 ## Existing journey and regression surface
 
-Nunc currently has one date concept for execution placement: a task belongs to
+Uredan currently has one date concept for execution placement: a task belongs to
 one planned day, one weekly Backlog, or neither. The task calendar action moves
 between those placements. Planned dates are stored as date-only values and use
 the saved IANA timezone. The inspector independently saves title, notes,
@@ -45,7 +45,7 @@ optimistic rollback, and 375 px task details.
 
 The current experience was inspected through planner and inspector code,
 shared task and calendar components, Storybook stories, end-to-end tests, and
-desktop and mobile visual baselines. No live authenticated Nunc account or
+desktop and mobile visual baselines. No live authenticated Uredan account or
 physical travel/DST test was available; deterministic timezone tests must
 cover those transitions.
 
@@ -56,7 +56,7 @@ cover those transitions.
 [Things' official scheduling guide](https://culturedcode.com/things/support/articles/2803579/)
 was reviewed on 2026-07-29. It distinguishes the date work becomes actionable
 from a deadline and presents both without requiring separate task records.
-That separation maps to Nunc's planned date versus due date. Nunc should not
+That separation maps to Uredan's planned date versus due date. Uredan should not
 copy Things' native calendar layout or platform-specific reminders.
 
 ### Microsoft To Do
@@ -71,7 +71,7 @@ due time must not silently imply a notification.
 
 [Todoist's official task guide](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric)
 was reviewed on 2026-07-29. It lets dates coexist with project organization,
-priority, duration, and completion. Nunc should borrow independent properties,
+priority, duration, and completion. Uredan should borrow independent properties,
 not its natural-language parser, recurrence, labels, or project hierarchy.
 
 Official help material was used instead of live paid accounts. The evidence
@@ -87,7 +87,7 @@ or styling.
    two unlabeled date controls are difficult to distinguish and make dense
    planner columns noisier.
 3. **Store one timestamp and derive its displayed date.** Rejected because DST
-   or travel could shift the calendar date, conflicting with Nunc's date-only
+   or travel could shift the calendar date, conflicting with Uredan's date-only
    ownership rule.
 4. **Add an independent Due field in the inspector and Quick Add, with quiet
    row metadata.** Selected. It reuses the shared Calendar and existing

@@ -1,4 +1,4 @@
-import type { TaskRecurrenceSeriesView, TaskRepositoryDatabase } from "@nunc/db";
+import type { TaskRecurrenceSeriesView, TaskRepositoryDatabase } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

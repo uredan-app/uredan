@@ -8,7 +8,7 @@ import { runMcpChecks } from "./mcp-check.mjs";
 const temporaryRoots = [];
 
 async function fixture(overrides = {}) {
-  const root = await mkdtemp(join(tmpdir(), "nunc-mcp-check-"));
+  const root = await mkdtemp(join(tmpdir(), "uredan-mcp-check-"));
   temporaryRoots.push(root);
   const adapter = "apps/app/src/app/api/tasks/route.ts";
   const registry = {
@@ -37,12 +37,12 @@ async function fixture(overrides = {}) {
   await writeFile(
     join(root, "packages/mcp/src/index.ts"),
     overrides.mcpSource ??
-      'import { capabilityRegistry } from "@nunc/application";\nexport { capabilityRegistry };\n'
+      'import { capabilityRegistry } from "@uredan/application";\nexport { capabilityRegistry };\n'
   );
   await writeFile(
     join(root, adapter),
     overrides.adapterSource ??
-      'import { createApplicationService } from "@nunc/application";\nexport const service = createApplicationService;\n'
+      'import { createApplicationService } from "@uredan/application";\nexport const service = createApplicationService;\n'
   );
   if (overrides.clientSource) {
     await mkdir(join(root, "apps/app/src/components"), { recursive: true });
@@ -84,10 +84,10 @@ describe("MCP architecture checks", () => {
 
   it("rejects a registered transport that imports repositories", async () => {
     const root = await fixture({
-      adapterSource: 'import { createTaskRepository } from "@nunc/db";\n'
+      adapterSource: 'import { createTaskRepository } from "@uredan/db";\n'
     });
     expect(await runMcpChecks(root)).toContain(
-      "apps/app/src/app/api/tasks/route.ts: registered browser adapters must call @nunc/application, not repositories."
+      "apps/app/src/app/api/tasks/route.ts: registered browser adapters must call @uredan/application, not repositories."
     );
   });
 
@@ -96,13 +96,14 @@ describe("MCP architecture checks", () => {
       mcpSource: 'export const tools = ["tasks_list"];\n'
     });
     expect(await runMcpChecks(root)).toContain(
-      "packages/mcp: generated tool registration must consume the @nunc/application capability registry."
+      "packages/mcp: generated tool registration must consume the @uredan/application capability registry."
     );
   });
 
   it("rejects client imports of server-only packages", async () => {
     const root = await fixture({
-      clientSource: '"use client";\nimport { createApplicationService } from "@nunc/application";\n'
+      clientSource:
+        '"use client";\nimport { createApplicationService } from "@uredan/application";\n'
     });
     expect(await runMcpChecks(root)).toContain(
       "apps/app/src/components/client.tsx: client modules must not import server-only product packages."
@@ -111,14 +112,14 @@ describe("MCP architecture checks", () => {
 
   it("allows the exact client-safe authentication entrypoint", async () => {
     const root = await fixture({
-      clientSource: '"use client";\nimport { getAuthClient } from "@nunc/auth/client";\n'
+      clientSource: '"use client";\nimport { getAuthClient } from "@uredan/auth/client";\n'
     });
     await expect(runMcpChecks(root)).resolves.toEqual([]);
   });
 
   it("continues to reject server authentication imports from client modules", async () => {
     const root = await fixture({
-      clientSource: '"use client";\nimport { deleteCurrentAuthUser } from "@nunc/auth/server";\n'
+      clientSource: '"use client";\nimport { deleteCurrentAuthUser } from "@uredan/auth/server";\n'
     });
     expect(await runMcpChecks(root)).toContain(
       "apps/app/src/components/client.tsx: client modules must not import server-only product packages."

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import type { ApplicationPrincipal, TaskApplication } from "@nunc/application";
+import type { ApplicationPrincipal, TaskApplication } from "@uredan/application";
 
 import { registerTaskTools } from "./tools";
 
@@ -12,7 +12,7 @@ export async function handleMcpProtocolRequest(
   }
 ): Promise<Response> {
   const server = new McpServer({
-    name: "nunc",
+    name: "uredan",
     version: "0.1.0"
   });
   registerTaskTools(server, dependencies);

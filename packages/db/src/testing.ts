@@ -42,8 +42,8 @@ function databaseUrl(): string {
   if (process.env.NODE_ENV !== "test" || process.env.VERCEL_ENV) {
     throw new Error("The PostgreSQL integration harness can only run in a local test process.");
   }
-  if (process.env.NUNC_RUN_DB_INTEGRATION !== "1") {
-    throw new Error("Set NUNC_RUN_DB_INTEGRATION=1 to enable PostgreSQL integration tests.");
+  if (process.env.UREDAN_RUN_DB_INTEGRATION !== "1") {
+    throw new Error("Set UREDAN_RUN_DB_INTEGRATION=1 to enable PostgreSQL integration tests.");
   }
 
   const value = process.env.DATABASE_URL?.trim();
@@ -161,7 +161,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.taskImportBatches ||
         !tables.rateLimits
       ) {
-        throw new Error("The complete Nunc migration chain has not been applied.");
+        throw new Error("The complete Uredan migration chain has not been applied.");
       }
     },
 

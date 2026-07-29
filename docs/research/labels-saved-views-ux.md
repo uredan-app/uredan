@@ -32,7 +32,7 @@ visibility, batch selection, Quick Add, import, duplicate projections,
 keyboard navigation, and provider-neutral query validation.
 
 The accepted task-library journey and current filter/search design supplied
-the Nunc baseline. The implementation was revalidated on 2026-07-29: saved
+the Uredan baseline. The implementation was revalidated on 2026-07-29: saved
 definitions already accept search, List, label, placement, due state, absolute
 planned/due date ranges, multi-priority, completion, and sort, while the
 browser adapter handled only a subset. This narrow completion closes that
@@ -63,7 +63,7 @@ tasks.
 2026-07-29. They expose rename and delete as explicit lifecycle actions and
 use a bounded color vocabulary while retaining the tag name.
 
-Nunc adopts many-to-many flat metadata, task-library filtering, batch
+Uredan adopts many-to-many flat metadata, task-library filtering, batch
 assignment, named reusable views, and a small optional visual color token. It
 rejects user-entered color values, color-only meaning, inherited or nested
 tags, custom shortcuts, free-form query syntax, widgets, and additional

@@ -6,7 +6,7 @@ Reviewed: 2026-07-29
 
 ## Why this exists
 
-Nunc borrows the useful interaction model of planning a finite day from a
+Uredan borrows the useful interaction model of planning a finite day from a
 larger backlog. It does not reproduce Sunsama’s branding, copy, or ornamental
 details. This study records the behavior we intentionally adopted and the
 scope we intentionally left out.
@@ -19,10 +19,10 @@ deferred to another day. Planned-time estimates roll up into a workload view
 so the user can notice overcommitment before starting work.
 
 Sunsama still uses a compact Add Task modal for global capture. Its more useful
-lesson for Nunc is progressive disclosure after capture: a card calendar action,
+lesson for Uredan is progressive disclosure after capture: a card calendar action,
 drag and drop, start-date menu, and focused-task shortcuts handle routine
 planning without opening full task details. Planned time is likewise available
-from the task card. Nunc intentionally takes the standard flow one step less
+from the task card. Uredan intentionally takes the standard flow one step less
 modal by keeping contextual capture inline.
 
 Its backlog is a separate home for work without a committed date. On desktop,
@@ -42,11 +42,11 @@ The guided planning ritual follows a useful sequence:
 Task cards expose a title, notes, completion, planned time, priority, and
 rollover behavior. Richer Sunsama concepts—channels, objectives, integrations,
 subtasks, actual-time tracking, and calendar timeboxing—support that workflow,
-but are not necessary to test Nunc’s core promise.
+but are not necessary to test Uredan’s core promise.
 
-## Nunc translation
+## Uredan translation
 
-| Sunsama behavior                    | Nunc decision                                                          |
+| Sunsama behavior                    | Uredan decision                                                        |
 | ----------------------------------- | ---------------------------------------------------------------------- |
 | Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels           |
 | Backlog panel                       | Week-scoped execution Backlog plus independent Braindump organization  |
@@ -62,7 +62,7 @@ but are not necessary to test Nunc’s core promise.
 | Global task capture                 | App-global Quick Add defaults to Braindump; inline capture stays local |
 | Guided daily ritual                 | Deferred; the open planner itself is the planning surface              |
 | Calendar and live tool integrations | Deferred                                                               |
-| Nunc/Todoist file import            | Previewed secondary Tasks flow under ADR 0014                          |
+| Uredan/Todoist file import          | Previewed secondary Tasks flow under ADR 0014                          |
 | Timers, actual time, and timeboxing | Deferred                                                               |
 | AI/voice Braindump                  | Deferred                                                               |
 
@@ -97,7 +97,7 @@ but are not necessary to test Nunc’s core promise.
 
 Lists, smart views, search, due dates, Trash, and global Quick Add are governed
 by [ADR 0013](../adr/0013-personal-task-system-and-navigation.md) and their
-focused UX impact briefs. They extend Nunc's personal task system without
+focused UX impact briefs. They extend Uredan's personal task system without
 turning Sunsama's larger workspace taxonomy into planner chrome.
 
 The bounded recurrence, reminder, checklist, label, saved-view, file-import,

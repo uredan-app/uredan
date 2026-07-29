@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { taskAdvancedReminders } from "@nunc/application";
-import { evaluateEntitlement, type Entitlement } from "@nunc/billing";
-import { normalizeAppearancePreferences, type AppearancePreferences } from "@nunc/brand";
+import { taskAdvancedReminders } from "@uredan/application";
+import { evaluateEntitlement, type Entitlement } from "@uredan/billing";
+import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import {
   createProfileRepository,
   createSubscriptionRepository,
@@ -17,7 +17,7 @@ import {
   type Subscription,
   type Task,
   type TaskView
-} from "@nunc/db";
+} from "@uredan/db";
 
 import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
 import { requestNow } from "./clock";
@@ -92,11 +92,13 @@ function offlineAccessEndsAt(sessionExpiresAt: Date | null, now: Date): string {
 
 function requestedTimezone(requestHeaders: Headers): string | undefined {
   const cookie = requestHeaders.get("cookie");
-  const encodedValue = cookie
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith("nunc_timezone="))
-    ?.slice("nunc_timezone=".length);
+  const cookieParts = cookie?.split(";").map((part) => part.trim()) ?? [];
+  const encodedValue = ["uredan_timezone", "nunc_timezone"]
+    .map((name) => {
+      const prefix = `${name}=`;
+      return cookieParts.find((part) => part.startsWith(prefix))?.slice(prefix.length);
+    })
+    .find(Boolean);
   if (!encodedValue) return undefined;
 
   try {
@@ -110,12 +112,14 @@ function requestedTimezone(requestHeaders: Headers): string | undefined {
 
 function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
   const cookie = requestHeaders.get("cookie");
-  const cookieValue = (name: string) => {
-    const encodedValue = cookie
-      ?.split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${name}=`))
-      ?.slice(name.length + 1);
+  const cookieParts = cookie?.split(";").map((part) => part.trim()) ?? [];
+  const cookieValue = (...names: string[]) => {
+    const encodedValue = names
+      .map((name) => {
+        const prefix = `${name}=`;
+        return cookieParts.find((part) => part.startsWith(prefix))?.slice(prefix.length);
+      })
+      .find(Boolean);
     if (!encodedValue) return undefined;
 
     try {
@@ -126,8 +130,8 @@ function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
   };
 
   return normalizeAppearancePreferences({
-    colorMode: cookieValue("nunc_color_mode"),
-    visualTheme: cookieValue("nunc_visual_theme")
+    colorMode: cookieValue("uredan_color_mode", "nunc_color_mode"),
+    visualTheme: cookieValue("uredan_visual_theme", "nunc_visual_theme")
   });
 }
 

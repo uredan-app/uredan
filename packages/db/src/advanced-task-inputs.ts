@@ -402,7 +402,7 @@ export const savedTaskViewDefinitionSchema = z
   })
   .strict();
 
-export const importSourceSchema = z.enum(["generic_csv", "nunc_csv", "todoist_csv"]);
+export const importSourceSchema = z.enum(["generic_csv", "uredan_csv", "todoist_csv"]);
 export const importBatchStatusSchema = z.enum([
   "preview_ready",
   "committing",

@@ -25,7 +25,7 @@ import {
   type AdvancedDomainResult
 } from "./shared";
 
-export const importSourceSchema = z.enum(["generic_csv", "nunc_csv", "todoist_csv"]);
+export const importSourceSchema = z.enum(["generic_csv", "uredan_csv", "todoist_csv"]);
 export const importMappingVersionSchema = z.string().regex(/^v[1-9]\d{0,5}$/);
 export const TASK_IMPORT_MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
 

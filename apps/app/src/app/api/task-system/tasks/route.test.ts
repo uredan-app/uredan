@@ -45,11 +45,11 @@ const browser = {
 };
 
 function postRequest(body: unknown): Request {
-  return new Request("https://app.nunc.example/api/task-system/tasks", {
+  return new Request("https://app.uredan.example/api/task-system/tasks", {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify(body)
   });
@@ -79,7 +79,7 @@ describe("task-system task collection route", () => {
   it("delegates a deterministic task-library query to the canonical application", async () => {
     const response = await GET(
       new Request(
-        "https://app.nunc.example/api/task-system/tasks?view=list&listId=22222222-2222-4222-8222-222222222222&query=launch&priority=high&priority=medium&list=55555555-5555-4555-8555-555555555555&placement=planned&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=after&dueDate=2026-08-03&completion=completed&label=33333333-3333-4333-8333-333333333333&label=44444444-4444-4444-8444-444444444444&labelMatch=all&sort=due_asc&limit=25"
+        "https://app.uredan.example/api/task-system/tasks?view=list&listId=22222222-2222-4222-8222-222222222222&query=launch&priority=high&priority=medium&list=55555555-5555-4555-8555-555555555555&placement=planned&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=after&dueDate=2026-08-03&completion=completed&label=33333333-3333-4333-8333-333333333333&label=44444444-4444-4444-8444-444444444444&labelMatch=all&sort=due_asc&limit=25"
       )
     );
 

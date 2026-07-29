@@ -5,7 +5,7 @@
 
 ## Context
 
-Prospective Nunc users need to understand whether its quiet, manual
+Prospective Uredan users need to understand whether its quiet, manual
 daily-planning model fits them better than direct planners, general task
 managers, calendar schedulers, or configurable workspaces. The product decision
 is to publish competitor and category comparisons to answer that question and
@@ -14,7 +14,7 @@ increase organic-search visibility.
 Publishing isolated search pages without a clear website entry point would make
 the content difficult to discover and risk creating thin, disconnected pages.
 Adding comparison content must not interrupt the existing homepage-to-trial
-journey or imply that Nunc includes capabilities outside the MVP contract.
+journey or imply that Uredan includes capabilities outside the MVP contract.
 
 ## Decision
 

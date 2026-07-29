@@ -13,7 +13,7 @@ import {
   type TaskCapabilityId,
   type TaskIdempotencyPort,
   type TaskList
-} from "@nunc/application";
+} from "@uredan/application";
 
 import { annotationsForCapability, createMcpRouteHandlers, invokeTaskCapability } from "../src";
 
@@ -194,7 +194,7 @@ function protocolRequest(
   body: Record<string, unknown>,
   extraHeaders: Record<string, string> = {}
 ): Request {
-  return new Request("https://app.nunc.example/mcp", {
+  return new Request("https://app.uredan.example/mcp", {
     method: "POST",
     headers: {
       accept: "application/json, text/event-stream",
@@ -244,7 +244,7 @@ describe("MCP protocol transport", () => {
           protocolVersion: "2025-06-18",
           capabilities: {},
           clientInfo: {
-            name: "nunc-protocol-test",
+            name: "uredan-protocol-test",
             version: "1.0.0"
           }
         }
@@ -256,7 +256,7 @@ describe("MCP protocol transport", () => {
       expect.objectContaining({
         protocolVersion: "2025-06-18",
         serverInfo: {
-          name: "nunc",
+          name: "uredan",
           version: "0.1.0"
         }
       })
@@ -300,10 +300,10 @@ describe("MCP protocol transport", () => {
       expect(tool?.annotations).toEqual(annotationsForCapability(id));
       expect(tool?._meta).toEqual(
         expect.objectContaining({
-          "nunc/capability": id,
-          "nunc/inputSchema": capability.inputSchema,
-          "nunc/outputSchema": capability.outputSchema,
-          "nunc/requiredScope": capability.mcp?.scope
+          "uredan/capability": id,
+          "uredan/inputSchema": capability.inputSchema,
+          "uredan/outputSchema": capability.outputSchema,
+          "uredan/requiredScope": capability.mcp?.scope
         })
       );
     }

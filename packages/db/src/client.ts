@@ -9,7 +9,7 @@ function createDatabase() {
   const databaseUrl = process.env.DATABASE_URL;
 
   if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required when the Nunc database is accessed.");
+    throw new Error("DATABASE_URL is required when the Uredan database is accessed.");
   }
 
   const pool = new Pool({ connectionString: databaseUrl });

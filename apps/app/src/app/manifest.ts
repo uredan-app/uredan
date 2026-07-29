@@ -5,8 +5,8 @@ const description = "A calm daily planner for deciding what matters now.";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Nunc daily planner",
-    short_name: "Nunc",
+    name: "Uredan daily planner",
+    short_name: "Uredan",
     description,
     start_url: "/planner",
     scope: "/",

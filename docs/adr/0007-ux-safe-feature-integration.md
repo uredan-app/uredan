@@ -7,7 +7,7 @@
 
 A feature can satisfy its isolated acceptance criteria while making the
 surrounding product slower, more interruptive, less discoverable, or harder to
-recover from. Nunc needs a repeatable way to understand the existing journey,
+recover from. Uredan needs a repeatable way to understand the existing journey,
 learn from current product patterns, and review integration tradeoffs before
 implementation begins.
 
@@ -15,15 +15,15 @@ implementation begins.
 
 Every new user-visible feature or material behavior change passes the
 repository's UX-safe feature gate in `AGENTS.md` and uses
-`.agents/skills/nunc-ux-safe-feature/SKILL.md`.
+`.agents/skills/uredan-ux-safe-feature/SKILL.md`.
 
-Before feature code, contributors inspect the current Nunc journey and its
+Before feature code, contributors inspect the current Uredan journey and its
 regression surface, research relevant current patterns, compare integration
 options, and record a UX impact brief. Materially new workflows compare at
 least two relevant products. Narrow extensions may cite and revalidate accepted
-Nunc research that directly covers the interaction.
+Uredan research that directly covers the interaction.
 
-The selected design minimizes disruption to frequent paths and follows Nunc's
+The selected design minimizes disruption to frequent paths and follows Uredan's
 progressive-disclosure order: direct or inline interaction, anchored popover or
 menu, non-modal inspector, then a modal only for an irreversible or externally
 interruptive decision, such as destructive confirmation, billing handoff, or an

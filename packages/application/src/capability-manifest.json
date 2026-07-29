@@ -783,7 +783,7 @@
     },
     {
       "id": "imports.preview",
-      "description": "Validate and stage a bounded generic, Nunc, or Todoist import without publishing tasks.",
+      "description": "Validate and stage a bounded generic, Uredan, or Todoist import without publishing tasks.",
       "application": "imports.preview",
       "authentication": "required",
       "data": "user",

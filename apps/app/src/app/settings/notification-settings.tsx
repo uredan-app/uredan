@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, InlineError } from "@nunc/ui";
+import { Button, InlineError } from "@uredan/ui";
 import { BellIcon, BellOffIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -283,14 +283,14 @@ export function NotificationSettings({ readOnly }: { readOnly: boolean }) {
       }
       if (!removal.serverRemoved && removal.browserRemoved) {
         setError(
-          "Disabled in this browser, but Nunc could not remove the saved subscription. Retry server cleanup after the service recovers."
+          "Disabled in this browser, but Uredan could not remove the saved subscription. Retry server cleanup after the service recovers."
         );
       } else if (removal.serverRemoved && !removal.browserRemoved) {
         setError(
-          "Nunc removed the saved subscription, but this browser could not unsubscribe. Retry the browser cleanup."
+          "Uredan removed the saved subscription, but this browser could not unsubscribe. Retry the browser cleanup."
         );
       } else if (!removal.serverRemoved && !removal.browserRemoved) {
-        throw new Error("Notifications could not be disabled in Nunc or this browser.");
+        throw new Error("Notifications could not be disabled in Uredan or this browser.");
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Notifications could not be disabled.");

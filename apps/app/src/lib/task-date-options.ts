@@ -1,4 +1,4 @@
-import type { TaskDayOption } from "@nunc/ui";
+import type { TaskDayOption } from "@uredan/ui";
 import { addDays, endOfWeek, format, parseISO } from "date-fns";
 
 function dateOnly(value: Date): string {

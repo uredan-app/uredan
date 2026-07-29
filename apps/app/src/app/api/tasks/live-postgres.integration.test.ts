@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 
-import { createTaskRepository } from "@nunc/db";
-import { createPostgresTestHarness, type PostgresTestHarness } from "@nunc/db/testing";
+import { createTaskRepository } from "@uredan/db";
+import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
@@ -16,10 +16,10 @@ import { PUT as reorderVersionedTasks } from "../task-system/planning/reorder/ro
 import { POST as createVersionedTask } from "../task-system/tasks/route";
 import { GET } from "./route";
 
-const integrationEnabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
 
-const applicationOrigin = "https://app.nunc.test";
+const applicationOrigin = "https://app.uredan.test";
 const authSecret = "db-integration-auth-secret-at-least-32-characters";
 const rateLimitSecret = "db-integration-rate-limit-secret-at-least-32-characters";
 const ownerA = "10000000-0000-4000-8000-000000000001";
@@ -70,7 +70,7 @@ function signedHeaders(ownerId: string, now = initialNow, timezone = "UTC"): Hea
   const signature = createHmac("sha256", authSecret).update(payload).digest("hex");
   return new Headers({
     "content-type": "application/json",
-    cookie: `nunc_timezone=${encodeURIComponent(timezone)}`,
+    cookie: `uredan_timezone=${encodeURIComponent(timezone)}`,
     origin: applicationOrigin,
     [TEST_NOW_HEADER]: now.toISOString(),
     [TEST_SESSION_HEADER]: payload,
@@ -181,9 +181,9 @@ async function persistedTasks(): Promise<PersistedTask[]> {
 
 describePostgres("canonical planner-range route with disposable PostgreSQL", () => {
   beforeAll(async () => {
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_BILLING_MODE", "live");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", authSecret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_BILLING_MODE", "live");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
     vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     harness = await createPostgresTestHarness();
     await harness.assertMigrationsApplied();

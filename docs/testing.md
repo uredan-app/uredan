@@ -13,22 +13,22 @@ signed test session, uses the request-controlled clock, and runs the production
 repositories against PostgreSQL. It is opt-in:
 
 ```sh
-NUNC_RUN_DB_INTEGRATION=1 \
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nunc_test \
-pnpm --filter @nunc/app test
+UREDAN_RUN_DB_INTEGRATION=1 \
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/uredan_test \
+pnpm --filter @uredan/app test
 ```
 
 The target must already have the complete checked-in migration chain. The
 harness refuses to start unless:
 
 - `NODE_ENV` is `test`;
-- `NUNC_RUN_DB_INTEGRATION` is exactly `1`;
+- `UREDAN_RUN_DB_INTEGRATION` is exactly `1`;
 - the process is not running on Vercel;
 - the URL uses PostgreSQL; and
 - the database name is explicitly test-scoped and does not contain a
   production or staging marker.
 
-It truncates only the known Nunc tables in that validated test database and
+It truncates only the known Uredan tables in that validated test database and
 removes the synthetic `neon_auth.user` fixture rows between cases.
 
 GitHub Actions supplies a disposable PostgreSQL 17 service, prepares the
@@ -45,11 +45,11 @@ fail closed without destabilizing PostgreSQL.
 
 ## Migration-runner integration tests
 
-CI creates a second disposable database named `nunc_migration_test` and sets:
+CI creates a second disposable database named `uredan_migration_test` and sets:
 
 ```sh
-NUNC_RUN_MIGRATION_INTEGRATION=1
-MIGRATION_TEST_DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/nunc_migration_test
+UREDAN_RUN_MIGRATION_INTEGRATION=1
+MIGRATION_TEST_DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@localhost:5432/uredan_migration_test
 ```
 
 That suite is isolated from route tests. It proves concurrent runners serialize

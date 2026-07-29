@@ -27,8 +27,8 @@ export function getWebPushAvailability(
   environment: NodeJS.ProcessEnv = process.env
 ): WebPushAvailability {
   if (
-    environment.NUNC_WEB_PUSH_ENABLED !== "true" ||
-    environment.NUNC_REMINDER_DELIVERY_SCHEDULED !== "true" ||
+    environment.UREDAN_WEB_PUSH_ENABLED !== "true" ||
+    environment.UREDAN_REMINDER_DELIVERY_SCHEDULED !== "true" ||
     !environment.CRON_SECRET?.trim() ||
     environment.CRON_SECRET.trim().length < 32 ||
     !environment.RATE_LIMIT_SECRET?.trim() ||

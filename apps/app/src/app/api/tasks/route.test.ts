@@ -58,7 +58,7 @@ describe("planner task range route", () => {
 
     const response = await GET(
       new Request(
-        "https://app.nunc.test/api/tasks?startDate=2026-08-10&days=7&limit=25&cursor=page"
+        "https://app.uredan.test/api/tasks?startDate=2026-08-10&days=7&limit=25&cursor=page"
       )
     );
 

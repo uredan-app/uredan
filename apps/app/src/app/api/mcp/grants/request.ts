@@ -1,6 +1,6 @@
 import { assertSameOrigin, UnsafeRequestError } from "@/lib/http";
 
-export const mcpSettingsRequestHeader = "x-nunc-settings-request";
+export const mcpSettingsRequestHeader = "x-uredan-settings-request";
 export const mcpSettingsRequestValue = "mcp-grants";
 
 export function assertMcpSettingsRequest(request: Request, mutation: boolean): void {

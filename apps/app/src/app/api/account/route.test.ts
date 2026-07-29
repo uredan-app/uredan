@@ -1,5 +1,5 @@
-import type * as AuthServerModule from "@nunc/auth/server";
-import type * as BillingServerModule from "@nunc/billing/server";
+import type * as AuthServerModule from "@uredan/auth/server";
+import type * as BillingServerModule from "@uredan/billing/server";
 import type * as McpSettingsModule from "@/lib/mcp-settings-server";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as PlannerSyncScopeModule from "@/lib/planner-sync-scope";
@@ -19,7 +19,7 @@ const accountMocks = vi.hoisted(() => ({
   validPlannerSyncScopeToken: vi.fn()
 }));
 
-vi.mock("@nunc/auth/server", async (importOriginal) => {
+vi.mock("@uredan/auth/server", async (importOriginal) => {
   const original = await importOriginal<typeof AuthServerModule>();
   return {
     ...original,
@@ -27,7 +27,7 @@ vi.mock("@nunc/auth/server", async (importOriginal) => {
   };
 });
 
-vi.mock("@nunc/billing/server", async (importOriginal) => {
+vi.mock("@uredan/billing/server", async (importOriginal) => {
   const original = await importOriginal<typeof BillingServerModule>();
   return {
     ...original,
@@ -84,11 +84,11 @@ import { DELETE } from "./route";
 const ownerId = "00000000-0000-4000-8000-000000000000";
 
 function deletionRequest(): Request {
-  return new Request("https://app.nunc.example/api/account", {
+  return new Request("https://app.uredan.example/api/account", {
     method: "DELETE",
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify({ scopeToken: "a".repeat(64) })
   });

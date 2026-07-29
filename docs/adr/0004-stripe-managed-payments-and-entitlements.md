@@ -5,7 +5,7 @@
 
 ## Context
 
-Nunc needs merchant-of-record subscriptions, a three-day trial without a card,
+Uredan needs merchant-of-record subscriptions, a three-day trial without a card,
 and durable access decisions even when browser redirects or webhook delivery
 fail.
 
@@ -51,7 +51,7 @@ the end. Checkout success/cancel query parameters, cookies, and client state do
 not alter any row in this matrix. Only persisted state produced by a verified
 provider event can grant paid access.
 
-Production can temporarily use `NUNC_BILLING_MODE=disabled` while Managed
+Production can temporarily use `UREDAN_BILLING_MODE=disabled` while Managed
 Payments is being provisioned. Disabled mode does not initialize Stripe,
 visibly disables subscription actions, returns an unavailable response from
 public billing endpoints, and grants no paid entitlement. `mock` remains

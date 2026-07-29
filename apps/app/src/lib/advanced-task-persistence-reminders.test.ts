@@ -1,5 +1,5 @@
-import { taskAdvancedReminders } from "@nunc/application";
-import type { TaskReminder } from "@nunc/db";
+import { taskAdvancedReminders } from "@uredan/application";
+import type { TaskReminder } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

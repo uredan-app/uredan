@@ -7,7 +7,7 @@
 
 ## Context
 
-Nunc began with a day-first planner, an unscheduled Braindump, and a
+Uredan began with a day-first planner, an unscheduled Braindump, and a
 week-scoped Backlog. The implemented placement model treats a task as planned
 for one day, held in one weekly Backlog, or in neither placement. The current
 interface calls the third case Braindump.
@@ -175,7 +175,7 @@ browser-specific behavior.
 
 ## Consequences
 
-- Nunc expands beyond the original planner-only MVP with one accepted Tasks
+- Uredan expands beyond the original planner-only MVP with one accepted Tasks
   destination while preserving the day-first Planner as the default surface.
 - Weekly Backlog keeps its current planner placement and mobile week-strip
   behavior. It is no longer used to infer Braindump or List membership.

@@ -250,7 +250,7 @@ describe("Task Library lifecycle helpers", () => {
     });
     const requestedUrls: string[] = [];
     const request = async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "https://app.nunc.example");
+      const url = new URL(String(input), "https://app.uredan.example");
       requestedUrls.push(url.toString());
       return url.searchParams.get("cursor") === "page-2"
         ? Response.json({
@@ -307,7 +307,7 @@ describe("Task Library lifecycle helpers", () => {
       markSecondPageRequested = resolve;
     });
     const request = async (input: RequestInfo | URL): Promise<Response> => {
-      const url = new URL(String(input), "https://app.nunc.example");
+      const url = new URL(String(input), "https://app.uredan.example");
       if (url.searchParams.get("cursor") !== "page-2") {
         return Response.json({
           tasks: [payload(firstLabelId)],

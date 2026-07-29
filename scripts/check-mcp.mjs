@@ -22,14 +22,14 @@ const ignoredDirectories = new Set([
 ]);
 const applicationForbiddenImports = new Set([
   "@modelcontextprotocol/sdk",
-  "@nunc/auth",
-  "@nunc/billing",
-  "@nunc/db",
+  "@uredan/auth",
+  "@uredan/billing",
+  "@uredan/db",
   "@workos-inc/node",
   "mcp-handler",
   "next"
 ]);
-const mcpForbiddenImports = new Set(["@nunc/auth", "@nunc/billing", "@nunc/db", "next"]);
+const mcpForbiddenImports = new Set(["@uredan/auth", "@uredan/billing", "@uredan/db", "next"]);
 
 function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -220,9 +220,9 @@ async function validateApplicationBoundary(root) {
 
   try {
     const packageJson = JSON.parse(await readFile(packagePath, "utf8"));
-    if (packageJson.name !== "@nunc/application" || packageJson.nunc?.serverOnly !== true) {
+    if (packageJson.name !== "@uredan/application" || packageJson.uredan?.serverOnly !== true) {
       violations.push(
-        "packages/application/package.json: @nunc/application must declare nunc.serverOnly."
+        "packages/application/package.json: @uredan/application must declare uredan.serverOnly."
       );
     }
   } catch {
@@ -238,13 +238,13 @@ async function validateApplicationBoundary(root) {
       for (const forbidden of applicationForbiddenImports) {
         if (matchesPackage(specifier, forbidden)) {
           violations.push(
-            `${relative(root, path)}: @nunc/application cannot import ${specifier}; inject a port.`
+            `${relative(root, path)}: @uredan/application cannot import ${specifier}; inject a port.`
           );
         }
       }
       if (specifier.startsWith("apps/") || specifier.includes("/apps/")) {
         violations.push(
-          `${relative(root, path)}: @nunc/application cannot import application source.`
+          `${relative(root, path)}: @uredan/application cannot import application source.`
         );
       }
     }
@@ -256,7 +256,7 @@ async function validateApplicationBoundary(root) {
     const name = relative(root, path);
     const source = await readFile(path, "utf8");
     const importsApplication = importSpecifiers(source).some((specifier) =>
-      matchesPackage(specifier, "@nunc/application")
+      matchesPackage(specifier, "@uredan/application")
     );
     if (!importsApplication) continue;
 
@@ -266,7 +266,7 @@ async function validateApplicationBoundary(root) {
       name.startsWith("packages/ui/") ||
       /^\s*["']use client["'];/m.test(source);
     if (forbiddenConsumer) {
-      violations.push(`${name}: server-only @nunc/application cannot enter a client bundle.`);
+      violations.push(`${name}: server-only @uredan/application cannot enter a client bundle.`);
     }
   }
 
@@ -279,8 +279,8 @@ async function validateMcpBoundary(root) {
 
   try {
     const packageJson = JSON.parse(await readFile(packagePath, "utf8"));
-    if (packageJson.name !== "@nunc/mcp" || packageJson.nunc?.serverOnly !== true) {
-      violations.push("packages/mcp/package.json: @nunc/mcp must declare nunc.serverOnly.");
+    if (packageJson.name !== "@uredan/mcp" || packageJson.uredan?.serverOnly !== true) {
+      violations.push("packages/mcp/package.json: @uredan/mcp must declare uredan.serverOnly.");
     }
     if (
       packageJson.dependencies?.["@modelcontextprotocol/sdk"] !== "1.29.0" ||
@@ -299,12 +299,12 @@ async function validateMcpBoundary(root) {
       for (const forbidden of mcpForbiddenImports) {
         if (matchesPackage(specifier, forbidden)) {
           violations.push(
-            `${relative(root, path)}: @nunc/mcp cannot import ${specifier}; compose it in apps/app.`
+            `${relative(root, path)}: @uredan/mcp cannot import ${specifier}; compose it in apps/app.`
           );
         }
       }
       if (specifier.startsWith("apps/") || specifier.includes("/apps/")) {
-        violations.push(`${relative(root, path)}: @nunc/mcp cannot import application source.`);
+        violations.push(`${relative(root, path)}: @uredan/mcp cannot import application source.`);
       }
     }
   }
@@ -314,7 +314,7 @@ async function validateMcpBoundary(root) {
     const name = relative(root, path);
     const source = await readFile(path, "utf8");
     const importsMcp = importSpecifiers(source).some((specifier) =>
-      matchesPackage(specifier, "@nunc/mcp")
+      matchesPackage(specifier, "@uredan/mcp")
     );
     if (!importsMcp) continue;
 
@@ -325,7 +325,7 @@ async function validateMcpBoundary(root) {
       name.startsWith("packages/ui/") ||
       /^\s*["']use client["'];/m.test(source);
     if (forbiddenConsumer) {
-      violations.push(`${name}: server-only @nunc/mcp cannot enter this dependency boundary.`);
+      violations.push(`${name}: server-only @uredan/mcp cannot enter this dependency boundary.`);
     }
   }
 

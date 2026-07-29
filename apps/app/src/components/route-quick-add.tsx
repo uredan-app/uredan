@@ -20,7 +20,7 @@ import {
   type QuickAddValue,
   type TaskLabelOption,
   type TaskDayOption
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -119,7 +119,7 @@ export function RouteQuickAdd({
   const onSyncedTask = useCallback((task: PlannerTask) => {
     setAnnouncement(`Synchronized ${task.title}.`);
     window.dispatchEvent(
-      new CustomEvent("nunc:task-system-changed", {
+      new CustomEvent("uredan:task-system-changed", {
         detail: { taskId: task.id }
       })
     );
@@ -268,7 +268,7 @@ export function RouteQuickAdd({
           idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
         });
         window.dispatchEvent(
-          new CustomEvent("nunc:task-system-changed", {
+          new CustomEvent("uredan:task-system-changed", {
             detail: { taskId: payload.task.id }
           })
         );
@@ -279,7 +279,7 @@ export function RouteQuickAdd({
         setError(null);
         setAnnouncement(`Created ${payload.task.title}. Its labels still need to be applied.`);
         window.dispatchEvent(
-          new CustomEvent("nunc:task-system-changed", {
+          new CustomEvent("uredan:task-system-changed", {
             detail: { taskId: payload.task.id }
           })
         );
@@ -295,7 +295,7 @@ export function RouteQuickAdd({
     setError(null);
     setAnnouncement(`Created ${payload.task.title}.`);
     window.dispatchEvent(
-      new CustomEvent("nunc:task-system-changed", {
+      new CustomEvent("uredan:task-system-changed", {
         detail: { taskId: payload.task.id }
       })
     );

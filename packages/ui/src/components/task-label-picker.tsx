@@ -24,14 +24,14 @@ export const TASK_LABEL_COLOR_TOKENS = [
 export type TaskLabelColorToken = (typeof TASK_LABEL_COLOR_TOKENS)[number];
 
 const colorTokenClassNames: Record<TaskLabelColorToken, string> = {
-  stone: "bg-[var(--nunc-label-stone)]",
-  blue: "bg-[var(--nunc-label-blue)]",
-  teal: "bg-[var(--nunc-label-teal)]",
-  green: "bg-[var(--nunc-label-green)]",
-  amber: "bg-[var(--nunc-label-amber)]",
-  orange: "bg-[var(--nunc-label-orange)]",
-  rose: "bg-[var(--nunc-label-rose)]",
-  violet: "bg-[var(--nunc-label-violet)]"
+  stone: "bg-[var(--uredan-label-stone)]",
+  blue: "bg-[var(--uredan-label-blue)]",
+  teal: "bg-[var(--uredan-label-teal)]",
+  green: "bg-[var(--uredan-label-green)]",
+  amber: "bg-[var(--uredan-label-amber)]",
+  orange: "bg-[var(--uredan-label-orange)]",
+  rose: "bg-[var(--uredan-label-rose)]",
+  violet: "bg-[var(--uredan-label-violet)]"
 };
 
 const colorTokenNames: Record<TaskLabelColorToken, string> = {

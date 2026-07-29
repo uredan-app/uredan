@@ -39,23 +39,23 @@ export async function generateMetadata({ params }: ComparisonPageProps): Promise
     const count = getCompetitorsForGroup(record.group.slug).length;
 
     return buildSeoMetadata({
-      title: `${record.group.name}: compare ${count} Nunc alternatives`,
+      title: `${record.group.name}: compare ${count} Uredan alternatives`,
       description: record.group.description,
       pathname: `/compare/${record.group.slug}`,
       keywords: [
         record.group.name.toLowerCase(),
         `${record.group.name.toLowerCase()} comparison`,
-        "Nunc alternatives"
+        "Uredan alternatives"
       ]
     });
   }
 
   return buildSeoMetadata({
-    title: `Nunc vs ${record.competitor.name}: daily planner comparison`,
+    title: `Uredan vs ${record.competitor.name}: daily planner comparison`,
     description: record.competitor.seoDescription,
     pathname: `/compare/${record.competitor.slug}`,
     keywords: [
-      `Nunc vs ${record.competitor.name}`,
+      `Uredan vs ${record.competitor.name}`,
       `${record.competitor.name} alternative`,
       `${record.competitor.name} comparison`,
       "daily planner app"
@@ -76,7 +76,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           {
             "@type": "ListItem",
             position: 1,
-            name: "Nunc",
+            name: "Uredan",
             item: siteUrl
           },
           {
@@ -95,7 +95,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
       },
       {
         "@type": "CollectionPage",
-        name: `${group.name}: Nunc alternatives`,
+        name: `${group.name}: Uredan alternatives`,
         description: group.description,
         url: `${siteUrl}/compare/${group.slug}`,
         dateModified: group.reviewedAt,
@@ -105,7 +105,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           itemListElement: groupCompetitors.map((competitor, index) => ({
             "@type": "ListItem",
             position: index + 1,
-            name: `Nunc vs ${competitor.name}`,
+            name: `Uredan vs ${competitor.name}`,
             url: `${siteUrl}/compare/${competitor.slug}`
           }))
         }
@@ -125,7 +125,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <nav aria-label="Breadcrumb" className="comparison-breadcrumbs">
             <ol>
               <li>
-                <Link href="/">Nunc</Link>
+                <Link href="/">Uredan</Link>
               </li>
               <li>
                 <Link href="/compare">Comparisons</Link>
@@ -135,7 +135,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           </nav>
 
           <p className="section-kicker">{group.eyebrow}</p>
-          <h1>{group.name} to compare with Nunc.</h1>
+          <h1>{group.name} to compare with Uredan.</h1>
           <p className="comparison-detail-hero__lede">{group.introduction}</p>
           <div className="comparison-meta">
             <span>{group.relationship}</span>
@@ -181,7 +181,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
                 </span>
                 <div>
                   <p className="comparison-label">{competitor.relationship}</p>
-                  <h3>Nunc vs {competitor.name}</h3>
+                  <h3>Uredan vs {competitor.name}</h3>
                   <p>{competitor.bottomLine}</p>
                   <dl>
                     <div>
@@ -195,7 +195,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
                   </dl>
                 </div>
                 <Link
-                  aria-label={`Read Nunc versus ${competitor.name}`}
+                  aria-label={`Read Uredan versus ${competitor.name}`}
                   className="competitor-list-item__link"
                   href={`/compare/${competitor.slug}`}
                 >
@@ -240,7 +240,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <div className="comparison-inline-cta">
             <div>
               <h2>Ready for the smaller system?</h2>
-              <p>Try Nunc for three days. No card is required.</p>
+              <p>Try Uredan for three days. No card is required.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
               Start planning
@@ -270,7 +270,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           {
             "@type": "ListItem",
             position: 1,
-            name: "Nunc",
+            name: "Uredan",
             item: siteUrl
           },
           {
@@ -288,14 +288,14 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           {
             "@type": "ListItem",
             position: 4,
-            name: `Nunc vs ${competitor.name}`,
+            name: `Uredan vs ${competitor.name}`,
             item: `${siteUrl}/compare/${competitor.slug}`
           }
         ]
       },
       {
         "@type": "WebPage",
-        name: `Nunc vs ${competitor.name}: daily planner comparison`,
+        name: `Uredan vs ${competitor.name}: daily planner comparison`,
         description: competitor.seoDescription,
         url: `${siteUrl}/compare/${competitor.slug}`,
         dateModified: competitor.reviewedAt,
@@ -303,7 +303,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
         about: [
           {
             "@type": "SoftwareApplication",
-            name: "Nunc",
+            name: "Uredan",
             applicationCategory: "ProductivityApplication",
             url: siteUrl
           },
@@ -330,7 +330,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <nav aria-label="Breadcrumb" className="comparison-breadcrumbs">
             <ol>
               <li>
-                <Link href="/">Nunc</Link>
+                <Link href="/">Uredan</Link>
               </li>
               <li>
                 <Link href="/compare">Comparisons</Link>
@@ -343,7 +343,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           </nav>
 
           <p className="section-kicker">{competitor.relationship}</p>
-          <h1>Nunc vs {competitor.name}: which planner fits your day?</h1>
+          <h1>Uredan vs {competitor.name}: which planner fits your day?</h1>
           <p className="comparison-detail-hero__lede">{competitor.seoDescription}</p>
           <div className="comparison-meta">
             <span>{group.name}</span>
@@ -352,7 +352,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           </div>
           <div className="comparison-actions">
             <a className="button button--primary" href={appUrl}>
-              Try Nunc free
+              Try Uredan free
               <ArrowRight aria-hidden="true" size={17} />
             </a>
             <a className="button button--secondary" href={competitor.officialUrl}>
@@ -372,7 +372,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
 
           <div className="comparison-snapshot-grid">
             <article>
-              <p className="comparison-label">Nunc</p>
+              <p className="comparison-label">Uredan</p>
               <h2>A quiet manual daily plan.</h2>
               <p>
                 Rolling day columns, planned-minute estimates, Braindump, and unfinished-task
@@ -400,17 +400,19 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           </div>
 
           <div
-            aria-label={`Scrollable Nunc and ${competitor.name} comparison`}
+            aria-label={`Scrollable Uredan and ${competitor.name} comparison`}
             className="comparison-table-wrap"
             role="region"
             tabIndex={0}
           >
             <table>
-              <caption className="sr-only">Nunc and {competitor.name} workflow comparison</caption>
+              <caption className="sr-only">
+                Uredan and {competitor.name} workflow comparison
+              </caption>
               <thead>
                 <tr>
                   <th scope="col">Decision</th>
-                  <th scope="col">Nunc</th>
+                  <th scope="col">Uredan</th>
                   <th scope="col">{competitor.name}</th>
                 </tr>
               </thead>
@@ -418,7 +420,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
                 {competitor.differences.map((difference) => (
                   <tr key={difference.topic}>
                     <th scope="row">{difference.topic}</th>
-                    <td>{difference.nunc}</td>
+                    <td>{difference.uredan}</td>
                     <td>{difference.competitor}</td>
                   </tr>
                 ))}
@@ -451,10 +453,10 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
               </p>
             </article>
             <article>
-              <p className="comparison-label">Choose Nunc when</p>
+              <p className="comparison-label">Choose Uredan when</p>
               <h3>A smaller, directly controlled daily plan is the point.</h3>
               <ul>
-                {competitor.nuncStrengths.map((strength) => (
+                {competitor.uredanStrengths.map((strength) => (
                   <li key={strength}>
                     <Check aria-hidden="true" size={17} />
                     <span>{strength}</span>
@@ -462,7 +464,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
                 ))}
               </ul>
               <p className="comparison-watch">
-                <strong>Consider:</strong> Nunc has no recurrence, projects, teams, calendar
+                <strong>Consider:</strong> Uredan has no recurrence, projects, teams, calendar
                 integrations, native apps, or AI in the MVP.
               </p>
             </article>
@@ -476,7 +478,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
             <p className="section-kicker">If you switch</p>
             <h2>Move the active plan, not the entire archive.</h2>
             <p>
-              Nunc is intentionally smaller, so migration works best when old structure is treated
+              Uredan is intentionally smaller, so migration works best when old structure is treated
               as reference rather than recreated field by field.
             </p>
           </div>
@@ -495,7 +497,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
         <div className="site-shell comparison-detail-shell comparison-faq-layout">
           <div className="comparison-section-heading">
             <p className="section-kicker">Questions</p>
-            <h2>Nunc and {competitor.name}.</h2>
+            <h2>Uredan and {competitor.name}.</h2>
           </div>
           <div className="faq-list comparison-faq-list">
             {faq.map((item) => (
@@ -517,7 +519,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div>
             <p>
               We reviewed <strong>{competitor.sourceLabel}</strong> on {COMPARISON_REVIEWED_LABEL},
-              then compared its documented planning model with Nunc’s current shipped MVP. Pricing
+              then compared its documented planning model with Uredan’s current shipped MVP. Pricing
               and features can change.
             </p>
             <a href={competitor.sourceUrl}>
@@ -526,7 +528,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
             </a>
             <p className="comparison-trademark-note">
               This is an independent comparison. {competitor.name} and its marks belong to their
-              respective owner. Nunc is not affiliated with or endorsed by {competitor.name}.
+              respective owner. Uredan is not affiliated with or endorsed by {competitor.name}.
             </p>
           </div>
         </div>
@@ -539,7 +541,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
             {related.map((candidate) => (
               <article key={candidate.slug}>
                 <p className="comparison-label">{candidate.relationship}</p>
-                <h2>Nunc vs {candidate.name}</h2>
+                <h2>Uredan vs {candidate.name}</h2>
                 <p>{candidate.bottomLine}</p>
                 <Link href={`/compare/${candidate.slug}`}>
                   Compare
@@ -551,10 +553,10 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div className="comparison-inline-cta">
             <div>
               <h2>See whether the quieter model fits.</h2>
-              <p>Start a cardless 72-hour Nunc trial.</p>
+              <p>Start a cardless 72-hour Uredan trial.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
-              Try Nunc free
+              Try Uredan free
               <ArrowRight aria-hidden="true" size={17} />
             </a>
           </div>

@@ -16,7 +16,7 @@ export function offlineCaptureSignOutWarning(
     return {
       title: "Device-local captures may not have synced",
       description:
-        "Nunc could not check this browser for unsynced captures. Signing out anyway discards this device’s local planner, including any unsynced changes."
+        "Uredan could not check this browser for unsynced captures. Signing out anyway discards this device’s local planner, including any unsynced changes."
     };
   }
 
@@ -24,7 +24,7 @@ export function offlineCaptureSignOutWarning(
     return {
       title: "Checking device-local captures",
       description:
-        "Nunc is still checking this browser for unsynced captures. Wait a moment, or sign out knowing that this device’s unsynced planner changes will be discarded."
+        "Uredan is still checking this browser for unsynced captures. Wait a moment, or sign out knowing that this device’s unsynced planner changes will be discarded."
     };
   }
 

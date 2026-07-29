@@ -1,21 +1,21 @@
-# @nunc/brand
+# @uredan/brand
 
-The source of truth for Nunc identity assets, paired appearance tokens,
+The source of truth for Uredan identity assets, paired appearance tokens,
 curated ambient themes, and time-of-day behavior.
 
 ## React
 
 ```tsx
-import { Logo } from "@nunc/brand";
-import "@nunc/brand/tokens.css";
+import { Logo } from "@uredan/brand";
+import "@uredan/brand/tokens.css";
 
-<Logo appearance="auto" timeZone={profile.timeZone} at={requestTimestamp} title="Nunc" />;
+<Logo appearance="auto" timeZone={profile.timeZone} at={requestTimestamp} title="Uredan" />;
 ```
 
 Use a named appearance in static output:
 
 ```tsx
-<Logo appearance="sunset" variant="lockup" size={48} title="Nunc" />
+<Logo appearance="sunset" variant="lockup" size={48} title="Uredan" />
 ```
 
 Automatic phase ranges are evaluated in the supplied IANA timezone:
@@ -39,7 +39,7 @@ import {
   defaultAppearancePreferences,
   normalizeAppearancePreferences,
   resolveColorMode
-} from "@nunc/brand";
+} from "@uredan/brand";
 ```
 
 The appearance contract supports `system`, `light`, and `dark` color modes,
@@ -52,7 +52,7 @@ Ambient paint is opt-in so public surfaces stay light and neutral:
 
 ```tsx
 <main
-  data-nunc-theme-scope
+  data-uredan-theme-scope
   data-color-mode={preferences.colorMode}
   data-visual-theme={preferences.visualTheme}
   data-logo-phase={phase}
@@ -64,14 +64,14 @@ focus indicators continue to consume semantic tokens.
 
 ## Tokens and assets
 
-- TypeScript: `brandTokens` from `@nunc/brand`.
-- CSS: `@nunc/brand/tokens.css`.
-- JSON: `@nunc/brand/tokens.json`.
-- Optimized static SVGs: `@nunc/brand/assets/<filename>`.
-- Editable master: `assets/masters/nunc-brand-master.svg`.
+- TypeScript: `brandTokens` from `@uredan/brand`.
+- CSS: `@uredan/brand/tokens.css`.
+- JSON: `@uredan/brand/tokens.json`.
+- Optimized static SVGs: `@uredan/brand/assets/<filename>`.
+- Editable master: `assets/masters/uredan-brand-master.svg`.
 
 Static metadata uses an explicit asset. The favicon is deliberately the `day`
 variant and the social template is deliberately the `sunset` variant.
-Installable app icons use `nunc-app-icon-day.svg`; maskable exports use the
-Stone-50-backed `nunc-app-icon-maskable-day.svg` so the complete mark remains
+Installable app icons use `uredan-app-icon-day.svg`; maskable exports use the
+Stone-50-backed `uredan-app-icon-maskable-day.svg` so the complete mark remains
 inside platform safe zones.

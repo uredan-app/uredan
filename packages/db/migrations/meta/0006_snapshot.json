@@ -1912,7 +1912,7 @@
       "checkConstraints": {
         "task_import_batches_source_valid": {
           "name": "task_import_batches_source_valid",
-          "value": "\"task_import_batches\".\"source\" in ('generic_csv', 'nunc_csv', 'todoist_csv')"
+          "value": "\"task_import_batches\".\"source\" in ('generic_csv', 'uredan_csv', 'todoist_csv')"
         },
         "task_import_batches_status_valid": {
           "name": "task_import_batches_status_valid",

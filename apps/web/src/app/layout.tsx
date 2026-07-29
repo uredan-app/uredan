@@ -3,11 +3,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import "@fontsource-variable/figtree";
-import "@nunc/brand/tokens.css";
-import "@nunc/ui/styles.css";
+import "@uredan/brand/tokens.css";
+import "@uredan/ui/styles.css";
 import "./globals.css";
 
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
@@ -17,12 +17,12 @@ const description =
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: "Nunc — Plan today, calmly",
-    template: "%s · Nunc"
+    default: "Uredan — Plan today, calmly",
+    template: "%s · Uredan"
   },
   description,
-  applicationName: "Nunc",
-  authors: [{ name: "Nunc" }],
+  applicationName: "Uredan",
+  authors: [{ name: "Uredan" }],
   category: "productivity",
   keywords: [
     "daily planner",
@@ -38,14 +38,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    siteName: "Nunc",
-    title: "Nunc — Plan today, calmly",
+    siteName: "Uredan",
+    title: "Uredan — Plan today, calmly",
     description,
     url: "/"
   },
   twitter: {
     card: "summary_large_image",
-    title: "Nunc — Plan today, calmly",
+    title: "Uredan — Plan today, calmly",
     description
   }
 };
@@ -70,8 +70,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
         <header className="site-header">
           <div className="site-shell site-header__inner">
-            <Link aria-label="Nunc home" className="brand-link" href="/">
-              <Logo appearance="day" title="Nunc" variant="lockup" size={30} />
+            <Link aria-label="Uredan home" className="brand-link" href="/">
+              <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
             </Link>
 
             <nav aria-label="Primary navigation" className="site-nav">
@@ -98,8 +98,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <footer className="site-footer">
           <div className="site-shell site-footer__grid">
             <div className="site-footer__brand">
-              <Link aria-label="Nunc home" className="brand-link" href="/">
-                <Logo appearance="day" title="Nunc" variant="lockup" size={28} />
+              <Link aria-label="Uredan home" className="brand-link" href="/">
+                <Logo appearance="day" title="Uredan" variant="lockup" size={28} />
               </Link>
               <p>Make space for what matters now.</p>
             </div>
@@ -110,7 +110,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/#features">Features</Link>
               <Link href="/#pricing">Pricing</Link>
               <Link href="/compare">Compare planners</Link>
-              <a href={appUrl}>Open Nunc</a>
+              <a href={appUrl}>Open Uredan</a>
             </nav>
 
             <nav aria-label="Legal links" className="footer-links">
@@ -123,7 +123,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </div>
 
           <div className="site-shell site-footer__bottom">
-            <p>© {new Date().getUTCFullYear()} Nunc. All rights reserved.</p>
+            <p>© {new Date().getUTCFullYear()} Uredan. All rights reserved.</p>
             <p>Designed for a calmer day.</p>
           </div>
         </footer>

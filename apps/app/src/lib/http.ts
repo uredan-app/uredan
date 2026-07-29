@@ -1,11 +1,11 @@
-import { TaskConflictError, TaskNotFoundError } from "@nunc/db";
+import { TaskConflictError, TaskNotFoundError } from "@uredan/db";
 
 import { PlannerAuthenticationError, PlannerReadOnlyError } from "./planner-server";
 import { RateLimitExceededError, RateLimitUnavailableError } from "./rate-limit";
 
 export class UnsafeRequestError extends Error {
   constructor() {
-    super("This request did not come from the Nunc app.");
+    super("This request did not come from the Uredan app.");
     this.name = "UnsafeRequestError";
   }
 }
@@ -99,7 +99,7 @@ export function routeError(error: unknown): Response {
     return Response.json({ error: "The request was not valid." }, { status: 400 });
   }
 
-  console.error("Nunc request failed", {
+  console.error("Uredan request failed", {
     errorType: error instanceof Error ? error.name : "UnknownError"
   });
   return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });

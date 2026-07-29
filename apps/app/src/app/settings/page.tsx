@@ -1,5 +1,5 @@
-import { createTrustedBrowserPrincipal } from "@nunc/application";
-import { normalizeAppearancePreferences } from "@nunc/brand";
+import { createTrustedBrowserPrincipal } from "@uredan/application";
+import { normalizeAppearancePreferences } from "@uredan/brand";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 

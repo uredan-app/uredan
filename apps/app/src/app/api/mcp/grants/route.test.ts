@@ -1,4 +1,4 @@
-import { McpProviderError } from "@nunc/mcp";
+import { McpProviderError } from "@uredan/mcp";
 import type * as McpSettingsModule from "@/lib/mcp-settings-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
@@ -45,22 +45,22 @@ vi.mock("@/lib/runtime", async (importOriginal) => {
 import { DELETE } from "./[grantId]/route";
 import { GET } from "./route";
 
-const routeUrl = "https://app.nunc.example/api/mcp/grants";
+const routeUrl = "https://app.uredan.example/api/mcp/grants";
 const ownerId = "00000000-0000-4000-8000-000000000000";
 const grantId = `mcp_${"a".repeat(43)}`;
 const clientId = "provider-client-id-that-must-stay-server-only";
 const workosConfig = {
   apiKey: "workos-api-key",
-  appOrigin: "https://app.nunc.example",
-  authKitDomain: "https://auth.nunc.example",
+  appOrigin: "https://app.uredan.example",
+  authKitDomain: "https://auth.uredan.example",
   authMode: "workos" as const,
   enabled: true as const,
   grantHashSecret: "s".repeat(32),
   introspectionClientId: "introspection-client",
   introspectionClientSecret: "i".repeat(16),
-  issuer: "https://auth.nunc.example",
-  jwksUrl: "https://auth.nunc.example/oauth2/jwks",
-  resourceUrl: "https://app.nunc.example/mcp"
+  issuer: "https://auth.uredan.example",
+  jwksUrl: "https://auth.uredan.example/oauth2/jwks",
+  resourceUrl: "https://app.uredan.example/mcp"
 };
 const activeTarget = {
   applicationId: "provider-application-id",
@@ -70,7 +70,7 @@ const activeTarget = {
 function listRequest(
   headers: Record<string, string> = {
     "sec-fetch-site": "same-origin",
-    "x-nunc-settings-request": "mcp-grants"
+    "x-uredan-settings-request": "mcp-grants"
   }
 ): Request {
   return new Request(routeUrl, { headers });
@@ -78,9 +78,9 @@ function listRequest(
 
 function deleteRequest(
   headers: Record<string, string> = {
-    origin: "https://app.nunc.example",
+    origin: "https://app.uredan.example",
     "sec-fetch-site": "same-origin",
-    "x-nunc-settings-request": "mcp-grants"
+    "x-uredan-settings-request": "mcp-grants"
   }
 ): Request {
   return new Request(`${routeUrl}/${grantId}`, {
@@ -153,7 +153,7 @@ describe("MCP Settings grant routes", () => {
     const crossSite = await GET(
       listRequest({
         "sec-fetch-site": "cross-site",
-        "x-nunc-settings-request": "mcp-grants"
+        "x-uredan-settings-request": "mcp-grants"
       })
     );
     const unmarked = await GET(listRequest({ "sec-fetch-site": "same-origin" }));
@@ -234,7 +234,7 @@ describe("MCP Settings grant routes", () => {
     const missingOrigin = await DELETE(
       deleteRequest({
         "sec-fetch-site": "same-origin",
-        "x-nunc-settings-request": "mcp-grants"
+        "x-uredan-settings-request": "mcp-grants"
       }),
       { params: Promise.resolve({ grantId }) }
     );
@@ -242,7 +242,7 @@ describe("MCP Settings grant routes", () => {
       deleteRequest({
         origin: "https://attacker.example",
         "sec-fetch-site": "same-origin",
-        "x-nunc-settings-request": "mcp-grants"
+        "x-uredan-settings-request": "mcp-grants"
       }),
       { params: Promise.resolve({ grantId }) }
     );

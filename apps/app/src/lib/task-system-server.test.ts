@@ -3,7 +3,7 @@ import {
   TaskVersionConflictError,
   type TaskRepositoryDatabase,
   type TaskView
-} from "@nunc/db";
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

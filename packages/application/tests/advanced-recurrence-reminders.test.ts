@@ -695,8 +695,8 @@ describe("advanced reminder domain", () => {
       delivery: {
         deliveryKey: `${reminderId}:v1`,
         notification: {
-          title: "Nunc reminder",
-          body: "Open Nunc to review your reminder."
+          title: "Uredan reminder",
+          body: "Open Uredan to review your reminder."
         }
       }
     });

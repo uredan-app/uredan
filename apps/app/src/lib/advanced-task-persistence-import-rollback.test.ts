@@ -4,7 +4,7 @@ import type {
   TaskReminder,
   TaskRepositoryDatabase,
   TaskView
-} from "@nunc/db";
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {

@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createProfileRepository } from "@nunc/db";
-import { createPostgresTestHarness, type PostgresTestHarness } from "@nunc/db/testing";
+import { createProfileRepository } from "@uredan/db";
+import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 
 import {
   createAdvancedRepositories,
   createAdvancedTaskPersistencePort
 } from "./advanced-task-persistence";
 
-const enabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const enabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = enabled ? describe.sequential : describe.skip;
 const ownerId = "10000000-0000-4000-8000-000000000001";
 const otherOwnerId = "10000000-0000-4000-8000-000000000002";

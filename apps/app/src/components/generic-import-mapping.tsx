@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, cn } from "@nunc/ui";
+import { Button, cn } from "@uredan/ui";
 import { useEffect, useRef } from "react";
 
 import {
@@ -107,7 +107,7 @@ export function GenericImportMapping({
                 CSV column
               </th>
               <th scope="col" className="px-3 py-2 font-medium">
-                Nunc field
+                Uredan field
               </th>
               <th scope="col" className="px-3 py-2 font-medium">
                 Example

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   AdvancedTaskApplicationDependencies,
   AdvancedTaskApplicationPort
-} from "@nunc/application";
+} from "@uredan/application";
 
 import {
   createAdvancedBrowserTaskApplication,
@@ -199,7 +199,7 @@ describe("advanced browser task application", () => {
     const importedTaskId = "22222222-2222-4222-8222-222222222222";
     const committedBatch = {
       id: batchId,
-      source: "nunc_csv" as const,
+      source: "uredan_csv" as const,
       sourceFingerprint: "source-fingerprint-0000000000000001",
       mappingVersion: "v1" as const,
       previewVersion: 1,

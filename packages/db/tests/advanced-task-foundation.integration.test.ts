@@ -32,7 +32,7 @@ import {
 } from "../src/schema";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
-const enabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const enabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = enabled ? describe.sequential : describe.skip;
 const ownerId = "10000000-0000-4000-8000-000000000001";
 const otherOwnerId = "10000000-0000-4000-8000-000000000002";
@@ -1827,7 +1827,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     const now = new Date("2026-08-10T08:00:00.000Z");
     const previewInput = {
       id: batchId,
-      source: "nunc_csv" as const,
+      source: "uredan_csv" as const,
       sourceFingerprint: "source_fingerprint_0001",
       mappingVersion: "v1",
       timezone: "Europe/Zagreb",
@@ -1839,7 +1839,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
       rows: [
         {
           sourceRow: 1,
-          sourceId: "nunc-task-1",
+          sourceId: "uredan-task-1",
           status: "valid" as const,
           payload: {
             status: "valid",
@@ -1984,7 +1984,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
         stagingOwnerId,
         {
           id: batchId,
-          source: "nunc_csv",
+          source: "uredan_csv",
           sourceFingerprint: `source_${batchId.replaceAll("-", "")}`,
           mappingVersion: "v1",
           timezone: "Europe/Zagreb",

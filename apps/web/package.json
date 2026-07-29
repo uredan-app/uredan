@@ -1,5 +1,5 @@
 {
-  "name": "@nunc/web",
+  "name": "@uredan/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.2.8",
-    "@nunc/brand": "workspace:*",
-    "@nunc/ui": "workspace:*",
+    "@uredan/brand": "workspace:*",
+    "@uredan/ui": "workspace:*",
     "lucide-react": "^1.27.0",
     "next": "catalog:",
     "react": "catalog:",

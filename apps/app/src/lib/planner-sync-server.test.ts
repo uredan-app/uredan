@@ -1,5 +1,5 @@
-import type { Entitlement } from "@nunc/billing";
-import { positionKeyFromLegacySortKey, type Task } from "@nunc/db";
+import type { Entitlement } from "@uredan/billing";
+import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";

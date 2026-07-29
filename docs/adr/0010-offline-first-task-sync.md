@@ -5,13 +5,13 @@
 
 ## Context
 
-Installing Nunc as a PWA can cache its application shell, but the current live
+Installing Uredan as a PWA can cache its application shell, but the current live
 planner still holds optimistic state only in memory and sends every mutation
 directly to the server. A reload loses pending work, a network failure rolls
 back otherwise valid changes, deletes have no synchronization tombstone, and
 whole-list reorders are not suitable for disconnected devices.
 
-Nunc is a single-user planner with scalar task fields, date-only planning,
+Uredan is a single-user planner with scalar task fields, date-only planning,
 server-authoritative rollover, and server-enforced subscription entitlements.
 It needs durable offline work and deterministic convergence without adopting a
 collaborative document model.
@@ -198,9 +198,9 @@ does not reverse the migration; defects ship as forward fixes.
 - Whole-record last-write-wins: an old offline edit can silently destroy a
   newer field value.
 - General CRDT storage: it adds document and synchronization complexity without
-  enforcing Nunc's relational or billing invariants.
+  enforcing Uredan's relational or billing invariants.
 - A managed synchronization service for the MVP: it adds another operational
-  dependency before Nunc's small protocol warrants it. It can be reconsidered
+  dependency before Uredan's small protocol warrants it. It can be reconsidered
   if the replicated domain grows.
 
 ## Consequences

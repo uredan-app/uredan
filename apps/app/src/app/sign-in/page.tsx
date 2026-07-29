@@ -1,4 +1,4 @@
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -29,13 +29,13 @@ export default async function SignInPage({
 
   return (
     <main
-      className="nunc-app-canvas grid min-h-dvh place-items-center pb-[max(3rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(3rem,env(safe-area-inset-top))]"
-      data-nunc-theme-scope
+      className="uredan-app-canvas grid min-h-dvh place-items-center pb-[max(3rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(3rem,env(safe-area-inset-top))]"
+      data-uredan-theme-scope
       data-visual-theme="neutral"
     >
       <section className="w-full max-w-sm rounded-2xl border bg-card p-7 text-card-foreground shadow-[0_18px_60px_color-mix(in_oklab,var(--foreground)_8%,transparent)] sm:p-9">
-        <Link href="/" aria-label="Nunc home" className="inline-flex">
-          <Logo appearance="day" size={36} variant="mark" title="Nunc" />
+        <Link href="/" aria-label="Uredan home" className="inline-flex">
+          <Logo appearance="day" size={36} variant="mark" title="Uredan" />
         </Link>
         <h1 className="mt-7 text-2xl font-semibold tracking-tight">Make space for now.</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">

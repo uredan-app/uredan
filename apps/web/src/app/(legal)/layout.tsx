@@ -9,7 +9,7 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
       <div className="site-shell legal-shell">
         <Link className="legal-back" href="/">
           <ArrowLeft aria-hidden="true" size={16} />
-          Back to Nunc
+          Back to Uredan
         </Link>
         {children}
       </div>

@@ -1,5 +1,5 @@
 {
-  "name": "@nunc/storybook",
+  "name": "@uredan/storybook",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nunc/brand": "workspace:*",
-    "@nunc/ui": "workspace:*",
+    "@uredan/brand": "workspace:*",
+    "@uredan/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

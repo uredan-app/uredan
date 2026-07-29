@@ -25,7 +25,7 @@ vi.mock("@/lib/web-push-config", () => ({
 
 import { GET } from "./route";
 
-const cronUrl = "https://app.nunc.example/api/cron/deliver-reminders";
+const cronUrl = "https://app.uredan.example/api/cron/deliver-reminders";
 const cronSecret = "cron-secret-with-at-least-thirty-two-characters";
 
 function request(secret = cronSecret): Request {
@@ -43,7 +43,7 @@ describe("reminder delivery cron route", () => {
       configuration: {
         publicKey: "public",
         privateKey: "private",
-        subject: "mailto:notifications@nunc.example"
+        subject: "mailto:notifications@uredan.example"
       }
     });
     cronMocks.deliverDueReminders.mockResolvedValue({

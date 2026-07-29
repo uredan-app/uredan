@@ -4,19 +4,19 @@ import {
   createMcpOAuthGrantRepository,
   type McpOAuthGrant,
   type McpOAuthGrantRepository
-} from "@nunc/db";
+} from "@uredan/db";
 import {
   deleteStandaloneConnectUser,
   listAuthorizedMcpApplications,
-  nuncMcpScopes,
+  uredanMcpScopes,
   resolveMcpConfig,
   revokeAuthorizedMcpApplication,
   type EnabledMcpConfig,
   type McpEnvironment
-} from "@nunc/mcp";
+} from "@uredan/mcp";
 
 const unavailableEndpoint = "https://unavailable.invalid/mcp";
-const knownScopes = new Set<string>(nuncMcpScopes);
+const knownScopes = new Set<string>(uredanMcpScopes);
 
 function hasUnsafeDisplayText(value: string): boolean {
   return [...value].some((character) => {
@@ -76,7 +76,7 @@ export class McpSettingsUnavailableError extends Error {
 export function resolveSettingsMcpConfiguration(
   environment: McpEnvironment = process.env
 ): SettingsMcpConfiguration {
-  if (environment.NUNC_MCP_ENABLED !== "true") {
+  if (environment.UREDAN_MCP_ENABLED !== "true") {
     return {
       enabled: false,
       available: false,
@@ -117,7 +117,7 @@ export function providerSafeClientName(name: string): string {
 
 export function settingsMcpConnectionId(ownerId: string, clientId: string, secret: string): string {
   const digest = createHmac("sha256", secret)
-    .update("nunc-mcp-settings-connection-v1")
+    .update("uredan-mcp-settings-connection-v1")
     .update("\0owner\0")
     .update(ownerId)
     .update("\0client\0")
@@ -269,9 +269,9 @@ export async function revokeSettingsMcpConnection(
 export function resolveMcpCleanupConfig(
   environment: McpEnvironment = process.env
 ): EnabledMcpConfig | null {
-  const authMode = environment.NUNC_MCP_AUTH_MODE;
+  const authMode = environment.UREDAN_MCP_AUTH_MODE;
   if (!authMode || authMode === "disabled") {
-    if (environment.NUNC_MCP_ENABLED === "true") {
+    if (environment.UREDAN_MCP_ENABLED === "true") {
       throw new McpSettingsUnavailableError();
     }
     return null;
@@ -280,7 +280,7 @@ export function resolveMcpCleanupConfig(
   try {
     const config = resolveMcpConfig({
       ...environment,
-      NUNC_MCP_ENABLED: "true"
+      UREDAN_MCP_ENABLED: "true"
     });
     if (!config.enabled) throw new McpSettingsUnavailableError();
     return config;

@@ -13,7 +13,7 @@
 For UX-impacting changes:
 
 - [ ] Existing journey, step delta, and adjacent regression surface inspected
-- [ ] Current comparable patterns researched, or accepted Nunc research
+- [ ] Current comparable patterns researched, or accepted Uredan research
       revalidated
 - [ ] Chosen integration uses the least disruptive suitable surface
 - [ ] Applicable responsive, keyboard, touch, focus, failure, rollback, and
@@ -36,15 +36,15 @@ For UX-impacting changes:
 ## Design system
 
 - [ ] Brand/UI guidance existed before feature UI implementation
-- [ ] Uses preset `bKZTObBI`, Base UI, and Nunc tokens
+- [ ] Uses preset `bKZTObBI`, Base UI, and Uredan tokens
 - [ ] Adds no Radix dependency or import
-- [ ] Every new `@nunc/ui` export has a colocated story
-- [ ] A component with a second production consumer moved to `@nunc/ui`
+- [ ] Every new `@uredan/ui` export has a colocated story
+- [ ] A component with a second production consumer moved to `@uredan/ui`
 
 ## Capability parity
 
 - [ ] No authenticated user-data or workflow capability changed
-- [ ] Changed capabilities have versioned `@nunc/application` schemas
+- [ ] Changed capabilities have versioned `@uredan/application` schemas
 - [ ] Capability registry includes browser and MCP mappings and least-privilege
       scopes
 - [ ] Browser and MCP adapters use the same application policy and contract
