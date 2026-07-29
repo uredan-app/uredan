@@ -336,7 +336,9 @@ test("keeps checkout failure visible above the open pricing dialog", async ({ pa
 
   await page.getByRole("button", { name: "Choose a plan" }).click();
   const pricing = page.getByRole("dialog", { name: "Keep planning with Nunc" });
-  const weeklyPlan = pricing.locator('[data-slot="pricing-card"]').filter({ hasText: "Weekly" });
+  const weeklyPlan = pricing.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Weekly", exact: true })
+  });
   const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
   const headerBefore = await pricing.locator('[data-slot="dialog-header"]').boundingBox();
   await choosePlan.click();
@@ -764,14 +766,19 @@ test("rolls back a failed completion and reports it as one notification", async 
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
 
   let releaseFailure: () => void = () => {};
+  let markMutationStarted: () => void = () => {};
   const failureGate = new Promise<void>((resolve) => {
     releaseFailure = resolve;
+  });
+  const mutationStarted = new Promise<void>((resolve) => {
+    markMutationStarted = resolve;
   });
   await page.route("**/api/tasks/demo-focus", async (route) => {
     if (route.request().method() !== "PATCH") {
       await route.continue();
       return;
     }
+    markMutationStarted();
     await failureGate;
     await route.fulfill({
       status: 500,
@@ -781,15 +788,19 @@ test("rolls back a failed completion and reports it as one notification", async 
   });
   await gotoPlanner(page, { failMutations: true });
 
-  const completion = plannerTask(page, "demo-focus").getByRole("checkbox", {
-    name: "Complete: Shape the day before it shapes you"
-  });
+  const completion = plannerTask(page, "demo-focus").getByRole("checkbox");
+  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await completion.focus();
   await completion.click();
+  await mutationStarted;
   await expect(completion).toBeChecked();
+  await expect(completion).toHaveAccessibleName(
+    "Mark incomplete: Shape the day before it shapes you"
+  );
   releaseFailure();
 
   await expect(completion).not.toBeChecked();
+  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await expect(completion).toBeFocused();
   const notification = appNotification(page, /Task wasn’t changed/);
   await expect(notification).toHaveCount(1);
