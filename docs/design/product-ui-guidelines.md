@@ -322,6 +322,28 @@ a change but never silently changes the saved timezone.
 - A timezone change refreshes planner context so Today and rollover are
   recalculated from the authoritative saved zone.
 
+## AI access in Settings
+
+MCP access is an occasional account integration, not a planner command. Keep it
+inside authenticated Settings after Subscription and before Delete account.
+Do not add an AI button to the planner header, a top-level navigation
+destination, a setup wizard, or vendor-specific connection controls.
+
+The section exposes one canonical, wrapping endpoint with a labelled copy
+action; concise OAuth, scope, read-only, and permanent-delete explanations;
+client setup documentation; and content-free active connection management.
+Never render or copy tokens, secrets, OAuth codes, internal environment values,
+provider identifiers, or owner IDs.
+
+At 375 px, endpoint text and actions stack without horizontal overflow. Copy
+feedback is announced without moving focus. Disconnecting a client uses one
+confirmation because it immediately interrupts an external integration; failed
+revocation leaves the last confirmed connection visible and focused. AI access
+is online-only and appears only when the same rollout gate enables `/mcp`.
+
+The complete entry, state, focus, responsive, and account-lifecycle contract is
+recorded in `docs/research/mcp-ai-access-ux.md`.
+
 ## Color use
 
 Semantic color must remain restrained:

@@ -1,8 +1,13 @@
 import { deleteCurrentAuthUser } from "@nunc/auth/server";
 import { cancelSubscriptionImmediately } from "@nunc/billing/server";
+import { McpProviderError } from "@nunc/mcp";
 import { z } from "zod";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
+import {
+  McpSettingsUnavailableError,
+  revokeMcpAccessForAccountDeletion
+} from "@/lib/mcp-settings-server";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
@@ -22,6 +27,19 @@ function changedSessionResponse(): Response {
     { error: "The signed-in account changed. Reload before deleting it." },
     {
       status: 409,
+      headers: { "Cache-Control": "no-store" }
+    }
+  );
+}
+
+function mcpCleanupUnavailableResponse(): Response {
+  return Response.json(
+    {
+      error:
+        "Account deletion is temporarily unavailable because connected AI access could not be revoked."
+    },
+    {
+      status: 503,
       headers: { "Cache-Control": "no-store" }
     }
   );
@@ -60,10 +78,14 @@ export async function DELETE(request: Request): Promise<Response> {
       }
     }
 
+    await revokeMcpAccessForAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });
 
     return new Response(null, { status: 204 });
   } catch (error) {
+    if (error instanceof McpProviderError || error instanceof McpSettingsUnavailableError) {
+      return mcpCleanupUnavailableResponse();
+    }
     return routeError(error);
   }
 }

@@ -20,8 +20,11 @@ environment.
 3. Use `pnpm dev` for the workspace or a filtered Turbo task for one app.
 4. Keep changes within the architecture and dependency direction in
    `ARCHITECTURE.md`.
-5. Add tests and documentation with the implementation.
-6. Run the relevant root validation commands before opening a pull request.
+5. For authenticated user-data or workflow changes, update the capability
+   registry and ship browser and MCP semantics together, or record one allowed
+   reasoned exemption.
+6. Add tests and documentation with the implementation.
+7. Run the relevant root validation commands before opening a pull request.
 
 Pull-request titles use Conventional Commit style, for example:
 `feat(planner): move tasks between days`.
@@ -55,6 +58,25 @@ existing tables. Destructive cleanup, backfills, existing-table indexes, and
 nontransactional changes require a separately accepted online-migration ADR;
 do not weaken or bypass the checker.
 
+## MCP-first capability changes
+
+`@nunc/application` is the canonical server-only use-case boundary. Browser
+routes and MCP tools derive trusted principals from their own validated
+authentication adapters and call it directly; they do not call one another or
+import repositories.
+
+Every capability registry entry includes a stable ID, application use case,
+browser adapter, MCP tool plus scope and schema version, or an exemption.
+Exemptions are limited to presentation, sign-in/authentication, billing,
+account administration, and internal operations and must explain why no
+external semantic equivalent exists.
+
+Run `pnpm mcp:check` whenever a route, use case, schema, tool, or exemption
+changes. Pull requests list affected capability IDs and prove equivalent
+authoritative results and stable errors across mapped adapters. Newer planner
+features such as Weekly Backlog, offline revisions/tombstones, timezone
+semantics, and saved appearance preferences are part of this parity contract.
+
 ## Validation
 
 The complete CI contract is:
@@ -62,6 +84,7 @@ The complete CI contract is:
 ```sh
 pnpm format:check
 pnpm check:architecture
+pnpm mcp:check
 pnpm lint
 pnpm typecheck
 pnpm db:check
@@ -81,6 +104,13 @@ keyboard, and action-menu alternatives when task movement is affected.
 For auth or billing changes, test failure and replay paths as well as success.
 A checkout redirect is not subscription evidence; assert the result of a
 signed webhook. Test the 72-hour trial boundary with a controlled clock.
+
+For MCP changes, test feature-off and partial configuration, OAuth discovery
+and resource binding, owner/client/scope/revocation isolation, content-free
+audit and rate-limit behavior, and shared browser/MCP semantics. Production
+enablement also requires nonproduction smoke evidence from Inspector, Codex,
+Claude, and one generic Streamable HTTP OAuth client; do not add client-specific
+server behavior.
 
 ## Pull requests
 

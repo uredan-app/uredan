@@ -1,35 +1,17 @@
+import { normalizeAppearancePreferences, type AppearancePreferences } from "@nunc/brand";
 import {
-  colorModes,
-  normalizeAppearancePreferences,
-  visualThemes,
-  type AppearancePreferences
-} from "@nunc/brand";
-import { createProfileRepository, ianaTimezoneSchema } from "@nunc/db";
-import { z } from "zod";
+  ianaTimezoneSchema,
+  preferencesUpdateInputSchema,
+  type Preferences
+} from "@nunc/application";
 
+import { applicationRouteError, getBrowserApplicationRuntime } from "@/lib/application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
 import { PlannerAuthenticationError } from "@/lib/planner-server";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const colorModeSchema = z.enum(colorModes);
-const visualThemeSchema = z.enum(visualThemes);
-
-const preferencesInputSchema = z
-  .object({
-    timezone: ianaTimezoneSchema.optional(),
-    colorMode: colorModeSchema.optional(),
-    visualTheme: visualThemeSchema.optional()
-  })
-  .strict()
-  .refine(
-    (input) =>
-      input.timezone !== undefined ||
-      input.colorMode !== undefined ||
-      input.visualTheme !== undefined
-  );
 
 type CanonicalPreferences = AppearancePreferences & {
   timezone: string;
@@ -76,7 +58,7 @@ function canonicalPreferences(input: {
   };
 }
 
-function preferencesResponse(request: Request, preferences: CanonicalPreferences): Response {
+function preferencesResponse(request: Request, preferences: Preferences): Response {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   const headers = new Headers({ "Cache-Control": "no-store" });
   const cookies = [
@@ -111,7 +93,7 @@ export async function PATCH(request: Request): Promise<Response> {
     if (!session) throw new PlannerAuthenticationError();
 
     const body = await request.json().catch(() => undefined);
-    const input = preferencesInputSchema.safeParse(body);
+    const input = preferencesUpdateInputSchema.safeParse(body);
     if (!input.success) return invalidPreferencesResponse();
 
     if (mockMode) {
@@ -124,9 +106,10 @@ export async function PATCH(request: Request): Promise<Response> {
       );
     }
 
-    const profile = await createProfileRepository().updatePreferences(session.user.id, input.data);
-    return preferencesResponse(request, canonicalPreferences(profile));
+    const runtime = await getBrowserApplicationRuntime(request.headers);
+    const result = await runtime.application.updatePreferences(runtime.principal, input.data);
+    return preferencesResponse(request, result.preferences);
   } catch (error) {
-    return routeError(error);
+    return applicationRouteError(error) ?? routeError(error);
   }
 }

@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+
+import { resolveMcpConfig } from "../src/config";
+
+const base = {
+  NEXT_PUBLIC_APP_URL: "https://app.nunc.test",
+  NUNC_MCP_RESOURCE_URL: "https://app.nunc.test/mcp",
+  RATE_LIMIT_SECRET: "r".repeat(32)
+};
+
+describe("resolveMcpConfig", () => {
+  it("keeps MCP disabled without requiring provider credentials", () => {
+    expect(
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "false",
+        NUNC_MCP_AUTH_MODE: "workos"
+      })
+    ).toEqual({
+      appOrigin: "https://app.nunc.test",
+      authMode: "disabled",
+      enabled: false,
+      resourceUrl: "https://app.nunc.test/mcp"
+    });
+  });
+
+  it("permits deterministic mock auth only outside deployments", () => {
+    expect(
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock"
+      })
+    ).toMatchObject({ authMode: "mock", enabled: true });
+    expect(() =>
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock",
+        VERCEL_ENV: "preview"
+      })
+    ).toThrow("Mock MCP authentication is not allowed in deployed environments.");
+  });
+
+  it("treats NODE_ENV=production as deployed outside Vercel", () => {
+    expect(() =>
+      resolveMcpConfig({
+        ...base,
+        NODE_ENV: "production",
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock"
+      })
+    ).toThrow("Production MCP must use WorkOS authentication.");
+
+    expect(() =>
+      resolveMcpConfig({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3000",
+        NODE_ENV: "production",
+        NUNC_MCP_ENABLED: "false"
+      })
+    ).toThrow("Deployed NUNC_MCP_RESOURCE_URL must use HTTPS.");
+  });
+
+  it("requires exact same-origin /mcp resource configuration", () => {
+    expect(() =>
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock",
+        NUNC_MCP_RESOURCE_URL: "https://other.nunc.test/mcp"
+      })
+    ).toThrow("NUNC_MCP_RESOURCE_URL must use NEXT_PUBLIC_APP_URL origin.");
+    expect(() =>
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock",
+        NUNC_MCP_RESOURCE_URL: "https://app.nunc.test/api/mcp"
+      })
+    ).toThrow("NUNC_MCP_RESOURCE_URL must be the exact absolute /mcp URL.");
+  });
+
+  it("fails closed on partial WorkOS configuration", () => {
+    expect(() =>
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "workos",
+        WORKOS_AUTHKIT_DOMAIN: "https://auth.nunc.test"
+      })
+    ).toThrow("WORKOS_API_KEY");
+  });
+
+  it("resolves isolated WorkOS endpoints and credentials", () => {
+    expect(
+      resolveMcpConfig({
+        ...base,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "workos",
+        WORKOS_API_KEY: "sk_test",
+        WORKOS_AUTHKIT_DOMAIN: "https://auth.nunc.test",
+        WORKOS_MCP_INTROSPECTION_CLIENT_ID: "client_introspection",
+        WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: "s".repeat(32)
+      })
+    ).toMatchObject({
+      authKitDomain: "https://auth.nunc.test",
+      issuer: "https://auth.nunc.test",
+      jwksUrl: "https://auth.nunc.test/oauth2/jwks",
+      resourceUrl: "https://app.nunc.test/mcp"
+    });
+  });
+});

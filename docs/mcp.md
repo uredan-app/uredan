@@ -1,0 +1,103 @@
+# Nunc MCP
+
+Status: implementation and rollout contract
+
+Nunc exposes provider-neutral AI access through a stateless Streamable HTTP MCP
+server at the exact environment-specific `POST /mcp` URL. The bounded
+transport boundary converts adapter-level SSE response framing to one plain
+JSON response or response batch. The initial release is tools-only and uses
+the same `@nunc/application` use cases as authenticated browser routes. It does
+not expose an SSE endpoint, resources, prompts, sampling, or experimental MCP
+tasks.
+
+The feature is disabled unless `NUNC_MCP_ENABLED=true` and the complete
+environment-specific OAuth configuration passes validation. The Settings
+“AI access” section and `/mcp` use the same gate.
+
+## Tools and scopes
+
+| Tool                  | Scope               | Behavior                                                |
+| --------------------- | ------------------- | ------------------------------------------------------- |
+| `tasks_list`          | `tasks:read`        | Braindump and 1–31 local days, bounded opaque paging    |
+| `tasks_get`           | `tasks:read`        | One owned task; foreign and missing both mean not found |
+| `tasks_create`        | `tasks:write`       | Append to a date, Weekly Backlog, or Braindump          |
+| `tasks_update`        | `tasks:write`       | Title, notes, planned minutes, or priority              |
+| `tasks_set_completed` | `tasks:write`       | Set an explicit completion boolean                      |
+| `tasks_move`          | `tasks:write`       | Semantic placement with an optional owned anchor        |
+| `tasks_reorder`       | `tasks:write`       | Reorder in the current list with an owned anchor        |
+| `tasks_delete`        | `tasks:delete`      | Permanently delete one task                             |
+| `preferences_get`     | `preferences:read`  | Saved timezone, color mode, and visual theme            |
+| `preferences_update`  | `preferences:write` | Strict partial update of those preferences              |
+
+Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
+keys must be Mondays. Tools never accept an owner ID, timezone override, raw
+position/sort key, numeric position, or revision. Reads use the saved timezone
+and may perform the same idempotent automatic rollover as the browser.
+
+Expired trial or subscription data stays readable. Preference updates remain
+available. Every task mutation is server-rejected in read-only mode.
+`tasks_delete` is permanently destructive and requires its separate scope.
+
+## Client setup
+
+The canonical URL is the `NUNC_MCP_RESOURCE_URL` shown in authenticated
+Settings. Begin setup in the external client and complete the standards-based
+OAuth flow in the browser; never create or paste a personal access token.
+
+- Codex: add a remote Streamable HTTP MCP server using the canonical URL and
+  complete the browser authorization.
+- Claude: add a custom connector using the same URL, select Connect, and review
+  the requested scopes.
+- Generic client: discover protected-resource metadata from the server,
+  negotiate Streamable HTTP, request the exact resource indicator and needed
+  scopes, and use Authorization Code with PKCE S256.
+
+Client product labels and availability can change. These instructions describe
+the interoperable server contract; Nunc does not branch server behavior by
+client.
+
+## Authorization and security
+
+Neon Auth remains the Nunc login authority. WorkOS Standalone Connect handles
+third-party OAuth. The server validates token signature, exact issuer and
+resource audience, expiry, client identity, scopes, provider-active state,
+namespaced Nunc owner claim, and the active local grant before constructing an
+application principal.
+
+Native clients may omit `Origin`; a present origin must exactly match the app
+origin. Only an Authorization-header bearer token is accepted. Production and
+nonproduction resources, clients, grants, and secrets are isolated.
+
+Rate limits default to 120 reads, 60 writes, and 10 deletes per owner/client
+per minute, plus a pre-authentication source limit. Auditing is content-free
+and never records task IDs/content, arguments/results, credentials, OAuth
+codes, provider payloads, network addresses, or raw exceptions.
+
+## Development
+
+Local and CI tests use the deterministic mock OAuth adapter. Production may
+not use mock mode. Relevant commands are:
+
+```sh
+pnpm mcp:check
+pnpm --filter @nunc/application test
+pnpm --filter @nunc/mcp test
+pnpm --filter @nunc/app test
+```
+
+`pnpm mcp:check` validates registry parity, stable tool schema versions,
+generated registration boundaries, forbidden transport-to-repository imports,
+and client/server package isolation.
+
+## Rollout and rollback
+
+Keep the feature flag off until the complete root validation, disposable
+database contract suite, protected-resource discovery, OAuth failure paths,
+content-free telemetry, provider/rate-limit/audit outage behavior, and the same
+smoke suite in MCP Inspector, Codex, Claude, and one generic client pass in an
+isolated nonproduction environment.
+
+Production enablement follows the protected release workflow. Rollback sets
+`NUNC_MCP_ENABLED=false`, which disables both the endpoint and Settings
+onboarding. Additive grant/audit tables remain for a forward fix. Public MCP
+Registry publication is outside the initial release.

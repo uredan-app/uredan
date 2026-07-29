@@ -11,7 +11,9 @@ Browser
   |-- nunc website (apps/web) ------> @nunc/ui + @nunc/brand
   `-- nunc app (apps/app)
           |-- Neon Auth (Google only)
-          |-- server actions/routes --> @nunc/db --> Neon Postgres
+          |-- browser routes --------\
+          |                            > @nunc/application --> @nunc/db
+          |-- /mcp + WorkOS OAuth ----/                         |
           `-- billing routes/jobs ----> @nunc/billing --> Stripe
 
 Storybook (apps/storybook) ----------> @nunc/ui + @nunc/brand
@@ -19,21 +21,26 @@ Storybook (apps/storybook) ----------> @nunc/ui + @nunc/brand
 
 ## Workspace responsibilities
 
-| Workspace          | Responsibility                                                        |
-| ------------------ | --------------------------------------------------------------------- |
-| `apps/app`         | Authenticated planner, server actions, route handlers, cron endpoints |
-| `apps/web`         | Public landing, pricing, FAQ, and legal pages; no product secrets     |
-| `apps/storybook`   | Component documentation, interactions, accessibility, viewports       |
-| `packages/brand`   | Logo source/exports, phase rules, brand tokens and guidance           |
-| `packages/ui`      | shadcn/Base UI primitives and shared product components               |
-| `packages/db`      | Drizzle schema, migrations, owner-scoped repositories                 |
-| `packages/auth`    | Neon Auth adapter, session validation, test adapter                   |
-| `packages/billing` | Stripe adapter, webhook normalization, entitlements, test adapter     |
-| Root configuration | Shared TypeScript, lint, formatting, Turbo, and environment contracts |
+| Workspace              | Responsibility                                                        |
+| ---------------------- | --------------------------------------------------------------------- |
+| `apps/app`             | Authenticated planner, server actions, route handlers, cron endpoints |
+| `apps/web`             | Public landing, pricing, FAQ, and legal pages; no product secrets     |
+| `apps/storybook`       | Component documentation, interactions, accessibility, viewports       |
+| `packages/brand`       | Logo source/exports, phase rules, brand tokens and guidance           |
+| `packages/ui`          | shadcn/Base UI primitives and shared product components               |
+| `packages/db`          | Drizzle schema, migrations, owner-scoped repositories                 |
+| `packages/auth`        | Neon Auth adapter, session validation, test adapter                   |
+| `packages/billing`     | Stripe adapter, webhook normalization, entitlements, test adapter     |
+| `packages/application` | Server-only principals, capability registry, schemas, and use cases   |
+| `packages/mcp`         | Server-only MCP tool, OAuth-token, protocol, and audit adapters       |
+| Root configuration     | Shared TypeScript, lint, formatting, Turbo, and environment contracts |
 
 The dependency graph flows from applications into packages. Applications do
-not import one another. `web` cannot depend on `db`, `auth`, or `billing`.
-Server-only packages must guard against client bundling.
+not import one another. `web` cannot depend on `application`, `mcp`, `db`,
+`auth`, or `billing`. Server-only packages must guard against client bundling.
+`application` owns domain orchestration and may depend on `db`, `billing`, and
+`brand`; `mcp` depends on `application` and protocol/auth libraries but not on
+React, Next.js, UI, or repositories.
 
 ## Interface and rendering model
 
@@ -41,6 +48,13 @@ Use Next.js App Router and React Server Components for authenticated data
 loading, with client islands for drag-and-drop and low-latency task edits.
 Server actions and route handlers validate input with Zod, derive ownership
 from the Neon Auth session, and return authoritative records.
+
+Authenticated user-data capabilities are declared in one typed registry.
+Browser adapters derive a trusted application principal from a validated Neon
+session. MCP derives the same principal shape only after WorkOS token,
+resource, scope, client, and local-grant verification. Neither transport
+accepts an owner ID. `pnpm mcp:check` enforces parity, schema versions,
+transport-to-repository boundaries, and server-only package direction.
 
 Desktop initially renders today plus six upcoming days with a pinned,
 toggleable Braindump rail. Mobile renders one selected day and bottom
@@ -68,6 +82,28 @@ Every repository method includes an owner predicate, and PostgreSQL owner
 policies provide defense in depth. A client-supplied user or owner ID is never
 trusted.
 
+## MCP and external application access
+
+The provider-neutral MCP server is a stateless Streamable HTTP endpoint at
+`POST /mcp`. It exposes generated tool registrations from the capability
+registry and calls only `@nunc/application`. It has no SSE transport,
+resources, prompts, or experimental protocol tasks in v1. Weekly Backlog,
+offline revision/tombstone visibility, saved timezone, and appearance
+preferences are part of the canonical capability contract.
+
+WorkOS Standalone Connect authorizes external clients; Neon Auth remains the
+login authority. Tokens are bound to the exact environment-specific `/mcp`
+resource and are accepted only after signature, issuer, audience, expiry,
+client, scope, provider-active, owner-claim, and local-grant checks. Production
+and nonproduction WorkOS resources and secrets are isolated. The server and
+Settings onboarding share `NUNC_MCP_ENABLED` and fail closed on partial
+configuration.
+
+MCP writes use the same owner lock, transactions, revision/change records, and
+tombstones as browser and offline-sync writes. Browser replicas therefore
+observe external changes through the existing sync stream; the browser sync
+protocol is not itself exposed as an MCP tool.
+
 ## Trial, billing, and entitlements
 
 The app creates the 72-hour trial atomically on the first authenticated product
@@ -93,9 +129,9 @@ missed events.
 
 ## Data and migrations
 
-Neon Postgres stores profiles, tasks, subscriptions, and idempotent billing
-events. Neon Auth owns its managed schema. Product migrations must not edit
-managed Auth tables.
+Neon Postgres stores profiles, tasks, subscriptions, idempotent billing events,
+privacy-minimal MCP grants and audit events, and versioned sync state. Neon Auth
+owns its managed schema. Product migrations must not edit managed Auth tables.
 
 Drizzle migrations are additive and compatible with both the currently
 deployed and next application version. CI rebuilds a disposable PostgreSQL
@@ -121,9 +157,10 @@ The current private-repository plan cannot protect the workflow from a writer
 who can change repository Actions; that stronger boundary requires GitHub Pro
 or an external protected release controller.
 
-Only `apps/app` receives Neon, Stripe, and cron secrets. Vercel Production uses
-production resources; Development and Preview use isolated nonproduction
-resources. Live Stripe credentials are production-only.
+Only `apps/app` receives Neon, Stripe, WorkOS, and cron secrets. Vercel
+Production uses production resources; Development and Preview use isolated
+nonproduction resources. Live Stripe and production WorkOS credentials are
+production-only.
 
 ## Observability
 
@@ -131,6 +168,11 @@ Log structured request, webhook event, and reconciliation identifiers without
 customer task content or secrets. Alert on repeated webhook/reconciliation
 failures. Health endpoints must not disclose dependency credentials or
 customer information.
+
+MCP telemetry is content-free: request ID, owner, hashed OAuth client identity,
+tool/category, bounded outcome/reason, timestamp, and duration only. It never
+records task content or IDs, tool arguments/results, tokens, OAuth codes,
+authorization headers, provider payloads, network addresses, or raw errors.
 
 Architectural decisions are recorded in `docs/adr/`. Change an accepted
 decision by adding a superseding ADR rather than rewriting history.

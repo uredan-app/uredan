@@ -1,0 +1,160 @@
+import type { JWTPayload } from "jose";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  createMockMcpToken,
+  McpAuthenticationError,
+  type McpGrantStore,
+  verifyMockMcpToken,
+  verifyWorkosMcpToken
+} from "../src/auth";
+import type { MockMcpConfig, WorkosMcpConfig } from "../src/config";
+
+const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
+const workosConfig: WorkosMcpConfig = {
+  apiKey: "sk_test",
+  appOrigin: "https://app.nunc.test",
+  authKitDomain: "https://auth.nunc.test",
+  authMode: "workos",
+  enabled: true,
+  grantHashSecret: "g".repeat(32),
+  introspectionClientId: "client_introspection",
+  introspectionClientSecret: "secret",
+  issuer: "https://auth.nunc.test",
+  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
+  resourceUrl: "https://app.nunc.test/mcp"
+};
+const mockConfig: MockMcpConfig = {
+  appOrigin: "http://localhost:3000",
+  authMode: "mock",
+  enabled: true,
+  grantHashSecret: "g".repeat(32),
+  resourceUrl: "http://localhost:3000/mcp"
+};
+
+function grantStore(revoked = false): McpGrantStore {
+  return {
+    authorize: vi.fn(async () => ({ grantId: "grant-1", revoked }))
+  };
+}
+
+function payload(overrides: JWTPayload = {}): JWTPayload {
+  return {
+    sub: "user_workos",
+    sid: "app_consent_123",
+    scope: "tasks:read tasks:write preferences:read",
+    "urn:nunc:owner_id": ownerId,
+    ...overrides
+  };
+}
+
+function introspection(overrides = {}) {
+  return {
+    active: true,
+    aud: "https://app.nunc.test/mcp",
+    client_id: "client_123",
+    exp: Math.floor(Date.now() / 1000) + 300,
+    iss: "https://auth.nunc.test",
+    sid: "app_consent_123",
+    sub: "user_workos",
+    token_type: "access_token",
+    ...overrides
+  };
+}
+
+describe("MCP bearer verification", () => {
+  it("derives the principal only after JWT, introspection, and local grant checks", async () => {
+    const store = grantStore();
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      introspect: vi.fn(async () => introspection()),
+      verifyJwt: vi.fn(async () => payload())
+    });
+
+    expect(result).toMatchObject({
+      clientId: "client_123",
+      grantId: "grant-1",
+      ownerId,
+      scopes: ["tasks:read", "tasks:write", "preferences:read"]
+    });
+    expect(store.authorize).toHaveBeenCalledWith({
+      clientId: "client_123",
+      ownerId,
+      scopes: ["tasks:read", "tasks:write", "preferences:read"],
+      sessionIdHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      tokenSubjectHash: expect.stringMatching(/^[a-f0-9]{64}$/)
+    });
+  });
+
+  it("ignores standard OAuth scopes while retaining Nunc capabilities", async () => {
+    const store = grantStore();
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      introspect: vi.fn(async () => introspection()),
+      verifyJwt: vi.fn(async () =>
+        payload({ scope: "openid profile tasks:read offline_access email tasks:read" })
+      )
+    });
+
+    expect(result.scopes).toEqual(["tasks:read"]);
+    expect(result.authInfo.scopes).toEqual(["tasks:read"]);
+    expect(store.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopes: ["tasks:read"]
+      })
+    );
+  });
+
+  it("rejects a token without any Nunc capability scope", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        introspect: vi.fn(async () => introspection()),
+        verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
+  it.each([
+    ["inactive", { active: false }],
+    ["wrong issuer", { iss: "https://other.test" }],
+    ["wrong audience", { aud: "https://other.test/mcp" }],
+    ["wrong subject", { sub: "another_user" }],
+    ["wrong session", { sid: "another_session" }],
+    ["expired", { exp: Math.floor(Date.now() / 1000) - 1 }],
+    ["ID token", { token_type: "id_token" }]
+  ])("rejects %s introspection", async (_name, override) => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        introspect: vi.fn(async () => introspection(override)),
+        verifyJwt: vi.fn(async () => payload())
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
+  it("rejects a locally revoked provider consent", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(true),
+        introspect: vi.fn(async () => introspection()),
+        verifyJwt: vi.fn(async () => payload())
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
+  it("supports deterministic mock tokens only through mock config", async () => {
+    const token = createMockMcpToken(mockConfig, {
+      clientId: "mock-client",
+      exp: Math.floor(Date.now() / 1000) + 300,
+      ownerId,
+      scopes: ["tasks:read"],
+      sessionId: "mock-session"
+    });
+    await expect(verifyMockMcpToken(token, mockConfig, grantStore())).resolves.toMatchObject({
+      clientId: "mock-client",
+      ownerId,
+      scopes: ["tasks:read"]
+    });
+  });
+});

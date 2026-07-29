@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { WorkosMcpConfig } from "../src/config";
+import {
+  completeStandaloneConnect,
+  deleteStandaloneConnectUser,
+  revokeAuthorizedMcpApplication
+} from "../src/workos";
+
+const config: WorkosMcpConfig = {
+  apiKey: "sk_test",
+  appOrigin: "https://app.nunc.test",
+  authKitDomain: "https://auth.nunc.test",
+  authMode: "workos",
+  enabled: true,
+  grantHashSecret: "g".repeat(32),
+  introspectionClientId: "client_introspection",
+  introspectionClientSecret: "secret",
+  issuer: "https://auth.nunc.test",
+  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
+  resourceUrl: "https://app.nunc.test/mcp"
+};
+
+function json(value: unknown, status = 200): Response {
+  return Response.json(value, { status });
+}
+
+describe("WorkOS Standalone Connect adapter", () => {
+  it("completes from the validated Nunc owner and validates the redirect origin", async () => {
+    const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      json({
+        redirect_uri: "https://auth.nunc.test/oauth/authorize/complete?state=opaque"
+      })
+    );
+    await expect(
+      completeStandaloneConnect(
+        config,
+        {
+          email: "person@example.com",
+          externalAuthId: "ext_auth_123",
+          name: "Person",
+          ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        },
+        request
+      )
+    ).resolves.toBe("https://auth.nunc.test/oauth/authorize/complete?state=opaque");
+
+    const [, init] = request.mock.calls[0]!;
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({
+      external_auth_id: "ext_auth_123",
+      user: {
+        id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+        email: "person@example.com",
+        name: "Person"
+      },
+      user_consent_options: [
+        {
+          claim: "urn:nunc:owner_id",
+          type: "enum",
+          label: "Nunc account",
+          choices: [
+            {
+              value: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+              label: "person@example.com"
+            }
+          ]
+        }
+      ]
+    });
+    expect(init?.headers).toMatchObject({
+      Authorization: "Bearer sk_test",
+      "Content-Type": "application/json"
+    });
+  });
+
+  it("rejects a provider-controlled off-origin redirect", async () => {
+    await expect(
+      completeStandaloneConnect(
+        config,
+        {
+          email: "person@example.com",
+          externalAuthId: "ext_auth_123",
+          ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        },
+        async () => json({ redirect_uri: "https://attacker.test/finish" })
+      )
+    ).rejects.toMatchObject({
+      name: "McpProviderError",
+      operation: "unsafe-redirect"
+    });
+  });
+
+  it("revokes an authorized application by owner external ID and provider application ID", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "user_workos" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await revokeAuthorizedMcpApplication(
+      config,
+      {
+        ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+        applicationId: "conn_app_123"
+      },
+      request
+    );
+
+    expect(request.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+      [
+        "https://api.workos.com/user_management/users/external_id/674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+        "GET"
+      ],
+      [
+        "https://api.workos.com/user_management/users/user_workos/authorized_applications/conn_app_123",
+        "DELETE"
+      ]
+    ]);
+  });
+
+  it("treats a missing remote user as idempotent account deletion", async () => {
+    const request = vi.fn(async () => json({ error: "not found" }, 404));
+    await expect(
+      deleteStandaloneConnectUser(config, "674025ac-5930-46d2-98e1-4fb9f6b61c8d", request)
+    ).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

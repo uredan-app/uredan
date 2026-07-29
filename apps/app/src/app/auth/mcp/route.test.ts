@@ -1,0 +1,190 @@
+import type * as McpServerModule from "@/lib/mcp-server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const authMcpMocks = vi.hoisted(() => ({
+  completeStandaloneConnect: vi.fn(),
+  enforceAuthCompletionLimit: vi.fn(),
+  enforcePreAuthLimit: vi.fn(),
+  getViewerSession: vi.fn(),
+  getWorkosAvailability: vi.fn()
+}));
+
+vi.mock("@nunc/mcp/server", async () => {
+  const { z } = await import("zod");
+  return {
+    completeStandaloneConnect: authMcpMocks.completeStandaloneConnect,
+    externalAuthIdSchema: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[A-Za-z0-9._~-]+$/)
+  };
+});
+
+vi.mock("@/lib/mcp-server", async (importOriginal) => {
+  const original = await importOriginal<typeof McpServerModule>();
+  return {
+    ...original,
+    enforceMcpAuthCompletionLimit: authMcpMocks.enforceAuthCompletionLimit,
+    enforceMcpPreAuthLimit: authMcpMocks.enforcePreAuthLimit,
+    getWorkosMcpAvailability: authMcpMocks.getWorkosAvailability
+  };
+});
+
+vi.mock("@/lib/runtime", () => ({
+  getViewerSession: authMcpMocks.getViewerSession
+}));
+
+import { createMcpResumeState, mcpResumeContract, readMcpResumeState } from "@/lib/mcp-server";
+
+import { GET } from "./route";
+
+const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
+const config = {
+  apiKey: "sk_test",
+  appOrigin: "https://app.nunc.test",
+  authKitDomain: "https://auth.nunc.test",
+  authMode: "workos" as const,
+  enabled: true as const,
+  grantHashSecret: "g".repeat(32),
+  introspectionClientId: "client_introspection",
+  introspectionClientSecret: "s".repeat(32),
+  issuer: "https://auth.nunc.test",
+  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
+  resourceUrl: "https://app.nunc.test/mcp"
+};
+
+function cookieValue(response: Response): string {
+  const cookie = response.headers.get("set-cookie") ?? "";
+  const encoded = cookie.match(/nunc_mcp_resume=([^;]*)/)?.[1];
+  if (encoded === undefined) throw new Error("Missing MCP resume cookie.");
+  return decodeURIComponent(encoded);
+}
+
+describe("WorkOS MCP completion route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMcpMocks.getWorkosAvailability.mockReturnValue({
+      status: "enabled",
+      config
+    });
+    authMcpMocks.enforcePreAuthLimit.mockResolvedValue(null);
+    authMcpMocks.enforceAuthCompletionLimit.mockResolvedValue(null);
+    authMcpMocks.getViewerSession.mockResolvedValue(null);
+    authMcpMocks.completeStandaloneConnect.mockResolvedValue(
+      "https://auth.nunc.test/oauth/authorize/complete?state=provider"
+    );
+  });
+
+  it("moves an unauthenticated external ID into a signed HttpOnly cookie", async () => {
+    const response = await GET(
+      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.origin).toBe(config.appOrigin);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("returnTo")).toBe("/settings?resumeMcp=1");
+    expect(location.toString()).not.toContain("ext_auth_123");
+    expect(response.headers.get("set-cookie")).toContain("Path=/auth/mcp");
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=600");
+    expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+    expect(response.headers.get("set-cookie")).toContain("SameSite=Lax");
+    expect(response.headers.get("set-cookie")).toContain("Secure");
+    expect(readMcpResumeState(cookieValue(response), config.grantHashSecret)).toBe("ext_auth_123");
+    expect(authMcpMocks.completeStandaloneConnect).not.toHaveBeenCalled();
+  });
+
+  it("completes an authenticated resume and clears its one-time browser state", async () => {
+    authMcpMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "person@example.com",
+        name: "Person",
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+    const state = createMcpResumeState("ext_auth_123", config.grantHashSecret);
+    const response = await GET(
+      new Request(`https://app.nunc.test/auth/mcp?${mcpResumeContract.callbackQuery}`, {
+        headers: {
+          cookie: `${mcpResumeContract.cookieName}=${encodeURIComponent(state)}`
+        }
+      })
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://auth.nunc.test/oauth/authorize/complete?state=provider"
+    );
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(authMcpMocks.completeStandaloneConnect).toHaveBeenCalledWith(config, {
+      externalAuthId: "ext_auth_123",
+      ownerId,
+      email: "person@example.com",
+      name: "Person"
+    });
+    expect(authMcpMocks.enforceAuthCompletionLimit).toHaveBeenCalledWith(
+      expect.any(Request),
+      ownerId
+    );
+  });
+
+  it("rejects tampered, expired, duplicated, and external-host resume requests", async () => {
+    const state = createMcpResumeState("ext_auth_123", config.grantHashSecret);
+    const tampered = await GET(
+      new Request("https://app.nunc.test/auth/mcp?resume=1", {
+        headers: {
+          cookie: `${mcpResumeContract.cookieName}=${encodeURIComponent(`${state}x`)}`
+        }
+      })
+    );
+    const duplicated = await GET(
+      new Request("https://app.nunc.test/auth/mcp?resume=1&external_auth_id=ext_auth_123")
+    );
+    const externalHost = await GET(new Request("https://attacker.test/auth/mcp?resume=1"));
+
+    expect(tampered.status).toBe(400);
+    expect(tampered.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(duplicated.status).toBe(400);
+    expect(externalHost.status).toBe(404);
+    expect(authMcpMocks.completeStandaloneConnect).not.toHaveBeenCalled();
+  });
+
+  it("keeps disabled and partially configured environments closed", async () => {
+    authMcpMocks.getWorkosAvailability.mockReturnValueOnce({ status: "disabled" });
+    const disabled = await GET(
+      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+    authMcpMocks.getWorkosAvailability.mockReturnValueOnce({ status: "unavailable" });
+    const unavailable = await GET(
+      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+
+    expect(disabled.status).toBe(404);
+    expect(unavailable.status).toBe(503);
+    expect(authMcpMocks.getViewerSession).not.toHaveBeenCalled();
+  });
+
+  it("does not disclose provider failures", async () => {
+    authMcpMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "person@example.com",
+        name: null,
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+    authMcpMocks.completeStandaloneConnect.mockRejectedValue(new Error("raw provider response"));
+    const response = await GET(
+      new Request("https://app.nunc.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.text()).resolves.not.toContain("raw provider response");
+  });
+});

@@ -43,6 +43,41 @@ export const rateLimitPolicies = {
     limit: 3,
     windowMs: 60 * 60_000
   },
+  mcpUnauthenticated: {
+    scope: "mcp-unauthenticated",
+    limit: 60,
+    windowMs: 60_000
+  },
+  mcpVerification: {
+    scope: "mcp-verification",
+    limit: 600,
+    windowMs: 60_000
+  },
+  mcpRead: {
+    scope: "mcp-read",
+    limit: 120,
+    windowMs: 60_000
+  },
+  mcpWrite: {
+    scope: "mcp-write",
+    limit: 60,
+    windowMs: 60_000
+  },
+  mcpDelete: {
+    scope: "mcp-delete",
+    limit: 10,
+    windowMs: 60_000
+  },
+  mcpAuthCompletion: {
+    scope: "mcp-auth-completion",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
+  mcpRevocation: {
+    scope: "mcp-revocation",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
   subscriptionCron: {
     scope: "subscription-cron",
     limit: 10,
@@ -58,6 +93,7 @@ export interface EnforceRateLimitInput {
   request: Request;
   policy: RateLimitPolicy;
   ownerId?: string;
+  subjectSuffix?: string;
   now?: Date;
   store?: RateLimitStore;
   secret?: string;
@@ -120,9 +156,22 @@ export async function enforceRateLimit(input: EnforceRateLimitInput): Promise<vo
   validatePolicy(input.policy);
   const now = input.now ?? new Date();
   const secret = rateLimitSecret(input.secret);
-  const subject = input.ownerId
+  if (
+    input.subjectSuffix !== undefined &&
+    (!input.ownerId ||
+      input.subjectSuffix !== input.subjectSuffix.trim() ||
+      input.subjectSuffix.length < 1 ||
+      input.subjectSuffix.length > 512)
+  ) {
+    throw new RateLimitUnavailableError();
+  }
+  const primarySubject = input.ownerId
     ? `owner:${input.ownerId}`
     : `source:${requestSource(input.request)}`;
+  const subject =
+    input.subjectSuffix === undefined
+      ? primarySubject
+      : `${primarySubject}\0secondary:${input.subjectSuffix}`;
   const hashedSubject = keyHash(input.policy.scope, subject, secret);
 
   let consumption: RateLimitConsumption;

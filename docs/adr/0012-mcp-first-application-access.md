@@ -1,0 +1,180 @@
+# ADR 0012: MCP-first application access
+
+- Status: Accepted
+- Date: 2026-07-29
+- Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
+  [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
+  [ADR 0006](./0006-postgres-backed-rate-limits.md),
+  [ADR 0010](./0010-offline-first-task-sync.md), and
+  [ADR 0011](./0011-appearance-modes-and-ambient-themes.md)
+
+## Context
+
+Nunc needs a provider-neutral way for a user to plan through an AI client
+without making the browser UI, an internal HTTP route, or any one AI vendor the
+domain boundary. The original MVP excluded AI, so this is an explicit product
+expansion. It must preserve the same owner isolation, local-date behavior,
+automatic rollover, subscription entitlement, ordering, deletion, and offline
+replication semantics as the browser.
+
+The initial MCP roadmap predated Weekly Backlog, the versioned offline replica,
+and saved appearance preferences. Treating those newer capabilities as
+transport-specific would immediately create drift.
+
+## Decision
+
+Nunc adopts MCP as a primary authenticated application adapter. Domain behavior
+lives in a server-only `@nunc/application` package behind an internally trusted
+principal. Browser routes derive that principal only from the validated Neon
+Auth session. MCP derives it only after the complete OAuth token and local grant
+checks succeed. No public input accepts an owner ID.
+
+A typed capability registry is the parity source of truth. Every authenticated
+user-data query or command declares:
+
+- a stable capability ID and application use case;
+- its browser adapter;
+- its MCP tool and required scope, or one narrowly allowed exemption;
+- canonical input and output schemas.
+
+Allowed exemptions are presentation, sign-in/authentication, billing, account
+administration, and internal operations. Each exemption records its reason.
+Repository checks fail when mappings, schemas, package boundaries, or generated
+tool registrations drift. Browser and MCP semantics ship in the same change.
+
+### Initial capabilities
+
+MCP v1 exposes tools only:
+
+- `tasks_list`, `tasks_get`, `tasks_create`, `tasks_update`,
+  `tasks_set_completed`, `tasks_move`, `tasks_reorder`, and `tasks_delete`;
+- `preferences_get` and `preferences_update` for the saved timezone, color
+  mode, and visual theme.
+
+Task placement supports Braindump, a date-only local day, and a date-only
+Monday `backlogWeekStart`. Inputs never accept a timezone override, raw sort or
+position key, numeric list position, revision, or owner ID. Move and reorder
+use owned before/after task anchors. Reads trigger the same persisted-timezone
+rollover as browser reads. Writes use the same owner lock, transaction,
+revision, change record, and tombstone behavior as browser and offline-sync
+writes, so connected browser replicas observe MCP changes.
+
+The initial scopes are `tasks:read`, `tasks:write`, `tasks:delete`,
+`preferences:read`, and `preferences:write`. Read-only entitlement preserves
+task and preference reads plus preference writes, while the server rejects task
+mutations at the exact trial or subscription expiry boundary. Permanent task
+deletion always requires `tasks:delete`.
+
+The server is a stateless Streamable HTTP endpoint at `POST /mcp`. It creates a
+fresh protocol server per request. `mcp-handler` disables its legacy SSE
+endpoint but defaults Streamable HTTP POST responses to SSE framing, so a
+bounded transport boundary normalizes the single response or response batch to
+plain JSON before it leaves Nunc. `GET` and `DELETE` return
+`405 Method Not Allowed`; v1 exposes no SSE transport, resources, prompts,
+sampling, or experimental MCP tasks. `mcp-handler` is pinned to stable 1.1.x
+and the TypeScript SDK to stable 1.29.x. The protocol adapter is isolated
+because this SDK implements MCP through protocol version `2025-11-25`;
+adoption of a later stable SDK and specification requires conformance review
+rather than a hand-implemented protocol fork.
+
+Successful tools return authoritative structured output validated by canonical
+schemas plus compact text fallback. Domain failures use stable machine codes
+such as `INVALID_INPUT`, `NOT_FOUND`, `READ_ONLY`, `CONFLICT`, and
+`RATE_LIMITED`. Foreign and missing task IDs are indistinguishable. JSON-RPC
+errors are reserved for protocol failures.
+
+### OAuth and grants
+
+Neon Auth remains the Nunc login authority. WorkOS Standalone Connect is the
+OAuth authorization server for third-party MCP clients. The guarded
+`/auth/mcp` completion flow may preserve only a short-lived, signed
+`external_auth_id` across Google sign-in. It completes server-side from the
+validated Neon session and redirects only to the configured WorkOS AuthKit
+origin.
+
+Access tokens are accepted only as an `Authorization: Bearer` credential. The
+server verifies signature, exact issuer, exact `/mcp` audience/resource,
+expiry, OAuth client ID, scopes, active provider state, the signed namespaced
+`urn:nunc:owner_id` claim, and a matching active local grant before constructing
+the principal. Root and endpoint-specific protected-resource metadata plus an
+authorization-metadata compatibility proxy support standards-based discovery,
+CIMD with DCR fallback, PKCE S256, and refresh-token revocation.
+
+Local MCP grants are owner-scoped and additive to provider state. WorkOS is the
+source of truth for the applications shown in Settings, including authorized
+applications that have not made their first tool request. Nunc joins that
+provider state to content-free local last-use metadata and exposes only an
+opaque Nunc handle. Revocation disables the provider application first and
+then revokes every matching local grant, rejecting existing tokens immediately
+even if a remote client has not discarded them. Sign-out does not revoke
+account grants. Account deletion cancels renewable billing first, revokes
+remote and local MCP access, and only then deletes the Neon identity; a failure
+before confirmed revocation stops deletion.
+
+Production and non-production WorkOS domains, clients, resources, grants, and
+secrets remain isolated. Partial configuration fails closed. `/mcp` and its
+Settings guidance share one `NUNC_MCP_ENABLED` rollout gate and remain
+unavailable until production readiness is explicitly approved.
+
+### Security and operations
+
+An absent `Origin` is allowed for native clients. A present origin must exactly
+match the configured Nunc app origin. Canonical host/resource checks and a
+small request-size limit run before protocol parsing.
+
+Rate limiting continues to use the environment-isolated Postgres implementation
+accepted by ADR 0006, rather than adding the previously proposed Upstash
+dependency. A high-capacity HMAC-derived source-verification guard runs before
+expensive provider work without replacing the lower authenticated budgets.
+Authenticated limits are isolated by owner, OAuth client, and category, with
+default one-minute budgets of 120 reads, 60 writes, and 10 deletes. MCP task
+writes also consume the canonical task-mutation limit.
+
+Content-free audit events record a request ID, owner, hashed client identifier,
+tool, category, outcome, bounded reason, timestamp, and duration. They never
+record task IDs or content, arguments or results, tokens, authorization
+headers, OAuth codes, raw provider responses, network addresses, payment data,
+webhook bodies, or raw exceptions. A request fails closed if its started audit
+event cannot be recorded. Once a mutation succeeds, a terminal-audit failure
+leaves the durable started record for reconciliation and does not return a
+retryable tool failure that could duplicate the mutation.
+
+## UX decision
+
+AI access extends authenticated Settings after Subscription and before Delete
+account. It adds no planner navigation item, modal, or step to daily planning.
+The section presents the canonical endpoint, a keyboard-accessible copy action,
+OAuth and scope explanations, read-only behavior, permanent-delete guidance,
+client documentation, and active connection revocation. The full interaction
+contract is recorded in
+[`mcp-ai-access-ux.md`](../research/mcp-ai-access-ux.md).
+
+## Rollout
+
+1. Ship the application layer, registry, parity checks, additive schema, and
+   mock adapters while the feature flag is off.
+2. Ship the stateless transport, OAuth completion, metadata, security,
+   auditing, Settings guidance, and automated contract coverage.
+3. Configure an isolated non-production WorkOS environment and run Inspector,
+   Codex, Claude, and generic OAuth client smoke tests against identical server
+   behavior.
+4. Configure production and verify metadata, OAuth, resource binding, rate
+   limits, audit telemetry, provider failure, and the kill switch.
+5. Enable production only after the protected release gate is approved.
+
+Rollback disables the shared feature flag. Additive database records remain for
+a forward fix; production migrations are not reversed. Public MCP Registry
+publication is a later release.
+
+## Consequences
+
+- Domain semantics become reusable across browser, sync, and MCP adapters.
+- New authenticated user capabilities must account for MCP in the same change.
+- MCP changes are visible to offline browser replicas through the existing
+  canonical change stream; MCP itself does not expose the browser sync protocol.
+- OAuth and audit infrastructure add operational configuration and failure
+  paths that must remain fail closed.
+- Appearance preference parity expands the original task-only OAuth scope set
+  but keeps consent explicit and least-privileged.
+- Client interoperability is a release gate, not permission for
+  client-specific server branches.

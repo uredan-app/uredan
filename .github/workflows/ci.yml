@@ -88,6 +88,9 @@ jobs:
       - name: Check architecture policies
         run: pnpm check:architecture
 
+      - name: Check MCP capability parity
+        run: pnpm mcp:check
+
       - name: Lint
         run: pnpm lint
 

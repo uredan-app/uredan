@@ -1,7 +1,13 @@
+import { createTrustedBrowserPrincipal } from "@nunc/application";
 import { normalizeAppearancePreferences } from "@nunc/brand";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { createApplicationServerRuntime } from "@/lib/application-server";
+import {
+  listSettingsMcpConnections,
+  resolveSettingsMcpConfiguration
+} from "@/lib/mcp-settings-server";
 import {
   getReadablePlannerContext,
   requestedAppearance,
@@ -14,7 +20,43 @@ import { SettingsClient } from "./settings-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+async function settingsMcpAccess(input: {
+  mockAuth: boolean;
+  ownerId: string;
+  readOnly: boolean;
+  resumeMcp: boolean;
+}) {
+  const state = resolveSettingsMcpConfiguration();
+  if (!state.enabled) return undefined;
+
+  const config = state.available ? state.config : null;
+  let available = config !== null && (!input.mockAuth || config.authMode === "mock");
+  let initialConnections: Awaited<ReturnType<typeof listSettingsMcpConnections>> = [];
+  if (config && available && !input.mockAuth && !input.resumeMcp) {
+    try {
+      initialConnections = await listSettingsMcpConnections(input.ownerId, config);
+    } catch {
+      available = false;
+    }
+  }
+
+  return {
+    enabled: true,
+    available,
+    readOnly: input.readOnly,
+    endpoint: state.endpoint,
+    initialConnections,
+    managementEndpoint: "/api/mcp/grants"
+  };
+}
+
+export default async function SettingsPage({
+  searchParams
+}: {
+  searchParams: Promise<{ resumeMcp?: string | string[] }>;
+}) {
+  const rawResumeMcp = (await searchParams).resumeMcp;
+  const resumeMcp = (Array.isArray(rawResumeMcp) ? rawResumeMcp[0] : rawResumeMcp) === "1";
   const requestHeaders = new Headers(await headers());
   const session = await getViewerSession(requestHeaders);
   if (!session) redirect("/sign-in?returnTo=/settings");
@@ -23,11 +65,19 @@ export default async function SettingsPage() {
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
     const appearance = requestedAppearance(requestHeaders);
+    const mcpAccess = await settingsMcpAccess({
+      mockAuth: true,
+      ownerId: session.user.id,
+      readOnly: false,
+      resumeMcp
+    });
     return (
       <SettingsClient
         appearance={appearance}
         billingMode={billingMode}
+        mcpAccess={mcpAccess}
         replicaSessionBinding={null}
+        resumeMcp={resumeMcp}
         timezone={timezone}
         user={{
           id: session.user.id,
@@ -45,19 +95,32 @@ export default async function SettingsPage() {
   }
 
   const context = await getReadablePlannerContext(requestHeaders);
+  const applicationRuntime = createApplicationServerRuntime(requestHeaders);
+  const [preferencesResult, mcpAccess] = await Promise.all([
+    applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
+    settingsMcpAccess({
+      mockAuth: false,
+      ownerId: session.user.id,
+      readOnly: !context.entitlement.canWrite,
+      resumeMcp
+    })
+  ]);
+  const preferences = preferencesResult.preferences;
   const appearance = normalizeAppearancePreferences({
-    colorMode: context.profile.colorMode,
-    visualTheme: context.profile.visualTheme
+    colorMode: preferences.colorMode,
+    visualTheme: preferences.visualTheme
   });
   return (
     <SettingsClient
       appearance={appearance}
       billingMode={billingMode}
+      mcpAccess={mcpAccess}
       replicaSessionBinding={createPlannerSyncScopeToken(
         context.session.user.id,
         context.session.session.id
       )}
-      timezone={context.profile.timezone}
+      resumeMcp={resumeMcp}
+      timezone={preferences.timezone}
       user={{
         id: context.session.user.id,
         name: context.session.user.name ?? context.session.user.email,

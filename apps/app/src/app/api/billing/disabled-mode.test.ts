@@ -69,6 +69,8 @@ const previousEnvironment = {
   authMode: process.env.NUNC_AUTH_MODE,
   billingMode: process.env.NUNC_BILLING_MODE,
   cronSecret: process.env.CRON_SECRET,
+  mcpAuthMode: process.env.NUNC_MCP_AUTH_MODE,
+  mcpEnabled: process.env.NUNC_MCP_ENABLED,
   rateLimitSecret: process.env.RATE_LIMIT_SECRET,
   vercelEnvironment: process.env.VERCEL_ENV
 };
@@ -93,6 +95,8 @@ describe("disabled billing routes", () => {
     process.env.NEXT_PUBLIC_APP_URL = "https://app.nunc.example";
     process.env.NUNC_AUTH_MODE = "live";
     process.env.NUNC_BILLING_MODE = "disabled";
+    process.env.NUNC_MCP_AUTH_MODE = "disabled";
+    process.env.NUNC_MCP_ENABLED = "false";
     process.env.CRON_SECRET = "test-cron-secret";
     process.env.RATE_LIMIT_SECRET = sessionScopeSecret;
     process.env.VERCEL_ENV = "production";
@@ -226,6 +230,8 @@ afterEach(() => {
   setEnvironment("NEXT_PUBLIC_APP_URL", previousEnvironment.appUrl);
   setEnvironment("NUNC_AUTH_MODE", previousEnvironment.authMode);
   setEnvironment("NUNC_BILLING_MODE", previousEnvironment.billingMode);
+  setEnvironment("NUNC_MCP_AUTH_MODE", previousEnvironment.mcpAuthMode);
+  setEnvironment("NUNC_MCP_ENABLED", previousEnvironment.mcpEnabled);
   setEnvironment("CRON_SECRET", previousEnvironment.cronSecret);
   setEnvironment("RATE_LIMIT_SECRET", previousEnvironment.rateLimitSecret);
   setEnvironment("VERCEL_ENV", previousEnvironment.vercelEnvironment);
