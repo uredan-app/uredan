@@ -1724,6 +1724,31 @@ function errorBody(
   );
 }
 
+function serializeTaskVersionConflict(task: TaskView) {
+  return {
+    id: task.id,
+    title: task.title,
+    notes: task.notes,
+    plannedMinutes: task.plannedMinutes,
+    priority: task.priority,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
+    completedAt: task.completedAt?.toISOString() ?? null,
+    rolloverCount: task.rolloverCount,
+    sortKey: task.sortKey,
+    version: task.version,
+    listId: task.listId,
+    organizationSortKey: task.organizationSortKey,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+    createdAt: task.createdAt.toISOString(),
+    updatedAt: task.updatedAt.toISOString(),
+    ...("deletedAt" in task && task.deletedAt instanceof Date
+      ? { deletedAt: task.deletedAt.toISOString() }
+      : {})
+  };
+}
+
 export function taskSystemRouteError(error: unknown): Response {
   if (error instanceof TaskListNotFoundError) {
     return errorBody(404, "list_not_found", "The List was not found.");
@@ -1732,11 +1757,10 @@ export function taskSystemRouteError(error: unknown): Response {
     return errorBody(404, "task_not_found", "The task was not found.");
   }
   if (error instanceof TaskVersionConflictError) {
-    const { ownerId: _ownerId, ...task } = error.task;
     return errorBody(409, "version_conflict", error.message, {
       expectedVersion: error.expectedVersion,
       currentVersion: error.currentVersion,
-      task
+      task: serializeTaskVersionConflict(error.task)
     });
   }
   if (error instanceof TaskListNotEmptyError) {

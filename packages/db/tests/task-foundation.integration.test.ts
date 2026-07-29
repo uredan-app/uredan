@@ -308,7 +308,8 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       id: created.id,
       plannedDate: created.plannedDate,
       organizationSortKey: created.organizationSortKey,
-      version: created.version + 1
+      version: created.version + 1,
+      deletedAt: expect.any(Date)
     });
     await expect(taskRepository.getById(ownerId, created.id)).resolves.toBeNull();
     expect((await taskRepository.getTrash(ownerId))[0]).toMatchObject({

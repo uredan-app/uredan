@@ -55,7 +55,6 @@ jobs:
       NUNC_AUTH_MODE: mock
       NUNC_BILLING_MODE: mock
       NUNC_MCP_ENABLED: "false"
-      NUNC_RUN_DB_INTEGRATION: "1"
       NUNC_RUN_MIGRATION_INTEGRATION: "1"
       MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_migration_test
       MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
@@ -122,10 +121,22 @@ jobs:
       - name: Prove migration idempotence
         run: pnpm --filter @nunc/db db:migrate
 
-      - name: Run unit and integration tests
+      - name: Run unit tests
         run: pnpm test
 
+      - name: Run application PostgreSQL integration tests
+        env:
+          NUNC_RUN_DB_INTEGRATION: "1"
+        run: >-
+          pnpm --filter @nunc/app exec vitest run
+          src/app/api/tasks/live-postgres.integration.test.ts
+          src/app/api/sync/live-postgres.integration.test.ts
+          src/lib/advanced-task-persistence-import-large.integration.test.ts
+          --no-file-parallelism
+
       - name: Run database capability integration tests
+        env:
+          NUNC_RUN_DB_INTEGRATION: "1"
         run: >-
           pnpm --filter @nunc/db exec vitest run
           tests/task-foundation.integration.test.ts

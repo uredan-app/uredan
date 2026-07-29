@@ -997,7 +997,11 @@ describe("task-library filtering", () => {
 
 describe("task-system error contract", () => {
   it("returns structured version conflicts with the authoritative task", async () => {
-    const current = task(firstTaskId, { version: 4 });
+    const current = task(firstTaskId, {
+      positionKey: "a0",
+      revision: 42n,
+      version: 4
+    });
     const response = taskSystemRouteError(new TaskVersionConflictError(3, current));
 
     expect(response.status).toBe(409);
@@ -1009,6 +1013,8 @@ describe("task-system error contract", () => {
       task: { id: firstTaskId, version: 4 }
     });
     expect(payload.task).not.toHaveProperty("ownerId");
+    expect(payload.task).not.toHaveProperty("positionKey");
+    expect(payload.task).not.toHaveProperty("revision");
   });
 
   it("does not expose foreign List identifiers in 404 responses", async () => {

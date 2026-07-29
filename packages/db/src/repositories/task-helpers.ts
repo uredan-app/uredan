@@ -178,8 +178,18 @@ export async function getTrashedTaskView<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
   taskId: string
-): Promise<TaskView | null> {
-  const [task] = await taskViewQuery(database)
+): Promise<(TaskView & { deletedAt: Date }) | null> {
+  const [task] = await database
+    .select({
+      ...taskViewSelection,
+      deletedAt: taskTrash.deletedAt
+    })
+    .from(tasks)
+    .leftJoin(
+      taskOrganization,
+      and(eq(taskOrganization.taskId, tasks.id), eq(taskOrganization.ownerId, tasks.ownerId))
+    )
+    .leftJoin(taskDue, and(eq(taskDue.taskId, tasks.id), eq(taskDue.ownerId, tasks.ownerId)))
     .innerJoin(
       taskTrash,
       and(
