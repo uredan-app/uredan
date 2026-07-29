@@ -44,9 +44,6 @@ export default async function PlannerPage({
   const previewMutationFailures =
     payload.mode === "mock" &&
     (Array.isArray(rawFailMutations) ? rawFailMutations[0] : rawFailMutations) === "1";
-  // Explicit mock-only fixture: use the real HTTP mutation path, whose
-  // mock-auth guards reject writes, so browser tests can prove rollback.
-  const plannerMode = previewMutationFailures ? "live" : payload.mode;
   const rawView = resolvedSearchParams.view;
   const requestedView = Array.isArray(rawView) ? rawView[0] : rawView;
 
@@ -64,7 +61,8 @@ export default async function PlannerPage({
           ? createPlannerSyncScopeToken(payload.user.id, payload.sessionId)
           : null
       }
-      mode={plannerMode}
+      mode={payload.mode}
+      previewMutationFailures={previewMutationFailures}
       offlineEnabled={!previewMutationFailures}
       initialMobileView={requestedView === "braindump" ? "braindump" : "planner"}
       billingMode={getBillingMode()}

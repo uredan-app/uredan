@@ -204,7 +204,7 @@ test("keeps planner and global Quick Add captures durable through reconnect and 
   await capture.press("Enter");
 
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Draft the train agenda",
       exact: true
     })
@@ -233,7 +233,7 @@ test("keeps planner and global Quick Add captures durable through reconnect and 
   ).toBeHidden();
   await page.reload();
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Draft the train agenda",
       exact: true
     })
@@ -317,7 +317,7 @@ test("focuses contextual capture and opens created task details without a modal"
     composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Capture from the task-card action",
       exact: true
     })
@@ -595,6 +595,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText("1 label applied")).toBeVisible();
   await expect(inspector.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
 
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
   await inspector.getByRole("combobox", { name: "Repeat schedule" }).click();
   await page.getByRole("option", { name: "Every week" }).click();
   await expect(inspector.getByRole("combobox", { name: "Repeat schedule" })).toContainText(
@@ -751,10 +752,12 @@ test("moves a task from its date popover and restores its exact position with Un
 
   await plannerTaskDate(page, "demo-focus", title, "2026-07-27").click();
   dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: /Braindump/ }).click();
+  await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
   await expect(dayPicker).toBeHidden();
-  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
-  await expect(plannerTask(page, "demo-focus", "braindump")).toHaveCount(1);
+  await expect(plannerTask(page, "demo-focus")).toHaveCount(0);
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toContainText(
+    "No planned day"
+  );
   if (isCompactLayout(page)) {
     await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
@@ -985,7 +988,7 @@ test("restores a failed move to Trash without losing newer work", async ({ page 
   const deleteAction = inspector.getByRole("button", { name: "Move to Trash" });
   await deleteAction.click();
 
-  await expect(page.getByRole("alert")).toContainText("was not moved to Trash");
+  await expect(inspector.getByRole("alert")).toContainText("was not moved to Trash");
   await expect(todayTasks).toHaveCount(2);
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
@@ -1031,7 +1034,7 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByRole("button", { name: "Set due date" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
-  await expect(inspector.getByRole("combobox", { name: "Repeat schedule" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Add repeat" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Set reminder" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Save changes" })).toHaveCount(0);

@@ -340,8 +340,13 @@ function initials(name: string | null | undefined, email: string): string {
     .join("");
 }
 
-function taskGroupLabel(group: string): string {
-  if (group === BRAINDUMP_GROUP) return "Braindump";
+function taskGroupLabel(
+  group: string,
+  dimension: TaskDragDimension = taskDragDimension(group)
+): string {
+  if (group === BRAINDUMP_GROUP) {
+    return dimension === "planning" ? "No planned day" : "Braindump";
+  }
   if (isWeeklyBacklogGroup(group)) {
     const { backlogWeekStart } = placementForGroup(group);
     return `Backlog for the week of ${format(parseISO(backlogWeekStart!), "MMMM d")}`;
@@ -368,7 +373,7 @@ function createTaskDayOptions(dates: string[], today: string): TaskDayOption[] {
     },
     {
       value: null,
-      label: "Braindump"
+      label: "Remove from plan"
     }
   ];
 }
@@ -411,6 +416,38 @@ function taskDragData(value: unknown): TaskDragData | null {
     return null;
   }
   return candidate as TaskDragData;
+}
+
+function moveTaskGroups(
+  groups: TaskGroups,
+  event: DragOverEvent | DragEndEvent,
+  data: TaskDragData
+): TaskGroups {
+  const sourceViewId = String(event.operation.source?.id ?? taskViewId(data.group, data.taskId));
+  const taskByViewId = new Map<string, PlannerTask>();
+  const viewGroups = Object.fromEntries(
+    Object.entries(groups).map(([group, tasks]) => [
+      group,
+      tasks.map((task) => {
+        const activeProjection =
+          task.id === data.taskId &&
+          (data.dimension === "organization"
+            ? group === BRAINDUMP_GROUP
+            : group !== BRAINDUMP_GROUP);
+        const viewId = activeProjection ? sourceViewId : taskViewId(group, task.id);
+        taskByViewId.set(viewId, task);
+        return { ...task, id: viewId };
+      })
+    ])
+  ) as TaskGroups;
+  const movedViews = move(viewGroups, event) as TaskGroups;
+
+  return Object.fromEntries(
+    Object.entries(movedViews).map(([group, tasks]) => [
+      group,
+      tasks.map((task) => taskByViewId.get(task.id) ?? task)
+    ])
+  );
 }
 
 function findTask(groups: TaskGroups, taskId: string): PlannerTask | undefined {
@@ -827,6 +864,7 @@ export function PlannerClient({
   entitlement,
   user,
   mode = "mock",
+  previewMutationFailures = false,
   offlineEnabled,
   offlineRestore = false,
   initialMobileView = "planner",
@@ -837,6 +875,7 @@ export function PlannerClient({
   const router = useRouter();
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
   const plannerAppearance = appearance ?? runtimeAppearance;
+  const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
   const initialWeekStart = useMemo(() => getPlannerWeekStart(initialStartDate), [initialStartDate]);
@@ -1258,7 +1297,7 @@ export function PlannerClient({
     error: unknown,
     options: { draftPreserved?: boolean; contextual?: boolean } = {}
   ): string | null {
-    if (!isTaskSystemConflict(error)) return null;
+    if (previewMutationFailures || !isTaskSystemConflict(error)) return null;
 
     const currentPayload = taskSystemConflictTask<TaskSystemTaskPayload>(error);
     if (currentPayload) {
@@ -2046,7 +2085,7 @@ export function PlannerClient({
         }
         return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
-          : mode === "live"
+          : usesLiveMutationTransport
             ? postTask(input)
             : undefined;
       });
@@ -2097,7 +2136,7 @@ export function PlannerClient({
     };
 
     let savedTask: PlannerTask;
-    const usesCanonicalQuickAdd = mode === "live" && !mutations?.onCreateTask;
+    const usesCanonicalQuickAdd = usesLiveMutationTransport && !mutations?.onCreateTask;
     if (usesCanonicalQuickAdd) {
       const response = await fetch("/api/task-system/tasks", {
         method: "POST",
@@ -2266,7 +2305,7 @@ export function PlannerClient({
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
         return mutations?.onUpdateTask
           ? mutations.onUpdateTask(persistedTaskId, values)
-          : mode === "live"
+          : usesLiveMutationTransport
             ? patchTask(persistedTask, {
                 action: "update",
                 values
@@ -2326,7 +2365,7 @@ export function PlannerClient({
           const saved = await mutations.onUpdateTask(persistedTaskId, { completed });
           return saved ? [saved] : [];
         }
-        if (mode !== "live") return [];
+        if (!usesLiveMutationTransport) return [];
         if (completed) {
           const recurring = await transitionRecurringTask(persistedTask, "complete");
           if (recurring.handled) {
@@ -2386,7 +2425,7 @@ export function PlannerClient({
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
         return mutations?.onSetTaskDue
           ? mutations.onSetTaskDue(persistedTaskId, dueDate, normalizedDueTime)
-          : mode === "live"
+          : usesLiveMutationTransport
             ? patchTask(
                 persistedTask,
                 dueDate
@@ -2432,7 +2471,7 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-        if (mode !== "live") {
+        if (!usesLiveMutationTransport) {
           return {
             ...persistedTask,
             listId,
@@ -2569,7 +2608,7 @@ export function PlannerClient({
           );
           return mutations?.onReorderTasks
             ? mutations.onReorderTasks(resolvedLists)
-            : mode === "live"
+            : usesLiveMutationTransport
               ? reorderTaskLists(resolvedLists, affectedTasks)
               : undefined;
         });
@@ -2630,7 +2669,7 @@ export function PlannerClient({
       const savedTasks = await enqueueMutationRef.current(keys, async () =>
         mutations?.onReorderOrganization
           ? mutations.onReorderOrganization(taskIds)
-          : mode === "live"
+          : usesLiveMutationTransport
             ? reorderTaskOrganization(canonicalTasks)
             : undefined
       );
@@ -2734,7 +2773,7 @@ export function PlannerClient({
             nextTask: null
           };
         }
-        if (mode === "live") {
+        if (usesLiveMutationTransport) {
           const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
           const recurring = await transitionRecurringTask(persistedTask, "trash");
           if (recurring.handled) {
@@ -2793,6 +2832,7 @@ export function PlannerClient({
         action: {
           label: "Undo",
           onClick: () => {
+            notifications.dismiss("planner-task-trash-undo");
             void undoTrashTask(task);
           }
         }
@@ -2804,10 +2844,9 @@ export function PlannerClient({
     if (deletingTask) return;
     setDeletingTask(true);
     try {
-      const restored =
-        mode === "live"
-          ? await changeTaskTrashState(task, "restore")
-          : { ...task, version: (task.version ?? 0) + 1 };
+      const restored = usesLiveMutationTransport
+        ? await changeTaskTrashState(task, "restore")
+        : { ...task, version: (task.version ?? 0) + 1 };
       const keys = [
         taskQueueKey(restored.id),
         plannerListKey(restored.plannedDate, restored.backlogWeekStart),
@@ -2818,6 +2857,15 @@ export function PlannerClient({
       setNotice(null);
       setActionAnnouncement(`Restored ${restored.title} from Trash.`);
       focusTask(restored.id, taskGroup(restored));
+      window.setTimeout(() => {
+        const activeElement = document.activeElement;
+        if (
+          activeElement === document.body ||
+          (activeElement instanceof HTMLElement && activeElement.closest("[data-sonner-toaster]"))
+        ) {
+          focusTask(restored.id, taskGroup(restored));
+        }
+      }, 250);
     } catch (error) {
       const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
       showPlannerNotification(() => {
@@ -2850,14 +2898,19 @@ export function PlannerClient({
     }
     const data = taskDragData(event.operation.source?.data);
     if (!data) return;
-    const next = normalizeMovedGroups(move(groupsRef.current, event) as TaskGroups, data.dimension);
+    const next = normalizeMovedGroups(
+      moveTaskGroups(groupsRef.current, event, data),
+      data.dimension
+    );
     setDragGroups(next);
     const task = findTask(next, data.taskId);
     if (!task) return;
     const group = findTaskGroup(next, data.taskId, data.dimension, data.group);
     const position = (next[group]?.findIndex((candidate) => candidate.id === task.id) ?? 0) + 1;
     setDragAnnouncement(
-      `${task.title}, ${taskGroupLabel(group)}, position ${position} of ${next[group]?.length ?? 1}.`
+      `${task.title}, ${taskGroupLabel(group, data.dimension)}, position ${position} of ${
+        next[group]?.length ?? 1
+      }.`
     );
   }
 
@@ -2913,7 +2966,7 @@ export function PlannerClient({
     void persistReorder(
       lists,
       movedTask
-        ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup)}.`
+        ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup, data.dimension)}.`
         : "Task moved.",
       "Your latest planner changes were kept. Try again.",
       {
@@ -2975,7 +3028,7 @@ export function PlannerClient({
         const lists = toReorderLists(normalized, [sourceGroup, destinationGroup]);
         moved = await persistReorder(
           lists,
-          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`,
+          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`,
           "Your latest planner changes were kept. Try again.",
           {
             optimistic: false,
@@ -3017,7 +3070,7 @@ export function PlannerClient({
             const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
             return mutations?.onUpdateTask
               ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
-              : mode === "live"
+              : usesLiveMutationTransport
                 ? patchTask(persistedTask, {
                     action: "move",
                     values: destinationPlacement
@@ -3037,7 +3090,7 @@ export function PlannerClient({
           if (usesReplica) void syncReplica();
           if (options.recordUndo === false) {
             setActionAnnouncement(
-              `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`
+              `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
             );
           }
           moved = true;
@@ -3069,7 +3122,7 @@ export function PlannerClient({
   function showMoveUndo(moveUndo: MoveUndo) {
     showPlannerNotification(() => {
       notifications.action(
-        `Moved ${moveUndo.task.title} to ${taskGroupLabel(moveUndo.destinationGroup)}`,
+        `Moved ${moveUndo.task.title} to ${taskGroupLabel(moveUndo.destinationGroup, "planning")}`,
         {
           id: "planner-task-move-undo",
           description: "Undo returns it to its previous position.",
@@ -3932,7 +3985,7 @@ export function PlannerClient({
             {activeInspectedTask ? (
               <div
                 className={cn(
-                  "min-h-[calc(100dvh-12rem)] md:sticky md:top-[5.75rem] md:block",
+                  "h-[calc(100dvh-12rem)] min-h-0 md:sticky md:top-[5.75rem] md:block",
                   entitlement.state === "active"
                     ? "md:h-[calc(100dvh-7rem)]"
                     : "md:h-[calc(100dvh-10rem)]"

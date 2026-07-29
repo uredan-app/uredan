@@ -5,6 +5,7 @@ import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
 
 async function gotoTasks(page: Page) {
   await page.goto(`${APP_URL}/tasks/today`);
+  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
   await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
 }
 
@@ -212,6 +213,10 @@ test("keeps reminder landing inside the app-global Quick Add shell", async ({ pa
   if (isCompactLayout(page)) {
     await page.getByRole("button", { name: "Create a task" }).click();
   } else {
+    await expect(page.getByRole("button", { name: /New task/ })).toHaveAttribute(
+      "data-quick-add-shortcut-ready",
+      "true"
+    );
     await page.keyboard.press("q");
   }
 

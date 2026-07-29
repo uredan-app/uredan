@@ -44,6 +44,7 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
   const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
   await expect(moveNotification).toBeVisible();
+  await expect(moveNotification).toHaveCSS("opacity", "1");
   await expectNoAxeViolations(page, 'section[aria-label^="Notifications"]');
   await moveNotification.getByRole("button", { name: "Undo" }).click();
   await expect(moveNotification).toBeHidden();

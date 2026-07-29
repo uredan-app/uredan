@@ -1,5 +1,4 @@
 import { ApplicationError } from "@nunc/application";
-import { buttonVariants, cn } from "@nunc/ui";
 import { ArrowLeftIcon, CalendarDaysIcon, CheckCircle2Icon, Trash2Icon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -26,6 +25,11 @@ export const metadata: Metadata = {
   title: "Reminder",
   description: "Review the current state of a Nunc reminder."
 };
+
+const linkButtonBaseClassName =
+  "inline-flex min-h-11 min-w-11 shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-0 sm:min-w-0 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
+const primaryLinkButtonClassName = `${linkButtonBaseClassName} h-9 bg-primary px-4 py-2 text-primary-foreground hover:bg-primary/90 active:bg-primary/80`;
+const backLinkButtonClassName = `${linkButtonBaseClassName} -ml-2 h-8 gap-1.5 px-3 text-foreground hover:bg-accent hover:text-accent-foreground`;
 
 async function findCurrentTask(
   requestHeaders: Headers,
@@ -88,10 +92,7 @@ export default async function ReminderTaskPage({
     <main className="min-h-dvh bg-stone-50 pb-[max(7rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
       <div className="mx-auto max-w-2xl">
         <div className="flex items-center justify-between gap-3">
-          <Link
-            href="/tasks/today"
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
-          >
+          <Link href="/tasks/today" className={backLinkButtonClassName}>
             <ArrowLeftIcon />
             Back to Tasks
           </Link>
@@ -134,7 +135,7 @@ export default async function ReminderTaskPage({
               <div className="mt-6">
                 <Link
                   href={task.deletedAt ? "/tasks/trash" : "/tasks/all"}
-                  className={buttonVariants()}
+                  className={primaryLinkButtonClassName}
                 >
                   Open in Tasks
                 </Link>
@@ -150,7 +151,7 @@ export default async function ReminderTaskPage({
                 state.
               </p>
               <div className="mt-6">
-                <Link href="/tasks/today" className={buttonVariants()}>
+                <Link href="/tasks/today" className={primaryLinkButtonClassName}>
                   Open Tasks
                 </Link>
               </div>

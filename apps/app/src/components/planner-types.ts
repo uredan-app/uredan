@@ -81,6 +81,11 @@ export type PlannerClientProps = {
    * owner-scoped task API when an explicit callback is not supplied.
    */
   mode?: "mock" | "live";
+  /**
+   * Keeps mock preview reads and controls deterministic while sending writes
+   * through the live HTTP transport so browser tests can exercise rollback.
+   */
+  previewMutationFailures?: boolean;
   /** Opens the requested primary mobile surface without changing planner placement. */
   initialMobileView?: "planner" | "braindump";
   /**

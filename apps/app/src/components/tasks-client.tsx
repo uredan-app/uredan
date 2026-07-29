@@ -1079,6 +1079,7 @@ export function TasksClient({
       initialDueDate !== null ||
       initialCompletion !== "any"
   );
+  const [clientReady, setClientReady] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
   const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
@@ -1825,6 +1826,11 @@ export function TasksClient({
       setError(null);
     });
   }, [activeSavedViewId, metadataLoading, savedViews]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setClientReady(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -4049,7 +4055,7 @@ export function TasksClient({
     </div>
   ) : null;
   const taskLibraryActions = (
-    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 lg:w-auto lg:shrink-0">
       <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
         <UploadIcon />
         Import tasks
@@ -4163,7 +4169,11 @@ export function TasksClient({
   );
 
   return (
-    <div data-tasks-shell className="nunc-app-canvas min-h-dvh text-foreground">
+    <div
+      data-tasks-shell
+      data-tasks-ready={clientReady ? "true" : "false"}
+      className="nunc-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
+    >
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
           <Link
@@ -5271,6 +5281,21 @@ export function TasksClient({
                           href={`/tasks/${encodeURIComponent(`list:${list.id}`)}`}
                           aria-label={`Open ${list.name}`}
                           className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          onClick={(event) => {
+                            if (
+                              mode !== "mock" ||
+                              event.defaultPrevented ||
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            ) {
+                              return;
+                            }
+                            event.preventDefault();
+                            navigateToView(`list:${list.id}`);
+                          }}
                         >
                           Open
                         </Link>
@@ -5424,7 +5449,7 @@ export function TasksClient({
                               key={task.id}
                               data-task-library-task={task.id}
                               data-task-library-view={`${group.id}:${task.id}`}
-                              className="flex items-start gap-2"
+                              className="flex min-w-0 items-start gap-2"
                             >
                               {taskSelectionMode ? (
                                 <Checkbox

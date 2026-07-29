@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-import { APP_URL, expectNoDocumentOverflow, runsInteractionChecks } from "./helpers";
+import {
+  APP_URL,
+  expectNoDocumentOverflow,
+  isCompactLayout,
+  runsInteractionChecks
+} from "./helpers";
 
 const IMPORT_APP_URL = process.env.NUNC_E2E_APP_URL ?? APP_URL;
 const batchId = "11111111-1111-4111-8111-111111111111";
@@ -292,7 +297,15 @@ test("keeps Quick Add available on Account and Import routes", async ({ page }, 
 
   for (const path of ["/settings", "/tasks/import"]) {
     await page.goto(`${IMPORT_APP_URL}${path}`);
-    await page.keyboard.press("q");
+    if (isCompactLayout(page)) {
+      await page.getByRole("button", { name: "Create a task" }).click();
+    } else {
+      await expect(page.getByRole("button", { name: /New task/ })).toHaveAttribute(
+        "data-quick-add-shortcut-ready",
+        "true"
+      );
+      await page.keyboard.press("q");
+    }
     const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
     await expect(quickAdd).toBeVisible();
     const title = path === "/settings" ? "Account capture" : "Import capture";

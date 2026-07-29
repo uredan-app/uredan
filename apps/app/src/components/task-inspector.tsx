@@ -127,6 +127,7 @@ function TaskInspector({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
+  const dueTimeSavedBeforeBlurRef = useRef(false);
   const saving = pendingOperations > 0 || deletePending;
   const dirty =
     draft.title !== committedDraft.title ||
@@ -384,6 +385,15 @@ function TaskInspector({
     }
   }
 
+  function handleDueTimeKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Tab") {
+      dueTimeSavedBeforeBlurRef.current = true;
+      void saveDueTime(event.currentTarget.value).catch(() => undefined);
+      return;
+    }
+    blurOnEnter(event);
+  }
+
   function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -610,9 +620,13 @@ function TaskInspector({
                   setHasSaved(false);
                 }}
                 onBlur={(event) => {
+                  if (dueTimeSavedBeforeBlurRef.current) {
+                    dueTimeSavedBeforeBlurRef.current = false;
+                    return;
+                  }
                   void saveDueTime(event.currentTarget.value).catch(() => undefined);
                 }}
-                onKeyDown={blurOnEnter}
+                onKeyDown={handleDueTimeKeyDown}
               />
             </div>
           ) : null}

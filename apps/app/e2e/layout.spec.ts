@@ -451,7 +451,7 @@ test("keeps long titles, dense days, and empty days usable without page overflow
     await expect(capture).toHaveValue("");
   }
 
-  await expect(page.getByText(longTitle)).toBeVisible();
+  await expect(dayTasks.filter({ hasText: longTitle })).toBeVisible();
   await expect(dayTasks).toHaveCount(initialTaskCount + titles.length);
   await expectNoDocumentOverflow(page);
 

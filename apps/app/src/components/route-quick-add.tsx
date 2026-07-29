@@ -77,6 +77,7 @@ export function RouteQuickAdd({
 }: RouteQuickAddProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [keyboardShortcutReady, setKeyboardShortcutReady] = useState(false);
   const [draft, setDraft] = useState<QuickAddValue>();
   const [draftOperation, setDraftOperation] = useState<QuickAddDraftOperation | null>(null);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>([]);
@@ -208,7 +209,11 @@ export function RouteQuickAdd({
       setOpen(true);
     }
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    const frame = window.requestAnimationFrame(() => setKeyboardShortcutReady(true));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [readOnly]);
 
   async function createQuickTask(
@@ -371,6 +376,7 @@ export function RouteQuickAdd({
           aria-expanded={open}
           aria-keyshortcuts="Q"
           data-quick-add-trigger
+          data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
           className="hidden sm:inline-flex"
           onClick={(event) => {
             triggerRef.current = event.currentTarget;
@@ -385,6 +391,7 @@ export function RouteQuickAdd({
 
       <Button
         data-quick-add-trigger
+        data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
         type="button"
         size="icon-lg"
         aria-label="Create a task"

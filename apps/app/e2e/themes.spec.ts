@@ -119,7 +119,7 @@ test("system is the default and explicit modes override the device preference", 
 
   const lightMode = page.getByRole("radio", { name: /^Light/ });
   await chooseRadio(page, /^Light/);
-  await expect(page.getByRole("status")).toContainText("Light mode selected.");
+  await expect(page.getByRole("status").filter({ hasText: "Light mode selected." })).toBeVisible();
   await expect(lightMode).toBeFocused();
   await expect(root).toHaveAttribute("data-color-mode", "light");
   await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
@@ -135,7 +135,7 @@ test("system is the default and explicit modes override the device preference", 
   const darkMode = page.getByRole("radio", { name: /^Dark/ });
   await expect(darkMode).toBeChecked();
   await expect(darkMode).toBeFocused();
-  await expect(page.getByRole("status")).toContainText("Dark mode selected.");
+  await expect(page.getByRole("status").filter({ hasText: "Dark mode selected." })).toBeVisible();
   await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
 });
 
@@ -156,7 +156,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   const themedBackgrounds = new Set<string>();
   for (const theme of ["Ocean", "Violet", "Aurora", "Ember"] as const) {
     await chooseRadio(page, new RegExp(`^${theme}`));
-    await expect(page.getByRole("status")).toContainText(`${theme} selected.`);
+    await expect(page.getByRole("status").filter({ hasText: `${theme} selected.` })).toBeVisible();
     const background = await canvas.evaluate(
       (element) => getComputedStyle(element).backgroundImage
     );
@@ -187,7 +187,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   await inheritedCanvas.evaluate((element) => element.remove());
 
   await chooseRadio(page, /^Dark/);
-  await expect(page.getByRole("status")).toContainText("Dark mode selected.");
+  await expect(page.getByRole("status").filter({ hasText: "Dark mode selected." })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
   await expect(canvas).toHaveAttribute("data-visual-theme", "aurora");
   const darkAuroraBackground = await canvas.evaluate(
