@@ -225,7 +225,7 @@ test("keeps planner and global Quick Add captures durable through reconnect and 
   const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
   await expect(quickTitle).toBeFocused();
   await quickTitle.fill("Captured offline from anywhere");
-  await quickAdd.getByRole("button", { name: "Add task" }).click();
+  await quickAdd.getByRole("button", { name: "Queue task" }).click();
   await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
   await expect(
     page.getByRole("complementary", { name: "Braindump" }).getByRole("button", {
@@ -562,7 +562,7 @@ test("browser Back closes task details before leaving the planner", async ({ pag
     )
     .toBeNull();
 
-  await page.evaluate(() => window.history.back());
+  await page.goBack();
   await expect(page).toHaveURL(`${APP_URL}/offline`);
 });
 
@@ -611,14 +611,14 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText("Every week · Paused")).toBeVisible();
   await inspector.getByRole("button", { name: "Resume", exact: true }).click();
 
-  await inspector.getByLabel("Reminder date").fill("2026-07-28");
+  await inspector.getByLabel("Reminder date").fill("2099-07-28");
   await inspector.getByLabel("Reminder time").fill("10:30");
   await inspector.getByRole("button", { name: "Set reminder" }).click();
-  await expect(inspector.getByText(/2026-07-28 at 10:30/)).toBeVisible();
+  await expect(inspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
   await inspector.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(inspector.getByText("Reminder removed.")).toBeVisible();
   await inspector.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(inspector.getByText(/2026-07-28 at 10:30/)).toBeVisible();
+  await expect(inspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
 });
 
 test("restores focus inside the visible range after navigating with details open", async ({
@@ -803,24 +803,18 @@ test("does not publish a late planner failure after navigation", async ({ page }
     "One desktop reference covers in-flight planner notification cleanup."
   );
 
+  let mutationStarted = false;
+  let mutationSettled = false;
   let releaseFailure: () => void = () => {};
-  let markMutationStarted: () => void = () => {};
-  let markMutationSettled: () => void = () => {};
   const failureGate = new Promise<void>((resolve) => {
     releaseFailure = resolve;
-  });
-  const mutationStarted = new Promise<void>((resolve) => {
-    markMutationStarted = resolve;
-  });
-  const mutationSettled = new Promise<void>((resolve) => {
-    markMutationSettled = resolve;
   });
   await page.route("**/api/task-system/tasks/demo-focus", async (route) => {
     if (route.request().method() !== "PATCH") {
       await route.continue();
       return;
     }
-    markMutationStarted();
+    mutationStarted = true;
     await failureGate;
     try {
       await route.fulfill({
@@ -832,20 +826,20 @@ test("does not publish a late planner failure after navigation", async ({ page }
       // Client navigation may cancel the intercepted request before Playwright
       // can deliver its controlled failure.
     } finally {
-      markMutationSettled();
+      mutationSettled = true;
     }
   });
   await gotoPlanner(page, { failMutations: true });
 
   await plannerTask(page, "demo-focus").getByRole("checkbox").click();
-  await mutationStarted;
+  await expect.poll(() => mutationStarted).toBe(true);
   await page.getByRole("button", { name: /Open account menu/ }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
   releaseFailure();
-  await mutationSettled;
+  await expect.poll(() => mutationSettled).toBe(true);
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {

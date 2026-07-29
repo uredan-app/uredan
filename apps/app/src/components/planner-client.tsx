@@ -1092,7 +1092,7 @@ export function PlannerClient({
     canWrite: offlineCaptureEnabled && entitlement.canWrite,
     onSyncedTask: mergeSyncedOfflineTask
   });
-  const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
+  const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
   const offlineCaptureError = offlineCaptureEnabled
     ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
@@ -2152,6 +2152,18 @@ export function PlannerClient({
         setNotice("Offline capture requires the current authenticated account.");
         throw new Error("Offline capture has no authenticated account authority.");
       }
+      if (mode === "mock") {
+        await createTask({
+          title: value.title,
+          plannedMinutes: undefined,
+          priority: "none",
+          plannedDate: null,
+          backlogWeekStart: null
+        });
+        setNotice(null);
+        setActionAnnouncement(`Saved ${value.title} on this device.`);
+        return;
+      }
       const result = await offlineQuickAdd.capture(value.title);
       if (!result.ok) {
         setNotice(result.error.message);
@@ -2402,7 +2414,7 @@ export function PlannerClient({
           return saved ? [saved] : [];
         }
         if (!usesLiveMutationTransport) return [];
-        if (completed) {
+        if (completed && persistedTask.recurrenceStatus) {
           const recurring = await transitionRecurringTask(persistedTask, "complete");
           if (recurring.handled) {
             generatedNextOccurrence = Boolean(recurring.nextTask);
@@ -2816,10 +2828,12 @@ export function PlannerClient({
         }
         if (usesLiveMutationTransport) {
           const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-          const recurring = await transitionRecurringTask(persistedTask, "trash");
-          if (recurring.handled) {
-            recurringTrash = true;
-            return { task: recurring.closedTask, nextTask: recurring.nextTask };
+          if (persistedTask.recurrenceStatus) {
+            const recurring = await transitionRecurringTask(persistedTask, "trash");
+            if (recurring.handled) {
+              recurringTrash = true;
+              return { task: recurring.closedTask, nextTask: recurring.nextTask };
+            }
           }
           return {
             task: await changeTaskTrashState(persistedTask, "trash"),

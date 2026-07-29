@@ -51,6 +51,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Input,
   OfflineCaptureStatus,
   QuickAddPanel,
@@ -3734,7 +3735,10 @@ export function TasksClient({
           )
         );
       } else {
-        if ((action === "complete" && values.completed === true) || action === "trash") {
+        if (
+          task.recurrenceStatus &&
+          ((action === "complete" && values.completed === true) || action === "trash")
+        ) {
           const recurring = await transitionRecurringTask(
             task,
             action === "complete" ? "complete" : "trash"
@@ -5234,7 +5238,7 @@ export function TasksClient({
                   visibleArchivedLabels.length +
                   visibleArchivedSavedViews.length >
                   0 || retainArchivedLabelsHeading
-              : tasks.length > 0
+              : tasks.length > 0 || archivedListView
           }
           hasMore={Boolean(nextCursor)}
           onLoadMore={() => void loadTasks({ append: true, cursor: nextCursor })}
@@ -5403,6 +5407,19 @@ export function TasksClient({
                 >
                   This List is archived. Its tasks are read-only until you restore the List.
                 </p>
+              ) : null}
+              {archivedListView && tasks.length === 0 ? (
+                <EmptyState
+                  title={
+                    query ? "No matching tasks" : `No tasks in ${viewCopy?.title ?? "this List"}`
+                  }
+                  description={
+                    query
+                      ? "Try another search or clear the current query."
+                      : "Restore this List before adding or moving tasks here."
+                  }
+                  headingLevel={2}
+                />
               ) : null}
               {taskLibraryGroups(tasks, selectedView, today).map((group) => {
                 const completedListGroup =
