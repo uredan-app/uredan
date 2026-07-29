@@ -5,6 +5,20 @@ contributor in this repository. A more specific `AGENTS.md` may tighten these
 rules for a subtree, but it must not weaken the security, design-system, or
 release requirements below.
 
+## Worktree startup
+
+When an automated agent is operating in a Git worktree, it must update from
+the latest remote `main` before starting task-specific inspection or work.
+First inspect `git status`; if the worktree is safe to update, fetch
+`origin/main` and create or rebase the task branch on `origin/main`
+(`git pull --rebase origin main` is acceptable when already on a branch).
+Only then may the agent inspect task files, edit, generate, test, or
+implement.
+
+If unrelated changes, conflicts, missing credentials, or network access make
+that update unsafe or impossible, stop and report the blocker. Never stash,
+discard, overwrite, or merge around user changes merely to satisfy this
+startup requirement.
 ## Product contract
 
 Nunc is a single-user, English-first daily planner. The MVP consists of:
