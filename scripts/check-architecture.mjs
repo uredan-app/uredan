@@ -70,7 +70,9 @@ try {
   const requiredFragments = [
     "cancel-in-progress: false",
     "deployments: write",
-    'cron: "*/15 * * * *"',
+    "push:",
+    "branches:\n      - main",
+    "workflow_dispatch:",
     "--reconcile",
     "steps.preflight.outputs.already_released != 'true'"
   ];
@@ -80,6 +82,11 @@ try {
         `${productionReleaseWorkflowPath}: missing automatic release invariant ${fragment}.`
       );
     }
+  }
+  if (/^\s*schedule:\s*$/m.test(workflow)) {
+    violations.push(
+      `${productionReleaseWorkflowPath}: scheduled production releases are forbidden; release from a push to main.`
+    );
   }
 
   const reconcileIndex = workflow.indexOf("--reconcile");
