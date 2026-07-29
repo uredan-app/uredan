@@ -855,7 +855,6 @@ async function mergedPullRequestAt({ releaseSha, repository, request, token, wai
   return null;
 }
 
-
 async function commitTreeSha({ commitSha, repository, request, token, wait }) {
   const commit = await githubJson({
     description: `GitHub commit ${commitSha} tree lookup`,
@@ -1014,19 +1013,13 @@ export async function verifyMergedPullRequest(
   return releasePullRequest;
 }
 
-
 export async function verifyReleaseCandidate(
   environment = process.env,
   request = globalThis.fetch,
   wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs))
 ) {
   const pullRequest = await verifyMergedPullRequest(environment, request, wait);
-  const workflowRun = await verifySuccessfulPullRequestCi(
-    pullRequest,
-    environment,
-    request,
-    wait
-  );
+  const workflowRun = await verifySuccessfulPullRequestCi(pullRequest, environment, request, wait);
   return { pullRequest, workflowRun };
 }
 
@@ -1054,7 +1047,6 @@ function execute(
   }
   return capture ? (result.stdout ?? "") : "";
 }
-
 
 function executeAsync(
   command,
@@ -1892,7 +1884,6 @@ export async function reconcileInterruptedProductionRelease(
     console.log(`Restored production after interrupted release ${deployment.sha}.`);
   }
 }
-
 
 export async function stageProjects({ app, releaseSha, web }) {
   const stage = async (project) => {
