@@ -916,7 +916,7 @@ export const advancedMutationReceipts = pgTable(
     ),
     check(
       "advanced_mutation_receipts_fingerprint_valid",
-      sql`${table.fingerprint} ~ '^[A-Za-z0-9_-]{16,256}$'`
+      sql`char_length(${table.fingerprint}) between 16 and 256 and ${table.fingerprint} ~ '^[A-Za-z0-9_-]+$'`
     )
   ]
 );

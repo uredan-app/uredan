@@ -8,7 +8,7 @@ CREATE TABLE "advanced_mutation_receipts" (
 	CONSTRAINT "advanced_mutation_receipts_owner_key_pk" PRIMARY KEY("owner_id","idempotency_key"),
 	CONSTRAINT "advanced_mutation_receipts_key_valid" CHECK (char_length(btrim("advanced_mutation_receipts"."idempotency_key")) between 16 and 200),
 	CONSTRAINT "advanced_mutation_receipts_operation_valid" CHECK (char_length(btrim("advanced_mutation_receipts"."operation")) between 3 and 100),
-	CONSTRAINT "advanced_mutation_receipts_fingerprint_valid" CHECK ("advanced_mutation_receipts"."fingerprint" ~ '^[A-Za-z0-9_-]{16,256}$')
+	CONSTRAINT "advanced_mutation_receipts_fingerprint_valid" CHECK (char_length("advanced_mutation_receipts"."fingerprint") between 16 and 256 and "advanced_mutation_receipts"."fingerprint" ~ '^[A-Za-z0-9_-]+$')
 );
 --> statement-breakpoint
 CREATE TABLE "mutation_receipts" (

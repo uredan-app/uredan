@@ -105,7 +105,7 @@
         },
         "advanced_mutation_receipts_fingerprint_valid": {
           "name": "advanced_mutation_receipts_fingerprint_valid",
-          "value": "\"advanced_mutation_receipts\".\"fingerprint\" ~ '^[A-Za-z0-9_-]{16,256}$'"
+          "value": "char_length(\"advanced_mutation_receipts\".\"fingerprint\") between 16 and 256 and \"advanced_mutation_receipts\".\"fingerprint\" ~ '^[A-Za-z0-9_-]+$'"
         }
       },
       "isRLSEnabled": false

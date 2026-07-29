@@ -24,7 +24,12 @@ import {
   type PushSubscription,
   type ReconcileReadOnlyReminder
 } from "../src";
-import { taskLabelAssignments, taskOrganization, tasks } from "../src/schema";
+import {
+  advancedMutationReceipts,
+  taskLabelAssignments,
+  taskOrganization,
+  tasks
+} from "../src/schema";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
 const enabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
@@ -1778,6 +1783,39 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
         resources: []
       }))
     ).rejects.toBeInstanceOf(AdvancedMutationReplayConflictError);
+
+    const maximumFingerprint = "A".repeat(256);
+    await expect(
+      harness.database
+        .insert(advancedMutationReceipts)
+        .values({
+          ownerId,
+          idempotencyKey: "client-command-max-fingerprint",
+          operation: "tasks.recurrence.transition",
+          fingerprint: maximumFingerprint,
+          result: { resources: [] }
+        })
+        .returning({ fingerprint: advancedMutationReceipts.fingerprint })
+    ).resolves.toEqual([{ fingerprint: maximumFingerprint }]);
+
+    for (const [idempotencyKey, fingerprint] of [
+      ["client-command-short-fingerprint", "A".repeat(15)],
+      ["client-command-long-fingerprint", "A".repeat(257)],
+      ["client-command-invalid-fingerprint", "valid_length_but_invalid!"]
+    ]) {
+      await expect(
+        harness.database.insert(advancedMutationReceipts).values({
+          ownerId,
+          idempotencyKey,
+          operation: "tasks.recurrence.transition",
+          fingerprint,
+          result: { resources: [] }
+        })
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "advanced_mutation_receipts_fingerprint_valid"
+      });
+    }
   });
 
   it("purges staged import content while preserving commit and rollback provenance", async () => {

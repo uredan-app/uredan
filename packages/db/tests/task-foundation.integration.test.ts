@@ -140,7 +140,8 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       days: 7
     });
     expect(afterAssignment.map(({ id }) => id)).not.toContain(assignedUnscheduled.id);
-    expect((await listRepository.getTasks(ownerId, list.id))[0]).toMatchObject({
+    const assignedListTasks = await listRepository.getTasks(ownerId, list.id);
+    expect(assignedListTasks.find(({ id }) => id === assignedUnscheduled.id)).toMatchObject({
       id: assignedUnscheduled.id,
       plannedDate: null,
       listId: list.id
@@ -424,7 +425,7 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
          $1,
          'Synthetic task ' || item,
          case when item % 3 = 0 then 'needle' else 'other' end,
-         case when item % 2 = 0 then 'high' else 'none' end,
+         (case when item % 2 = 0 then 'high' else 'none' end)::task_priority,
          '2026-08-10T08:00:00.000Z'::timestamptz + item * interval '1 second',
          '2026-08-10T08:00:00.000Z'::timestamptz + item * interval '1 second'
        from generate_series(1, 600) as item`,
