@@ -24,13 +24,13 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: nunc_test
+          POSTGRES_DB: uredan_test
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d nunc_test"
+          --health-cmd "pg_isready -U postgres -d uredan_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -40,8 +40,8 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       TURBO_TELEMETRY_DISABLED: "1"
       TZ: UTC
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nunc_test
-      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/uredan_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_test
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       NEXT_PUBLIC_WEB_URL: http://localhost:3001
       NEON_AUTH_BASE_URL: https://auth.invalid
@@ -52,11 +52,11 @@ jobs:
       STRIPE_ANNUAL_PRICE_ID: price_ci_annual
       CRON_SECRET: ci-only-cron-secret-at-least-32-characters
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
-      NUNC_AUTH_MODE: mock
-      NUNC_BILLING_MODE: mock
-      NUNC_RUN_DB_INTEGRATION: "1"
-      NUNC_RUN_MIGRATION_INTEGRATION: "1"
-      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/nunc_migration_test
+      UREDAN_AUTH_MODE: mock
+      UREDAN_BILLING_MODE: mock
+      UREDAN_RUN_DB_INTEGRATION: "1"
+      UREDAN_RUN_MIGRATION_INTEGRATION: "1"
+      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
       MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
 
     steps:
@@ -80,7 +80,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install browser engines
-        run: pnpm --filter @nunc/app exec playwright install --with-deps chromium webkit
+        run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
 
       - name: Check formatting
         run: pnpm format:check
@@ -110,16 +110,16 @@ jobs:
         run: |
           psql postgresql://postgres:postgres@localhost:5432/postgres \
             -v ON_ERROR_STOP=1 \
-            -c 'create database nunc_migration_test'
+            -c 'create database uredan_migration_test'
           psql "$MIGRATION_TEST_DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 \
             -c 'create schema if not exists neon_auth' \
             -c 'create table if not exists neon_auth."user" (id uuid primary key)'
 
       - name: Apply complete migration chain
-        run: pnpm --filter @nunc/db db:migrate
+        run: pnpm --filter @uredan/db db:migrate
 
       - name: Prove migration idempotence
-        run: pnpm --filter @nunc/db db:migrate
+        run: pnpm --filter @uredan/db db:migrate
 
       - name: Run unit and integration tests
         run: pnpm test

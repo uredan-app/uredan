@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   InlineError
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { useState } from "react";
 
 type PlannerSyncConflictDialogProps = {
@@ -108,8 +108,8 @@ export function PlannerSyncConflictDialog({
         <DialogHeader>
           <DialogTitle>Review changes that could not sync</DialogTitle>
           <DialogDescription>
-            Nunc kept your attempted changes on this device. Resolve each item without blocking the
-            rest of your planner.
+            Uredan kept your attempted changes on this device. Resolve each item without blocking
+            the rest of your planner.
           </DialogDescription>
         </DialogHeader>
 

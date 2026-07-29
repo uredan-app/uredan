@@ -9,16 +9,16 @@ import {
 
 const config: WorkosMcpConfig = {
   apiKey: "sk_test",
-  appOrigin: "https://app.nunc.test",
-  authKitDomain: "https://auth.nunc.test",
+  appOrigin: "https://app.uredan.test",
+  authKitDomain: "https://auth.uredan.test",
   authMode: "workos",
   enabled: true,
   grantHashSecret: "g".repeat(32),
   introspectionClientId: "client_introspection",
   introspectionClientSecret: "secret",
-  issuer: "https://auth.nunc.test",
-  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
-  resourceUrl: "https://app.nunc.test/mcp"
+  issuer: "https://auth.uredan.test",
+  jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  resourceUrl: "https://app.uredan.test/mcp"
 };
 
 function json(value: unknown, status = 200): Response {
@@ -26,10 +26,10 @@ function json(value: unknown, status = 200): Response {
 }
 
 describe("WorkOS Standalone Connect adapter", () => {
-  it("completes from the validated Nunc owner and validates the redirect origin", async () => {
+  it("completes from the validated Uredan owner and validates the redirect origin", async () => {
     const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       json({
-        redirect_uri: "https://auth.nunc.test/oauth/authorize/complete?state=opaque"
+        redirect_uri: "https://auth.uredan.test/oauth/authorize/complete?state=opaque"
       })
     );
     await expect(
@@ -43,7 +43,7 @@ describe("WorkOS Standalone Connect adapter", () => {
         },
         request
       )
-    ).resolves.toBe("https://auth.nunc.test/oauth/authorize/complete?state=opaque");
+    ).resolves.toBe("https://auth.uredan.test/oauth/authorize/complete?state=opaque");
 
     const [, init] = request.mock.calls[0]!;
     const body = JSON.parse(String(init?.body));
@@ -56,9 +56,9 @@ describe("WorkOS Standalone Connect adapter", () => {
       },
       user_consent_options: [
         {
-          claim: "urn:nunc:owner_id",
+          claim: "urn:uredan:owner_id",
           type: "enum",
-          label: "Nunc account",
+          label: "Uredan account",
           choices: [
             {
               value: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",

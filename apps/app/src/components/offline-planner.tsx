@@ -10,7 +10,7 @@ import {
   normalizeAppearancePreferences,
   type AppearancePreferences,
   type LogoPhase
-} from "@nunc/brand";
+} from "@uredan/brand";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import { PlannerClient } from "./planner-client";
@@ -38,17 +38,18 @@ const offlinePlannerAppearanceScript = `
     }
   };
 
-  const colorModeCandidate = readCookie("nunc_color_mode");
+  const colorModeCandidate = readCookie("uredan_color_mode") || readCookie("nunc_color_mode");
   const colorMode = ["system", "light", "dark"].includes(colorModeCandidate)
     ? colorModeCandidate
     : "system";
-  const visualThemeCandidate = readCookie("nunc_visual_theme");
+  const visualThemeCandidate =
+    readCookie("uredan_visual_theme") || readCookie("nunc_visual_theme");
   const visualTheme = ["neutral", "ocean", "violet", "aurora", "ember", "time"].includes(
     visualThemeCandidate
   )
     ? visualThemeCandidate
     : "neutral";
-  const timeZoneCandidate = readCookie("nunc_timezone") || "UTC";
+  const timeZoneCandidate = readCookie("uredan_timezone") || readCookie("nunc_timezone") || "UTC";
   let timeZone = "UTC";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: timeZoneCandidate }).format();
@@ -124,10 +125,12 @@ function readOfflineAppearanceMirror(): {
 } {
   return {
     appearance: normalizeAppearancePreferences({
-      colorMode: readMirrorCookie("nunc_color_mode"),
-      visualTheme: readMirrorCookie("nunc_visual_theme")
+      colorMode: readMirrorCookie("uredan_color_mode") ?? readMirrorCookie("nunc_color_mode"),
+      visualTheme: readMirrorCookie("uredan_visual_theme") ?? readMirrorCookie("nunc_visual_theme")
     }),
-    timeZone: safeMirrorTimeZone(readMirrorCookie("nunc_timezone"))
+    timeZone: safeMirrorTimeZone(
+      readMirrorCookie("uredan_timezone") ?? readMirrorCookie("nunc_timezone")
+    )
   };
 }
 
@@ -153,15 +156,15 @@ function OfflinePlannerStatus({
     <>
       <script dangerouslySetInnerHTML={{ __html: offlinePlannerAppearanceScript }} />
       <main
-        className="nunc-app-canvas grid min-h-dvh place-items-center pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] text-foreground"
-        data-nunc-theme-scope
+        className="uredan-app-canvas grid min-h-dvh place-items-center pb-[max(2rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(2rem,env(safe-area-inset-top))] text-foreground"
+        data-uredan-theme-scope
       >
         <section className="w-full max-w-sm rounded-xl border border-border bg-card/95 p-8 text-card-foreground backdrop-blur-sm">
-          <Logo appearance={phase} size={40} title="Nunc" variant="mark" />
+          <Logo appearance={phase} size={40} title="Uredan" variant="mark" />
           <h1 className="mt-6 text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">{description}</p>
           <a
-            className="nunc-focus-ring mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground outline-none"
+            className="uredan-focus-ring mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground outline-none"
             href="/planner"
           >
             Try again
@@ -201,7 +204,7 @@ export function OfflinePlanner() {
     return (
       <OfflinePlannerStatus
         title="Opening your saved planner…"
-        description="Nunc is loading the planner stored on this device."
+        description="Uredan is loading the planner stored on this device."
         phase={phase}
       />
     );
@@ -211,7 +214,7 @@ export function OfflinePlanner() {
     return (
       <OfflinePlannerStatus
         title="Your saved planner isn’t available."
-        description="Connect once and open the planner before using Nunc offline on this device."
+        description="Connect once and open the planner before using Uredan offline on this device."
         phase={phase}
       />
     );

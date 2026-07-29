@@ -1,19 +1,20 @@
-# Nunc brand guidelines
+# Uredan brand guidelines
 
 Status: MVP design gate
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## Brand idea
 
-Nunc means “now.” The identity should feel calm, immediate, and useful at any
-hour without becoming decorative or sentimental. The product helps people
-decide what belongs today and safely hold everything else.
+Uredan means “orderly” or “neat” in Croatian. The identity should feel calm,
+clear, and useful at any hour without becoming rigid, decorative, or
+sentimental. The product helps people make today understandable and safely
+hold everything else.
 
 The identity has two parts:
 
 - A circular time mark whose gradient changes with the user’s local time.
-- A lowercase `nunc` wordmark set in Figtree Semibold.
+- A lowercase `uredan` wordmark set in Figtree Semibold.
 
 The mark represents one day rather than a clock. It never gains clock hands,
 numbers, calendar glyphs, or productivity symbols.
@@ -29,7 +30,7 @@ Only the gradient stops change.
 - Highlight origin: 68% × 28% of the master grid (43.52 × 17.92 units).
 - Gradient direction: lower left to upper right.
 - Lockup gap: 18 units between the mark and wordmark.
-- Wordmark: lowercase `nunc`, Figtree Semibold, with normal tracking.
+- Wordmark: lowercase `uredan`, Figtree Semibold, with normal tracking.
 
 The highlight must remain in the same position for dawn, day, sunset, and
 night. Do not rotate, stretch, crop, outline, or add a drop shadow to the mark.
@@ -136,7 +137,7 @@ Do not synthesize italics or use uppercase tracking as a primary brand device.
 
 ## Voice
 
-Nunc is clear, gentle, and brief.
+Uredan is clear, gentle, and brief.
 
 - Prefer “Plan today” to “Optimize your productivity.”
 - Prefer “Move to tomorrow” to “Reschedule temporal allocation.”
@@ -160,7 +161,7 @@ Do not:
 - Let Time of day override an explicit Light or Dark appearance choice.
 - Give AI access or connected-client controls a separate visual identity,
   vendor color, glowing treatment, or decorative gradient. They use the same
-  quiet Settings hierarchy, semantic tokens, and Nunc identity as every other
+  quiet Settings hierarchy, semantic tokens, and Uredan identity as every other
   account control.
 
 ## Source of truth
@@ -169,6 +170,7 @@ The package at `packages/brand` owns logo geometry, phase timing, and tokens.
 Product code must consume those exports rather than recreate gradients or
 phase boundaries.
 
+The editable master is `packages/brand/assets/masters/uredan-brand-master.svg`.
 The square app-icon SVG masters live beside the optimized brand assets.
 Platform PNGs are deterministic raster exports of those masters; do not redraw
 the mark in an application package.

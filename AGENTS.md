@@ -1,4 +1,4 @@
-# Nunc agent guide
+# Uredan agent guide
 
 This file is the default operating contract for every human and automated
 contributor in this repository. A more specific `AGENTS.md` may tighten these
@@ -22,7 +22,7 @@ startup requirement.
 
 ## Product contract
 
-Nunc is a single-user, English-first daily planner. The MVP consists of:
+Uredan is a single-user, English-first daily planner. The MVP consists of:
 
 - a responsive planner with rolling day columns on desktop and one selected
   day on mobile;
@@ -42,7 +42,7 @@ voice capture, and native applications are not part of the MVP unless a later
 accepted ADR adds them.
 
 [ADR 0012](./docs/adr/0012-mcp-first-application-access.md) accepts one narrow
-AI expansion: provider-neutral, authenticated MCP access to canonical Nunc
+AI expansion: provider-neutral, authenticated MCP access to canonical Uredan
 capabilities. MCP is a primary application adapter, not an automation wrapper
 around browser routes. Every new authenticated user-data or workflow
 capability ships with browser and MCP semantics in the same change unless its
@@ -68,10 +68,10 @@ paths. Database, auth, and billing code stays server-only and must never be
 imported by `apps/web`.
 
 Browser routes and MCP tools construct trusted application principals from
-their validated authentication adapters and call `@nunc/application`.
+their validated authentication adapters and call `@uredan/application`.
 Transport code must not import repositories or reproduce ownership,
 entitlement, timezone, rollover, ordering, conflict, or deletion logic.
-`@nunc/mcp` is server-only and must not import Next.js, React, or UI packages.
+`@uredan/mcp` is server-only and must not import Next.js, React, or UI packages.
 
 ## Required design sequence
 
@@ -86,7 +86,7 @@ Before adding feature UI:
 
 The visual language is minimalist Stone gray with paired light/dark surfaces
 and Figtree typography. Gradients are reserved for the circular, time-adaptive
-Nunc identity, deliberate small accents, and the low-chroma authenticated-app
+Uredan identity, deliberate small accents, and the low-chroma authenticated-app
 canvas themes accepted in ADR 0011.
 
 Use shadcn preset `bKZTObBI` with Base UI (`@base-ui/react`). Radix packages,
@@ -97,7 +97,7 @@ policy without an accepted ADR.
 ## UX-safe feature gate
 
 Every new user-visible feature or material behavior change must use
-`.agents/skills/nunc-ux-safe-feature/SKILL.md` before implementation. This
+`.agents/skills/uredan-ux-safe-feature/SKILL.md` before implementation. This
 includes navigation, commands, forms, settings, task interactions, and auth,
 billing, server, or data changes that alter a user-visible state. A code-only
 refactor is exempt only when its affected journey and relevant tests establish
@@ -111,7 +111,7 @@ The investigation must:
 2. identify the feature's user outcome, frequency, insertion point, standard
    flow step delta, and adjacent regression surface;
 3. inspect at least two relevant current products for a materially new
-   workflow, or cite and revalidate accepted Nunc research for an exact pattern;
+   workflow, or cite and revalidate accepted Uredan research for an exact pattern;
 4. compare credible integration options and choose the least disruptive one;
 5. define the applicable responsive, keyboard, touch, focus, loading, empty,
    error, disabled, read-only, rollback, and destructive behavior before code,
@@ -132,8 +132,8 @@ before implementation.
 ## Shared component and Storybook rule
 
 A component used in a second production location in the monorepo becomes a
-public `@nunc/ui` component in that same change. Every public export from
-`@nunc/ui` has a colocated `*.stories.tsx` file.
+public `@uredan/ui` component in that same change. Every public export from
+`@uredan/ui` has a colocated `*.stories.tsx` file.
 
 Stories cover meaningful variants and states, including narrow viewport,
 keyboard focus, disabled/loading/empty/error behavior, and reduced motion when
@@ -156,7 +156,7 @@ components must pass the Storybook accessibility checks.
 
 Neon Auth is isolated by environment:
 
-- production uses its own Neon project, production data, Nunc-owned Google
+- production uses its own Neon project, production data, Uredan-owned Google
   OAuth credentials, and production-only Vercel environment variables;
 - development and preview use a separate Neon project, synthetic data, and
   branch-per-preview;

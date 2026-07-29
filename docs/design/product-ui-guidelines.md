@@ -1,4 +1,4 @@
-# Nunc product UI guidelines
+# Uredan product UI guidelines
 
 Status: MVP design gate
 
@@ -14,11 +14,11 @@ turning the planner into a stack of ornamental cards.
 
 ## Foundation
 
-Nunc uses shadcn source components backed by Base UI (`@base-ui/react`).
+Uredan uses shadcn source components backed by Base UI (`@base-ui/react`).
 Radix packages and imports are not allowed. Figtree is the product typeface,
 Lucide supplies icons, and Stone is the neutral scale.
 
-Use the shared tokens in `@nunc/brand` for color, spacing, type, radius, motion,
+Use the shared tokens in `@uredan/brand` for color, spacing, type, radius, motion,
 and elevation. Product code must not introduce a second neutral palette or
 recreate brand gradients.
 
@@ -235,7 +235,7 @@ of steps.
 
 ### Current pattern evidence
 
-This is a narrow correction to the accepted Nunc inspector pattern already
+This is a narrow correction to the accepted Uredan inspector pattern already
 defined in this guide: mobile details are an in-app view with an explicit Back
 action, desktop details are a non-modal inspector, and both return focus when
 closed. The existing planner interaction and end-to-end coverage establish the
@@ -492,8 +492,8 @@ touch movement, reduced motion, read-only entitlement, and error rollback.
 
 ## Shared component and Storybook rule
 
-A component used by a second production consumer moves to `@nunc/ui` and gains
-a colocated story in the same change. Every export from `@nunc/ui` always has
+A component used by a second production consumer moves to `@uredan/ui` and gains
+a colocated story in the same change. Every export from `@uredan/ui` always has
 a story.
 
 Stories cover relevant variants, loading/empty/error/disabled states, keyboard
@@ -501,4 +501,4 @@ focus, reduced motion, and a narrow viewport. Interactive components include
 interaction tests and accessibility checks.
 
 The brand `Logo` is independently reusable and therefore ships with its own
-Storybook story in `@nunc/brand`.
+Storybook story in `@uredan/brand`.

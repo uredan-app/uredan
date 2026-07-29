@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 
 export const size = {
   width: 64,

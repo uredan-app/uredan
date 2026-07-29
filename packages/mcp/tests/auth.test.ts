@@ -13,16 +13,16 @@ import type { MockMcpConfig, WorkosMcpConfig } from "../src/config";
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const workosConfig: WorkosMcpConfig = {
   apiKey: "sk_test",
-  appOrigin: "https://app.nunc.test",
-  authKitDomain: "https://auth.nunc.test",
+  appOrigin: "https://app.uredan.test",
+  authKitDomain: "https://auth.uredan.test",
   authMode: "workos",
   enabled: true,
   grantHashSecret: "g".repeat(32),
   introspectionClientId: "client_introspection",
   introspectionClientSecret: "secret",
-  issuer: "https://auth.nunc.test",
-  jwksUrl: "https://auth.nunc.test/oauth2/jwks",
-  resourceUrl: "https://app.nunc.test/mcp"
+  issuer: "https://auth.uredan.test",
+  jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+  resourceUrl: "https://app.uredan.test/mcp"
 };
 const mockConfig: MockMcpConfig = {
   appOrigin: "http://localhost:3000",
@@ -43,7 +43,7 @@ function payload(overrides: JWTPayload = {}): JWTPayload {
     sub: "user_workos",
     sid: "app_consent_123",
     scope: "tasks:read tasks:write preferences:read",
-    "urn:nunc:owner_id": ownerId,
+    "urn:uredan:owner_id": ownerId,
     ...overrides
   };
 }
@@ -51,10 +51,10 @@ function payload(overrides: JWTPayload = {}): JWTPayload {
 function introspection(overrides = {}) {
   return {
     active: true,
-    aud: "https://app.nunc.test/mcp",
+    aud: "https://app.uredan.test/mcp",
     client_id: "client_123",
     exp: Math.floor(Date.now() / 1000) + 300,
-    iss: "https://auth.nunc.test",
+    iss: "https://auth.uredan.test",
     sid: "app_consent_123",
     sub: "user_workos",
     token_type: "access_token",
@@ -86,7 +86,7 @@ describe("MCP bearer verification", () => {
     });
   });
 
-  it("ignores standard OAuth scopes while retaining Nunc capabilities", async () => {
+  it("ignores standard OAuth scopes while retaining Uredan capabilities", async () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
       grantStore: store,
@@ -105,7 +105,7 @@ describe("MCP bearer verification", () => {
     );
   });
 
-  it("rejects a token without any Nunc capability scope", async () => {
+  it("rejects a token without any Uredan capability scope", async () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),

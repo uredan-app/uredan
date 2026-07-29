@@ -2,7 +2,7 @@
 
 ## Hosting requirement
 
-Nunc is intended to become a commercial SaaS, but the current deployment is a
+Uredan is intended to become a commercial SaaS, but the current deployment is a
 non-commercial development environment with billing disabled. A personal
 Vercel Hobby scope may be used only during this phase. Transfer both projects
 to a Vercel Pro or Enterprise scope before accepting payments, inviting a
@@ -15,10 +15,10 @@ public paid cohort, or otherwise launching commercially.
 
 Create two Next.js projects from the same repository.
 
-| Project    | Root directory | Runtime |
-| ---------- | -------------- | ------- |
-| `nunc-app` | `apps/app`     | Node 22 |
-| `nunc-web` | `apps/web`     | Node 22 |
+| Project      | Root directory | Runtime |
+| ------------ | -------------- | ------- |
+| `uredan-app` | `apps/app`     | Node 22 |
+| `uredan-web` | `apps/web`     | Node 22 |
 
 Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the
@@ -32,15 +32,35 @@ connecting the repository.
 The app and website use:
 
 ```text
-NEXT_PUBLIC_APP_URL=https://nunc-app.vercel.app
-NEXT_PUBLIC_WEB_URL=https://nunc-web.vercel.app
+NEXT_PUBLIC_APP_URL=https://uredan-app.vercel.app
+NEXT_PUBLIC_WEB_URL=https://uredan.com
 ```
 
 Replace those values when custom domains are attached.
 
+The production project aliases are `uredan-app.vercel.app` and
+`uredan-web.vercel.app`; `uredan.com` is attached to the website project as its
+canonical production domain. The former `uredan-*.vercel.app` aliases may remain
+temporarily for inbound-link compatibility, but they are not canonical and
+must not be written into new configuration or content.
+
+`uredan.com` uses Cloudflare DNS. Until the registrar-side change is applied,
+Vercel reports the domain as invalid. Configure the apex record with Cloudflare
+proxying disabled:
+
+```text
+Type: CNAME
+Name: @
+Value: 1c47721b9474af7b.vercel-dns-017.com.
+Proxy: Disabled
+```
+
+Then refresh the domain in Vercel and require **Valid Configuration** before
+using the custom domain as production evidence.
+
 ## Neon isolation
 
-Connect two Vercel-managed Neon resources to `nunc-app`:
+Connect two Vercel-managed Neon resources to `uredan-app`:
 
 - a production resource scoped only to Vercel Production;
 - a development resource scoped only to Preview and Development.
@@ -50,34 +70,34 @@ and branchable Auth endpoint for every Preview deployment. Never clone
 production data or identities into that resource.
 
 Use Neon's shared Google credentials only for isolated development while the
-product is being prepared. Before production, configure a Nunc-owned Google
+product is being prepared. Before production, configure a Uredan-owned Google
 OAuth client on the production Neon project and verify its exact callback and
 trusted domains.
 
 ## Environment map
 
-`nunc-app`:
+`uredan-app`:
 
-| Variable                         | Production               | Preview/Development                   |
-| -------------------------------- | ------------------------ | ------------------------------------- |
-| Neon connection variables        | production resource      | development resource or its branch    |
-| `NEON_AUTH_BASE_URL`             | production Auth          | branchable development Auth           |
-| `NEON_AUTH_COOKIE_SECRET`        | production-only secret   | separate nonproduction secret         |
-| `RATE_LIMIT_SECRET`              | production-only secret   | separate nonproduction secret         |
-| `CRON_SECRET`                    | production-only secret   | optional test secret                  |
-| `NUNC_AUTH_MODE`                 | `live`                   | `live` for hosted previews            |
-| `NUNC_BILLING_MODE`              | `disabled` until Stripe  | `disabled`                            |
-| `NUNC_PREVIEW_DATABASE_ISOLATED` | omit                     | `true` only after branch verification |
-| Stripe variables                 | omit until billing setup | never use live values                 |
-| both `NEXT_PUBLIC_*_URL`s        | public canonical URLs    | public canonical URLs                 |
+| Variable                           | Production               | Preview/Development                   |
+| ---------------------------------- | ------------------------ | ------------------------------------- |
+| Neon connection variables          | production resource      | development resource or its branch    |
+| `NEON_AUTH_BASE_URL`               | production Auth          | branchable development Auth           |
+| `NEON_AUTH_COOKIE_SECRET`          | production-only secret   | separate nonproduction secret         |
+| `RATE_LIMIT_SECRET`                | production-only secret   | separate nonproduction secret         |
+| `CRON_SECRET`                      | production-only secret   | optional test secret                  |
+| `UREDAN_AUTH_MODE`                 | `live`                   | `live` for hosted previews            |
+| `UREDAN_BILLING_MODE`              | `disabled` until Stripe  | `disabled`                            |
+| `UREDAN_PREVIEW_DATABASE_ISOLATED` | omit                     | `true` only after branch verification |
+| Stripe variables                   | omit until billing setup | never use live values                 |
+| both `NEXT_PUBLIC_*_URL`s          | public canonical URLs    | public canonical URLs                 |
 
-`nunc-web` receives only both public URLs.
+`uredan-web` receives only both public URLs.
 
 ## Migrations
 
 The app build script applies checked-in migrations only when
 `VERCEL_ENV=preview`. It first requires
-`NUNC_PREVIEW_DATABASE_ISOLATED=true`, then verifies that Neon Auth owns
+`UREDAN_PREVIEW_DATABASE_ISOLATED=true`, then verifies that Neon Auth owns
 `neon_auth."user"`, migrates the disposable branch, and runs `next build`.
 Leave that flag absent until a Preview deployment has been proven to receive
 its own Neon database branch and branchable Auth endpoint. This makes an
@@ -105,7 +125,7 @@ snapshot. This prevents an application schema edit from deploying while the
 database chain remains unchanged.
 
 Migration execution requires `DATABASE_URL_UNPOOLED`. One PostgreSQL session
-verifies Neon Auth, takes the fixed Nunc advisory lock, compares every stored
+verifies Neon Auth, takes the fixed Uredan advisory lock, compares every stored
 timestamp and SHA-256 hash with the checked-in chain, and applies pending
 migrations transactionally. Short DDL lock timeouts protect live requests.
 Retries are safe because a failed migration transaction does not advance the
@@ -155,9 +175,11 @@ parses the URL, rejects known pooled endpoint shapes, pins the PostgreSQL
 the advisory lock, ledger checks, and DDL on one direct session.
 
 The release walks GitHub's associated pull requests from the exact CI-verified
-SHA back through every `base.sha` to the previous successful
-`nunc-production` GitHub Deployment. Any direct-push gap, ambiguous
-association, or wrong base repository fails before the database is used. The
+SHA back through every `base.sha` to the previous successful legacy
+`nunc-production` GitHub Deployment environment. That identifier is retained
+so the controller can verify the existing immutable provenance chain; it is
+not a user-facing product name. Any direct-push gap, ambiguous association, or
+wrong base repository fails before the database is used. The
 immutable `PRODUCTION_RELEASE_BASE_SHA` supplies the one-time trusted bootstrap
 until the controller has a prior successful record. A same-SHA replay skips
 that SHA's success record and uses the preceding successful release, so it
@@ -247,4 +269,4 @@ changing the workflow contract.
 
 Stripe is a separate rollout. Add production-only Managed Payments keys,
 prices, and webhook configuration, verify signed webhook entitlement changes,
-then switch `NUNC_BILLING_MODE` from `disabled` to `live`.
+then switch `UREDAN_BILLING_MODE` from `disabled` to `live`.

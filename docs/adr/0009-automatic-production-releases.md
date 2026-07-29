@@ -84,7 +84,7 @@ The `production-database` GitHub Environment is storage for the direct
 production database URL and one Vercel release token scoped to the owning
 account/team, not a human approval gate. Vercel access tokens in the current
 plan cannot be restricted to one project, so every CLI operation also pins and
-verifies the expected Nunc project ID and root directory. The Vercel child
+verifies the expected Uredan project ID and root directory. The Vercel child
 environment strips GitHub, database, token, secret, password, private-key, and
 API-key variables before adding the one selected Vercel token.
 

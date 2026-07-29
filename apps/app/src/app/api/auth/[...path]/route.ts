@@ -1,4 +1,4 @@
-import { getNeonAuth } from "@nunc/auth/server";
+import { getNeonAuth } from "@uredan/auth/server";
 
 import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
@@ -20,13 +20,13 @@ async function mockHandler(request: Request): Promise<Response> {
   if (path.endsWith("/get-session")) {
     return Response.json({
       user: {
-        id: "nunc-local-user",
-        email: "hello@nunc.local",
-        name: "Nunc Explorer",
+        id: "uredan-local-user",
+        email: "hello@uredan.local",
+        name: "Uredan Explorer",
         image: null,
         emailVerified: true
       },
-      session: { id: "nunc-local-session", expiresAt: null }
+      session: { id: "uredan-local-session", expiresAt: null }
     });
   }
 

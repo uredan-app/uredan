@@ -1,6 +1,6 @@
-import type * as DbModule from "@nunc/db";
-import type { Profile, Subscription, Task } from "@nunc/db";
-import { TRIAL_DURATION_MS } from "@nunc/db";
+import type * as DbModule from "@uredan/db";
+import type { Profile, Subscription, Task } from "@uredan/db";
+import { TRIAL_DURATION_MS } from "@uredan/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as RuntimeModule from "./runtime";
@@ -18,7 +18,7 @@ const runtimeMocks = vi.hoisted(() => ({
   isMockAuthMode: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
+vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,
@@ -306,7 +306,7 @@ describe("planner entitlement clock", () => {
     subscription = null;
     const headers = requestHeaders(trialEndsAt, {
       cookie: "checkout=success",
-      referer: "https://app.nunc.example/planner?checkout=success"
+      referer: "https://app.uredan.example/planner?checkout=success"
     });
 
     await expect(getWritablePlannerContext(headers)).rejects.toBeInstanceOf(PlannerReadOnlyError);
@@ -338,7 +338,7 @@ describe("planner appearance preferences", () => {
 
     const selected = await loadPlanner(
       requestHeaders(new Date("2026-07-27T20:00:00.000Z"), {
-        cookie: "nunc_timezone=Europe%2FZagreb; nunc_color_mode=light; nunc_visual_theme=time"
+        cookie: "uredan_timezone=Europe%2FZagreb; uredan_color_mode=light; uredan_visual_theme=time"
       })
     );
     expect(selected).toMatchObject({
@@ -348,12 +348,27 @@ describe("planner appearance preferences", () => {
 
     const defaults = await loadPlanner(
       requestHeaders(new Date("2026-07-27T12:00:00.000Z"), {
-        cookie: "nunc_color_mode=sepia; nunc_visual_theme=rainbow"
+        cookie: "uredan_color_mode=sepia; uredan_visual_theme=rainbow"
       })
     );
     expect(defaults.appearance).toEqual({
       colorMode: "system",
       visualTheme: "neutral"
+    });
+  });
+
+  it("reads pre-rebrand mirror cookies during the compatibility window", async () => {
+    runtimeMocks.isMockAuthMode.mockReturnValue(true);
+
+    const payload = await loadPlanner(
+      requestHeaders(new Date("2026-07-27T20:00:00.000Z"), {
+        cookie: "nunc_timezone=Europe%2FZagreb; nunc_color_mode=light; nunc_visual_theme=time"
+      })
+    );
+
+    expect(payload).toMatchObject({
+      appearance: { colorMode: "light", visualTheme: "time" },
+      timezone: "Europe/Zagreb"
     });
   });
 });

@@ -23,13 +23,13 @@ const allowedExemptions = new Set([
   "internal-operation"
 ]);
 const forbiddenServerPackages = [
-  "@nunc/application",
-  "@nunc/mcp",
-  "@nunc/db",
-  "@nunc/auth",
-  "@nunc/billing"
+  "@uredan/application",
+  "@uredan/mcp",
+  "@uredan/db",
+  "@uredan/auth",
+  "@uredan/billing"
 ];
-const allowedClientImports = new Set(["@nunc/auth/client"]);
+const allowedClientImports = new Set(["@uredan/auth/client"]);
 
 async function walk(directory) {
   let entries;
@@ -65,7 +65,7 @@ function hasForbiddenImport(source, packages, allowedImports = new Set()) {
 
 function hasRepositoryImport(source) {
   return (
-    hasForbiddenImport(source, ["@nunc/db"]) ||
+    hasForbiddenImport(source, ["@uredan/db"]) ||
     /(?:from\s+|import\s*\()\s*["'][^"']*(?:\/repositories(?:\/|["'])|packages\/db)/.test(source)
   );
 }
@@ -180,12 +180,12 @@ export async function runMcpChecks(root = process.cwd()) {
       const source = await readFile(adapterPath, "utf8");
       if (hasRepositoryImport(source)) {
         violations.push(
-          `${adapter}: registered browser adapters must call @nunc/application, not repositories.`
+          `${adapter}: registered browser adapters must call @uredan/application, not repositories.`
         );
       }
-      if (!source.includes("@nunc/application")) {
+      if (!source.includes("@uredan/application")) {
         violations.push(
-          `${adapter}: registered browser adapter must import the canonical @nunc/application boundary.`
+          `${adapter}: registered browser adapter must import the canonical @uredan/application boundary.`
         );
       }
     } catch {
@@ -212,12 +212,12 @@ export async function runMcpChecks(root = process.cwd()) {
   if (
     !mcpSources.some(
       (source) =>
-        source.includes("@nunc/application") &&
+        source.includes("@uredan/application") &&
         /capabilit(?:y|ies|yRegistry|yDefinitions)/i.test(source)
     )
   ) {
     violations.push(
-      "packages/mcp: generated tool registration must consume the @nunc/application capability registry."
+      "packages/mcp: generated tool registration must consume the @uredan/application capability registry."
     );
   }
 

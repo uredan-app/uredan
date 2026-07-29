@@ -2,7 +2,7 @@ import {
   completeStandaloneConnect,
   externalAuthIdSchema,
   type WorkosMcpConfig
-} from "@nunc/mcp/server";
+} from "@uredan/mcp/server";
 
 import {
   clearMcpResumeCookie,

@@ -5,25 +5,25 @@
 
 ## Context
 
-Nunc requires Google sign-in and Neon Postgres. Neon Auth is managed and
+Uredan requires Google sign-in and Neon Postgres. Neon Auth is managed and
 branch-aware but remains beta, so provider coupling and environment leakage
 must be contained.
 
 ## Decision
 
 Use Neon Managed Auth with Google as the only provider and wrap it behind
-`@nunc/auth`.
+`@uredan/auth`.
 
 Use two Neon projects:
 
-- production, connected only to Vercel Production with Nunc-owned Google OAuth
+- production, connected only to Vercel Production with Uredan-owned Google OAuth
   credentials;
 - development, connected to Vercel Development and Preview with synthetic data
   and branch-per-preview.
 
 Never clone production data or identities into previews. Derive the owner from
 the server session and require explicit owner predicates in every product
-query. Database row-level security can be added later if Nunc moves product
+query. Database row-level security can be added later if Uredan moves product
 queries to Neon’s user-token Data API; the MVP server connection does not
 pretend to carry an end-user database identity.
 

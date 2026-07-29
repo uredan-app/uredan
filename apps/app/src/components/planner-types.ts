@@ -1,7 +1,7 @@
 import type { EntitlementView, PlannerTask, TaskPriority } from "@/lib/planner";
 import type { BillingMode } from "@/lib/billing-mode";
-import type { AppearancePreferences } from "@nunc/brand";
-import type { PricingPlanKey } from "@nunc/ui";
+import type { AppearancePreferences } from "@uredan/brand";
+import type { PricingPlanKey } from "@uredan/ui";
 
 export type PlannerUser = {
   id?: string;

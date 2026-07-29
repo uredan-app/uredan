@@ -29,11 +29,11 @@ vi.mock("@/lib/runtime", async (importOriginal) => {
 
 import { PATCH } from "./route";
 
-const routeUrl = "https://app.nunc.example/api/preferences";
+const routeUrl = "https://app.uredan.example/api/preferences";
 
 function preferenceRequest(
   body: unknown,
-  origin = "https://app.nunc.example",
+  origin = "https://app.uredan.example",
   cookie?: string,
   url = routeUrl
 ): Request {
@@ -88,9 +88,9 @@ describe("profile preferences route", () => {
     });
     expect(preferenceMocks.getBrowserApplicationRuntime).toHaveBeenCalledWith(expect.any(Headers));
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("set-cookie")).toContain("nunc_timezone=Europe%2FZagreb");
-    expect(response.headers.get("set-cookie")).toContain("nunc_color_mode=dark");
-    expect(response.headers.get("set-cookie")).toContain("nunc_visual_theme=aurora");
+    expect(response.headers.get("set-cookie")).toContain("uredan_timezone=Europe%2FZagreb");
+    expect(response.headers.get("set-cookie")).toContain("uredan_color_mode=dark");
+    expect(response.headers.get("set-cookie")).toContain("uredan_visual_theme=aurora");
     expect(response.headers.get("set-cookie")).toContain("Secure");
   });
 
@@ -147,7 +147,35 @@ describe("profile preferences route", () => {
     const response = await PATCH(
       preferenceRequest(
         { visualTheme: "time" },
-        "https://app.nunc.example",
+        "https://app.uredan.example",
+        [
+          "uredan_timezone=US%2FEastern",
+          "uredan_color_mode=dark",
+          "uredan_visual_theme=ocean"
+        ].join("; ")
+      )
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      timezone: "America/New_York",
+      colorMode: "dark",
+      visualTheme: "time"
+    });
+    expect(response.headers.get("set-cookie")).toContain("uredan_timezone=America%2FNew_York");
+    expect(response.headers.get("set-cookie")).toContain("uredan_color_mode=dark");
+    expect(response.headers.get("set-cookie")).toContain("uredan_visual_theme=time");
+    expect(response.headers.get("set-cookie")).toContain("Secure");
+    expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it("migrates pre-rebrand mock preference cookies to Uredan names", async () => {
+    preferenceMocks.isMockAuthMode.mockReturnValue(true);
+
+    const response = await PATCH(
+      preferenceRequest(
+        { visualTheme: "time" },
+        "https://app.uredan.example",
         ["nunc_timezone=US%2FEastern", "nunc_color_mode=dark", "nunc_visual_theme=ocean"].join("; ")
       )
     );
@@ -158,11 +186,9 @@ describe("profile preferences route", () => {
       colorMode: "dark",
       visualTheme: "time"
     });
-    expect(response.headers.get("set-cookie")).toContain("nunc_timezone=America%2FNew_York");
-    expect(response.headers.get("set-cookie")).toContain("nunc_color_mode=dark");
-    expect(response.headers.get("set-cookie")).toContain("nunc_visual_theme=time");
-    expect(response.headers.get("set-cookie")).toContain("Secure");
-    expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
+    expect(response.headers.get("set-cookie")).toContain("uredan_timezone=America%2FNew_York");
+    expect(response.headers.get("set-cookie")).toContain("uredan_color_mode=dark");
+    expect(response.headers.get("set-cookie")).toContain("uredan_visual_theme=time");
   });
 
   it("falls back from null live appearance values", async () => {

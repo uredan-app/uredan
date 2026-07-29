@@ -6,18 +6,18 @@ Last reviewed: 2026-07-28
 
 ## User outcome and frequency
 
-The target user is a prospective solo planner evaluating Nunc against a tool
+The target user is a prospective solo planner evaluating Uredan against a tool
 they already know or a broader planning approach. This is an occasional
 pre-purchase journey, not part of daily task planning.
 
 The outcome is successful when the visitor can identify the relevant planning
 type, understand the meaningful workflow tradeoffs, verify claims at a
-first-party source, and either try Nunc or leave with a clear reason that
+first-party source, and either try Uredan or leave with a clear reason that
 another product fits better.
 
 Entry points are organic search, direct links, the sitemap, the desktop
 `Compare` navigation link, and the product footer. Completion is opening the
-Nunc trial or an official competitor source. Visitors cancel by following a
+Uredan trial or an official competitor source. Visitors cancel by following a
 breadcrumb, returning home, or using browser Back; all are ordinary links with
 browser-native focus history.
 
@@ -39,7 +39,7 @@ The new comparison journey is:
 
 1. Open Compare from desktop navigation or the footer.
 2. Choose a planning type or one of 20 competitor guides.
-3. Verify the fit and source, then start Nunc or leave through an ordinary link.
+3. Verify the fit and source, then start Uredan or leave through an ordinary link.
 
 The adjacent regression surface is website navigation density, footer layout,
 homepage visual baselines, mobile overflow, keyboard order, sitemap accuracy,
@@ -67,7 +67,7 @@ their public comparison information architecture and language.
   This supports matching the choice to a user's working style before migration
   guidance.
 
-Nunc rejects competitor patterns that use unsupported ratings, volatile pricing
+Uredan rejects competitor patterns that use unsupported ratings, volatile pricing
 as the main verdict, aggressive winner language, or exhaustive feature grids
 without explaining the day-to-day workflow.
 

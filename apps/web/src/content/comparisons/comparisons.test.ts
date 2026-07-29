@@ -68,7 +68,7 @@ describe("comparison catalog", () => {
       expect(competitor.sourceLabel.length).toBeGreaterThan(5);
       expect(competitor.reviewedAt).toBe(COMPARISON_REVIEWED_AT);
       expect(competitor.strengths).toHaveLength(3);
-      expect(competitor.nuncStrengths).toHaveLength(3);
+      expect(competitor.uredanStrengths).toHaveLength(3);
       expect(competitor.differences).toHaveLength(4);
       expect(new Set(competitor.differences.map(({ topic }) => topic)).size).toBe(4);
       expect(competitor.switchSteps).toHaveLength(3);

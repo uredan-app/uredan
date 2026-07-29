@@ -1,8 +1,8 @@
 export default function PlannerLoading() {
   return (
     <main
-      className="nunc-app-canvas min-h-dvh pt-[env(safe-area-inset-top)]"
-      data-nunc-theme-scope
+      className="uredan-app-canvas min-h-dvh pt-[env(safe-area-inset-top)]"
+      data-uredan-theme-scope
       aria-label="Loading planner"
     >
       <div className="h-16 animate-pulse border-b bg-background motion-reduce:animate-none" />

@@ -1,9 +1,9 @@
-import { normalizeAppearancePreferences, type AppearancePreferences } from "@nunc/brand";
+import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import {
   ianaTimezoneSchema,
   preferencesUpdateInputSchema,
   type Preferences
-} from "@nunc/application";
+} from "@uredan/application";
 
 import { applicationRouteError, getBrowserApplicationRuntime } from "@/lib/application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
@@ -62,9 +62,9 @@ function preferencesResponse(request: Request, preferences: Preferences): Respon
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   const headers = new Headers({ "Cache-Control": "no-store" });
   const cookies = [
-    ["nunc_timezone", preferences.timezone],
-    ["nunc_color_mode", preferences.colorMode],
-    ["nunc_visual_theme", preferences.visualTheme]
+    ["uredan_timezone", preferences.timezone],
+    ["uredan_color_mode", preferences.colorMode],
+    ["uredan_visual_theme", preferences.visualTheme]
   ] as const;
 
   for (const [name, value] of cookies) {
@@ -79,9 +79,10 @@ function preferencesResponse(request: Request, preferences: Preferences): Respon
 
 function mockPreferences(request: Request): CanonicalPreferences {
   return canonicalPreferences({
-    timezone: cookieValue(request, "nunc_timezone"),
-    colorMode: cookieValue(request, "nunc_color_mode"),
-    visualTheme: cookieValue(request, "nunc_visual_theme")
+    timezone: cookieValue(request, "uredan_timezone") ?? cookieValue(request, "nunc_timezone"),
+    colorMode: cookieValue(request, "uredan_color_mode") ?? cookieValue(request, "nunc_color_mode"),
+    visualTheme:
+      cookieValue(request, "uredan_visual_theme") ?? cookieValue(request, "nunc_visual_theme")
   });
 }
 

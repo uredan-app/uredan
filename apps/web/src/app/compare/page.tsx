@@ -13,7 +13,7 @@ import { buildSeoMetadata, serializeJsonLd } from "@/lib/seo";
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
 const description =
-  "Compare Nunc with 20 daily planners, task managers, calendar schedulers, and workspace tools using balanced, source-checked decision guides.";
+  "Compare Uredan with 20 daily planners, task managers, calendar schedulers, and workspace tools using balanced, source-checked decision guides.";
 
 export const metadata: Metadata = buildSeoMetadata({
   title: "Daily planner app comparisons",
@@ -23,7 +23,7 @@ export const metadata: Metadata = buildSeoMetadata({
     "daily planner comparison",
     "planner app alternatives",
     "task manager comparison",
-    "Nunc alternatives"
+    "Uredan alternatives"
   ]
 });
 
@@ -37,7 +37,7 @@ export default function ComparePage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
-    name: "Nunc daily planner app comparisons",
+    name: "Uredan daily planner app comparisons",
     description,
     url: `${siteUrl}/compare`,
     dateModified: "2026-07-28",
@@ -47,7 +47,7 @@ export default function ComparePage() {
       itemListElement: competitors.map((competitor, index) => ({
         "@type": "ListItem",
         position: index + 1,
-        name: `Nunc vs ${competitor.name}`,
+        name: `Uredan vs ${competitor.name}`,
         url: `${siteUrl}/compare/${competitor.slug}`
       }))
     }
@@ -63,7 +63,7 @@ export default function ComparePage() {
       <section className="comparison-hero">
         <div className="site-shell comparison-hero__inner">
           <p className="section-kicker">Independent planner comparisons</p>
-          <h1>Compare Nunc with 20 ways to plan your work.</h1>
+          <h1>Compare Uredan with 20 ways to plan your work.</h1>
           <p className="comparison-hero__lede">
             The useful question is not which app has the longest feature list. It is which planning
             model asks you to maintain the right amount of structure. Start with a type, then open a
@@ -140,7 +140,7 @@ export default function ComparePage() {
                 {groupCompetitors.map((competitor) => (
                   <article className="competitor-card" key={competitor.slug}>
                     <p className="comparison-label">{competitor.relationship}</p>
-                    <h3>Nunc vs {competitor.name}</h3>
+                    <h3>Uredan vs {competitor.name}</h3>
                     <p>{competitor.summary}</p>
                     <dl>
                       <div>
@@ -169,7 +169,7 @@ export default function ComparePage() {
           <div>
             <p>
               We classify products by the planning job they perform, review their official product
-              or help pages, and compare the resulting workflow with Nunc’s current MVP. We do not
+              or help pages, and compare the resulting workflow with Uredan’s current MVP. We do not
               use affiliate rankings, scraped star ratings, or pretend that more features always
               means a better fit.
             </p>
@@ -184,7 +184,7 @@ export default function ComparePage() {
       <section className="final-cta comparison-final-cta">
         <div className="site-shell final-cta__inner">
           <h2>Prefer the quieter planning model?</h2>
-          <p>Try Nunc for three days without a card. Your tasks stay visible if you stop.</p>
+          <p>Try Uredan for three days without a card. Your tasks stay visible if you stop.</p>
           <a className="button button--primary" href={appUrl}>
             Start planning
             <ArrowRight aria-hidden="true" size={17} />

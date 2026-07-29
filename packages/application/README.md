@@ -1,6 +1,6 @@
-# `@nunc/application`
+# `@uredan/application`
 
-Server-only, transport-neutral Nunc application use cases.
+Server-only, transport-neutral Uredan application use cases.
 
 The package owns public validation, authorization scopes, entitlement
 enforcement, local-day rollover orchestration, stable domain errors, and

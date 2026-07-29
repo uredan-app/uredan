@@ -1,4 +1,4 @@
-import { McpProviderError } from "@nunc/mcp";
+import { McpProviderError } from "@uredan/mcp";
 import { z } from "zod";
 
 import { routeError } from "@/lib/http";

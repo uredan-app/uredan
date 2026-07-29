@@ -1,8 +1,8 @@
 import type {
   ApplicationPrincipal,
-  NuncApplicationService,
+  UredanApplicationService,
   TaskPlacement
-} from "@nunc/application";
+} from "@uredan/application";
 import { describe, expect, it, vi } from "vitest";
 
 import { applyBrowserExactReorder } from "./application-server";
@@ -23,7 +23,7 @@ describe("browser exact-reorder compatibility", () => {
       listTasks,
       reorderTask,
       moveTask
-    } as unknown as NuncApplicationService;
+    } as unknown as UredanApplicationService;
 
     await applyBrowserExactReorder(application, {} as ApplicationPrincipal, [
       { placement, taskIds: [firstTaskId, secondTaskId] }

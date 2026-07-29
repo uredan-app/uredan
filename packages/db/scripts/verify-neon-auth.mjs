@@ -15,7 +15,7 @@ const rows = await sql`
 
 if (!rows[0]?.relation) {
   throw new Error(
-    'Neon Auth must be provisioned before Nunc migrations: neon_auth."user" was not found.'
+    'Neon Auth must be provisioned before Uredan migrations: neon_auth."user" was not found.'
   );
 }
 

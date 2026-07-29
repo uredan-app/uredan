@@ -6,7 +6,7 @@ Reviewed: 2026-07-28
 
 ## User outcome and frequency
 
-An authenticated Nunc user who has opened the planner online at least once can
+An authenticated Uredan user who has opened the planner online at least once can
 continue creating, editing, completing, moving, reordering, and deleting tasks
 without a network connection. Their work survives reloads and restarts on that
 device and synchronizes automatically after reconnection.
@@ -65,7 +65,7 @@ shows a warning only when synchronization fails and offers manual
 synchronization from secondary account/settings surfaces.
 
 This supports automatic preparation, automatic retry, and degraded-state-only
-visibility. Nunc should improve on Todoist's support advice to manually copy
+visibility. Uredan should improve on Todoist's support advice to manually copy
 unsynced data by retaining rejected work in a built-in recovery record.
 
 - [Use Todoist while offline](https://www.todoist.com/help/articles/use-todoist-while-offline-4rbaZw)
@@ -77,7 +77,7 @@ unsynced data by retaining rejected work in a built-in recovery record.
 Linear retains failed changes locally, retries after reconnection, and restores
 the queue after restart. It reveals a pending count only when changes
 accumulate or transmission is slow. Its documented last-writer behavior can
-overwrite later work, so Nunc adopts its quiet pending-state pattern but not
+overwrite later work, so Uredan adopts its quiet pending-state pattern but not
 raw whole-record last-write-wins merging.
 
 - [Linear download, real-time sync, and offline mode](https://linear.app/docs/get-the-app)
@@ -86,7 +86,7 @@ raw whole-record last-write-wins merging.
 
 Notion exposes offline readiness and visibly disables unavailable behavior, but
 its manual page-download model, browser limitation, and partial database
-coverage are inappropriate for a small daily planner. Nunc makes the complete
+coverage are inappropriate for a small daily planner. Uredan makes the complete
 owned task set and Braindump available automatically.
 
 - [Use Notion pages offline](https://www.notion.com/help/use-pages-offline)
@@ -112,7 +112,7 @@ commands at their current point of use.
 ### Rejected: manual offline preparation
 
 Per-day or per-range downloads make users predict connectivity loss and make
-Braindump coverage ambiguous. Nunc's task set is small enough to bootstrap
+Braindump coverage ambiguous. Uredan's task set is small enough to bootstrap
 automatically.
 
 ### Rejected: permanently visible sync status
@@ -129,7 +129,7 @@ a user-partitioned browser database, not the service-worker response cache.
 
 ### Rejected for the MVP: a general CRDT or managed replication service
 
-Nunc has scalar task fields and a small single-user domain. Semantic task
+Uredan has scalar task fields and a small single-user domain. Semantic task
 commands and server revisions are easier to explain and validate than a
 document CRDT. A managed replication service remains a future option if the
 domain expands enough to justify another operational dependency.

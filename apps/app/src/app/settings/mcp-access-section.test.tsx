@@ -11,7 +11,7 @@ const baseProps: McpAccessSectionProps = {
   enabled: true,
   unavailable: false,
   readOnly: false,
-  endpoint: "https://app.nunc.example/mcp",
+  endpoint: "https://app.uredan.example/mcp",
   timeZone: "Europe/Zagreb",
   connections: [],
   connectionsStatus: "ready",
@@ -41,7 +41,7 @@ describe("McpAccessSection", () => {
   it("shows the canonical endpoint, consent guidance, read-only state, and empty state", () => {
     const html = renderToStaticMarkup(<McpAccessSection {...baseProps} readOnly />);
 
-    expect(html).toContain("https://app.nunc.example/mcp");
+    expect(html).toContain("https://app.uredan.example/mcp");
     expect(html).toContain("Copy endpoint");
     expect(html).toContain("tasks:delete");
     expect(html).toContain("currently read-only");
@@ -80,7 +80,7 @@ describe("McpAccessSection", () => {
       <McpAccessSection {...baseProps} connectionsStatus="loading" />
     );
 
-    expect(html).toContain("https://app.nunc.example/mcp");
+    expect(html).toContain("https://app.uredan.example/mcp");
     expect(html).toContain("Loading connections");
     expect(html).not.toContain("No AI clients are connected");
   });

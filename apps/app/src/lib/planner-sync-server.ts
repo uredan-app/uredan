@@ -11,7 +11,7 @@ import {
   tasks,
   type Database,
   type Task
-} from "@nunc/db";
+} from "@uredan/db";
 import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
 
 import {

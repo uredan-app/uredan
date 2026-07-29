@@ -10,7 +10,7 @@ import {
   TEST_SESSION_SIGNATURE_HEADER
 } from "./runtime";
 
-const secret = "nunc-test-session-secret-at-least-32-characters";
+const secret = "uredan-test-session-secret-at-least-32-characters";
 const userId = "01980000-0000-7000-8000-000000000001";
 
 function signedSessionHeaders(
@@ -48,8 +48,8 @@ afterEach(() => {
 describe("validated test sessions", () => {
   it("accepts a signed, unexpired session only in explicit test mode", async () => {
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", secret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
 
     expect(isMockAuthMode()).toBe(false);
     await expect(getViewerSession(signedSessionHeaders())).resolves.toEqual({
@@ -69,8 +69,8 @@ describe("validated test sessions", () => {
 
   it("rejects tampered, malformed, and expired sessions", async () => {
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", secret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
 
     const tampered = signedSessionHeaders();
     tampered.set(TEST_SESSION_HEADER, `${tampered.get(TEST_SESSION_HEADER)}x`);
@@ -90,25 +90,25 @@ describe("validated test sessions", () => {
 
   it("cannot be activated outside a test process", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", secret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
 
     expect(() => isMockAuthMode()).toThrow(
-      "NUNC_AUTH_MODE=test is only allowed in a test process."
+      "UREDAN_AUTH_MODE=test is only allowed in a test process."
     );
     await expect(getViewerSession(signedSessionHeaders())).rejects.toThrow(
-      "NUNC_AUTH_MODE=test is only allowed in a test process."
+      "UREDAN_AUTH_MODE=test is only allowed in a test process."
     );
   });
 
   it("cannot be activated in a deployed Vercel environment", () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("VERCEL_ENV", "production");
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", secret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", secret);
 
     expect(() => isMockAuthMode()).toThrow(
-      "NUNC_AUTH_MODE=test is only allowed in a test process."
+      "UREDAN_AUTH_MODE=test is only allowed in a test process."
     );
   });
 });

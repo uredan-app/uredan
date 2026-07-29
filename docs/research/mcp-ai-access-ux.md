@@ -6,7 +6,7 @@ Reviewed: 2026-07-29
 
 ## User outcome and frequency
 
-A signed-in Nunc user can understand and authorize an AI client to work with
+A signed-in Uredan user can understand and authorize an AI client to work with
 their planner, copy the canonical MCP endpoint, review the exact access granted,
 and revoke a connection later. This is an occasional setup and account-control
 journey, not part of daily planning.
@@ -14,7 +14,7 @@ journey, not part of daily planning.
 Success means a user can complete standards-based OAuth from their chosen
 client without handling a token or secret, can tell which operations are
 read-only or permanently destructive, and can disconnect a client without
-affecting their Nunc session or other clients.
+affecting their Uredan session or other clients.
 
 ## Existing journey and regression surface
 
@@ -47,11 +47,11 @@ Reviewed from current official product and protocol documentation on
 
 - [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
   start from the client, ask for a remote MCP URL, and then complete OAuth.
-  This supports presenting one canonical endpoint in Nunc rather than adding a
+  This supports presenting one canonical endpoint in Uredan rather than adding a
   vendor-specific Connect button.
 - [ChatGPT developer mode](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta.svgz)
   and [ChatGPT apps](https://help.openai.com/en/articles/11487775-connectors-in)
-  put connector creation and authorization in the consuming client. Nunc
+  put connector creation and authorization in the consuming client. Uredan
   should explain the same server capabilities without branching its server or
   Settings layout by client.
 - The [MCP authorization tutorial](https://modelcontextprotocol.io/docs/tutorials/security/authorization)
@@ -86,7 +86,7 @@ security model, not copied branding or ornamental treatment.
 
 Add AI access after Subscription and before Delete account:
 
-- a plain description that clients connect through the user's Nunc account;
+- a plain description that clients connect through the user's Uredan account;
 - the canonical `/mcp` endpoint in a wrapping, selectable code surface;
 - a labelled Copy endpoint button with polite success or inline failure
   feedback;
@@ -96,14 +96,14 @@ Add AI access after Subscription and before Delete account:
   task mutations are rejected;
 - setup links for Codex, Claude, and a generic Streamable HTTP OAuth client;
 - an active-connections list sourced from authorized WorkOS applications,
-  showing only client label, Nunc scopes, and a last-used date when the client
+  showing only client label, Uredan scopes, and a last-used date when the client
   has made a local tool request;
 - a Disconnect action with one confirmation and predictable focus return.
 
-The user begins OAuth in the external client. If Nunc authentication is needed,
+The user begins OAuth in the external client. If Uredan authentication is needed,
 the guarded flow returns through the existing Google sign-in and back to
 Settings before completing authorization. Cancellation returns control to the
-external client without creating a local grant. Nunc never renders or copies
+external client without creating a local grant. Uredan never renders or copies
 access tokens, client secrets, OAuth codes, provider identifiers, or an owner
 ID.
 

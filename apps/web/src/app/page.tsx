@@ -12,7 +12,7 @@ import {
   Plus
 } from "lucide-react";
 
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 
 import { getAppUrl } from "@/lib/site-url";
 
@@ -157,7 +157,7 @@ const faqs = [
   {
     question: "What happens when the trial ends?",
     answer:
-      "Your tasks stay visible and safe. Nunc becomes read-only until you subscribe, so nothing is deleted or held hostage."
+      "Your tasks stay visible and safe. Uredan becomes read-only until you subscribe, so nothing is deleted or held hostage."
   },
   {
     question: "What is Braindump?",
@@ -170,9 +170,9 @@ const faqs = [
       "Yes. Cancellation stops the next renewal, and you keep full access through the paid period you already purchased."
   },
   {
-    question: "Does Nunc work on mobile?",
+    question: "Does Uredan work on mobile?",
     answer:
-      "Yes. Nunc is designed for desktop and mobile. On smaller screens, you focus on one day at a time and move tasks with touch-friendly controls."
+      "Yes. Uredan is designed for desktop and mobile. On smaller screens, you focus on one day at a time and move tasks with touch-friendly controls."
   }
 ] as const;
 
@@ -186,8 +186,8 @@ export default function HomePage() {
           </div>
           <h1>Make today fit. Keep everything else close.</h1>
           <p className="hero__lede">
-            Nunc is a quiet daily planner for deciding what belongs now—and keeping the rest safely
-            out of the way.
+            Uredan is a quiet daily planner for deciding what belongs now—and keeping the rest
+            safely out of the way.
           </p>
           <div className="hero__actions">
             <a className="button button--primary" href={appUrl}>
@@ -209,7 +209,7 @@ export default function HomePage() {
           <div className="hero__preview">
             <PlannerPreview />
             <p className="sr-only">
-              A preview of the Nunc planner showing daily task columns beside an unscheduled
+              A preview of the Uredan planner showing daily task columns beside an unscheduled
               Braindump list.
             </p>
           </div>
@@ -261,11 +261,11 @@ export default function HomePage() {
             <p className="section-kicker">Made for daily planning</p>
             <h2>Enough structure to focus. Nothing extra to maintain.</h2>
             <p>
-              Nunc keeps the working surface simple: your days, your tasks, and one trusted place
+              Uredan keeps the working surface simple: your days, your tasks, and one trusted place
               for everything not yet scheduled.
             </p>
             <a className="text-cta" href={appUrl}>
-              Try Nunc free
+              Try Uredan free
               <ArrowRight aria-hidden="true" size={16} />
             </a>
           </div>
@@ -371,7 +371,7 @@ export default function HomePage() {
           <div className="faq-intro">
             <p className="section-kicker">FAQ</p>
             <h2>A few things worth knowing.</h2>
-            <p>Nunc is intentionally straightforward. The subscription should be too.</p>
+            <p>Uredan is intentionally straightforward. The subscription should be too.</p>
           </div>
           <div className="faq-list">
             {faqs.map((faq) => (

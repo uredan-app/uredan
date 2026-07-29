@@ -1,4 +1,4 @@
-import { getNeonAuth } from "@nunc/auth/server";
+import { getNeonAuth } from "@uredan/auth/server";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { isMockAuthMode } from "@/lib/runtime";

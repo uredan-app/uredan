@@ -18,13 +18,13 @@ import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
 import { POST } from "./route";
 
-const routeUrl = "https://app.nunc.example/api/sync/session";
+const routeUrl = "https://app.uredan.example/api/sync/session";
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const sessionId = "session-1";
 const secret = "planner-session-route-test-secret-at-least-32-characters";
 const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, secret);
 
-function request(token = scopeToken, origin: string | null = "https://app.nunc.example") {
+function request(token = scopeToken, origin: string | null = "https://app.uredan.example") {
   const headers = new Headers({ "content-type": "application/json" });
   if (origin !== null) headers.set("origin", origin);
   return new Request(routeUrl, {

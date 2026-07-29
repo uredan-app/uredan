@@ -1,4 +1,4 @@
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -10,10 +10,16 @@ const offlineColorModeScript = `
 (() => {
   let mode = "system";
   try {
-    const entry = document.cookie
-      .split("; ")
-      .find((value) => value.startsWith("nunc_color_mode="));
-    const candidate = entry ? decodeURIComponent(entry.slice("nunc_color_mode=".length)) : "";
+    const cookies = document.cookie.split("; ").map((value) => value.trim());
+    const names = ["uredan_color_mode", "nunc_color_mode"];
+    const entry = names
+      .map((name) => {
+        const prefix = name + "=";
+        const value = cookies.find((candidate) => candidate.startsWith(prefix));
+        return value ? { prefix, value } : null;
+      })
+      .find(Boolean);
+    const candidate = entry ? decodeURIComponent(entry.value.slice(entry.prefix.length)) : "";
     if (candidate === "light" || candidate === "dark") mode = candidate;
   } catch {}
   document.documentElement.dataset.offlineColorMode = mode;
@@ -102,7 +108,7 @@ export default function OfflinePage() {
           width: "100%"
         }}
       >
-        <Logo appearance="day" size={40} title="Nunc" variant="mark" />
+        <Logo appearance="day" size={40} title="Uredan" variant="mark" />
         <h1
           style={{
             fontSize: "1.5rem",

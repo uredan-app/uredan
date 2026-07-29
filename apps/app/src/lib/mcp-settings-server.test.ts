@@ -1,5 +1,5 @@
-import type { McpOAuthGrant } from "@nunc/db";
-import type { MockMcpConfig, WorkosMcpConfig } from "@nunc/mcp";
+import type { McpOAuthGrant } from "@uredan/db";
+import type { MockMcpConfig, WorkosMcpConfig } from "@uredan/mcp";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -35,16 +35,16 @@ const mockConfig: MockMcpConfig = {
 };
 const workosConfig: WorkosMcpConfig = {
   apiKey: "workos-api-key",
-  appOrigin: "https://app.nunc.example",
-  authKitDomain: "https://auth.nunc.example",
+  appOrigin: "https://app.uredan.example",
+  authKitDomain: "https://auth.uredan.example",
   authMode: "workos",
   enabled: true,
   grantHashSecret: "s".repeat(32),
   introspectionClientId: "introspection-client",
   introspectionClientSecret: "introspection-secret",
-  issuer: "https://auth.nunc.example",
-  jwksUrl: "https://auth.nunc.example/oauth2/jwks",
-  resourceUrl: "https://app.nunc.example/mcp"
+  issuer: "https://auth.uredan.example",
+  jwksUrl: "https://auth.uredan.example/oauth2/jwks",
+  resourceUrl: "https://app.uredan.example/mcp"
 };
 
 function repository(grants: McpOAuthGrant[] = [grant]) {
@@ -60,7 +60,7 @@ describe("Settings MCP configuration", () => {
     expect(
       resolveSettingsMcpConfiguration({
         NEXT_PUBLIC_APP_URL: "not-a-url",
-        NUNC_MCP_ENABLED: "false"
+        UREDAN_MCP_ENABLED: "false"
       })
     ).toMatchObject({ enabled: false, available: false });
   });
@@ -68,9 +68,9 @@ describe("Settings MCP configuration", () => {
   it("fails closed without serializing partial configuration", () => {
     expect(
       resolveSettingsMcpConfiguration({
-        NEXT_PUBLIC_APP_URL: "https://app.nunc.example",
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "workos"
+        NEXT_PUBLIC_APP_URL: "https://app.uredan.example",
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "workos"
       })
     ).toEqual({
       enabled: true,
@@ -84,8 +84,8 @@ describe("Settings MCP configuration", () => {
     expect(
       resolveSettingsMcpConfiguration({
         NEXT_PUBLIC_APP_URL: "http://localhost:3000",
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock",
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock",
         RATE_LIMIT_SECRET: "s".repeat(32)
       })
     ).toMatchObject({
@@ -234,10 +234,10 @@ describe("Settings MCP revocation", () => {
     await revokeMcpAccessForAccountDeletion(
       ownerId,
       {
-        NUNC_MCP_ENABLED: "false",
-        NUNC_MCP_AUTH_MODE: "workos",
+        UREDAN_MCP_ENABLED: "false",
+        UREDAN_MCP_AUTH_MODE: "workos",
         NEXT_PUBLIC_APP_URL: workosConfig.appOrigin,
-        NUNC_MCP_RESOURCE_URL: workosConfig.resourceUrl,
+        UREDAN_MCP_RESOURCE_URL: workosConfig.resourceUrl,
         RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
         WORKOS_API_KEY: workosConfig.apiKey,
         WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
@@ -262,10 +262,10 @@ describe("Settings MCP revocation", () => {
       revokeMcpAccessForAccountDeletion(
         ownerId,
         {
-          NUNC_MCP_ENABLED: "true",
-          NUNC_MCP_AUTH_MODE: "workos",
+          UREDAN_MCP_ENABLED: "true",
+          UREDAN_MCP_AUTH_MODE: "workos",
           NEXT_PUBLIC_APP_URL: workosConfig.appOrigin,
-          NUNC_MCP_RESOURCE_URL: workosConfig.resourceUrl,
+          UREDAN_MCP_RESOURCE_URL: workosConfig.resourceUrl,
           RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
           WORKOS_API_KEY: workosConfig.apiKey,
           WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
@@ -286,7 +286,7 @@ describe("Settings MCP revocation", () => {
 
     await revokeMcpAccessForAccountDeletion(
       ownerId,
-      { NUNC_MCP_ENABLED: "false" },
+      { UREDAN_MCP_ENABLED: "false" },
       { repository: store }
     );
 
@@ -299,8 +299,8 @@ describe("Settings MCP revocation", () => {
       ownerId,
       {
         NEXT_PUBLIC_APP_URL: mockConfig.appOrigin,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock",
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock",
         RATE_LIMIT_SECRET: mockConfig.grantHashSecret
       },
       { repository: store }

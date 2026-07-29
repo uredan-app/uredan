@@ -5,7 +5,7 @@
 
 ## Context
 
-Nunc needs a public website, an authenticated planner, shared packages, and an
+Uredan needs a public website, an authenticated planner, shared packages, and an
 isolated component workshop. The public surface must not receive product
 credentials.
 

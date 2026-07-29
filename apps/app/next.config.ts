@@ -19,7 +19,13 @@ const contentSecurityPolicy = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ["@nunc/auth", "@nunc/billing", "@nunc/brand", "@nunc/db", "@nunc/ui"],
+  transpilePackages: [
+    "@uredan/auth",
+    "@uredan/billing",
+    "@uredan/brand",
+    "@uredan/db",
+    "@uredan/ui"
+  ],
   async headers() {
     return [
       {

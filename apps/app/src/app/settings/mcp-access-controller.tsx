@@ -206,7 +206,7 @@ export function McpAccessController({
         method: "GET",
         headers: {
           accept: "application/json",
-          "x-nunc-settings-request": "mcp-grants"
+          "x-uredan-settings-request": "mcp-grants"
         },
         credentials: "same-origin",
         cache: "no-store"
@@ -231,7 +231,7 @@ export function McpAccessController({
       method: "DELETE",
       headers: {
         accept: "application/json",
-        "x-nunc-settings-request": "mcp-grants"
+        "x-uredan-settings-request": "mcp-grants"
       },
       credentials: "same-origin"
     });

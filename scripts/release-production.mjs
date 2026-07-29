@@ -8,7 +8,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const VERCEL_DEPLOYMENT_ID_PATTERN = /^dpl_[A-Za-z0-9]+$/;
 const VERCEL_PROJECT_ID_PATTERN = /^prj_[A-Za-z0-9]+$/;
-const VERCEL_PRODUCTION_URL_PATTERN = /^https:\/\/[a-z0-9.-]+\.vercel\.app$/;
+const PRODUCTION_URL_PATTERN = /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 const DEPLOYMENT_URL_PATTERN = /https:\/\/[a-z0-9.-]+\.vercel\.app/gi;
 const API_TIMEOUT_MS = 60_000;
 const DEPLOY_TIMEOUT_MS = 15 * 60_000;
@@ -16,6 +16,8 @@ const INSPECT_TIMEOUT_MS = 3 * 60_000;
 const TRANSITION_POLL_MS = 2_000;
 const TRANSITION_TIMEOUT_MS = 15 * 60_000;
 const GITHUB_API_VERSION = "2022-11-28";
+// These values identify the immutable release ledger created before the
+// rebrand. Retaining them preserves provenance and interrupted-release recovery.
 const PRODUCTION_DEPLOYMENT_CONTROLLER = "nunc-production-v1";
 const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "nunc-production";
 const PRODUCTION_DEPLOYMENT_TASK = "nunc-production";
@@ -82,7 +84,7 @@ function githubHeaders(token) {
     Accept: "application/vnd.github+json",
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
-    "User-Agent": "nunc-production-release",
+    "User-Agent": "uredan-production-release",
     "X-GitHub-Api-Version": GITHUB_API_VERSION
   };
 }
@@ -204,14 +206,14 @@ function validProductionDeploymentPayload(payload) {
   return (
     payload?.controller === PRODUCTION_DEPLOYMENT_CONTROLLER &&
     payload.schemaVersion === 1 &&
-    VERCEL_PRODUCTION_URL_PATTERN.test(payload.appHost) &&
+    PRODUCTION_URL_PATTERN.test(payload.appHost) &&
     VERCEL_PROJECT_ID_PATTERN.test(payload.appProjectId) &&
     VERCEL_DEPLOYMENT_ID_PATTERN.test(payload.previousAppDeploymentId) &&
     VERCEL_DEPLOYMENT_ID_PATTERN.test(payload.previousWebDeploymentId) &&
     SHA_PATTERN.test(payload.releaseSha) &&
     VERCEL_DEPLOYMENT_ID_PATTERN.test(payload.stagedAppDeploymentId) &&
     VERCEL_DEPLOYMENT_ID_PATTERN.test(payload.stagedWebDeploymentId) &&
-    VERCEL_PRODUCTION_URL_PATTERN.test(payload.webHost) &&
+    PRODUCTION_URL_PATTERN.test(payload.webHost) &&
     VERCEL_PROJECT_ID_PATTERN.test(payload.webProjectId) &&
     /^\d+$/.test(payload.workflowRunId) &&
     /^\d+$/.test(payload.workflowRunAttempt)
@@ -553,7 +555,7 @@ function productionRecoveryPayload(
   }
 
   return {
-    appHost: normalizedUrl(required(environment, "NUNC_APP_PRODUCTION_HOST")),
+    appHost: normalizedUrl(required(environment, "UREDAN_APP_PRODUCTION_HOST")),
     appProjectId: required(environment, "VERCEL_APP_PROJECT_ID"),
     controller: PRODUCTION_DEPLOYMENT_CONTROLLER,
     previousAppDeploymentId: previousApp.id,
@@ -562,7 +564,7 @@ function productionRecoveryPayload(
     schemaVersion: 1,
     stagedAppDeploymentId: stagedApp.id,
     stagedWebDeploymentId: stagedWeb.id,
-    webHost: normalizedUrl(required(environment, "NUNC_WEB_PRODUCTION_HOST")),
+    webHost: normalizedUrl(required(environment, "UREDAN_WEB_PRODUCTION_HOST")),
     webProjectId: required(environment, "VERCEL_WEB_PROJECT_ID"),
     workflowRunAttempt,
     workflowRunId
@@ -575,7 +577,7 @@ function productionStatusBody({ description, environment, repository, state }) {
     auto_inactive: false,
     description,
     environment: PRODUCTION_DEPLOYMENT_ENVIRONMENT,
-    environment_url: normalizedUrl(required(environment, "NUNC_APP_PRODUCTION_HOST")),
+    environment_url: normalizedUrl(required(environment, "UREDAN_APP_PRODUCTION_HOST")),
     log_url: `https://github.com/${repository}/actions/runs/${workflowRunId}`,
     state
   };
@@ -616,7 +618,7 @@ export async function ensurePendingProductionDeployment(
   deployment ??= await createProductionDeployment({
     body: {
       auto_merge: false,
-      description: `Nunc production release ${releaseSha.slice(0, 12)}`,
+      description: `Uredan production release ${releaseSha.slice(0, 12)}`,
       environment: PRODUCTION_DEPLOYMENT_ENVIRONMENT,
       payload,
       production_environment: true,
@@ -795,7 +797,7 @@ async function associatedPullRequests({ releaseSha, repository, request, token, 
           headers: {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${token}`,
-            "User-Agent": "nunc-production-release",
+            "User-Agent": "uredan-production-release",
             "X-GitHub-Api-Version": GITHUB_API_VERSION
           },
           signal: AbortSignal.timeout(API_TIMEOUT_MS)
@@ -1219,7 +1221,7 @@ export class VercelProject {
   }
 
   async smoke(deployment) {
-    if (this.label === "Nunc app") {
+    if (this.label === "Uredan app") {
       await this.expectStatus("/api/health", deployment, 200);
       await this.expectStatus("/api/tasks?startDate=2000-01-01&days=1", deployment, 401);
       return;
@@ -1228,7 +1230,7 @@ export class VercelProject {
   }
 
   async smokeRestored(deployment) {
-    if (this.label === "Nunc app") {
+    if (this.label === "Uredan app") {
       await this.expectStatus("/sign-in", deployment, 200);
       await this.expectStatus("/api/tasks?startDate=2000-01-01&days=1", deployment, 401);
       return;
@@ -1473,15 +1475,15 @@ function releaseConfiguration(environment = process.env) {
   const token = required(environment, "VERCEL_TOKEN");
   const appProjectId = required(environment, "VERCEL_APP_PROJECT_ID");
   const webProjectId = required(environment, "VERCEL_WEB_PROJECT_ID");
-  const appHost = required(environment, "NUNC_APP_PRODUCTION_HOST");
-  const webHost = required(environment, "NUNC_WEB_PRODUCTION_HOST");
+  const appHost = required(environment, "UREDAN_APP_PRODUCTION_HOST");
+  const webHost = required(environment, "UREDAN_WEB_PRODUCTION_HOST");
   if (
     !/^team_[A-Za-z0-9]+$/.test(organizationId) ||
     !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(scope) ||
     !VERCEL_PROJECT_ID_PATTERN.test(appProjectId) ||
     !VERCEL_PROJECT_ID_PATTERN.test(webProjectId) ||
-    !VERCEL_PRODUCTION_URL_PATTERN.test(normalizedUrl(appHost)) ||
-    !VERCEL_PRODUCTION_URL_PATTERN.test(normalizedUrl(webHost))
+    !PRODUCTION_URL_PATTERN.test(normalizedUrl(appHost)) ||
+    !PRODUCTION_URL_PATTERN.test(normalizedUrl(webHost))
   ) {
     throw new ReleaseError("Vercel production project configuration is invalid.");
   }
@@ -1490,7 +1492,7 @@ function releaseConfiguration(environment = process.env) {
     app: new VercelProject({
       baseEnvironment: environment,
       canonicalHost: appHost,
-      label: "Nunc app",
+      label: "Uredan app",
       organizationId,
       projectId: appProjectId,
       rootDirectory: "apps/app",
@@ -1501,7 +1503,7 @@ function releaseConfiguration(environment = process.env) {
     web: new VercelProject({
       baseEnvironment: environment,
       canonicalHost: webHost,
-      label: "Nunc website",
+      label: "Uredan website",
       organizationId,
       projectId: webProjectId,
       rootDirectory: "apps/web",

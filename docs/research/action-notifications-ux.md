@@ -57,9 +57,9 @@ for a reversible move rather than inserting a permanent planner row.
 
 ### Todoist
 
-Todoist uses a small Undo popup for a narrow task operation. Nunc adopts the
+Todoist uses a small Undo popup for a narrow task operation. Uredan adopts the
 low-interruption placement but keeps Undo present until explicit dismissal
-because Nunc has no separate command history in the MVP.
+because Uredan has no separate command history in the MVP.
 
 - [Introduction to tasks in Todoist](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric)
 
@@ -177,7 +177,7 @@ account navigation. A toast consumes its own pointer/touch gesture so it cannot
 navigate days.
 
 The toaster does not take focus when a notification appears. Sonner's polite
-live region is the sole announcement for the same message; Nunc must not repeat
+live region is the sole announcement for the same message; Uredan must not repeat
 it in the planner's separate action live region. The notification can be
 reached with Sonner's keyboard shortcut, its action and close controls have at
 least a 44 px effective target, and focus returns to the previously focused

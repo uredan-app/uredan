@@ -11,11 +11,11 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@nunc/ui/components",
-    "utils": "@nunc/ui/lib/utils",
-    "ui": "@nunc/ui/components",
-    "lib": "@nunc/ui/lib",
-    "hooks": "@nunc/ui/hooks"
+    "components": "@uredan/ui/components",
+    "utils": "@uredan/ui/lib/utils",
+    "ui": "@uredan/ui/components",
+    "lib": "@uredan/ui/lib",
+    "hooks": "@uredan/ui/hooks"
   },
   "base": "base"
 }

@@ -1,16 +1,16 @@
-# Nunc MCP
+# Uredan MCP
 
 Status: implementation and rollout contract
 
-Nunc exposes provider-neutral AI access through a stateless Streamable HTTP MCP
+Uredan exposes provider-neutral AI access through a stateless Streamable HTTP MCP
 server at the exact environment-specific `POST /mcp` URL. The bounded
 transport boundary converts adapter-level SSE response framing to one plain
 JSON response or response batch. The initial release is tools-only and uses
-the same `@nunc/application` use cases as authenticated browser routes. It does
+the same `@uredan/application` use cases as authenticated browser routes. It does
 not expose an SSE endpoint, resources, prompts, sampling, or experimental MCP
 tasks.
 
-The feature is disabled unless `NUNC_MCP_ENABLED=true` and the complete
+The feature is disabled unless `UREDAN_MCP_ENABLED=true` and the complete
 environment-specific OAuth configuration passes validation. The Settings
 “AI access” section and `/mcp` use the same gate.
 
@@ -40,7 +40,7 @@ available. Every task mutation is server-rejected in read-only mode.
 
 ## Client setup
 
-The canonical URL is the `NUNC_MCP_RESOURCE_URL` shown in authenticated
+The canonical URL is the `UREDAN_MCP_RESOURCE_URL` shown in authenticated
 Settings. Begin setup in the external client and complete the standards-based
 OAuth flow in the browser; never create or paste a personal access token.
 
@@ -53,15 +53,15 @@ OAuth flow in the browser; never create or paste a personal access token.
   scopes, and use Authorization Code with PKCE S256.
 
 Client product labels and availability can change. These instructions describe
-the interoperable server contract; Nunc does not branch server behavior by
+the interoperable server contract; Uredan does not branch server behavior by
 client.
 
 ## Authorization and security
 
-Neon Auth remains the Nunc login authority. WorkOS Standalone Connect handles
+Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
 third-party OAuth. The server validates token signature, exact issuer and
 resource audience, expiry, client identity, scopes, provider-active state,
-namespaced Nunc owner claim, and the active local grant before constructing an
+namespaced Uredan owner claim, and the active local grant before constructing an
 application principal.
 
 Native clients may omit `Origin`; a present origin must exactly match the app
@@ -80,9 +80,9 @@ not use mock mode. Relevant commands are:
 
 ```sh
 pnpm mcp:check
-pnpm --filter @nunc/application test
-pnpm --filter @nunc/mcp test
-pnpm --filter @nunc/app test
+pnpm --filter @uredan/application test
+pnpm --filter @uredan/mcp test
+pnpm --filter @uredan/app test
 ```
 
 `pnpm mcp:check` validates registry parity, stable tool schema versions,
@@ -98,6 +98,6 @@ smoke suite in MCP Inspector, Codex, Claude, and one generic client pass in an
 isolated nonproduction environment.
 
 Production enablement follows the protected release workflow. Rollback sets
-`NUNC_MCP_ENABLED=false`, which disables both the endpoint and Settings
+`UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings
 onboarding. Additive grant/audit tables remain for a forward fix. Public MCP
 Registry publication is outside the initial release.

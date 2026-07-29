@@ -6,7 +6,7 @@ Reviewed: 2026-07-28
 
 ## User outcome and frequency
 
-A signed-in Nunc user can make the planner comfortable in their environment:
+A signed-in Uredan user can make the planner comfortable in their environment:
 follow the device by default, explicitly keep light or dark mode, and optionally
 choose a restrained color atmosphere. This is an occasional setup preference,
 not part of daily planning. Success means the chosen appearance is immediate,
@@ -60,7 +60,7 @@ Reviewed from current official public documentation on 2026-07-28:
   System, presets, and custom themes. Linear's
   [paired System flavors](https://linear.app/changelog/2024-06-17-a-new-home-for-your-projects)
   show that device lightness and palette identity can remain independent.
-  Nunc rejects Linear's arbitrary custom-theme editing because it would weaken
+  Uredan rejects Linear's arbitrary custom-theme editing because it would weaken
   contrast guarantees and add setup complexity.
 - Apple's
   [dynamic wallpaper settings](https://support.apple.com/en-za/guide/mac-help/-mchlp1103/mac)

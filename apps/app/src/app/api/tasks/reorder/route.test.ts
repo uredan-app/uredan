@@ -1,7 +1,7 @@
 import type * as ApplicationServerModule from "@/lib/application-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
-import { conflictError } from "@nunc/application";
+import { conflictError } from "@uredan/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
@@ -52,11 +52,11 @@ const firstTaskId = "22222222-2222-4222-8222-222222222222";
 const secondTaskId = "33333333-3333-4333-8333-333333333333";
 
 function request(body: unknown): Request {
-  return new Request("https://app.nunc.example/api/tasks/reorder", {
+  return new Request("https://app.uredan.example/api/tasks/reorder", {
     method: "PUT",
     headers: {
       "content-type": "application/json",
-      origin: "https://app.nunc.example"
+      origin: "https://app.uredan.example"
     },
     body: JSON.stringify(body)
   });

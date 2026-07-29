@@ -29,7 +29,7 @@ export type ComparisonGroup = {
 
 export type CompetitorDifference = {
   topic: string;
-  nunc: string;
+  uredan: string;
   competitor: string;
 };
 
@@ -47,7 +47,7 @@ export type CompetitorComparison = {
   bestFor: string;
   watchFor: string;
   strengths: readonly [string, string, string];
-  nuncStrengths: readonly [string, string, string];
+  uredanStrengths: readonly [string, string, string];
   differences: readonly [
     CompetitorDifference,
     CompetitorDifference,

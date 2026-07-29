@@ -1,481 +1,481 @@
 :root {
   color-scheme: light;
 
-  --nunc-color-light-canvas: #ffffff;
-  --nunc-color-light-surface-subtle: #fafaf9;
-  --nunc-color-light-surface-muted: #f5f5f4;
-  --nunc-color-light-surface-raised: #ffffff;
-  --nunc-color-light-border: #e7e5e4;
-  --nunc-color-light-border-strong: #a8a29e;
-  --nunc-color-light-input: #d6d3d1;
-  --nunc-color-light-text-secondary: #78716c;
-  --nunc-color-light-app-text-secondary: #57534e;
-  --nunc-color-light-text-primary: #1c1917;
-  --nunc-color-light-text-strong: #0c0a09;
-  --nunc-color-light-on-strong: #fafaf9;
-  --nunc-color-light-focus: #1c1917;
-  --nunc-color-light-overlay: rgb(12 10 9 / 0.45);
-  --nunc-color-light-destructive: #b91c1c;
-  --nunc-color-light-on-destructive: #ffffff;
-  --nunc-color-light-error-text: #b91c1c;
-  --nunc-color-light-error-surface: #fef2f2;
-  --nunc-color-light-error-border: #fecaca;
-  --nunc-color-light-warning: #d97706;
-  --nunc-color-light-warning-text: #92400e;
-  --nunc-color-light-warning-surface: #fffbeb;
-  --nunc-color-light-warning-border: #fde68a;
-  --nunc-color-light-success: #15803d;
-  --nunc-color-light-success-text: #166534;
-  --nunc-color-light-success-surface: #f0fdf4;
-  --nunc-color-light-success-border: #bbf7d0;
-  --nunc-color-light-info: #0284c7;
-  --nunc-color-light-info-text: #0369a1;
-  --nunc-color-light-info-surface: #f0f9ff;
-  --nunc-color-light-info-border: #bae6fd;
+  --uredan-color-light-canvas: #ffffff;
+  --uredan-color-light-surface-subtle: #fafaf9;
+  --uredan-color-light-surface-muted: #f5f5f4;
+  --uredan-color-light-surface-raised: #ffffff;
+  --uredan-color-light-border: #e7e5e4;
+  --uredan-color-light-border-strong: #a8a29e;
+  --uredan-color-light-input: #d6d3d1;
+  --uredan-color-light-text-secondary: #78716c;
+  --uredan-color-light-app-text-secondary: #57534e;
+  --uredan-color-light-text-primary: #1c1917;
+  --uredan-color-light-text-strong: #0c0a09;
+  --uredan-color-light-on-strong: #fafaf9;
+  --uredan-color-light-focus: #1c1917;
+  --uredan-color-light-overlay: rgb(12 10 9 / 0.45);
+  --uredan-color-light-destructive: #b91c1c;
+  --uredan-color-light-on-destructive: #ffffff;
+  --uredan-color-light-error-text: #b91c1c;
+  --uredan-color-light-error-surface: #fef2f2;
+  --uredan-color-light-error-border: #fecaca;
+  --uredan-color-light-warning: #d97706;
+  --uredan-color-light-warning-text: #92400e;
+  --uredan-color-light-warning-surface: #fffbeb;
+  --uredan-color-light-warning-border: #fde68a;
+  --uredan-color-light-success: #15803d;
+  --uredan-color-light-success-text: #166534;
+  --uredan-color-light-success-surface: #f0fdf4;
+  --uredan-color-light-success-border: #bbf7d0;
+  --uredan-color-light-info: #0284c7;
+  --uredan-color-light-info-text: #0369a1;
+  --uredan-color-light-info-surface: #f0f9ff;
+  --uredan-color-light-info-border: #bae6fd;
 
-  --nunc-color-dark-canvas: #1c1917;
-  --nunc-color-dark-surface-subtle: #292524;
-  --nunc-color-dark-surface-muted: #44403c;
-  --nunc-color-dark-surface-raised: #292524;
-  --nunc-color-dark-border: rgb(255 255 255 / 0.12);
-  --nunc-color-dark-border-strong: #78716c;
-  --nunc-color-dark-input: rgb(255 255 255 / 0.16);
-  --nunc-color-dark-text-secondary: #a8a29e;
-  --nunc-color-dark-app-text-secondary: #a8a29e;
-  --nunc-color-dark-text-primary: #f5f5f4;
-  --nunc-color-dark-text-strong: #fafaf9;
-  --nunc-color-dark-on-strong: #1c1917;
-  --nunc-color-dark-focus: #e7e5e4;
-  --nunc-color-dark-overlay: rgb(0 0 0 / 0.62);
-  --nunc-color-dark-destructive: #dc2626;
-  --nunc-color-dark-on-destructive: #ffffff;
-  --nunc-color-dark-error-text: #fecaca;
-  --nunc-color-dark-error-surface: rgb(127 29 29 / 0.28);
-  --nunc-color-dark-error-border: #7f1d1d;
-  --nunc-color-dark-warning: #f59e0b;
-  --nunc-color-dark-warning-text: #fde68a;
-  --nunc-color-dark-warning-surface: rgb(120 53 15 / 0.3);
-  --nunc-color-dark-warning-border: #92400e;
-  --nunc-color-dark-success: #4ade80;
-  --nunc-color-dark-success-text: #bbf7d0;
-  --nunc-color-dark-success-surface: rgb(20 83 45 / 0.3);
-  --nunc-color-dark-success-border: #166534;
-  --nunc-color-dark-info: #38bdf8;
-  --nunc-color-dark-info-text: #bae6fd;
-  --nunc-color-dark-info-surface: rgb(12 74 110 / 0.32);
-  --nunc-color-dark-info-border: #075985;
+  --uredan-color-dark-canvas: #1c1917;
+  --uredan-color-dark-surface-subtle: #292524;
+  --uredan-color-dark-surface-muted: #44403c;
+  --uredan-color-dark-surface-raised: #292524;
+  --uredan-color-dark-border: rgb(255 255 255 / 0.12);
+  --uredan-color-dark-border-strong: #78716c;
+  --uredan-color-dark-input: rgb(255 255 255 / 0.16);
+  --uredan-color-dark-text-secondary: #a8a29e;
+  --uredan-color-dark-app-text-secondary: #a8a29e;
+  --uredan-color-dark-text-primary: #f5f5f4;
+  --uredan-color-dark-text-strong: #fafaf9;
+  --uredan-color-dark-on-strong: #1c1917;
+  --uredan-color-dark-focus: #e7e5e4;
+  --uredan-color-dark-overlay: rgb(0 0 0 / 0.62);
+  --uredan-color-dark-destructive: #dc2626;
+  --uredan-color-dark-on-destructive: #ffffff;
+  --uredan-color-dark-error-text: #fecaca;
+  --uredan-color-dark-error-surface: rgb(127 29 29 / 0.28);
+  --uredan-color-dark-error-border: #7f1d1d;
+  --uredan-color-dark-warning: #f59e0b;
+  --uredan-color-dark-warning-text: #fde68a;
+  --uredan-color-dark-warning-surface: rgb(120 53 15 / 0.3);
+  --uredan-color-dark-warning-border: #92400e;
+  --uredan-color-dark-success: #4ade80;
+  --uredan-color-dark-success-text: #bbf7d0;
+  --uredan-color-dark-success-surface: rgb(20 83 45 / 0.3);
+  --uredan-color-dark-success-border: #166534;
+  --uredan-color-dark-info: #38bdf8;
+  --uredan-color-dark-info-text: #bae6fd;
+  --uredan-color-dark-info-surface: rgb(12 74 110 / 0.32);
+  --uredan-color-dark-info-border: #075985;
 
-  --nunc-ambient-neutral-light: none;
-  --nunc-ambient-neutral-dark: none;
-  --nunc-ambient-ocean-light:
+  --uredan-ambient-neutral-light: none;
+  --uredan-ambient-neutral-dark: none;
+  --uredan-ambient-ocean-light:
     radial-gradient(circle at 8% 0%, rgb(186 230 253 / 0.34), transparent 52%),
     radial-gradient(circle at 94% 10%, rgb(147 197 253 / 0.22), transparent 48%);
-  --nunc-ambient-ocean-dark:
+  --uredan-ambient-ocean-dark:
     radial-gradient(circle at 8% 0%, rgb(14 116 144 / 0.2), transparent 54%),
     radial-gradient(circle at 94% 10%, rgb(30 64 175 / 0.17), transparent 50%);
-  --nunc-ambient-violet-light:
+  --uredan-ambient-violet-light:
     radial-gradient(circle at 10% 0%, rgb(221 214 254 / 0.34), transparent 52%),
     radial-gradient(circle at 92% 12%, rgb(196 181 253 / 0.2), transparent 48%);
-  --nunc-ambient-violet-dark:
+  --uredan-ambient-violet-dark:
     radial-gradient(circle at 10% 0%, rgb(109 40 217 / 0.2), transparent 54%),
     radial-gradient(circle at 92% 12%, rgb(76 29 149 / 0.18), transparent 50%);
-  --nunc-ambient-aurora-light:
+  --uredan-ambient-aurora-light:
     radial-gradient(circle at 6% 0%, rgb(165 243 252 / 0.28), transparent 48%),
     radial-gradient(circle at 52% -8%, rgb(191 219 254 / 0.24), transparent 50%),
     radial-gradient(circle at 96% 8%, rgb(221 214 254 / 0.24), transparent 48%);
-  --nunc-ambient-aurora-dark:
+  --uredan-ambient-aurora-dark:
     radial-gradient(circle at 6% 0%, rgb(15 118 110 / 0.18), transparent 50%),
     radial-gradient(circle at 52% -8%, rgb(30 64 175 / 0.17), transparent 52%),
     radial-gradient(circle at 96% 8%, rgb(91 33 182 / 0.18), transparent 50%);
-  --nunc-ambient-ember-light:
+  --uredan-ambient-ember-light:
     radial-gradient(circle at 7% 0%, rgb(254 205 211 / 0.28), transparent 48%),
     radial-gradient(circle at 54% -8%, rgb(254 215 170 / 0.25), transparent 50%),
     radial-gradient(circle at 96% 10%, rgb(253 230 138 / 0.22), transparent 48%);
-  --nunc-ambient-ember-dark:
+  --uredan-ambient-ember-dark:
     radial-gradient(circle at 7% 0%, rgb(159 18 57 / 0.17), transparent 50%),
     radial-gradient(circle at 54% -8%, rgb(154 52 18 / 0.17), transparent 52%),
     radial-gradient(circle at 96% 10%, rgb(133 77 14 / 0.15), transparent 50%);
-  --nunc-ambient-time-dawn-light:
+  --uredan-ambient-time-dawn-light:
     radial-gradient(circle at 8% 0%, rgb(199 210 254 / 0.28), transparent 48%),
     radial-gradient(circle at 52% -8%, rgb(251 207 232 / 0.24), transparent 50%),
     radial-gradient(circle at 96% 10%, rgb(254 215 170 / 0.22), transparent 48%);
-  --nunc-ambient-time-dawn-dark:
+  --uredan-ambient-time-dawn-dark:
     radial-gradient(circle at 8% 0%, rgb(67 56 202 / 0.18), transparent 50%),
     radial-gradient(circle at 52% -8%, rgb(157 23 77 / 0.16), transparent 52%),
     radial-gradient(circle at 96% 10%, rgb(154 52 18 / 0.14), transparent 50%);
-  --nunc-ambient-time-day-light:
+  --uredan-ambient-time-day-light:
     radial-gradient(circle at 8% 0%, rgb(186 230 253 / 0.3), transparent 48%),
     radial-gradient(circle at 52% -8%, rgb(165 243 252 / 0.24), transparent 50%),
     radial-gradient(circle at 96% 10%, rgb(254 240 138 / 0.2), transparent 48%);
-  --nunc-ambient-time-day-dark:
+  --uredan-ambient-time-day-dark:
     radial-gradient(circle at 8% 0%, rgb(3 105 161 / 0.18), transparent 50%),
     radial-gradient(circle at 52% -8%, rgb(14 116 144 / 0.16), transparent 52%),
     radial-gradient(circle at 96% 10%, rgb(113 63 18 / 0.12), transparent 50%);
-  --nunc-ambient-time-sunset-light:
+  --uredan-ambient-time-sunset-light:
     radial-gradient(circle at 8% 0%, rgb(221 214 254 / 0.28), transparent 48%),
     radial-gradient(circle at 52% -8%, rgb(251 207 232 / 0.23), transparent 50%),
     radial-gradient(circle at 96% 10%, rgb(254 215 170 / 0.22), transparent 48%);
-  --nunc-ambient-time-sunset-dark:
+  --uredan-ambient-time-sunset-dark:
     radial-gradient(circle at 8% 0%, rgb(91 33 182 / 0.18), transparent 50%),
     radial-gradient(circle at 52% -8%, rgb(157 23 77 / 0.16), transparent 52%),
     radial-gradient(circle at 96% 10%, rgb(154 52 18 / 0.14), transparent 50%);
-  --nunc-ambient-time-night-light:
+  --uredan-ambient-time-night-light:
     radial-gradient(circle at 8% 0%, rgb(199 210 254 / 0.24), transparent 50%),
     radial-gradient(circle at 94% 8%, rgb(221 214 254 / 0.22), transparent 50%);
-  --nunc-ambient-time-night-dark:
+  --uredan-ambient-time-night-dark:
     radial-gradient(circle at 8% 0%, rgb(49 46 129 / 0.22), transparent 52%),
     radial-gradient(circle at 94% 8%, rgb(91 33 182 / 0.18), transparent 52%);
 
-  --nunc-font-sans:
+  --uredan-font-sans:
     Figtree, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --nunc-font-regular: 400;
-  --nunc-font-medium: 500;
-  --nunc-font-semibold: 600;
+  --uredan-font-regular: 400;
+  --uredan-font-medium: 500;
+  --uredan-font-semibold: 600;
 
-  --nunc-space-1: 0.25rem;
-  --nunc-space-2: 0.5rem;
-  --nunc-space-3: 0.75rem;
-  --nunc-space-4: 1rem;
-  --nunc-space-6: 1.5rem;
-  --nunc-space-8: 2rem;
-  --nunc-space-12: 3rem;
-  --nunc-space-16: 4rem;
+  --uredan-space-1: 0.25rem;
+  --uredan-space-2: 0.5rem;
+  --uredan-space-3: 0.75rem;
+  --uredan-space-4: 1rem;
+  --uredan-space-6: 1.5rem;
+  --uredan-space-8: 2rem;
+  --uredan-space-12: 3rem;
+  --uredan-space-16: 4rem;
 
-  --nunc-radius-sm: 0.375rem;
-  --nunc-radius-md: 0.625rem;
-  --nunc-radius-lg: 0.875rem;
-  --nunc-radius-full: 9999px;
+  --uredan-radius-sm: 0.375rem;
+  --uredan-radius-md: 0.625rem;
+  --uredan-radius-lg: 0.875rem;
+  --uredan-radius-full: 9999px;
 
-  --nunc-motion-fast: 120ms;
-  --nunc-motion-phase: 180ms;
-  --nunc-motion-overlay: 200ms;
-  --nunc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --uredan-motion-fast: 120ms;
+  --uredan-motion-phase: 180ms;
+  --uredan-motion-overlay: 200ms;
+  --uredan-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  --nunc-touch-target: 2.75rem;
-  --nunc-day-column-min: 18rem;
-  --nunc-day-column-max: 20rem;
-  --nunc-braindump-width: 20rem;
+  --uredan-touch-target: 2.75rem;
+  --uredan-day-column-min: 18rem;
+  --uredan-day-column-max: 20rem;
+  --uredan-braindump-width: 20rem;
 
-  --nunc-canvas: var(--nunc-color-light-canvas);
-  --nunc-app-canvas: var(--nunc-color-light-surface-subtle);
-  --nunc-app-text-secondary: var(--nunc-color-light-app-text-secondary);
-  --nunc-surface-subtle: var(--nunc-color-light-surface-subtle);
-  --nunc-surface-muted: var(--nunc-color-light-surface-muted);
-  --nunc-surface-raised: var(--nunc-color-light-surface-raised);
-  --nunc-border: var(--nunc-color-light-border);
-  --nunc-border-strong: var(--nunc-color-light-border-strong);
-  --nunc-input: var(--nunc-color-light-input);
-  --nunc-text-secondary: var(--nunc-color-light-text-secondary);
-  --nunc-text-primary: var(--nunc-color-light-text-primary);
-  --nunc-text-strong: var(--nunc-color-light-text-strong);
-  --nunc-on-strong: var(--nunc-color-light-on-strong);
-  --nunc-focus: var(--nunc-color-light-focus);
-  --nunc-overlay: var(--nunc-color-light-overlay);
-  --nunc-destructive: var(--nunc-color-light-destructive);
-  --nunc-on-destructive: var(--nunc-color-light-on-destructive);
-  --nunc-error-text: var(--nunc-color-light-error-text);
-  --nunc-error-surface: var(--nunc-color-light-error-surface);
-  --nunc-error-border: var(--nunc-color-light-error-border);
-  --nunc-warning: var(--nunc-color-light-warning);
-  --nunc-warning-text: var(--nunc-color-light-warning-text);
-  --nunc-warning-surface: var(--nunc-color-light-warning-surface);
-  --nunc-warning-border: var(--nunc-color-light-warning-border);
-  --nunc-success: var(--nunc-color-light-success);
-  --nunc-success-text: var(--nunc-color-light-success-text);
-  --nunc-success-surface: var(--nunc-color-light-success-surface);
-  --nunc-success-border: var(--nunc-color-light-success-border);
-  --nunc-info: var(--nunc-color-light-info);
-  --nunc-info-text: var(--nunc-color-light-info-text);
-  --nunc-info-surface: var(--nunc-color-light-info-surface);
-  --nunc-info-border: var(--nunc-color-light-info-border);
-  --nunc-shadow-overlay: 0 12px 32px rgb(28 25 23 / 0.1), 0 2px 8px rgb(28 25 23 / 0.08);
-  --nunc-ambient-neutral: var(--nunc-ambient-neutral-light);
-  --nunc-ambient-ocean: var(--nunc-ambient-ocean-light);
-  --nunc-ambient-violet: var(--nunc-ambient-violet-light);
-  --nunc-ambient-aurora: var(--nunc-ambient-aurora-light);
-  --nunc-ambient-ember: var(--nunc-ambient-ember-light);
-  --nunc-ambient-time-dawn: var(--nunc-ambient-time-dawn-light);
-  --nunc-ambient-time-day: var(--nunc-ambient-time-day-light);
-  --nunc-ambient-time-sunset: var(--nunc-ambient-time-sunset-light);
-  --nunc-ambient-time-night: var(--nunc-ambient-time-night-light);
+  --uredan-canvas: var(--uredan-color-light-canvas);
+  --uredan-app-canvas: var(--uredan-color-light-surface-subtle);
+  --uredan-app-text-secondary: var(--uredan-color-light-app-text-secondary);
+  --uredan-surface-subtle: var(--uredan-color-light-surface-subtle);
+  --uredan-surface-muted: var(--uredan-color-light-surface-muted);
+  --uredan-surface-raised: var(--uredan-color-light-surface-raised);
+  --uredan-border: var(--uredan-color-light-border);
+  --uredan-border-strong: var(--uredan-color-light-border-strong);
+  --uredan-input: var(--uredan-color-light-input);
+  --uredan-text-secondary: var(--uredan-color-light-text-secondary);
+  --uredan-text-primary: var(--uredan-color-light-text-primary);
+  --uredan-text-strong: var(--uredan-color-light-text-strong);
+  --uredan-on-strong: var(--uredan-color-light-on-strong);
+  --uredan-focus: var(--uredan-color-light-focus);
+  --uredan-overlay: var(--uredan-color-light-overlay);
+  --uredan-destructive: var(--uredan-color-light-destructive);
+  --uredan-on-destructive: var(--uredan-color-light-on-destructive);
+  --uredan-error-text: var(--uredan-color-light-error-text);
+  --uredan-error-surface: var(--uredan-color-light-error-surface);
+  --uredan-error-border: var(--uredan-color-light-error-border);
+  --uredan-warning: var(--uredan-color-light-warning);
+  --uredan-warning-text: var(--uredan-color-light-warning-text);
+  --uredan-warning-surface: var(--uredan-color-light-warning-surface);
+  --uredan-warning-border: var(--uredan-color-light-warning-border);
+  --uredan-success: var(--uredan-color-light-success);
+  --uredan-success-text: var(--uredan-color-light-success-text);
+  --uredan-success-surface: var(--uredan-color-light-success-surface);
+  --uredan-success-border: var(--uredan-color-light-success-border);
+  --uredan-info: var(--uredan-color-light-info);
+  --uredan-info-text: var(--uredan-color-light-info-text);
+  --uredan-info-surface: var(--uredan-color-light-info-surface);
+  --uredan-info-border: var(--uredan-color-light-info-border);
+  --uredan-shadow-overlay: 0 12px 32px rgb(28 25 23 / 0.1), 0 2px 8px rgb(28 25 23 / 0.08);
+  --uredan-ambient-neutral: var(--uredan-ambient-neutral-light);
+  --uredan-ambient-ocean: var(--uredan-ambient-ocean-light);
+  --uredan-ambient-violet: var(--uredan-ambient-violet-light);
+  --uredan-ambient-aurora: var(--uredan-ambient-aurora-light);
+  --uredan-ambient-ember: var(--uredan-ambient-ember-light);
+  --uredan-ambient-time-dawn: var(--uredan-ambient-time-dawn-light);
+  --uredan-ambient-time-day: var(--uredan-ambient-time-day-light);
+  --uredan-ambient-time-sunset: var(--uredan-ambient-time-sunset-light);
+  --uredan-ambient-time-night: var(--uredan-ambient-time-night-light);
 }
 
 :root[data-color-mode="light"],
 :root[data-color-mode="system"],
-[data-nunc-theme-scope][data-color-mode="light"],
-[data-nunc-theme-scope][data-color-mode="system"] {
+[data-uredan-theme-scope][data-color-mode="light"],
+[data-uredan-theme-scope][data-color-mode="system"] {
   color-scheme: light;
-  --nunc-canvas: var(--nunc-color-light-canvas);
-  --nunc-app-canvas: var(--nunc-color-light-surface-subtle);
-  --nunc-app-text-secondary: var(--nunc-color-light-app-text-secondary);
-  --nunc-surface-subtle: var(--nunc-color-light-surface-subtle);
-  --nunc-surface-muted: var(--nunc-color-light-surface-muted);
-  --nunc-surface-raised: var(--nunc-color-light-surface-raised);
-  --nunc-border: var(--nunc-color-light-border);
-  --nunc-border-strong: var(--nunc-color-light-border-strong);
-  --nunc-input: var(--nunc-color-light-input);
-  --nunc-text-secondary: var(--nunc-color-light-text-secondary);
-  --nunc-text-primary: var(--nunc-color-light-text-primary);
-  --nunc-text-strong: var(--nunc-color-light-text-strong);
-  --nunc-on-strong: var(--nunc-color-light-on-strong);
-  --nunc-focus: var(--nunc-color-light-focus);
-  --nunc-overlay: var(--nunc-color-light-overlay);
-  --nunc-destructive: var(--nunc-color-light-destructive);
-  --nunc-on-destructive: var(--nunc-color-light-on-destructive);
-  --nunc-error-text: var(--nunc-color-light-error-text);
-  --nunc-error-surface: var(--nunc-color-light-error-surface);
-  --nunc-error-border: var(--nunc-color-light-error-border);
-  --nunc-warning: var(--nunc-color-light-warning);
-  --nunc-warning-text: var(--nunc-color-light-warning-text);
-  --nunc-warning-surface: var(--nunc-color-light-warning-surface);
-  --nunc-warning-border: var(--nunc-color-light-warning-border);
-  --nunc-success: var(--nunc-color-light-success);
-  --nunc-success-text: var(--nunc-color-light-success-text);
-  --nunc-success-surface: var(--nunc-color-light-success-surface);
-  --nunc-success-border: var(--nunc-color-light-success-border);
-  --nunc-info: var(--nunc-color-light-info);
-  --nunc-info-text: var(--nunc-color-light-info-text);
-  --nunc-info-surface: var(--nunc-color-light-info-surface);
-  --nunc-info-border: var(--nunc-color-light-info-border);
-  --nunc-shadow-overlay: 0 12px 32px rgb(28 25 23 / 0.1), 0 2px 8px rgb(28 25 23 / 0.08);
-  --nunc-ambient-neutral: var(--nunc-ambient-neutral-light);
-  --nunc-ambient-ocean: var(--nunc-ambient-ocean-light);
-  --nunc-ambient-violet: var(--nunc-ambient-violet-light);
-  --nunc-ambient-aurora: var(--nunc-ambient-aurora-light);
-  --nunc-ambient-ember: var(--nunc-ambient-ember-light);
-  --nunc-ambient-time-dawn: var(--nunc-ambient-time-dawn-light);
-  --nunc-ambient-time-day: var(--nunc-ambient-time-day-light);
-  --nunc-ambient-time-sunset: var(--nunc-ambient-time-sunset-light);
-  --nunc-ambient-time-night: var(--nunc-ambient-time-night-light);
+  --uredan-canvas: var(--uredan-color-light-canvas);
+  --uredan-app-canvas: var(--uredan-color-light-surface-subtle);
+  --uredan-app-text-secondary: var(--uredan-color-light-app-text-secondary);
+  --uredan-surface-subtle: var(--uredan-color-light-surface-subtle);
+  --uredan-surface-muted: var(--uredan-color-light-surface-muted);
+  --uredan-surface-raised: var(--uredan-color-light-surface-raised);
+  --uredan-border: var(--uredan-color-light-border);
+  --uredan-border-strong: var(--uredan-color-light-border-strong);
+  --uredan-input: var(--uredan-color-light-input);
+  --uredan-text-secondary: var(--uredan-color-light-text-secondary);
+  --uredan-text-primary: var(--uredan-color-light-text-primary);
+  --uredan-text-strong: var(--uredan-color-light-text-strong);
+  --uredan-on-strong: var(--uredan-color-light-on-strong);
+  --uredan-focus: var(--uredan-color-light-focus);
+  --uredan-overlay: var(--uredan-color-light-overlay);
+  --uredan-destructive: var(--uredan-color-light-destructive);
+  --uredan-on-destructive: var(--uredan-color-light-on-destructive);
+  --uredan-error-text: var(--uredan-color-light-error-text);
+  --uredan-error-surface: var(--uredan-color-light-error-surface);
+  --uredan-error-border: var(--uredan-color-light-error-border);
+  --uredan-warning: var(--uredan-color-light-warning);
+  --uredan-warning-text: var(--uredan-color-light-warning-text);
+  --uredan-warning-surface: var(--uredan-color-light-warning-surface);
+  --uredan-warning-border: var(--uredan-color-light-warning-border);
+  --uredan-success: var(--uredan-color-light-success);
+  --uredan-success-text: var(--uredan-color-light-success-text);
+  --uredan-success-surface: var(--uredan-color-light-success-surface);
+  --uredan-success-border: var(--uredan-color-light-success-border);
+  --uredan-info: var(--uredan-color-light-info);
+  --uredan-info-text: var(--uredan-color-light-info-text);
+  --uredan-info-surface: var(--uredan-color-light-info-surface);
+  --uredan-info-border: var(--uredan-color-light-info-border);
+  --uredan-shadow-overlay: 0 12px 32px rgb(28 25 23 / 0.1), 0 2px 8px rgb(28 25 23 / 0.08);
+  --uredan-ambient-neutral: var(--uredan-ambient-neutral-light);
+  --uredan-ambient-ocean: var(--uredan-ambient-ocean-light);
+  --uredan-ambient-violet: var(--uredan-ambient-violet-light);
+  --uredan-ambient-aurora: var(--uredan-ambient-aurora-light);
+  --uredan-ambient-ember: var(--uredan-ambient-ember-light);
+  --uredan-ambient-time-dawn: var(--uredan-ambient-time-dawn-light);
+  --uredan-ambient-time-day: var(--uredan-ambient-time-day-light);
+  --uredan-ambient-time-sunset: var(--uredan-ambient-time-sunset-light);
+  --uredan-ambient-time-night: var(--uredan-ambient-time-night-light);
 }
 
 :root[data-color-mode="dark"],
-[data-nunc-theme-scope][data-color-mode="dark"] {
+[data-uredan-theme-scope][data-color-mode="dark"] {
   color-scheme: dark;
-  --nunc-canvas: var(--nunc-color-dark-canvas);
-  --nunc-app-canvas: var(--nunc-color-dark-canvas);
-  --nunc-app-text-secondary: var(--nunc-color-dark-app-text-secondary);
-  --nunc-surface-subtle: var(--nunc-color-dark-surface-subtle);
-  --nunc-surface-muted: var(--nunc-color-dark-surface-muted);
-  --nunc-surface-raised: var(--nunc-color-dark-surface-raised);
-  --nunc-border: var(--nunc-color-dark-border);
-  --nunc-border-strong: var(--nunc-color-dark-border-strong);
-  --nunc-input: var(--nunc-color-dark-input);
-  --nunc-text-secondary: var(--nunc-color-dark-text-secondary);
-  --nunc-text-primary: var(--nunc-color-dark-text-primary);
-  --nunc-text-strong: var(--nunc-color-dark-text-strong);
-  --nunc-on-strong: var(--nunc-color-dark-on-strong);
-  --nunc-focus: var(--nunc-color-dark-focus);
-  --nunc-overlay: var(--nunc-color-dark-overlay);
-  --nunc-destructive: var(--nunc-color-dark-destructive);
-  --nunc-on-destructive: var(--nunc-color-dark-on-destructive);
-  --nunc-error-text: var(--nunc-color-dark-error-text);
-  --nunc-error-surface: var(--nunc-color-dark-error-surface);
-  --nunc-error-border: var(--nunc-color-dark-error-border);
-  --nunc-warning: var(--nunc-color-dark-warning);
-  --nunc-warning-text: var(--nunc-color-dark-warning-text);
-  --nunc-warning-surface: var(--nunc-color-dark-warning-surface);
-  --nunc-warning-border: var(--nunc-color-dark-warning-border);
-  --nunc-success: var(--nunc-color-dark-success);
-  --nunc-success-text: var(--nunc-color-dark-success-text);
-  --nunc-success-surface: var(--nunc-color-dark-success-surface);
-  --nunc-success-border: var(--nunc-color-dark-success-border);
-  --nunc-info: var(--nunc-color-dark-info);
-  --nunc-info-text: var(--nunc-color-dark-info-text);
-  --nunc-info-surface: var(--nunc-color-dark-info-surface);
-  --nunc-info-border: var(--nunc-color-dark-info-border);
-  --nunc-shadow-overlay: 0 18px 42px rgb(0 0 0 / 0.38), 0 3px 10px rgb(0 0 0 / 0.28);
-  --nunc-ambient-neutral: var(--nunc-ambient-neutral-dark);
-  --nunc-ambient-ocean: var(--nunc-ambient-ocean-dark);
-  --nunc-ambient-violet: var(--nunc-ambient-violet-dark);
-  --nunc-ambient-aurora: var(--nunc-ambient-aurora-dark);
-  --nunc-ambient-ember: var(--nunc-ambient-ember-dark);
-  --nunc-ambient-time-dawn: var(--nunc-ambient-time-dawn-dark);
-  --nunc-ambient-time-day: var(--nunc-ambient-time-day-dark);
-  --nunc-ambient-time-sunset: var(--nunc-ambient-time-sunset-dark);
-  --nunc-ambient-time-night: var(--nunc-ambient-time-night-dark);
+  --uredan-canvas: var(--uredan-color-dark-canvas);
+  --uredan-app-canvas: var(--uredan-color-dark-canvas);
+  --uredan-app-text-secondary: var(--uredan-color-dark-app-text-secondary);
+  --uredan-surface-subtle: var(--uredan-color-dark-surface-subtle);
+  --uredan-surface-muted: var(--uredan-color-dark-surface-muted);
+  --uredan-surface-raised: var(--uredan-color-dark-surface-raised);
+  --uredan-border: var(--uredan-color-dark-border);
+  --uredan-border-strong: var(--uredan-color-dark-border-strong);
+  --uredan-input: var(--uredan-color-dark-input);
+  --uredan-text-secondary: var(--uredan-color-dark-text-secondary);
+  --uredan-text-primary: var(--uredan-color-dark-text-primary);
+  --uredan-text-strong: var(--uredan-color-dark-text-strong);
+  --uredan-on-strong: var(--uredan-color-dark-on-strong);
+  --uredan-focus: var(--uredan-color-dark-focus);
+  --uredan-overlay: var(--uredan-color-dark-overlay);
+  --uredan-destructive: var(--uredan-color-dark-destructive);
+  --uredan-on-destructive: var(--uredan-color-dark-on-destructive);
+  --uredan-error-text: var(--uredan-color-dark-error-text);
+  --uredan-error-surface: var(--uredan-color-dark-error-surface);
+  --uredan-error-border: var(--uredan-color-dark-error-border);
+  --uredan-warning: var(--uredan-color-dark-warning);
+  --uredan-warning-text: var(--uredan-color-dark-warning-text);
+  --uredan-warning-surface: var(--uredan-color-dark-warning-surface);
+  --uredan-warning-border: var(--uredan-color-dark-warning-border);
+  --uredan-success: var(--uredan-color-dark-success);
+  --uredan-success-text: var(--uredan-color-dark-success-text);
+  --uredan-success-surface: var(--uredan-color-dark-success-surface);
+  --uredan-success-border: var(--uredan-color-dark-success-border);
+  --uredan-info: var(--uredan-color-dark-info);
+  --uredan-info-text: var(--uredan-color-dark-info-text);
+  --uredan-info-surface: var(--uredan-color-dark-info-surface);
+  --uredan-info-border: var(--uredan-color-dark-info-border);
+  --uredan-shadow-overlay: 0 18px 42px rgb(0 0 0 / 0.38), 0 3px 10px rgb(0 0 0 / 0.28);
+  --uredan-ambient-neutral: var(--uredan-ambient-neutral-dark);
+  --uredan-ambient-ocean: var(--uredan-ambient-ocean-dark);
+  --uredan-ambient-violet: var(--uredan-ambient-violet-dark);
+  --uredan-ambient-aurora: var(--uredan-ambient-aurora-dark);
+  --uredan-ambient-ember: var(--uredan-ambient-ember-dark);
+  --uredan-ambient-time-dawn: var(--uredan-ambient-time-dawn-dark);
+  --uredan-ambient-time-day: var(--uredan-ambient-time-day-dark);
+  --uredan-ambient-time-sunset: var(--uredan-ambient-time-sunset-dark);
+  --uredan-ambient-time-night: var(--uredan-ambient-time-night-dark);
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-color-mode="system"],
-  [data-nunc-theme-scope][data-color-mode="system"] {
+  [data-uredan-theme-scope][data-color-mode="system"] {
     color-scheme: dark;
-    --nunc-canvas: var(--nunc-color-dark-canvas);
-    --nunc-app-canvas: var(--nunc-color-dark-canvas);
-    --nunc-app-text-secondary: var(--nunc-color-dark-app-text-secondary);
-    --nunc-surface-subtle: var(--nunc-color-dark-surface-subtle);
-    --nunc-surface-muted: var(--nunc-color-dark-surface-muted);
-    --nunc-surface-raised: var(--nunc-color-dark-surface-raised);
-    --nunc-border: var(--nunc-color-dark-border);
-    --nunc-border-strong: var(--nunc-color-dark-border-strong);
-    --nunc-input: var(--nunc-color-dark-input);
-    --nunc-text-secondary: var(--nunc-color-dark-text-secondary);
-    --nunc-text-primary: var(--nunc-color-dark-text-primary);
-    --nunc-text-strong: var(--nunc-color-dark-text-strong);
-    --nunc-on-strong: var(--nunc-color-dark-on-strong);
-    --nunc-focus: var(--nunc-color-dark-focus);
-    --nunc-overlay: var(--nunc-color-dark-overlay);
-    --nunc-destructive: var(--nunc-color-dark-destructive);
-    --nunc-on-destructive: var(--nunc-color-dark-on-destructive);
-    --nunc-error-text: var(--nunc-color-dark-error-text);
-    --nunc-error-surface: var(--nunc-color-dark-error-surface);
-    --nunc-error-border: var(--nunc-color-dark-error-border);
-    --nunc-warning: var(--nunc-color-dark-warning);
-    --nunc-warning-text: var(--nunc-color-dark-warning-text);
-    --nunc-warning-surface: var(--nunc-color-dark-warning-surface);
-    --nunc-warning-border: var(--nunc-color-dark-warning-border);
-    --nunc-success: var(--nunc-color-dark-success);
-    --nunc-success-text: var(--nunc-color-dark-success-text);
-    --nunc-success-surface: var(--nunc-color-dark-success-surface);
-    --nunc-success-border: var(--nunc-color-dark-success-border);
-    --nunc-info: var(--nunc-color-dark-info);
-    --nunc-info-text: var(--nunc-color-dark-info-text);
-    --nunc-info-surface: var(--nunc-color-dark-info-surface);
-    --nunc-info-border: var(--nunc-color-dark-info-border);
-    --nunc-shadow-overlay: 0 18px 42px rgb(0 0 0 / 0.38), 0 3px 10px rgb(0 0 0 / 0.28);
-    --nunc-ambient-neutral: var(--nunc-ambient-neutral-dark);
-    --nunc-ambient-ocean: var(--nunc-ambient-ocean-dark);
-    --nunc-ambient-violet: var(--nunc-ambient-violet-dark);
-    --nunc-ambient-aurora: var(--nunc-ambient-aurora-dark);
-    --nunc-ambient-ember: var(--nunc-ambient-ember-dark);
-    --nunc-ambient-time-dawn: var(--nunc-ambient-time-dawn-dark);
-    --nunc-ambient-time-day: var(--nunc-ambient-time-day-dark);
-    --nunc-ambient-time-sunset: var(--nunc-ambient-time-sunset-dark);
-    --nunc-ambient-time-night: var(--nunc-ambient-time-night-dark);
+    --uredan-canvas: var(--uredan-color-dark-canvas);
+    --uredan-app-canvas: var(--uredan-color-dark-canvas);
+    --uredan-app-text-secondary: var(--uredan-color-dark-app-text-secondary);
+    --uredan-surface-subtle: var(--uredan-color-dark-surface-subtle);
+    --uredan-surface-muted: var(--uredan-color-dark-surface-muted);
+    --uredan-surface-raised: var(--uredan-color-dark-surface-raised);
+    --uredan-border: var(--uredan-color-dark-border);
+    --uredan-border-strong: var(--uredan-color-dark-border-strong);
+    --uredan-input: var(--uredan-color-dark-input);
+    --uredan-text-secondary: var(--uredan-color-dark-text-secondary);
+    --uredan-text-primary: var(--uredan-color-dark-text-primary);
+    --uredan-text-strong: var(--uredan-color-dark-text-strong);
+    --uredan-on-strong: var(--uredan-color-dark-on-strong);
+    --uredan-focus: var(--uredan-color-dark-focus);
+    --uredan-overlay: var(--uredan-color-dark-overlay);
+    --uredan-destructive: var(--uredan-color-dark-destructive);
+    --uredan-on-destructive: var(--uredan-color-dark-on-destructive);
+    --uredan-error-text: var(--uredan-color-dark-error-text);
+    --uredan-error-surface: var(--uredan-color-dark-error-surface);
+    --uredan-error-border: var(--uredan-color-dark-error-border);
+    --uredan-warning: var(--uredan-color-dark-warning);
+    --uredan-warning-text: var(--uredan-color-dark-warning-text);
+    --uredan-warning-surface: var(--uredan-color-dark-warning-surface);
+    --uredan-warning-border: var(--uredan-color-dark-warning-border);
+    --uredan-success: var(--uredan-color-dark-success);
+    --uredan-success-text: var(--uredan-color-dark-success-text);
+    --uredan-success-surface: var(--uredan-color-dark-success-surface);
+    --uredan-success-border: var(--uredan-color-dark-success-border);
+    --uredan-info: var(--uredan-color-dark-info);
+    --uredan-info-text: var(--uredan-color-dark-info-text);
+    --uredan-info-surface: var(--uredan-color-dark-info-surface);
+    --uredan-info-border: var(--uredan-color-dark-info-border);
+    --uredan-shadow-overlay: 0 18px 42px rgb(0 0 0 / 0.38), 0 3px 10px rgb(0 0 0 / 0.28);
+    --uredan-ambient-neutral: var(--uredan-ambient-neutral-dark);
+    --uredan-ambient-ocean: var(--uredan-ambient-ocean-dark);
+    --uredan-ambient-violet: var(--uredan-ambient-violet-dark);
+    --uredan-ambient-aurora: var(--uredan-ambient-aurora-dark);
+    --uredan-ambient-ember: var(--uredan-ambient-ember-dark);
+    --uredan-ambient-time-dawn: var(--uredan-ambient-time-dawn-dark);
+    --uredan-ambient-time-day: var(--uredan-ambient-time-day-dark);
+    --uredan-ambient-time-sunset: var(--uredan-ambient-time-sunset-dark);
+    --uredan-ambient-time-night: var(--uredan-ambient-time-night-dark);
   }
 }
 
-[data-nunc-theme-scope] {
-  --nunc-ambient-gradient: var(--nunc-ambient-neutral);
+[data-uredan-theme-scope] {
+  --uredan-ambient-gradient: var(--uredan-ambient-neutral);
 
-  background-color: var(--nunc-app-canvas);
-  background-image: var(--nunc-ambient-gradient);
+  background-color: var(--uredan-app-canvas);
+  background-image: var(--uredan-ambient-gradient);
   background-repeat: no-repeat;
   background-size: cover;
-  color: var(--nunc-text-primary);
+  color: var(--uredan-text-primary);
   transition:
-    background-color var(--nunc-motion-phase) var(--nunc-ease-out),
-    color var(--nunc-motion-phase) var(--nunc-ease-out);
+    background-color var(--uredan-motion-phase) var(--uredan-ease-out),
+    color var(--uredan-motion-phase) var(--uredan-ease-out);
 }
 
-[data-nunc-theme-scope][data-visual-theme="neutral"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-neutral);
+[data-uredan-theme-scope][data-visual-theme="neutral"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-neutral);
 }
 
-[data-nunc-theme-scope][data-visual-theme="ocean"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-ocean);
+[data-uredan-theme-scope][data-visual-theme="ocean"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-ocean);
 }
 
-[data-nunc-theme-scope][data-visual-theme="violet"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-violet);
+[data-uredan-theme-scope][data-visual-theme="violet"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-violet);
 }
 
-[data-nunc-theme-scope][data-visual-theme="aurora"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-aurora);
+[data-uredan-theme-scope][data-visual-theme="aurora"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-aurora);
 }
 
-[data-nunc-theme-scope][data-visual-theme="ember"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-ember);
+[data-uredan-theme-scope][data-visual-theme="ember"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-ember);
 }
 
-[data-nunc-theme-scope][data-visual-theme="time"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-day);
+[data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-day);
 }
 
-:where(:root[data-visual-theme="neutral"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-neutral);
+:where(:root[data-visual-theme="neutral"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-neutral);
 }
 
-:where(:root[data-visual-theme="ocean"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-ocean);
+:where(:root[data-visual-theme="ocean"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-ocean);
 }
 
-:where(:root[data-visual-theme="violet"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-violet);
+:where(:root[data-visual-theme="violet"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-violet);
 }
 
-:where(:root[data-visual-theme="aurora"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-aurora);
+:where(:root[data-visual-theme="aurora"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-aurora);
 }
 
-:where(:root[data-visual-theme="ember"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-ember);
+:where(:root[data-visual-theme="ember"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-ember);
 }
 
-:where(:root[data-visual-theme="time"]) [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-day);
+:where(:root[data-visual-theme="time"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-day);
 }
 
-:where(:root[data-logo-phase="dawn"]) [data-nunc-theme-scope][data-visual-theme="time"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-dawn);
+:where(:root[data-logo-phase="dawn"]) [data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
 }
 
-:where(:root[data-logo-phase="day"]) [data-nunc-theme-scope][data-visual-theme="time"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-day);
+:where(:root[data-logo-phase="day"]) [data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-day);
 }
 
-:where(:root[data-logo-phase="sunset"]) [data-nunc-theme-scope][data-visual-theme="time"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-sunset);
+:where(:root[data-logo-phase="sunset"]) [data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
 }
 
-:where(:root[data-logo-phase="night"]) [data-nunc-theme-scope][data-visual-theme="time"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-night);
+:where(:root[data-logo-phase="night"]) [data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-night);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="dawn"])
-  [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-dawn);
+  [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="day"])
-  [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-day);
+  [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-day);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="sunset"])
-  [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-sunset);
+  [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="night"])
-  [data-nunc-theme-scope]:not([data-visual-theme]) {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-night);
+  [data-uredan-theme-scope]:not([data-visual-theme]) {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-night);
 }
 
-[data-nunc-theme-scope][data-visual-theme="time"][data-logo-phase="dawn"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-dawn);
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="dawn"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
 }
 
-[data-nunc-theme-scope][data-visual-theme="time"][data-logo-phase="day"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-day);
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="day"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-day);
 }
 
-[data-nunc-theme-scope][data-visual-theme="time"][data-logo-phase="sunset"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-sunset);
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="sunset"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
 }
 
-[data-nunc-theme-scope][data-visual-theme="time"][data-logo-phase="night"] {
-  --nunc-ambient-gradient: var(--nunc-ambient-time-night);
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="night"] {
+  --uredan-ambient-gradient: var(--uredan-ambient-time-night);
 }
 
-.nunc-focus-ring:focus-visible {
-  outline: 2px solid var(--nunc-focus);
+.uredan-focus-ring:focus-visible {
+  outline: 2px solid var(--uredan-focus);
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --nunc-motion-fast: 0ms;
-    --nunc-motion-phase: 0ms;
-    --nunc-motion-overlay: 0ms;
+    --uredan-motion-fast: 0ms;
+    --uredan-motion-phase: 0ms;
+    --uredan-motion-overlay: 0ms;
   }
 
-  [data-nunc-theme-scope],
-  [data-nunc-theme-scope] *,
-  [data-nunc-theme-scope]::before,
-  [data-nunc-theme-scope]::after,
-  [data-nunc-theme-scope] *::before,
-  [data-nunc-theme-scope] *::after {
+  [data-uredan-theme-scope],
+  [data-uredan-theme-scope] *,
+  [data-uredan-theme-scope]::before,
+  [data-uredan-theme-scope]::after,
+  [data-uredan-theme-scope] *::before,
+  [data-uredan-theme-scope] *::after {
     scroll-behavior: auto !important;
     transition-duration: 0s !important;
     animation-duration: 0s !important;

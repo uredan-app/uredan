@@ -16,7 +16,7 @@ import {
   TaskDayPicker,
   Textarea,
   type TaskDayOption
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { ArrowLeftIcon, LoaderCircleIcon, Trash2Icon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 

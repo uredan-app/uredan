@@ -13,7 +13,7 @@ import {
   DialogTitle,
   InlineError,
   buttonVariants
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 

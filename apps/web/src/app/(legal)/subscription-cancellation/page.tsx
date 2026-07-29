@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Subscriptions and cancellation",
-  description: "Nunc subscription prices, renewals, trial, and cancellation terms.",
+  description: "Uredan subscription prices, renewals, trial, and cancellation terms.",
   alternates: {
     canonical: "/subscription-cancellation"
   }
@@ -29,7 +29,7 @@ export default function SubscriptionCancellationPage() {
       <section>
         <h2>1. Three-day free trial</h2>
         <p>
-          Your trial starts when you first enter the authenticated Nunc app and lasts exactly 72
+          Your trial starts when you first enter the authenticated Uredan app and lasts exactly 72
           hours. It requires no payment method and does not convert automatically. You receive full
           planner access during the trial.
         </p>
@@ -80,8 +80,9 @@ export default function SubscriptionCancellationPage() {
           planner access until the end of the period already paid for.
         </p>
         <p>
-          After that period, Nunc becomes read-only and preserves your existing tasks. Deleting the
-          account also attempts to cancel any renewable subscription before product data is removed.
+          After that period, Uredan becomes read-only and preserves your existing tasks. Deleting
+          the account also attempts to cancel any renewable subscription before product data is
+          removed.
         </p>
       </section>
 
@@ -89,7 +90,7 @@ export default function SubscriptionCancellationPage() {
         <h2>5. Failed payments</h2>
         <p>
           If a renewal payment fails, we or the merchant of record may retry the payment and ask you
-          to update your payment method. Nunc provides a 72-hour grace period before becoming
+          to update your payment method. Uredan provides a 72-hour grace period before becoming
           read-only. Access is restored when payment is confirmed.
         </p>
       </section>

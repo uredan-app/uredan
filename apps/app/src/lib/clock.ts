@@ -1,4 +1,4 @@
-export const TEST_NOW_HEADER = "x-nunc-test-now";
+export const TEST_NOW_HEADER = "x-uredan-test-now";
 
 function systemNow(): Date {
   return new Date();

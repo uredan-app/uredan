@@ -7,44 +7,44 @@
 @custom-variant dark (&:is(.dark *));
 
 :root,
-[data-nunc-theme-scope] {
-  --background: var(--nunc-canvas);
-  --foreground: var(--nunc-text-primary);
-  --card: var(--nunc-surface-raised);
-  --card-foreground: var(--nunc-text-primary);
-  --popover: var(--nunc-surface-raised);
-  --popover-foreground: var(--nunc-text-primary);
-  --primary: var(--nunc-text-strong);
-  --primary-foreground: var(--nunc-on-strong);
-  --secondary: var(--nunc-surface-muted);
-  --secondary-foreground: var(--nunc-text-primary);
-  --muted: var(--nunc-surface-muted);
-  --muted-foreground: var(--nunc-app-text-secondary);
-  --accent: var(--nunc-surface-subtle);
-  --accent-foreground: var(--nunc-text-primary);
-  --destructive: var(--nunc-destructive);
-  --destructive-foreground: var(--nunc-on-destructive);
-  --border: var(--nunc-border);
-  --border-strong: var(--nunc-border-strong);
-  --input: var(--nunc-input);
-  --ring: var(--nunc-focus);
-  --overlay: var(--nunc-overlay);
-  --error-foreground: var(--nunc-error-text);
-  --error-surface: var(--nunc-error-surface);
-  --error-border: var(--nunc-error-border);
-  --warning: var(--nunc-warning);
-  --warning-foreground: var(--nunc-warning-text);
-  --warning-surface: var(--nunc-warning-surface);
-  --warning-border: var(--nunc-warning-border);
-  --success: var(--nunc-success);
-  --success-foreground: var(--nunc-success-text);
-  --success-surface: var(--nunc-success-surface);
-  --success-border: var(--nunc-success-border);
-  --info: var(--nunc-info);
-  --info-foreground: var(--nunc-info-text);
-  --info-surface: var(--nunc-info-surface);
-  --info-border: var(--nunc-info-border);
-  --radius: var(--nunc-radius-md);
+[data-uredan-theme-scope] {
+  --background: var(--uredan-canvas);
+  --foreground: var(--uredan-text-primary);
+  --card: var(--uredan-surface-raised);
+  --card-foreground: var(--uredan-text-primary);
+  --popover: var(--uredan-surface-raised);
+  --popover-foreground: var(--uredan-text-primary);
+  --primary: var(--uredan-text-strong);
+  --primary-foreground: var(--uredan-on-strong);
+  --secondary: var(--uredan-surface-muted);
+  --secondary-foreground: var(--uredan-text-primary);
+  --muted: var(--uredan-surface-muted);
+  --muted-foreground: var(--uredan-app-text-secondary);
+  --accent: var(--uredan-surface-subtle);
+  --accent-foreground: var(--uredan-text-primary);
+  --destructive: var(--uredan-destructive);
+  --destructive-foreground: var(--uredan-on-destructive);
+  --border: var(--uredan-border);
+  --border-strong: var(--uredan-border-strong);
+  --input: var(--uredan-input);
+  --ring: var(--uredan-focus);
+  --overlay: var(--uredan-overlay);
+  --error-foreground: var(--uredan-error-text);
+  --error-surface: var(--uredan-error-surface);
+  --error-border: var(--uredan-error-border);
+  --warning: var(--uredan-warning);
+  --warning-foreground: var(--uredan-warning-text);
+  --warning-surface: var(--uredan-warning-surface);
+  --warning-border: var(--uredan-warning-border);
+  --success: var(--uredan-success);
+  --success-foreground: var(--uredan-success-text);
+  --success-surface: var(--uredan-success-surface);
+  --success-border: var(--uredan-success-border);
+  --info: var(--uredan-info);
+  --info-foreground: var(--uredan-info-text);
+  --info-surface: var(--uredan-info-surface);
+  --info-border: var(--uredan-info-border);
+  --radius: var(--uredan-radius-md);
 }
 
 @theme inline {
@@ -114,50 +114,50 @@ body {
   color: var(--foreground);
 }
 
-.nunc-notification-toaster[data-sonner-toaster] {
+.uredan-notification-toaster[data-sonner-toaster] {
   z-index: 60;
 }
 
-.nunc-notification-toaster [data-sonner-toast][data-styled="true"] {
+.uredan-notification-toaster [data-sonner-toast][data-styled="true"] {
   gap: 0.75rem;
   padding-right: 3.75rem;
   border-radius: var(--radius);
-  box-shadow: var(--nunc-shadow-overlay);
+  box-shadow: var(--uredan-shadow-overlay);
   font-family: inherit;
   font-size: 0.875rem;
 }
 
-.nunc-notification-toaster [data-sonner-toast]:focus-visible {
-  box-shadow: var(--nunc-shadow-overlay);
+.uredan-notification-toaster [data-sonner-toast]:focus-visible {
+  box-shadow: var(--uredan-shadow-overlay);
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-.nunc-notification-toaster [data-content] {
+.uredan-notification-toaster [data-content] {
   min-width: 0;
   flex: 1;
   gap: 0.25rem;
 }
 
-.nunc-notification-toaster [data-title] {
+.uredan-notification-toaster [data-title] {
   font-weight: 600;
   line-height: 1.25rem;
 }
 
-.nunc-notification-toaster [data-description] {
+.uredan-notification-toaster [data-description] {
   color: var(--muted-foreground) !important;
   line-height: 1.25rem;
 }
 
-.nunc-notification-toaster [data-sonner-toast][data-type="error"] [data-description] {
+.uredan-notification-toaster [data-sonner-toast][data-type="error"] [data-description] {
   color: var(--error-foreground) !important;
 }
 
-.nunc-notification-toaster [data-sonner-toast][data-type="info"] [data-description] {
+.uredan-notification-toaster [data-sonner-toast][data-type="info"] [data-description] {
   color: var(--info-foreground) !important;
 }
 
-.nunc-notification-toaster [data-sonner-toast] [data-button] {
+.uredan-notification-toaster [data-sonner-toast] [data-button] {
   min-height: 2.75rem !important;
   border-radius: calc(var(--radius) * 0.75) !important;
   padding-inline: 0.75rem !important;
@@ -167,13 +167,13 @@ body {
   font-weight: 600 !important;
 }
 
-.nunc-notification-toaster [data-sonner-toast] [data-button]:focus-visible {
+.uredan-notification-toaster [data-sonner-toast] [data-button]:focus-visible {
   box-shadow: none;
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-.nunc-notification-toaster [data-sonner-toast] [data-close-button] {
+.uredan-notification-toaster [data-sonner-toast] [data-close-button] {
   top: 0.25rem !important;
   right: 0.25rem !important;
   left: auto !important;
@@ -185,33 +185,33 @@ body {
   color: var(--muted-foreground) !important;
 }
 
-.nunc-notification-toaster [data-sonner-toast] [data-close-button]:hover {
+.uredan-notification-toaster [data-sonner-toast] [data-close-button]:hover {
   border: 0 !important;
   background: var(--accent) !important;
   color: var(--foreground) !important;
 }
 
-.nunc-notification-toaster [data-sonner-toast] [data-close-button]:focus-visible {
+.uredan-notification-toaster [data-sonner-toast] [data-close-button]:focus-visible {
   box-shadow: none;
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 @media (max-width: 600px) {
-  .nunc-notification-toaster [data-sonner-toast][data-styled="true"] {
+  .uredan-notification-toaster [data-sonner-toast][data-styled="true"] {
     flex-wrap: wrap;
     row-gap: 0.5rem;
   }
 
-  .nunc-notification-toaster [data-sonner-toast] [data-action] {
+  .uredan-notification-toaster [data-sonner-toast] [data-action] {
     margin-inline-start: 1.75rem !important;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nunc-notification-toaster,
-  .nunc-notification-toaster [data-sonner-toast],
-  .nunc-notification-toaster [data-sonner-toast] > * {
+  .uredan-notification-toaster,
+  .uredan-notification-toaster [data-sonner-toast],
+  .uredan-notification-toaster [data-sonner-toast] > * {
     transition: none !important;
     animation: none !important;
   }

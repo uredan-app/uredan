@@ -11,7 +11,7 @@ import {
   DialogTitle,
   InlineError,
   buttonVariants
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { LogOutIcon } from "lucide-react";
 
 type PlannerSignOutDialogProps = {

@@ -91,7 +91,7 @@ test("keeps the public read-only promise discoverable and readable", async ({ pa
   await disclosure.click();
   await expect(
     page.getByText(
-      "Your tasks stay visible and safe. Nunc becomes read-only until you subscribe, so nothing is deleted or held hostage."
+      "Your tasks stay visible and safe. Uredan becomes read-only until you subscribe, so nothing is deleted or held hostage."
     )
   ).toBeVisible();
 });

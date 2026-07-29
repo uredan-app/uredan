@@ -45,8 +45,8 @@ jobs:
       VERCEL_SCOPE: aleksandar-topleks-projects-4b9e08cb
       VERCEL_APP_PROJECT_ID: prj_exb017A7Rp37EaDjgkk6jFoQu69r
       VERCEL_WEB_PROJECT_ID: prj_D7xGuHGKYbS8I8XcJ7HKMuKz1zDZ
-      NUNC_APP_PRODUCTION_HOST: nunc-app.vercel.app
-      NUNC_WEB_PRODUCTION_HOST: nunc-web.vercel.app
+      UREDAN_APP_PRODUCTION_HOST: uredan-app.vercel.app
+      UREDAN_WEB_PRODUCTION_HOST: uredan.com
 
     steps:
       - name: Keep the final two hours available for automatic restoration
@@ -156,7 +156,7 @@ jobs:
           steps.preflight.outputs.already_released != 'true'
         env:
           MIGRATION_BASE_SHA: ${{ steps.provenance.outputs.base_sha }}
-        run: pnpm --filter @nunc/db db:check
+        run: pnpm --filter @uredan/db db:check
 
       - name: Apply locked, hash-verified production migrations
         if: >-
@@ -164,14 +164,14 @@ jobs:
           steps.preflight.outputs.already_released != 'true'
         env:
           DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}
-          NUNC_MIGRATION_ADVISORY_LOCK_WAIT_MS: "120000"
-          NUNC_MIGRATION_DDL_LOCK_TIMEOUT: 5s
-          NUNC_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min
-          NUNC_MIGRATION_MAX_ATTEMPTS: "3"
-          NUNC_MIGRATION_STATEMENT_TIMEOUT: 5min
+          UREDAN_MIGRATION_ADVISORY_LOCK_WAIT_MS: "120000"
+          UREDAN_MIGRATION_DDL_LOCK_TIMEOUT: 5s
+          UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min
+          UREDAN_MIGRATION_MAX_ATTEMPTS: "3"
+          UREDAN_MIGRATION_STATEMENT_TIMEOUT: 5min
         run: >-
           timeout --signal=TERM --kill-after=30s 30m
-          pnpm --filter @nunc/db db:migrate
+          pnpm --filter @uredan/db db:migrate
 
       - name: Stage, verify, and promote both Vercel projects
         if: >-

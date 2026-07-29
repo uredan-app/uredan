@@ -1,9 +1,13 @@
-import type { NuncApplicationService } from "@nunc/application";
+import type { UredanApplicationService } from "@uredan/application";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { describe, expect, it, vi } from "vitest";
 
-import { registerNuncMcpTools, type McpToolAuditSink, type McpToolRateLimiter } from "../src/tools";
+import {
+  registerUredanMcpTools,
+  type McpToolAuditSink,
+  type McpToolRateLimiter
+} from "../src/tools";
 
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const authInfo: AuthInfo = {
@@ -38,7 +42,7 @@ function captureTools(): {
   return { callbacks, server };
 }
 
-function applicationReturningPreferences(): NuncApplicationService {
+function applicationReturningPreferences(): UredanApplicationService {
   return {
     execute: vi.fn(async () => ({
       preferences: {
@@ -47,7 +51,7 @@ function applicationReturningPreferences(): NuncApplicationService {
         visualTheme: "neutral"
       }
     }))
-  } as unknown as NuncApplicationService;
+  } as unknown as UredanApplicationService;
 }
 
 function auditSink(overrides: Partial<McpToolAuditSink> = {}): McpToolAuditSink {
@@ -81,7 +85,7 @@ describe("MCP tool enforcement", () => {
       return { retryAfterSeconds: 30 };
     });
     const { callbacks, server } = captureTools();
-    registerNuncMcpTools(server, { application, audit, rateLimiter: limiter });
+    registerUredanMcpTools(server, { application, audit, rateLimiter: limiter });
 
     const result = await callbacks.get("preferences_get")!({}, { authInfo });
 
@@ -109,7 +113,7 @@ describe("MCP tool enforcement", () => {
     });
     const limiter = rateLimiter();
     const { callbacks, server } = captureTools();
-    registerNuncMcpTools(server, { application, audit, rateLimiter: limiter });
+    registerUredanMcpTools(server, { application, audit, rateLimiter: limiter });
 
     const result = await callbacks.get("preferences_get")!({}, { authInfo });
 
@@ -127,7 +131,7 @@ describe("MCP tool enforcement", () => {
       })
     });
     const { callbacks, server } = captureTools();
-    registerNuncMcpTools(server, {
+    registerUredanMcpTools(server, {
       application,
       audit,
       rateLimiter: rateLimiter()

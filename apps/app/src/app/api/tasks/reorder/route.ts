@@ -1,4 +1,4 @@
-import { backlogWeekStartSchema, dateOnlySchema, type TaskPlacement } from "@nunc/application";
+import { backlogWeekStartSchema, dateOnlySchema, type TaskPlacement } from "@uredan/application";
 import { z } from "zod";
 
 import {

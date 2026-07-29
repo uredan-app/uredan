@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { resolveMcpConfig } from "../src/config";
 
 const base = {
-  NEXT_PUBLIC_APP_URL: "https://app.nunc.test",
-  NUNC_MCP_RESOURCE_URL: "https://app.nunc.test/mcp",
+  NEXT_PUBLIC_APP_URL: "https://app.uredan.test",
+  UREDAN_MCP_RESOURCE_URL: "https://app.uredan.test/mcp",
   RATE_LIMIT_SECRET: "r".repeat(32)
 };
 
@@ -13,14 +13,14 @@ describe("resolveMcpConfig", () => {
     expect(
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "false",
-        NUNC_MCP_AUTH_MODE: "workos"
+        UREDAN_MCP_ENABLED: "false",
+        UREDAN_MCP_AUTH_MODE: "workos"
       })
     ).toEqual({
-      appOrigin: "https://app.nunc.test",
+      appOrigin: "https://app.uredan.test",
       authMode: "disabled",
       enabled: false,
-      resourceUrl: "https://app.nunc.test/mcp"
+      resourceUrl: "https://app.uredan.test/mcp"
     });
   });
 
@@ -28,15 +28,15 @@ describe("resolveMcpConfig", () => {
     expect(
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock"
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock"
       })
     ).toMatchObject({ authMode: "mock", enabled: true });
     expect(() =>
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock",
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock",
         VERCEL_ENV: "preview"
       })
     ).toThrow("Mock MCP authentication is not allowed in deployed environments.");
@@ -47,8 +47,8 @@ describe("resolveMcpConfig", () => {
       resolveMcpConfig({
         ...base,
         NODE_ENV: "production",
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock"
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock"
       })
     ).toThrow("Production MCP must use WorkOS authentication.");
 
@@ -56,37 +56,37 @@ describe("resolveMcpConfig", () => {
       resolveMcpConfig({
         NEXT_PUBLIC_APP_URL: "http://localhost:3000",
         NODE_ENV: "production",
-        NUNC_MCP_ENABLED: "false"
+        UREDAN_MCP_ENABLED: "false"
       })
-    ).toThrow("Deployed NUNC_MCP_RESOURCE_URL must use HTTPS.");
+    ).toThrow("Deployed UREDAN_MCP_RESOURCE_URL must use HTTPS.");
   });
 
   it("requires exact same-origin /mcp resource configuration", () => {
     expect(() =>
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock",
-        NUNC_MCP_RESOURCE_URL: "https://other.nunc.test/mcp"
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock",
+        UREDAN_MCP_RESOURCE_URL: "https://other.uredan.test/mcp"
       })
-    ).toThrow("NUNC_MCP_RESOURCE_URL must use NEXT_PUBLIC_APP_URL origin.");
+    ).toThrow("UREDAN_MCP_RESOURCE_URL must use NEXT_PUBLIC_APP_URL origin.");
     expect(() =>
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "mock",
-        NUNC_MCP_RESOURCE_URL: "https://app.nunc.test/api/mcp"
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "mock",
+        UREDAN_MCP_RESOURCE_URL: "https://app.uredan.test/api/mcp"
       })
-    ).toThrow("NUNC_MCP_RESOURCE_URL must be the exact absolute /mcp URL.");
+    ).toThrow("UREDAN_MCP_RESOURCE_URL must be the exact absolute /mcp URL.");
   });
 
   it("fails closed on partial WorkOS configuration", () => {
     expect(() =>
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "workos",
-        WORKOS_AUTHKIT_DOMAIN: "https://auth.nunc.test"
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "workos",
+        WORKOS_AUTHKIT_DOMAIN: "https://auth.uredan.test"
       })
     ).toThrow("WORKOS_API_KEY");
   });
@@ -95,18 +95,18 @@ describe("resolveMcpConfig", () => {
     expect(
       resolveMcpConfig({
         ...base,
-        NUNC_MCP_ENABLED: "true",
-        NUNC_MCP_AUTH_MODE: "workos",
+        UREDAN_MCP_ENABLED: "true",
+        UREDAN_MCP_AUTH_MODE: "workos",
         WORKOS_API_KEY: "sk_test",
-        WORKOS_AUTHKIT_DOMAIN: "https://auth.nunc.test",
+        WORKOS_AUTHKIT_DOMAIN: "https://auth.uredan.test",
         WORKOS_MCP_INTROSPECTION_CLIENT_ID: "client_introspection",
         WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: "s".repeat(32)
       })
     ).toMatchObject({
-      authKitDomain: "https://auth.nunc.test",
-      issuer: "https://auth.nunc.test",
-      jwksUrl: "https://auth.nunc.test/oauth2/jwks",
-      resourceUrl: "https://app.nunc.test/mcp"
+      authKitDomain: "https://auth.uredan.test",
+      issuer: "https://auth.uredan.test",
+      jwksUrl: "https://auth.uredan.test/oauth2/jwks",
+      resourceUrl: "https://app.uredan.test/mcp"
     });
   });
 });

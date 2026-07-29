@@ -7,8 +7,8 @@ import {
   lockTaskSyncOwner,
   recordOwnerTaskChanges,
   tasks
-} from "@nunc/db";
-import { createPostgresTestHarness, type PostgresTestHarness } from "@nunc/db/testing";
+} from "@uredan/db";
+import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
@@ -18,9 +18,9 @@ import { PLANNER_SYNC_CHANGE_LIMIT } from "@/lib/planner-sync-protocol";
 
 import { POST } from "./route";
 
-const integrationEnabled = process.env.NUNC_RUN_DB_INTEGRATION === "1";
+const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
-const applicationOrigin = "https://app.nunc.test";
+const applicationOrigin = "https://app.uredan.test";
 const authSecret = "sync-integration-auth-secret-at-least-32-characters";
 const rateLimitSecret = "sync-integration-rate-limit-secret-at-least-32-characters";
 const ownerId = "10000000-0000-4000-8000-000000000001";
@@ -47,7 +47,7 @@ function signedHeaders(now = initialNow): Headers {
 
   return new Headers({
     "content-type": "application/json",
-    cookie: "nunc_timezone=UTC",
+    cookie: "uredan_timezone=UTC",
     origin: applicationOrigin,
     [TEST_NOW_HEADER]: now.toISOString(),
     [TEST_SESSION_HEADER]: payload,
@@ -81,9 +81,9 @@ function mutationBase(mutationId: string, clientSequence: string, baseRevision: 
 
 describePostgres("planner sync route with disposable PostgreSQL", () => {
   beforeAll(async () => {
-    vi.stubEnv("NUNC_AUTH_MODE", "test");
-    vi.stubEnv("NUNC_BILLING_MODE", "live");
-    vi.stubEnv("NUNC_TEST_AUTH_SECRET", authSecret);
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_BILLING_MODE", "live");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
     vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     harness = await createPostgresTestHarness();
     await harness.assertMigrationsApplied();

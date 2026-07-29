@@ -13,7 +13,7 @@ export function buildSeoMetadata({
   pathname,
   keywords = []
 }: SeoMetadataInput): Metadata {
-  const socialTitle = `${title} · Nunc`;
+  const socialTitle = `${title} · Uredan`;
 
   return {
     title,
@@ -25,7 +25,7 @@ export function buildSeoMetadata({
     openGraph: {
       type: "website",
       locale: "en_US",
-      siteName: "Nunc",
+      siteName: "Uredan",
       title: socialTitle,
       description,
       url: pathname,
@@ -34,7 +34,7 @@ export function buildSeoMetadata({
           url: "/opengraph-image",
           width: 1200,
           height: 630,
-          alt: "Nunc daily planner"
+          alt: "Uredan daily planner"
         }
       ]
     },

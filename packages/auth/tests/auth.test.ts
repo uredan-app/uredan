@@ -102,7 +102,7 @@ describe("auth provider boundary", () => {
     const response = await getNeonAuth()
       .handler()
       .POST(
-        new Request("https://app.nunc.example/api/auth/sign-in/social", {
+        new Request("https://app.uredan.example/api/auth/sign-in/social", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ provider: "google" })
@@ -131,12 +131,12 @@ describe("auth provider boundary", () => {
 
     await getNeonAuth().getSession(
       new Headers({
-        host: "app.nunc.example",
+        host: "app.uredan.example",
         "x-forwarded-proto": "https"
       })
     );
 
     const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(new Headers(request.headers).get("origin")).toBe("https://app.nunc.example");
+    expect(new Headers(request.headers).get("origin")).toBe("https://app.uredan.example");
   });
 });

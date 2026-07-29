@@ -16,14 +16,14 @@ function run(command, args) {
 }
 
 if (process.env.VERCEL_ENV === "preview") {
-  if (process.env.NUNC_PREVIEW_DATABASE_ISOLATED !== "true") {
+  if (process.env.UREDAN_PREVIEW_DATABASE_ISOLATED !== "true") {
     throw new Error(
-      "Preview migrations are disabled. Verify Neon branch-per-preview, then set NUNC_PREVIEW_DATABASE_ISOLATED=true for Preview only."
+      "Preview migrations are disabled. Verify Neon branch-per-preview, then set UREDAN_PREVIEW_DATABASE_ISOLATED=true for Preview only."
     );
   }
 
-  run("pnpm", ["--filter", "@nunc/db", "db:verify-auth"]);
-  run("pnpm", ["--filter", "@nunc/db", "db:migrate"]);
+  run("pnpm", ["--filter", "@uredan/db", "db:verify-auth"]);
+  run("pnpm", ["--filter", "@uredan/db", "db:migrate"]);
 }
 
 run("next", ["build"]);
