@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { OfflineCaptureStatus } from "./offline-capture-status";
 
@@ -39,8 +39,10 @@ export const Offline: Story = {
     const canvas = within(canvasElement);
     const documentBody = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: /Offline status/ }));
-    await expect(documentBody.getByText("Device-local captures")).toBeVisible();
-    await expect(documentBody.getByText("Needs attention", { exact: false })).toBeVisible();
+    await waitFor(() => expect(documentBody.getByText("Device-local captures")).toBeVisible());
+    await waitFor(() =>
+      expect(documentBody.getByText("Needs attention", { exact: false })).toBeVisible()
+    );
   }
 };
 
