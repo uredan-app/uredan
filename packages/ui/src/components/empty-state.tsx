@@ -7,6 +7,7 @@ export type EmptyStateProps = {
   title: string;
   description?: string;
   action?: ReactNode;
+  headingLevel?: 2 | 3;
   compact?: boolean;
   className?: string;
 };
@@ -16,9 +17,12 @@ function EmptyState({
   title,
   description,
   action,
+  headingLevel = 3,
   compact = false,
   className
 }: EmptyStateProps) {
+  const Title = headingLevel === 2 ? "h2" : "h3";
+
   return (
     <div
       data-slot="empty-state"
@@ -37,7 +41,7 @@ function EmptyState({
         </span>
       ) : null}
       <div className="space-y-1">
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        <Title className="text-sm font-medium text-foreground">{title}</Title>
         {description ? (
           <p className="mx-auto max-w-64 text-sm leading-5 text-muted-foreground">{description}</p>
         ) : null}

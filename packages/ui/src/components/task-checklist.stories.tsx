@@ -28,7 +28,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Complete: Share the notes" }));
     await expect(args.onToggle).toHaveBeenCalledWith(items[1], true);
 
     await userEvent.click(canvas.getByRole("button", { name: "Add item" }));

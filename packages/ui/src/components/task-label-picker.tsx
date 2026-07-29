@@ -194,13 +194,15 @@ function TaskLabelPicker({
             >
               <Checkbox
                 checked={selected.has(label.id)}
-                aria-label={`Apply ${label.name}`}
                 onCheckedChange={(checked) => {
                   void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
                 }}
               />
               <LabelColorSwatch colorToken={label.colorToken ?? "stone"} />
-              <span className="min-w-0 truncate">{label.name}</span>
+              <span className="min-w-0 truncate">
+                <span className="sr-only">Apply </span>
+                {label.name}
+              </span>
             </label>
           ))}
         </fieldset>

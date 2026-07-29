@@ -260,7 +260,12 @@ function TaskLibrary({
               ) : null}
             </InlineError>
           ) : !hasResults && empty ? (
-            <EmptyState title={empty.title} description={empty.description} action={empty.action} />
+            <EmptyState
+              title={empty.title}
+              description={empty.description}
+              action={empty.action}
+              headingLevel={2}
+            />
           ) : (
             <>
               {children}

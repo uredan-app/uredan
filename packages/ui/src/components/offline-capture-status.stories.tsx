@@ -37,9 +37,10 @@ type Story = StoryObj<typeof meta>;
 export const Offline: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: /Offline status/ }));
-    await expect(canvas.getByText("Device-local captures")).toBeVisible();
-    await expect(canvas.getByText("Needs attention", { exact: false })).toBeVisible();
+    await expect(documentBody.getByText("Device-local captures")).toBeVisible();
+    await expect(documentBody.getByText("Needs attention", { exact: false })).toBeVisible();
   }
 };
 

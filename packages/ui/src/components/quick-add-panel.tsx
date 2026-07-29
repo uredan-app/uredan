@@ -265,7 +265,8 @@ function QuickAddPanel({
             readOnly={submitting}
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
-              setValue((current) => ({ ...current, title: event.currentTarget.value }));
+              const title = event.currentTarget.value;
+              setValue((current) => ({ ...current, title }));
               setError(null);
             }}
           />
@@ -364,12 +365,13 @@ function QuickAddPanel({
                   type="time"
                   value={value.dueTime ?? ""}
                   disabled={readOnly || submitting}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const dueTime = event.currentTarget.value || null;
                     setValue((current) => ({
                       ...current,
-                      dueTime: event.currentTarget.value || null
-                    }))
-                  }
+                      dueTime
+                    }));
+                  }}
                 />
               </label>
             ) : null}

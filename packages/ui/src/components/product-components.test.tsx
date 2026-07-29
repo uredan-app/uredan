@@ -77,6 +77,14 @@ describe("shared product components", () => {
     expect(html).toContain("Capture a task.");
   });
 
+  it("allows an empty-state title to follow a page heading without skipping a level", () => {
+    const html = renderToStaticMarkup(
+      <EmptyState headingLevel={2} title="No matching tasks" description="Try another view." />
+    );
+    expect(html).toContain("<h2");
+    expect(html).not.toContain("<h3");
+  });
+
   it("exposes a stable destination selector for inline task capture", () => {
     const html = renderToStaticMarkup(
       <TaskComposer

@@ -1,9 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Button } from "./button";
 import { TaskCard } from "./task-card";
-import { TaskLibrary, type TaskLibraryNavigationSection } from "./task-library";
+import {
+  TaskLibrary,
+  type TaskLibraryNavigationSection,
+  type TaskLibraryProps
+} from "./task-library";
 
 const sections: TaskLibraryNavigationSection[] = [
   {
@@ -66,10 +71,26 @@ const tasks = [
   }
 ];
 
+function InteractiveTaskLibrary(args: TaskLibraryProps) {
+  const [searchValue, setSearchValue] = useState(args.searchValue);
+
+  return (
+    <TaskLibrary
+      {...args}
+      searchValue={searchValue}
+      onSearchValueChange={(value) => {
+        setSearchValue(value);
+        args.onSearchValueChange(value);
+      }}
+    />
+  );
+}
+
 const meta = {
   title: "Product/TaskLibrary",
   component: TaskLibrary,
   parameters: { layout: "fullscreen" },
+  render: (args) => <InteractiveTaskLibrary {...args} />,
   args: {
     sections,
     selectedId: "today",
