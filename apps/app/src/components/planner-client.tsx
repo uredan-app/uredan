@@ -102,6 +102,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  InlineError,
   OfflineCaptureStatus,
   QuickAddPanel,
   TaskCard,
@@ -109,6 +110,7 @@ import {
   TrialBanner,
   buttonVariants,
   cn,
+  notifications,
   type PricingPlanKey,
   type QuickAddListOption,
   type QuickAddValue,
@@ -138,7 +140,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { PricingDialog } from "./pricing-dialog";
+import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
 import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
@@ -185,6 +187,7 @@ type MoveUndo = {
   task: PlannerTask;
   group: string;
   index: number;
+  destinationGroup: string;
 };
 
 type TaskOrganizationList = QuickAddListOption & {
@@ -192,6 +195,17 @@ type TaskOrganizationList = QuickAddListOption & {
 };
 
 const LOCAL_STORAGE_VERSION = 1;
+const PLANNER_NOTIFICATION_IDS = [
+  "planner-date-loading",
+  "planner-task-toggle",
+  "planner-task-placement",
+  "planner-task-move-undo",
+  "planner-task-move-undo-failure",
+  "planner-task-trash-undo",
+  "planner-task-trash-undo-failure",
+  "planner-checkout",
+  "planner-sign-out"
+] as const;
 
 function plannerRangeKey(startDate: string, days: number): string {
   return `${startDate}:${days}`;
@@ -300,6 +314,21 @@ function taskCardProjection(task: PlannerTask, today: string, listName?: string 
     reminderStatus: task.reminder?.status ?? null,
     reminderTimeZone: task.reminder?.timezone ?? null
   };
+}
+
+function restoreFocusAfterPendingAction(element: Element | null) {
+  if (!(element instanceof HTMLElement)) return;
+  window.requestAnimationFrame(() => {
+    if (element.isConnected) element.focus();
+  });
+}
+
+function restoreFocusAfterNotificationDismissal(element: Element | null) {
+  const activeElement = document.activeElement;
+  if (!(activeElement instanceof HTMLElement) || !activeElement.closest("[data-sonner-toaster]")) {
+    return;
+  }
+  restoreFocusAfterPendingAction(element);
 }
 
 function initials(name: string | null | undefined, email: string): string {
@@ -870,9 +899,6 @@ export function PlannerClient({
   const [inspectedTaskViewGroup, setInspectedTaskViewGroup] = useState<string | null>(null);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
-  const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
-  const [moveUndo, setMoveUndo] = useState<MoveUndo | null>(null);
-  const [undoingMove, setUndoingMove] = useState(false);
   const placementPendingRef = useRef(false);
   const [placementPending, setPlacementPending] = useState(false);
   const plannerRangePlacementBlocked = plannerRangePlacementIsBlocked({
@@ -886,14 +912,18 @@ export function PlannerClient({
   });
   const placementControlsDisabled = placementPending || plannerRangePlacementBlocked;
   const [pricingOpen, setPricingOpen] = useState(false);
+  const pricingOpenRef = useRef(false);
   const [loadingPlan, setLoadingPlan] = useState<PricingPlanKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [actionAnnouncement, setActionAnnouncement] = useState("");
   const [storageReady, setStorageReady] = useState(!usesReplica && mode !== "mock");
+  const [localRestoreError, setLocalRestoreError] = useState<string | null>(null);
+  const [localSaveError, setLocalSaveError] = useState<string | null>(null);
   const replicaRef = useRef<PlannerReplica | null>(null);
   const replicaInitializedRef = useRef(false);
   const signOutInProgressRef = useRef(false);
+  const plannerNotificationsActiveRef = useRef(true);
   const [replicaSnapshot, setReplicaSnapshot] = useState<PlannerReplicaSnapshot | null>(null);
   const [replicaAccessExpired, setReplicaAccessExpired] = useState(false);
   const [offlineLeaseExpired, setOfflineLeaseExpired] = useState(false);
@@ -1046,6 +1076,18 @@ export function PlannerClient({
         document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
       });
     });
+  }, []);
+
+  const showPlannerNotification = useCallback((show: () => void) => {
+    if (plannerNotificationsActiveRef.current) show();
+  }, []);
+
+  useEffect(() => {
+    plannerNotificationsActiveRef.current = true;
+    return () => {
+      plannerNotificationsActiveRef.current = false;
+      for (const id of PLANNER_NOTIFICATION_IDS) notifications.dismiss(id);
+    };
   }, []);
 
   useEffect(() => {
@@ -1214,7 +1256,7 @@ export function PlannerClient({
 
   function reconcileTaskSystemConflict(
     error: unknown,
-    options: { draftPreserved?: boolean } = {}
+    options: { draftPreserved?: boolean; contextual?: boolean } = {}
   ): string | null {
     if (!isTaskSystemConflict(error)) return null;
 
@@ -1233,10 +1275,12 @@ export function PlannerClient({
     requestPlannerRevalidationRef.current();
 
     const message =
-      taskSystemConflictMessage(error, options) ??
+      taskSystemConflictMessage(error, { draftPreserved: options.draftPreserved }) ??
       "This item changed elsewhere. Review the latest version and try again.";
-    setNotice(message);
-    setActionAnnouncement(message);
+    if (!options.contextual) {
+      setNotice(message);
+      setActionAnnouncement(message);
+    }
     return message;
   }
 
@@ -1480,7 +1524,13 @@ export function PlannerClient({
       if (restoredGroups) {
         setMutationState({ authoritative: restoredGroups, pending: [] });
       }
-      if (restoreFailed) setNotice("Local preview tasks could not be restored.");
+      if (restoreFailed) {
+        setLocalRestoreError(
+          "Local preview tasks could not be restored. Reload the planner to try again."
+        );
+      } else {
+        setLocalRestoreError(null);
+      }
       setStorageReady(true);
     });
 
@@ -1491,6 +1541,7 @@ export function PlannerClient({
 
   useEffect(() => {
     if (!storageReady || !usesLocalPersistence) return;
+    let cancelled = false;
     let saveFailed = false;
     try {
       window.localStorage.setItem(
@@ -1500,9 +1551,17 @@ export function PlannerClient({
     } catch {
       saveFailed = true;
     }
-    if (saveFailed) {
-      queueMicrotask(() => setNotice("Local preview changes could not be saved."));
-    }
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLocalSaveError(
+        saveFailed
+          ? "Local preview changes could not be saved. Keep this planner open and try the action again."
+          : null
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [localStorageKey, materializedGroups, storageReady, usesLocalPersistence]);
 
   const loadVisiblePlannerRange = useCallback(
@@ -1728,8 +1787,7 @@ export function PlannerClient({
 
   function ensureWritable(): boolean {
     if (!readOnly) return true;
-    setNotice("Your planner is read-only. Choose a plan to make changes.");
-    setPricingOpen(true);
+    updatePricingOpen(true);
     return false;
   }
 
@@ -1764,7 +1822,12 @@ export function PlannerClient({
       placementDate !== null &&
       !loadedDatesRef.current.has(placementDate)
     ) {
-      setNotice("That date is still loading. Wait for its tasks before adding another.");
+      showPlannerNotification(() => {
+        notifications.info("That date is still loading", {
+          id: "planner-date-loading",
+          description: "Wait for its tasks before adding another."
+        });
+      });
       return;
     }
     dismissInspector(false);
@@ -1823,9 +1886,9 @@ export function PlannerClient({
     dismissInspector();
   }
 
-  function requestDeleteTask(task: PlannerTask) {
+  async function requestDeleteTask(task: PlannerTask): Promise<void> {
     if (!ensureWritable()) return;
-    void deleteSelectedTask(task);
+    await deleteSelectedTask(task);
   }
 
   function taskQueueKey(taskId: string): string {
@@ -1993,7 +2056,6 @@ export function PlannerClient({
       }
       confirmMutation(mutationId, saved ? [saved] : []);
       if (usesReplica) void syncReplica();
-      setNotice(null);
       setActionAnnouncement(`Created ${input.title} in ${taskGroupLabel(group)}.`);
       if (options.openDetails) openInspectTask(saved ?? optimisticTask, group);
     } catch {
@@ -2001,7 +2063,6 @@ export function PlannerClient({
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
         focusTaskComposer(group === BRAINDUMP_GROUP ? null : group);
       }
-      setNotice("The task was not created. Other planner changes were kept.");
       throw new Error("Task creation failed");
     }
   }
@@ -2214,14 +2275,11 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (usesReplica) void syncReplica();
-      setNotice(null);
       setActionAnnouncement(`Saved changes to ${values.title ?? selectedTask.title}.`);
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error, { draftPreserved: true })) {
-        setNotice("The task was not updated. Newer planner changes were kept.");
-      }
-      throw error;
+      reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+      throw error instanceof Error ? error : new Error("Task update failed");
     }
   }
 
@@ -2293,9 +2351,13 @@ export function PlannerClient({
       );
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error)) {
-        setNotice("The task was not changed. Newer planner changes were kept.");
-      }
+      const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
+      showPlannerNotification(() => {
+        notifications.error(conflictMessage ? "Task changed elsewhere" : "Task wasn’t changed", {
+          id: "planner-task-toggle",
+          description: conflictMessage ?? "Your latest planner changes were kept. Try again."
+        });
+      });
     }
   }
 
@@ -2339,7 +2401,6 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (usesReplica) void syncReplica();
-      setNotice(null);
       setActionAnnouncement(
         dueDate
           ? `Due date set for ${selectedTask.title}.`
@@ -2347,10 +2408,8 @@ export function PlannerClient({
       );
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error, { draftPreserved: true })) {
-        setNotice("The due date was not changed. Newer planner changes were kept.");
-      }
-      throw error;
+      reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+      throw error instanceof Error ? error : new Error("The due date was not changed.");
     }
   }
 
@@ -2408,25 +2467,34 @@ export function PlannerClient({
       );
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error, { draftPreserved: true })) {
-        setNotice("The task organization was not changed. Newer planner changes were kept.");
-      }
-      throw error;
+      reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+      throw error instanceof Error ? error : new Error("The task organization was not changed.");
     }
   }
 
   async function persistReorder(
     lists: PlannerReorderList[],
     successMessage: string,
-    failureMessage: string,
-    options: { optimistic?: boolean; lockHeld?: boolean; taskId?: string } = {}
+    failureDescription: string,
+    options: {
+      optimistic?: boolean;
+      lockHeld?: boolean;
+      taskId?: string;
+      announceSuccess?: boolean;
+      notifyFailure?: boolean;
+    } = {}
   ): Promise<boolean> {
     if (!requireCompletePlannerRangeForPlacement()) return false;
     const ownsPlacementLock = !options.lockHeld;
     if (ownsPlacementLock && !acquirePlacementLock()) {
-      const message = "Another task move is still saving. Try again when it finishes.";
-      setNotice(message);
-      setActionAnnouncement(message);
+      if (options.notifyFailure !== false) {
+        showPlannerNotification(() => {
+          notifications.info("Another task move is still saving", {
+            id: "planner-task-placement",
+            description: "Try again when it finishes."
+          });
+        });
+      }
       return false;
     }
 
@@ -2439,9 +2507,14 @@ export function PlannerClient({
           !loadedDatesRef.current.has(list.plannedDate ?? list.backlogWeekStart!)
       );
       if (unavailableDate) {
-        const message = "That date is still loading. The task has not moved.";
-        setNotice(message);
-        setActionAnnouncement(message);
+        if (options.notifyFailure !== false) {
+          showPlannerNotification(() => {
+            notifications.info("That date is still loading", {
+              id: "planner-task-placement",
+              description: "The task has not moved."
+            });
+          });
+        }
         return false;
       }
 
@@ -2503,14 +2576,18 @@ export function PlannerClient({
         mutationId ??= beginMutation({ kind: "reorder", lists: canonicalLists }, keys);
         confirmMutation(mutationId, savedTasks ?? []);
         if (usesReplica) void syncReplica();
-        setNotice(null);
-        setActionAnnouncement(successMessage);
+        if (options.announceSuccess !== false) setActionAnnouncement(successMessage);
         return true;
       } catch (error) {
         if (mutationId !== null) failMutation(mutationId);
-        if (!reconcileTaskSystemConflict(error)) {
-          setNotice(failureMessage);
-          setActionAnnouncement(failureMessage);
+        const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
+        if (options.notifyFailure !== false) {
+          showPlannerNotification(() => {
+            notifications.error("Task wasn’t moved", {
+              id: "planner-task-placement",
+              description: conflictMessage ?? failureDescription
+            });
+          });
         }
         return false;
       }
@@ -2526,9 +2603,12 @@ export function PlannerClient({
   ): Promise<boolean> {
     if (!requireCompletePlannerRangeForPlacement()) return false;
     if (!acquirePlacementLock()) {
-      const message = "Another task move is still saving. Try again when it finishes.";
-      setNotice(message);
-      setActionAnnouncement(message);
+      showPlannerNotification(() => {
+        notifications.info("Another task move is still saving", {
+          id: "planner-task-placement",
+          description: "Try again when it finishes."
+        });
+      });
       return false;
     }
 
@@ -2560,10 +2640,13 @@ export function PlannerClient({
       return true;
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error)) {
-        setNotice(failureMessage);
-        setActionAnnouncement(failureMessage);
-      }
+      const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
+      showPlannerNotification(() => {
+        notifications.error("Task wasn’t moved", {
+          id: "planner-task-placement",
+          description: conflictMessage ?? failureMessage
+        });
+      });
       return false;
     } finally {
       releasePlacementLock();
@@ -2612,8 +2695,6 @@ export function PlannerClient({
       throw new Error("The planner changed while the destination was loading.");
     } catch {
       markDatesFailed(destinationDates);
-      setNotice("That destination could not be loaded. The task has not moved.");
-      setActionAnnouncement("The destination could not be loaded. The task has not moved.");
       return false;
     }
   }
@@ -2674,17 +2755,19 @@ export function PlannerClient({
       }
       setNotice(null);
       if (!mutations?.onDeleteTask && !recurringTrash) {
-        setTrashUndo(
+        showTrashUndo(
           trashResult.task && typeof trashResult.task === "object"
             ? trashResult.task
             : { ...selectedTask, version: (selectedTask.version ?? 0) + 1 }
         );
       }
-      setActionAnnouncement(
-        recurringTrash
-          ? `Moved ${selectedTask.title} to Trash. The next occurrence was created.`
-          : `Moved ${selectedTask.title} to Trash.`
-      );
+      if (recurringTrash) {
+        setActionAnnouncement(
+          `Moved ${selectedTask.title} to Trash. The next occurrence was created.`
+        );
+      } else if (mutations?.onDeleteTask) {
+        setActionAnnouncement(`Moved ${selectedTask.title} to Trash.`);
+      }
       if (focusAfterDelete) {
         focusTask(focusAfterDelete, focusFallbackGroup);
       } else {
@@ -2692,20 +2775,34 @@ export function PlannerClient({
       }
     } catch (error) {
       failMutation(mutationId);
-      if (!reconcileTaskSystemConflict(error)) {
-        setNotice(`"${selectedTask.title}" was not moved to Trash. Other changes were kept.`);
-        setActionAnnouncement(`Move to Trash failed. ${selectedTask.title} was restored.`);
-      }
-      throw error;
+      const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
+      throw new Error(
+        conflictMessage ??
+          `"${selectedTask.title}" was not moved to Trash. Other changes were kept.`
+      );
     } finally {
       setDeletingTask(false);
     }
   }
 
-  async function undoTrashTask(): Promise<void> {
-    if (!trashUndo || deletingTask) return;
+  function showTrashUndo(task: PlannerTask): void {
+    showPlannerNotification(() => {
+      notifications.action(`Moved ${task.title} to Trash`, {
+        id: "planner-task-trash-undo",
+        description: "Undo restores its previous placement.",
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void undoTrashTask(task);
+          }
+        }
+      });
+    });
+  }
+
+  async function undoTrashTask(task: PlannerTask): Promise<void> {
+    if (deletingTask) return;
     setDeletingTask(true);
-    const task = trashUndo;
     try {
       const restored =
         mode === "live"
@@ -2718,15 +2815,17 @@ export function PlannerClient({
       ];
       const mutationId = beginMutation({ kind: "create", task: restored }, keys);
       confirmMutation(mutationId, [restored]);
-      setTrashUndo(null);
       setNotice(null);
       setActionAnnouncement(`Restored ${restored.title} from Trash.`);
       focusTask(restored.id, taskGroup(restored));
     } catch (error) {
-      if (!reconcileTaskSystemConflict(error)) {
-        setNotice(`"${task.title}" could not be restored from Trash.`);
-        setActionAnnouncement(`Restore failed for ${task.title}.`);
-      }
+      const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
+      showPlannerNotification(() => {
+        notifications.error("Task wasn’t restored", {
+          id: "planner-task-trash-undo-failure",
+          description: conflictMessage ?? `"${task.title}" could not be restored from Trash.`
+        });
+      });
     } finally {
       setDeletingTask(false);
     }
@@ -2816,14 +2915,18 @@ export function PlannerClient({
       movedTask
         ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup)}.`
         : "Task moved.",
-      "The task move failed. Newer planner changes were kept.",
-      { taskId: sourceId }
+      "Your latest planner changes were kept. Try again.",
+      {
+        taskId: sourceId,
+        announceSuccess: sourceGroup === destinationGroup
+      }
     ).then((saved) => {
       if (saved && sourceTask && sourceGroup !== destinationGroup) {
-        setMoveUndo({
+        showMoveUndo({
           task: sourceTask,
           group: sourceGroup,
-          index: Math.max(0, sourceIndex)
+          index: Math.max(0, sourceIndex),
+          destinationGroup
         });
       }
     });
@@ -2834,7 +2937,7 @@ export function PlannerClient({
     destination: string | null,
     options: { recordUndo?: boolean; requestedIndex?: number } = {}
   ): Promise<void> {
-    if (!ensureWritable()) return;
+    if (!ensureWritable()) throw new Error("The planner is read-only.");
     if (!requireCompletePlannerRangeForPlacement()) {
       throw new Error("Load all planner tasks before moving or reordering them.");
     }
@@ -2843,8 +2946,6 @@ export function PlannerClient({
     if (taskGroup(initialTask) === destinationGroup) return;
     if (!acquirePlacementLock()) {
       const message = "Another task move is still saving. Try again when it finishes.";
-      setNotice(message);
-      setActionAnnouncement(message);
       throw new Error(message);
     }
 
@@ -2875,8 +2976,13 @@ export function PlannerClient({
         moved = await persistReorder(
           lists,
           `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`,
-          "The task move failed. Newer planner changes were kept.",
-          { optimistic: false, lockHeld: true, taskId: selectedTask.id }
+          "Your latest planner changes were kept. Try again.",
+          {
+            optimistic: false,
+            lockHeld: true,
+            taskId: selectedTask.id,
+            notifyFailure: false
+          }
         );
       } else {
         const keys = [
@@ -2929,18 +3035,16 @@ export function PlannerClient({
           );
           confirmMutation(mutationId, savedTask ? [savedTask] : []);
           if (usesReplica) void syncReplica();
-          setNotice(null);
-          setActionAnnouncement(
-            `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`
-          );
+          if (options.recordUndo === false) {
+            setActionAnnouncement(
+              `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup)}.`
+            );
+          }
           moved = true;
         } catch (error) {
           if (mutationId !== null) failMutation(mutationId);
-          if (!reconcileTaskSystemConflict(error, { draftPreserved: true })) {
-            const message = "The task move failed. Newer planner changes were kept.";
-            setNotice(message);
-            setActionAnnouncement(message);
-          }
+          reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+          throw error;
         }
       }
 
@@ -2949,10 +3053,11 @@ export function PlannerClient({
       }
 
       if (options.recordUndo !== false) {
-        setMoveUndo({
+        showMoveUndo({
           task: selectedTask,
           group: sourceGroup,
-          index: Math.max(0, sourceIndex)
+          index: Math.max(0, sourceIndex),
+          destinationGroup
         });
       }
       if (activeInspectedTask?.id !== selectedTask.id) focusGroupFallback(sourceGroup);
@@ -2961,10 +3066,39 @@ export function PlannerClient({
     }
   }
 
-  async function undoLastMove() {
-    if (!moveUndo || undoingMove) return;
-    const closesInspector = activeInspectedTask?.id === resolveTaskId(moveUndo.task.id);
-    setUndoingMove(true);
+  function showMoveUndo(moveUndo: MoveUndo) {
+    showPlannerNotification(() => {
+      notifications.action(
+        `Moved ${moveUndo.task.title} to ${taskGroupLabel(moveUndo.destinationGroup)}`,
+        {
+          id: "planner-task-move-undo",
+          description: "Undo returns it to its previous position.",
+          action: {
+            label: "Undo",
+            onClick: (event) => {
+              if (placementPendingRef.current) {
+                event.preventDefault();
+                showPlannerNotification(() => {
+                  notifications.info("Another task move is still saving", {
+                    id: "planner-task-placement",
+                    description: "Undo will remain available when it finishes."
+                  });
+                });
+                return;
+              }
+              void undoMove(moveUndo);
+            }
+          }
+        }
+      );
+    });
+  }
+
+  async function undoMove(moveUndo: MoveUndo) {
+    const inspectedTaskId = inspectedTaskRef.current?.id;
+    const closesInspector =
+      inspectedTaskId !== undefined &&
+      resolveTaskId(inspectedTaskId) === resolveTaskId(moveUndo.task.id);
     try {
       await moveTaskToGroup(
         moveUndo.task,
@@ -2974,13 +3108,17 @@ export function PlannerClient({
           requestedIndex: moveUndo.index
         }
       );
-      setMoveUndo(null);
       if (closesInspector) {
         dismissInspector(false);
         focusTask(moveUndo.task.id, moveUndo.group);
       }
-    } finally {
-      setUndoingMove(false);
+    } catch {
+      showPlannerNotification(() => {
+        notifications.error("Move wasn’t undone", {
+          id: "planner-task-move-undo-failure",
+          description: "The task remains in its latest saved position. Try moving it again."
+        });
+      });
     }
   }
 
@@ -3013,10 +3151,17 @@ export function PlannerClient({
 
   async function selectPlan(plan: PricingPlanKey) {
     if (billingMode === "disabled") {
-      setNotice("Subscriptions are not available yet. Please try again later.");
+      showPlannerNotification(() => {
+        notifications.info("Subscriptions are not available yet", {
+          id: "planner-checkout",
+          toasterId: pricingOpenRef.current ? PRICING_DIALOG_NOTIFICATION_TOASTER_ID : undefined,
+          description: "Please try again later."
+        });
+      });
       return;
     }
 
+    const trigger = document.activeElement;
     setLoadingPlan(plan);
     try {
       const redirectUrl = mutations?.onCheckout
@@ -3035,7 +3180,15 @@ export function PlannerClient({
         return;
       }
     } catch {
-      setNotice("Checkout could not be opened. Please try again.");
+      showPlannerNotification(() => {
+        notifications.error("Checkout could not be opened", {
+          id: "planner-checkout",
+          toasterId: pricingOpenRef.current ? PRICING_DIALOG_NOTIFICATION_TOASTER_ID : undefined,
+          description: "Please try again.",
+          onDismiss: () => restoreFocusAfterNotificationDismissal(trigger)
+        });
+      });
+      restoreFocusAfterPendingAction(trigger);
     } finally {
       setLoadingPlan(null);
     }
@@ -3088,7 +3241,15 @@ export function PlannerClient({
           ? "Sign out failed after this device’s saved planner was cleared. Reload to restore your server data, then try again."
           : "Sign out could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try signing out again.";
       setSignOutError(message);
-      setNotice(message);
+      if (!signOutRecoveryOpen) {
+        showPlannerNotification(() => {
+          notifications.error("Sign out could not be completed", {
+            id: "planner-sign-out",
+            description: message,
+            duration: localReplicaPurged ? Number.POSITIVE_INFINITY : undefined
+          });
+        });
+      }
     } finally {
       setSigningOut(false);
     }
@@ -3105,7 +3266,12 @@ export function PlannerClient({
       try {
         await mutations.onSignOut();
       } catch {
-        setNotice("Sign out failed. Please try again.");
+        showPlannerNotification(() => {
+          notifications.error("Sign out failed", {
+            id: "planner-sign-out",
+            description: "Please try again."
+          });
+        });
       }
       return;
     }
@@ -3156,16 +3322,14 @@ export function PlannerClient({
     await resolveSyncConflict(conflict, "retry");
   }
 
-  function dismissNotice() {
-    setNotice(null);
-  }
-
-  function dismissMoveUndo() {
-    setMoveUndo(null);
-  }
-
   function openPricing() {
-    setPricingOpen(true);
+    updatePricingOpen(true);
+  }
+
+  function updatePricingOpen(nextOpen: boolean) {
+    if (nextOpen) notifications.dismiss("planner-checkout");
+    pricingOpenRef.current = nextOpen;
+    setPricingOpen(nextOpen);
   }
 
   function openSelectedTaskComposer() {
@@ -3499,71 +3663,17 @@ export function PlannerClient({
               <button
                 type="button"
                 className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={dismissNotice}
+                onClick={() => setNotice(null)}
               >
                 Dismiss
               </button>
             </div>
           ) : null}
 
-          {moveUndo ? (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-            >
-              <span>
-                Moved {moveUndo.task.title}. You can undo this move without leaving your plan.
-              </span>
-              <span className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={undoingMove || placementControlsDisabled}
-                  onClick={() => void undoLastMove()}
-                >
-                  {undoingMove ? "Undoing…" : "Undo"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={undoingMove || placementPending}
-                  onClick={dismissMoveUndo}
-                >
-                  Dismiss
-                </Button>
-              </span>
-            </div>
-          ) : null}
-
-          {trashUndo ? (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-4 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-            >
-              <span>Moved {trashUndo.title} to Trash.</span>
-              <span className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={deletingTask}
-                  onClick={() => void undoTrashTask()}
-                >
-                  {deletingTask ? "Restoring…" : "Undo"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={deletingTask}
-                  onClick={() => setTrashUndo(null)}
-                >
-                  Dismiss
-                </Button>
-              </span>
-            </div>
+          {localRestoreError || localSaveError ? (
+            <InlineError>
+              {[localRestoreError, localSaveError].filter(Boolean).join(" ")}
+            </InlineError>
           ) : null}
 
           <nav
@@ -4049,7 +4159,7 @@ export function PlannerClient({
           open={pricingOpen}
           loadingPlan={loadingPlan}
           billingAvailable={billingMode !== "disabled"}
-          onOpenChange={setPricingOpen}
+          onOpenChange={updatePricingOpen}
           onSelectPlan={selectPlan}
         />
       </div>

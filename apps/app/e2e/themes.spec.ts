@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   APP_URL,
+  appNotification,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
   expectReducedTransition,
@@ -247,6 +248,36 @@ test("a failed save rolls the preview back to the last authoritative theme", asy
   await expect(attemptedTheme).toBeFocused();
   await expect(page.getByRole("radio", { name: /^Neutral/ })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-visual-theme", "neutral");
+});
+
+test("reports a failed checkout as a notification without shifting settings", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers the deterministic billing failure path."
+  );
+  await page.route("**/api/billing/checkout", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Billing service unavailable. Try again." })
+    });
+  });
+  await gotoAppearanceSettings(page);
+
+  const weeklyPlan = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Weekly", exact: true })
+  });
+  const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
+  await choosePlan.focus();
+  await choosePlan.click();
+
+  const notification = appNotification(page, /Checkout could not be opened/);
+  await expect(notification).toBeVisible();
+  await expect(notification).toContainText("Billing service unavailable. Try again.");
+  await expect(choosePlan).toBeEnabled();
+  await expect(choosePlan).toBeFocused();
 });
 
 test("a completed save reconciles the planner after navigating away", async ({

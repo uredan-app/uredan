@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  appNotification,
   expectNoDocumentOverflow,
   expectReducedTransition,
   gotoPlanner,
@@ -27,7 +28,7 @@ test("honors reduced-motion preferences on app overlays and website actions", as
     "Runs once per browser engine across mobile and desktop references."
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await gotoPlanner(page);
+  await gotoPlanner(page, { failMutations: true });
 
   const accountTrigger = page.getByRole("button", { name: /Open account menu/ });
   await accountTrigger.click();
@@ -38,6 +39,15 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
   await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
   await page.keyboard.press("Escape");
+
+  const completion = task.getByRole("checkbox", {
+    name: "Complete: Shape the day before it shapes you"
+  });
+  await completion.click();
+  const notification = appNotification(page, /Task wasn’t changed/);
+  await expect(notification).toBeVisible();
+  await expectReducedTransition(notification);
+  await notification.getByRole("button", { name: "Dismiss notification" }).click();
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   await expect(plannerTaskInspector(page)).toBeVisible();

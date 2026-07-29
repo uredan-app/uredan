@@ -50,7 +50,7 @@ type TaskInspectorProps = {
       >
     >
   ) => void;
-  onDelete: (task: PlannerTask) => void;
+  onDelete: (task: PlannerTask) => void | Promise<void>;
 };
 
 type TaskInspectorDraft = {
@@ -124,8 +124,10 @@ function TaskInspector({
   const [draft, setDraft] = useState(() => createDraft(task));
   const [pendingOperations, setPendingOperations] = useState(0);
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
-  const saving = pendingOperations > 0;
+  const saving = pendingOperations > 0 || deletePending;
   const dirty =
     draft.title !== committedDraft.title ||
     draft.notes !== committedDraft.notes ||
@@ -270,10 +272,6 @@ function TaskInspector({
           ? { ...current, placementGroup: previousDestination }
           : current
       );
-      setSaveError({
-        field: "placementGroup",
-        message: taskInspectorError(moveFailure, "The task date could not be changed. Try again.")
-      });
       throw moveFailure;
     } finally {
       finishSave();
@@ -363,6 +361,22 @@ function TaskInspector({
     await saveDue(draft.dueDate, value || null);
   }
 
+  async function moveToTrash(): Promise<void> {
+    if (readOnly || deletePending) return;
+
+    setDeleteError(null);
+    setDeletePending(true);
+    try {
+      await onDelete(task);
+    } catch (deleteFailure) {
+      setDeleteError(
+        taskInspectorError(deleteFailure, "The task could not be moved to Trash. Try again.")
+      );
+    } finally {
+      setDeletePending(false);
+    }
+  }
+
   function blurOnEnter(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -387,15 +401,19 @@ function TaskInspector({
 
   const status = readOnly
     ? "Read only"
-    : saveError
-      ? "Changes not saved"
-      : saving
-        ? "Saving…"
-        : dirty
-          ? "Unsaved changes"
-          : hasSaved
-            ? "Saved"
-            : "Changes save automatically";
+    : deleteError
+      ? "Task not moved"
+      : saveError
+        ? "Changes not saved"
+        : saving
+          ? deletePending
+            ? "Moving to Trash…"
+            : "Saving…"
+          : dirty
+            ? "Unsaved changes"
+            : hasSaved
+              ? "Saved"
+              : "Changes save automatically";
 
   return (
     <aside
@@ -617,6 +635,7 @@ function TaskInspector({
         ) : null}
 
         {saveError ? <InlineError>{saveError.message}</InlineError> : null}
+        {deleteError ? <InlineError>{deleteError}</InlineError> : null}
       </div>
 
       <footer className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
@@ -638,12 +657,12 @@ function TaskInspector({
           type="button"
           size="sm"
           variant="ghost"
-          disabled={readOnly}
-          onClick={() => onDelete(task)}
+          disabled={readOnly || deletePending}
+          onClick={() => void moveToTrash()}
           className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
         >
           <Trash2Icon aria-hidden="true" />
-          Move to Trash
+          {deletePending ? "Moving…" : "Move to Trash"}
         </Button>
       </footer>
     </aside>

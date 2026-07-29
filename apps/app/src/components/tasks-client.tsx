@@ -5535,7 +5535,7 @@ export function TasksClient({
               onSetDue={setInspectedTaskDue}
               onAssignList={assignInspectedTaskList}
               onAdvancedMetadataChange={updateTaskMetadata}
-              onDelete={(task) => void trashInspectedTask(task)}
+              onDelete={trashInspectedTask}
             />
           </div>
         ) : null}
