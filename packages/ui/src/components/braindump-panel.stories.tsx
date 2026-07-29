@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { BraindumpPanel } from "./braindump-panel";
 
@@ -52,9 +52,11 @@ export const Default: Story = {
     await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk", {
       openDetails: false
     });
-    await expect(input).toHaveValue("");
-    await expect(input).toHaveFocus();
-    await expect(canvas.queryByRole("button", { name: "Add task to Braindump" })).toBeNull();
+    await waitFor(() => expect(input).toHaveValue(""));
+    await waitFor(() => expect(input).toHaveFocus());
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Add task to Braindump" })).toBeNull()
+    );
     await expect(
       canvasElement.querySelector('[data-task-composer="braindump"]')
     ).toBeInTheDocument();
