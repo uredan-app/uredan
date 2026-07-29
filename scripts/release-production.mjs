@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import process from "node:process";
 import { resolve } from "node:path";
@@ -855,6 +855,113 @@ async function mergedPullRequestAt({ releaseSha, repository, request, token, wai
   return null;
 }
 
+async function commitTreeSha({ commitSha, repository, request, token, wait }) {
+  const commit = await githubJson({
+    description: `GitHub commit ${commitSha} tree lookup`,
+    request,
+    token,
+    url: `https://api.github.com/repos/${repository}/git/commits/${commitSha}`,
+    wait
+  });
+  const treeSha = commit?.tree?.sha;
+  if (!SHA_PATTERN.test(treeSha)) {
+    throw new ReleaseError(`GitHub commit ${commitSha} returned an invalid tree SHA.`);
+  }
+  return treeSha;
+}
+
+async function successfulPullRequestCiRun({
+  headSha,
+  pullRequestNumber,
+  repository,
+  request,
+  token,
+  wait
+}) {
+  for (let page = 1; page <= 5; page += 1) {
+    const query = new URLSearchParams({
+      event: "pull_request",
+      head_sha: headSha,
+      page: String(page),
+      per_page: String(GITHUB_PAGE_SIZE),
+      status: "success"
+    });
+    const response = await githubJson({
+      description: `GitHub CI lookup for pull request #${pullRequestNumber}`,
+      request,
+      token,
+      url: `https://api.github.com/repos/${repository}/actions/workflows/ci.yml/runs?${query}`,
+      wait
+    });
+    if (!Array.isArray(response?.workflow_runs)) {
+      throw new ReleaseError("GitHub CI lookup returned invalid data.");
+    }
+
+    const matchingRun = response.workflow_runs.find(
+      (workflowRun) =>
+        Number.isSafeInteger(workflowRun?.id) &&
+        workflowRun.status === "completed" &&
+        workflowRun.conclusion === "success" &&
+        workflowRun.event === "pull_request" &&
+        workflowRun.head_sha === headSha &&
+        workflowRun.repository?.full_name === repository &&
+        Array.isArray(workflowRun.pull_requests) &&
+        workflowRun.pull_requests.some(
+          (pullRequest) =>
+            pullRequest?.number === pullRequestNumber &&
+            pullRequest.head?.sha === headSha &&
+            pullRequest.base?.ref === "main"
+        )
+    );
+    if (matchingRun) return matchingRun;
+    if (response.workflow_runs.length < GITHUB_PAGE_SIZE) break;
+  }
+  return null;
+}
+
+export async function verifySuccessfulPullRequestCi(
+  pullRequest,
+  environment = process.env,
+  request = globalThis.fetch,
+  wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs))
+) {
+  const { releaseSha, repository, token } = validateGitHubReleaseContext(environment, request);
+  const headSha = pullRequest?.head?.sha;
+  const pullRequestNumber = pullRequest?.number;
+  if (!SHA_PATTERN.test(headSha) || !Number.isSafeInteger(pullRequestNumber)) {
+    throw new ReleaseError("The merged pull request has invalid head metadata.");
+  }
+
+  const [releaseTreeSha, pullRequestTreeSha] = await Promise.all([
+    commitTreeSha({ commitSha: releaseSha, repository, request, token, wait }),
+    commitTreeSha({ commitSha: headSha, repository, request, token, wait })
+  ]);
+  if (releaseTreeSha !== pullRequestTreeSha) {
+    throw new ReleaseError(
+      `release ${releaseSha} does not have the same tree as pull request #${pullRequestNumber} head ${headSha}.`
+    );
+  }
+
+  const workflowRun = await successfulPullRequestCiRun({
+    headSha,
+    pullRequestNumber,
+    repository,
+    request,
+    token,
+    wait
+  });
+  if (!workflowRun) {
+    throw new ReleaseError(
+      `pull request #${pullRequestNumber} head ${headSha} has no successful exact-head CI run.`
+    );
+  }
+
+  console.log(
+    `Pull request #${pullRequestNumber} exact head ${headSha} passed CI run ${workflowRun.id}.`
+  );
+  return workflowRun;
+}
+
 export async function verifyMergedPullRequest(
   environment = process.env,
   request = globalThis.fetch,
@@ -906,6 +1013,16 @@ export async function verifyMergedPullRequest(
   return releasePullRequest;
 }
 
+export async function verifyReleaseCandidate(
+  environment = process.env,
+  request = globalThis.fetch,
+  wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs))
+) {
+  const pullRequest = await verifyMergedPullRequest(environment, request, wait);
+  const workflowRun = await verifySuccessfulPullRequestCi(pullRequest, environment, request, wait);
+  return { pullRequest, workflowRun };
+}
+
 function execute(
   command,
   args,
@@ -929,6 +1046,64 @@ function execute(
     throw new ReleaseError(`${label ?? command} failed with exit code ${result.status ?? 1}.`);
   }
   return capture ? (result.stdout ?? "") : "";
+}
+
+function executeAsync(
+  command,
+  args,
+  { capture = false, environment = process.env, label, timeoutMs = API_TIMEOUT_MS } = {}
+) {
+  return new Promise((resolveExecution, rejectExecution) => {
+    const child = spawn(command, args, {
+      cwd: repositoryRoot,
+      env: environment,
+      killSignal: "SIGTERM",
+      stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit"
+    });
+    let bufferExceeded = false;
+    let settled = false;
+    let stdout = "";
+    let timedOut = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) rejectExecution(error);
+      else resolveExecution(value);
+    };
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, timeoutMs);
+
+    if (capture) {
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+        if (stdout.length > 12 * 1024 * 1024) {
+          bufferExceeded = true;
+          child.kill("SIGTERM");
+        }
+      });
+    }
+
+    child.on("error", (error) => finish(error));
+    child.on("close", (status) => {
+      if (timedOut) {
+        finish(new ReleaseError(`${label ?? command} timed out after ${timeoutMs}ms.`));
+        return;
+      }
+      if (bufferExceeded) {
+        finish(new ReleaseError(`${label ?? command} exceeded the output buffer limit.`));
+        return;
+      }
+      if (status !== 0) {
+        finish(new ReleaseError(`${label ?? command} failed with exit code ${status ?? 1}.`));
+        return;
+      }
+      finish(null, capture ? stdout : "");
+    });
+  });
 }
 
 async function retry(label, operation, attempts = 3) {
@@ -975,6 +1150,14 @@ export class VercelProject {
 
   run(args, options = {}) {
     return execute("vercel", args, {
+      ...options,
+      environment: this.environment,
+      label: `${this.label} Vercel command`
+    });
+  }
+
+  runAsync(args, options = {}) {
+    return executeAsync("vercel", args, {
       ...options,
       environment: this.environment,
       label: `${this.label} Vercel command`
@@ -1144,7 +1327,7 @@ export class VercelProject {
     const output = await retry(
       `${this.label} staging`,
       async () =>
-        this.run(
+        this.runAsync(
           [
             "deploy",
             "--prod",
@@ -1702,6 +1885,16 @@ export async function reconcileInterruptedProductionRelease(
   }
 }
 
+export async function stageProjects({ app, releaseSha, web }) {
+  const stage = async (project) => {
+    const deployment = await project.deploy(releaseSha);
+    await project.smoke(deployment.url);
+    return deployment;
+  };
+  const [stagedApp, stagedWeb] = await Promise.all([stage(app), stage(web)]);
+  return { stagedApp, stagedWeb };
+}
+
 export async function releaseProduction(
   environment = process.env,
   request = globalThis.fetch,
@@ -1760,11 +1953,8 @@ export async function releaseProduction(
     return;
   }
 
-  console.log(`Staging both Vercel Production builds for ${releaseSha}.`);
-  const stagedApp = await app.deploy(releaseSha);
-  await app.smoke(stagedApp.url);
-  const stagedWeb = await web.deploy(releaseSha);
-  await web.smoke(stagedWeb.url);
+  console.log(`Staging both Vercel Production builds for ${releaseSha} in parallel.`);
+  const { stagedApp, stagedWeb } = await stageProjects({ app, releaseSha, web });
 
   const currentMain = latestMainSha();
   if (currentMain !== releaseSha) {
@@ -1831,7 +2021,9 @@ export async function releaseProduction(
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
 if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.includes("--verify-pr")) {
+    if (process.argv.includes("--verify-pr-ci")) {
+      await verifyReleaseCandidate();
+    } else if (process.argv.includes("--verify-pr")) {
       await verifyMergedPullRequest();
     } else if (process.argv.includes("--needs-work")) {
       await productionReleaseNeedsWork();

@@ -1,16 +1,10 @@
 name: Release production
 
 on:
-  workflow_dispatch:
-  workflow_run:
-    workflows:
-      - CI
-    types:
-      - completed
+  push:
     branches:
       - main
-  schedule:
-    - cron: "*/15 * * * *"
+  workflow_dispatch:
 
 concurrency:
   group: nunc-production
@@ -25,14 +19,6 @@ permissions:
 jobs:
   release:
     name: Migrate, stage, verify, and promote
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository
-      )
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: production-database
@@ -40,7 +26,7 @@ jobs:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
       TURBO_TELEMETRY_DISABLED: "1"
-      RELEASE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      RELEASE_SHA: ${{ github.sha }}
       VERCEL_ORG_ID: team_ph9roIm7OW93u2ySgaOig8Np
       VERCEL_SCOPE: uredan
       VERCEL_APP_PROJECT_ID: prj_exb017A7Rp37EaDjgkk6jFoQu69r
@@ -58,41 +44,27 @@ jobs:
           fetch-depth: 0
           ref: ${{ env.RELEASE_SHA }}
 
-      - name: Set up watchdog Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-
-      - name: Detect watchdog recovery work
-        id: watchdog
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            node scripts/release-production.mjs --needs-work
-          else
-            echo "needs_work=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Install pnpm
-        if: steps.watchdog.outputs.needs_work == 'true'
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: 10.34.5
 
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
       - name: Install dependencies
-        if: steps.watchdog.outputs.needs_work == 'true'
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Reconcile any interrupted alias transition
-        if: steps.watchdog.outputs.needs_work == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: pnpm exec node scripts/release-production.mjs --reconcile
 
       - name: Require production automation to be enabled
-        if: steps.watchdog.outputs.needs_work == 'true'
         env:
           PRODUCTION_MIGRATIONS_ENABLED: ${{ vars.PRODUCTION_MIGRATIONS_ENABLED }}
         run: |
@@ -101,27 +73,8 @@ jobs:
             exit 1
           fi
 
-      - name: Require successful CI for scheduled or manual release
-        if: steps.watchdog.outputs.needs_work == 'true' && github.event_name != 'workflow_run'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          successful_runs="$(
-            gh api --method GET \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f branch=main \
-              -f per_page=100 \
-              -f status=success \
-              --jq ".workflow_runs | map(select(.head_sha == \"$RELEASE_SHA\" and .event == \"push\")) | length"
-          )"
-          if [ "$successful_runs" -lt 1 ]; then
-            echo "::error::The current main commit has no successful CI push run yet."
-            exit 1
-          fi
-
       - name: Ignore a superseded release before migration
         id: freshness
-        if: steps.watchdog.outputs.needs_work == 'true'
         run: |
           git fetch origin main
           current_main_sha="$(git rev-parse origin/main)"
@@ -140,7 +93,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: pnpm exec node scripts/release-production.mjs --preflight
 
-      - name: Require an unbroken merged pull-request history
+      - name: Require successful exact-head PR CI and merged pull-request history
         id: provenance
         if: >-
           steps.freshness.outputs.current == 'true' &&
@@ -148,7 +101,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_PROVENANCE_BOOTSTRAP_SHA: ${{ vars.PRODUCTION_RELEASE_BASE_SHA }}
-        run: pnpm exec node scripts/release-production.mjs --verify-pr
+        run: pnpm exec node scripts/release-production.mjs --verify-pr-ci
 
       - name: Verify migration policy again
         if: >-
