@@ -106,6 +106,7 @@ export const SwipeNavigation: Story = {
     const canvas = within(canvasElement);
     const day = canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" });
     const task = canvas.getAllByRole("article")[0];
+    const composer = canvasElement.querySelector('[data-slot="task-composer"]');
 
     firePointerSwipe(day, { x: 260, y: 220 }, { x: 180, y: 225 });
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
@@ -118,6 +119,11 @@ export const SwipeNavigation: Story = {
 
     if (task) {
       firePointerSwipe(task, { x: 260, y: 220 }, { x: 180, y: 220 });
+    }
+    await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
+
+    if (composer) {
+      firePointerSwipe(composer, { x: 260, y: 220 }, { x: 180, y: 220 });
     }
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
   }

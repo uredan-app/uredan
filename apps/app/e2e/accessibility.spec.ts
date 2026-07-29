@@ -22,6 +22,17 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   await gotoPlanner(page);
   await expectNoAxeViolations(page);
 
+  const composer = page.locator(
+    '[data-slot="task-composer"]:has([data-task-composer="2026-07-27"])'
+  );
+  await composer
+    .getByRole("textbox", { name: "Add task to Monday, July 27, 2026" })
+    .fill("Draft task");
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toBeVisible();
+  await expectNoAxeViolations(page, '[data-slot="task-composer"]');
+
   const planningTrigger = plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you");
   await planningTrigger.click();
   const dayPicker = plannerTaskDayPicker(page);

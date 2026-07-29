@@ -96,18 +96,18 @@ test("matches the approved planner, date picker, task details, and website visua
 
   await gotoPlanner(page);
   await page.evaluate(async () => document.fonts.ready);
-  await expect(page).toHaveScreenshot("planner.png");
+  await expect.soft(page).toHaveScreenshot("planner.png");
 
   await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await dayPicker.getByRole("group", { name: "Choose a date" }).scrollIntoViewIfNeeded();
-  await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
+  await expect.soft(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
   await page.keyboard.press("Escape");
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   await expect(plannerTaskInspector(page)).toBeVisible();
-  await expect(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
+  await expect.soft(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
 
   await gotoWebsite(page);
   await page.evaluate(async () => document.fonts.ready);

@@ -46,14 +46,15 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(
-      canvas.getByRole("textbox", { name: "Add task to Braindump" }),
-      "Buy oat milk"
-    );
+    const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
+    await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));
     await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk", {
       openDetails: false
     });
+    await expect(input).toHaveValue("");
+    await expect(input).toHaveFocus();
+    await expect(canvas.queryByRole("button", { name: "Add task to Braindump" })).toBeNull();
     await expect(
       canvasElement.querySelector('[data-task-composer="braindump"]')
     ).toBeInTheDocument();

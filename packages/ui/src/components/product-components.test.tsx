@@ -83,6 +83,10 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-composer="2026-07-28"');
     expect(html).toContain("Add task to Tuesday");
+    expect(html.indexOf('data-slot="input"')).toBeLessThan(
+      html.indexOf('data-slot="task-composer-actions"')
+    );
+    expect(html).not.toContain("<button");
   });
 
   it("marks the task currently shown in details as selected", () => {
