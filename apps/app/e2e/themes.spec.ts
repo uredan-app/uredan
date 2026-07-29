@@ -266,7 +266,9 @@ test("reports a failed checkout as a notification without shifting settings", as
   });
   await gotoAppearanceSettings(page);
 
-  const weeklyPlan = page.locator('[data-slot="pricing-card"]').filter({ hasText: "Weekly" });
+  const weeklyPlan = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Weekly", exact: true })
+  });
   const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
   await choosePlan.focus();
   await choosePlan.click();
