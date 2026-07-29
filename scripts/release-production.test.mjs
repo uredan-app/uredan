@@ -451,7 +451,6 @@ describe("production release safeguards", () => {
     expect(options.headers.Authorization).toBe("Bearer test-token");
   });
 
-
   it("requires successful exact-head PR CI for a tree-identical merge", async () => {
     const headSha = "d".repeat(40);
     const treeSha = "e".repeat(40);
