@@ -193,6 +193,11 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
     vi.restoreAllMocks();
     await harness.reset();
     await harness.seedAuthUsers([ownerA, ownerB]);
+    await harness.queryRows(
+      `insert into profiles (user_id)
+       values ($1), ($2)`,
+      [ownerA, ownerB]
+    );
   });
 
   afterAll(async () => {
