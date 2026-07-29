@@ -8,6 +8,9 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 
+const taskCardSurfaceClassName =
+  "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
 export type TaskCardTask = {
@@ -78,7 +81,8 @@ function TaskCard({
       data-completed={task.completed || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
+        taskCardSurfaceClassName,
+        "data-[completed]:bg-muted/50 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
         className
       )}
     >
@@ -176,4 +180,4 @@ function TaskCard({
   );
 }
 
-export { TaskCard, getTaskMetadata };
+export { TaskCard, getTaskMetadata, taskCardSurfaceClassName };

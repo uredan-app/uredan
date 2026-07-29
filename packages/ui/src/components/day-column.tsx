@@ -129,17 +129,16 @@ function DayColumn({
         </div>
       </header>
 
-      {onAddTask ? (
-        <TaskComposer
-          destinationId={destinationId}
-          destinationLabel={dateAccessibleLabel}
-          onSubmit={onAddTask}
-          readOnly={readOnly}
-          className="py-2"
-        />
-      ) : null}
-
       <div className="flex flex-1 flex-col gap-3 py-2">
+        {onAddTask ? (
+          <TaskComposer
+            destinationId={destinationId}
+            destinationLabel={dateAccessibleLabel}
+            onSubmit={onAddTask}
+            readOnly={readOnly}
+          />
+        ) : null}
+
         {tasks.length === 0 && !children ? (
           <EmptyState
             compact

@@ -2,7 +2,7 @@
 
 Status: accepted product direction
 
-Reviewed: 2026-07-28
+Reviewed: 2026-07-29
 
 ## User outcome and frequency
 
@@ -16,6 +16,8 @@ The entry point remains the existing planner. Success means:
 - the selected day stays clear in the mobile planning-list strip, which also
   shows remaining planned minutes for each dated day;
 - the task list is one flat day surface with individually raised task rows;
+- the inline composer reads as the first task surface instead of a separate
+  form row, with its secondary submit action hidden until a draft exists;
 - the title is the first visual and focusable item in a task;
 - completion, date, and reorder controls sit together below the title;
 - a horizontal swipe beginning on empty day space selects the previous or next
@@ -37,18 +39,21 @@ Before this change:
 1. A mobile user taps a dated day in the planning-list strip to select it.
 2. The day column repeats the selected date and shows remaining minutes in a
    bordered header.
-3. The quick-add composer appears in a second bordered row.
+3. The quick-add composer appears as a bare one-line form before the raised
+   task stack, with a permanently present add control.
 4. Each task begins with completion, then title/details, date, and drag.
 5. Previous/next week requires one header-arrow tap; there is no day swipe.
 
 The Backlog, weekday buttons, and week arrows remain available, so the standard
 flow does not gain a step. The swipe shortcut removes one tap for adjacent-day
-navigation. Keyboard users retain the same labelled controls and focus order.
+navigation. Keyboard users retain the same labelled paths, while the idle
+composer removes its unavailable submit action from the focus order.
 
 Adjacent regression surfaces are task opening, completion, date planning,
-pointer and keyboard drag, quick add, vertical mobile scrolling, desktop
-horizontal week scrolling, Braindump, loading/failure days, read-only
-entitlements, long titles, dense days, and inspector focus return.
+pointer and keyboard drag, quick-add submission and focus recovery, vertical
+mobile scrolling, desktop horizontal week scrolling, Braindump, loading/failure
+days, read-only entitlements, long titles, dense days, and inspector focus
+return.
 
 ## Current pattern evidence
 
@@ -74,6 +79,12 @@ These sources were reviewed through official help material because authenticated
 competitor application state was not available. They establish workload
 placement, redundant navigation, and gesture-conflict boundaries; Nunc retains
 its own light visual language and day-first model.
+
+The accepted [Sunsama task workflow study](./sunsama-task-workflows.md) already
+establishes contextual inline capture and progressive disclosure as Nunc's
+chosen pattern. Treating that composer as the first task surface is a narrow
+visual and focus-order correction, not a new workflow, so additional external
+research would not change the decision.
 
 ## Options and rejected alternatives
 
@@ -105,19 +116,31 @@ duplicated mobile header is removed.
 Rejected. Competing containers preserve the current visual nesting. The chosen
 hierarchy makes the day flat and each task the actionable raised surface.
 
+### 6. Keep quick add as a separate one-line form
+
+Rejected. The different elevation, spacing, and always-present submit control
+interrupt the task stack even though capture belongs to that same list.
+
+### 7. Make quick add the first task surface with progressive actions
+
+Chosen. The title field occupies the primary task row. The secondary row keeps
+the same height as an existing task but does not expose a submit control to
+pointer, keyboard, or assistive technology until a draft exists. A real task's
+completion, date, and reorder controls are not imitated before creation.
+
 ## Recommended integration and before/after steps
 
 Mobile before: tap day -> read repeated date and total -> scan task beginning
 with checkbox.
 
 Mobile after: tap day or swipe empty space -> read date and total once in the
-planning-list strip -> scan title-first task -> use
-completion/date/reorder in the second row.
+planning-list strip -> encounter inline capture as the first task surface ->
+scan title-first tasks -> use completion/date/reorder in the second row.
 
 Desktop before: identify bordered day header -> scan checkbox-first cards.
 
 Desktop after: identify the compact column label on a flat day -> scan
-title-first raised task rows.
+title-first raised task rows, beginning with the matching inline composer.
 
 Entry, completion, and cancellation behavior:
 
@@ -132,6 +155,13 @@ Entry, completion, and cancellation behavior:
   and keyboard paths;
 - the gesture moves no focus because touch navigation does not create a new
   focus target.
+- the idle composer exposes only its title field; typing any draft reveals the
+  secondary submit control without moving the following tasks;
+- Enter creates and keeps capture focused, Command/Ctrl + Enter creates and
+  opens details, and Escape clears, collapses, and blurs exactly as before;
+- pointer or keyboard activation of the revealed submit control restores focus
+  to the title after a successful ordinary create. It never steals focus from
+  task details or from a control the user moved to while a save was pending.
 
 ## State, responsive, accessibility, and data contract
 
@@ -143,34 +173,41 @@ Entry, completion, and cancellation behavior:
 - Touch: task cards, quick-add controls, planning controls, drag handles,
   popovers, and dialogs never start day navigation. Vertical scrolling remains
   available with `touch-action: pan-y`.
-- Keyboard: DOM and focus order become title/details, completion, date, then
-  reorder. Week arrows and weekday buttons remain labelled and operable.
+- Keyboard: DOM and focus order become composer title, its submit control only
+  while a draft exists, then task title/details, completion, date, and reorder.
+  Week arrows and weekday buttons remain labelled and operable.
 - Reduced motion: no swipe animation is introduced.
 - Loading and error: totals derive from currently authoritative visible task
   groups. An unloaded day remains disabled for mutation and keeps the existing
-  loading/error message.
-- Empty: the empty-state copy remains visible and its non-interactive area may
-  start a day swipe.
+  loading/error message. A failed create retains its draft, visible submit
+  action, and inline error; pending capture remains visible and read-only.
+- Empty: the composer remains the first task surface, the empty-state copy
+  remains visible, and its non-interactive area may start a day swipe.
 - Disabled and read-only: day navigation remains available; task mutations
-  remain disabled with their existing semantics.
+  remain disabled with their existing semantics. A read-only composer exposes
+  only its disabled title field and no hidden focus target.
 - Rollback and destructive behavior: not applicable because the gesture changes
-  client navigation only and persists no task data. Existing optimistic task
-  rollback and destructive confirmation remain unchanged.
+  client navigation only. Failed task creation keeps the existing draft and
+  inline recovery, while all other optimistic rollback and destructive
+  confirmation behavior remains unchanged.
 - Ownership and server authority: unchanged. Planned-time totals are derived
   from owner-scoped tasks already loaded for the visible week.
 
 ## Verification plan
 
 - Storybook: verify flat populated, empty, read-only, narrow, long-title,
-  completed, selected, and title-first task states; add touch interaction
-  coverage for qualifying and rejected swipes.
+  completed, selected, and title-first task states; verify the composer's idle,
+  draft, pointer-submit focus, pending, error, Escape, and read-only states; add
+  touch interaction coverage for qualifying and rejected swipes.
 - Unit/component: preserve remaining-minute calculation and metadata behavior.
 - End to end at 375 px: verify totals in the weekday strip; one-day left/right
   navigation; Sunday-to-Monday and Monday-to-Sunday week boundaries; ignored
-  swipes on tasks and quick add; vertical gesture cancellation; task opening,
-  completion, planning, and drag controls.
+  swipes on tasks and quick add; composer action reveal/collapse and focus
+  continuity; vertical gesture cancellation; task opening, completion,
+  planning, and drag controls.
 - End to end at 1280 px: verify compact date labels remain and horizontal week
-  columns remain usable.
+  columns remain usable, with the composer aligned to the same raised-card
+  rhythm as following tasks.
 - Whole journey: rerun planner, layout, accessibility, reduced-motion,
   read-only, long-title, dense-day, and rollback coverage; inspect mobile and
   desktop screenshots for hierarchy and overflow.

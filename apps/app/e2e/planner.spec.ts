@@ -136,6 +136,9 @@ test("swipes empty mobile day space across days and week boundaries", async ({
   await swipe(plannerTask(page, "demo-focus").getByRole("article"), -80);
   await expect(mondayButton).toHaveAttribute("aria-current", "date");
 
+  await swipe(plannerComposer(page, "2026-07-27"), -80);
+  await expect(mondayButton).toHaveAttribute("aria-current", "date");
+
   await swipe(monday, 10, 90);
   await expect(mondayButton).toHaveAttribute("aria-current", "date");
 
@@ -234,15 +237,38 @@ test("focuses contextual capture and opens created task details without a modal"
     .getByRole("button", { name: isCompactLayout(page) ? "Create a task" : "New task" })
     .click();
   await expect(title).toBeFocused();
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toHaveCount(0);
 
   await title.fill("A draft that should clear");
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toBeVisible();
   await title.press("Escape");
   await expect(title).toHaveValue("");
   await expect(title).not.toBeFocused();
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toHaveCount(0);
 
   await page
     .getByRole("button", { name: isCompactLayout(page) ? "Create a task" : "New task" })
     .click();
+  await title.fill("Capture from the task-card action");
+  await composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" }).click();
+  await expect(title).toHaveValue("");
+  await expect(title).toBeFocused();
+  await expect(
+    composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", {
+      name: "View details for Capture from the task-card action",
+      exact: true
+    })
+  ).toBeVisible();
+
   await title.fill("Outline the launch brief");
   await title.press("Control+Enter");
 
@@ -671,7 +697,7 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   ).toBeDisabled();
   await expect(
     composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
-  ).toBeDisabled();
+  ).toHaveCount(0);
 
   const taskCard = page.locator('[data-task-id="demo-focus"]');
   await expect(taskCard.getByRole("checkbox")).toBeDisabled();
@@ -764,7 +790,9 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 16 }
   );
-  await expect(destination).toHaveAttribute("data-drop-target", "true");
+  await expect(plannerDragStatus(page)).toHaveText(
+    "Shape the day before it shapes you, Tuesday, July 28, 2026, position 2 of 2."
+  );
   await page.mouse.up();
 
   await expect(plannerActionStatus(page)).toHaveText(/Moved Shape the day.*Tuesday, July 28, 2026/);

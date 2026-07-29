@@ -135,8 +135,12 @@ struck title without reducing contrast below WCAG AA.
 
 Desktop day labels display the relative day or weekday. On mobile, the weekday
 strip owns both the selected-day context and total remaining planned minutes.
-A title-first quick-add composer sits immediately before the task list.
-Braindump uses the same task anatomy without a date.
+A title-first quick-add composer is the first raised surface in the task list
+and uses the same primary and secondary row rhythm as a task card. Its
+secondary submit control is absent from the focus and accessibility order until
+a draft exists; do not imitate completion, date, or reorder controls before the
+task is created. Braindump uses the same task and composer anatomy without a
+date.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
@@ -160,8 +164,11 @@ conflicts that require an explicit decision.
 The shared quick-add composer inherits its destination from the containing day
 or Braindump. Enter creates a task and keeps capture available. Command/Ctrl +
 Enter creates the task and opens its inspector. Escape clears and leaves the
-composer. The global New task control and mobile add control focus the composer
-for the currently selected destination instead of opening a separate form.
+composer. A successful ordinary submit restores title focus even when its
+revealed submit control was activated; an async completion never steals focus
+after the user moves elsewhere. The global New task control and mobile add
+control focus the composer for the currently selected destination instead of
+opening a separate form.
 
 Every pointer drag action has a keyboard equivalent on the same dedicated
 handle. A task's date popover provides a compact non-drag destination list:

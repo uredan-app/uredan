@@ -69,19 +69,17 @@ function BraindumpPanel({
         ) : null}
       </header>
 
-      {onAddTask ? (
-        <TaskComposer
-          destinationId={destinationId}
-          destinationLabel="Braindump"
-          onSubmit={onAddTask}
-          placeholder="Capture anything"
-          readOnly={readOnly}
-          inputClassName="border-input bg-muted/50"
-          className="border-b border-border p-2.5"
-        />
-      ) : null}
-
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5">
+        {onAddTask ? (
+          <TaskComposer
+            destinationId={destinationId}
+            destinationLabel="Braindump"
+            onSubmit={onAddTask}
+            placeholder="Capture anything"
+            readOnly={readOnly}
+          />
+        ) : null}
+
         {tasks.length === 0 && !children ? (
           <EmptyState
             icon={<InboxIcon />}
