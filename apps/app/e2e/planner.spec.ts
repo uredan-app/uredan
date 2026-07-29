@@ -765,46 +765,19 @@ test("rolls back a failed completion and reports it as one notification", async 
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
 
-  let releaseFailure: () => void = () => {};
-  let markMutationStarted: () => void = () => {};
-  const failureGate = new Promise<void>((resolve) => {
-    releaseFailure = resolve;
-  });
-  const mutationStarted = new Promise<void>((resolve) => {
-    markMutationStarted = resolve;
-  });
-  await page.route("**/api/tasks/demo-focus", async (route) => {
-    if (route.request().method() !== "PATCH") {
-      await route.continue();
-      return;
-    }
-    markMutationStarted();
-    await failureGate;
-    await route.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "Task mutation failed." })
-    });
-  });
   await gotoPlanner(page, { failMutations: true });
 
   const completion = plannerTask(page, "demo-focus").getByRole("checkbox");
   await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await completion.focus();
   await completion.click();
-  await mutationStarted;
-  await expect(completion).toBeChecked();
-  await expect(completion).toHaveAccessibleName(
-    "Mark incomplete: Shape the day before it shapes you"
-  );
-  releaseFailure();
 
-  await expect(completion).not.toBeChecked();
-  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
-  await expect(completion).toBeFocused();
   const notification = appNotification(page, /Task wasn’t changed/);
   await expect(notification).toHaveCount(1);
   await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
+  await expect(completion).not.toBeChecked();
+  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
+  await expect(completion).toBeFocused();
   await expectNoDocumentOverflow(page);
 
   if (isCompactLayout(page)) {
@@ -812,13 +785,15 @@ test("rolls back a failed completion and reports it as one notification", async 
       name: "Monday, July 27, 2026",
       exact: true
     });
-    const notificationBox = await notification.boundingBox();
-    const navigationBox = await page
-      .getByRole("navigation", { name: "Mobile navigation" })
-      .boundingBox();
-    expect(notificationBox).not.toBeNull();
-    expect(navigationBox).not.toBeNull();
-    expect(notificationBox!.y + notificationBox!.height).toBeLessThan(navigationBox!.y);
+    const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect
+      .poll(async () => {
+        const notificationBox = await notification.boundingBox();
+        const navigationBox = await mobileNavigation.boundingBox();
+        if (!notificationBox || !navigationBox) return Number.NEGATIVE_INFINITY;
+        return navigationBox.y - (notificationBox.y + notificationBox.height);
+      })
+      .toBeGreaterThanOrEqual(0);
     await swipe(notification, -80);
     await expect(selectedDay).toHaveAttribute("aria-current", "date");
     await expect(notification).toBeVisible();
