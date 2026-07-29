@@ -131,7 +131,31 @@ jobs:
         run: pnpm build
 
       - name: Run browser smoke tests
-        run: pnpm test:e2e
+        run: >-
+          pnpm --filter @nunc/app exec playwright test e2e/quality.spec.ts
+          --project=chromium-mobile-375
+          --project=chromium-desktop-1280
+          --project=webkit-mobile-375
+          --project=webkit-desktop-1280
+
+      - name: Emit visual candidates
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' visual_files < <(
+            find apps/app/test-results -type f \
+              -path '*-retry2/*' \
+              \( -name '*-actual.png' -o -name '*-diff.png' \) \
+              -print0 | sort -z
+          )
+          test "${#visual_files[@]}" -gt 0
+          for visual_file in "${visual_files[@]}"; do
+            echo "NUNC_VISUAL_BEGIN ${visual_file}"
+            base64 --wrap=48000 "${visual_file}"
+            echo
+            echo "NUNC_VISUAL_END ${visual_file}"
+          done
 
       - name: Upload Playwright diagnostics
         if: always()
