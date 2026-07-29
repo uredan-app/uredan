@@ -196,6 +196,7 @@ export const Narrow: Story = {
       await documentBody.findByText("Moved a task with a title that wraps on a narrow screen")
     ).closest("[data-sonner-toast]");
     await waitFor(() => expect(notification).toBeVisible());
+    await expect(notification).toHaveAttribute("data-y-position", "bottom");
     await waitFor(() => expect(documentBody.getByRole("button", { name: "Undo" })).toBeVisible());
     const bounds = notification?.getBoundingClientRect();
     await expect(bounds?.left).toBeGreaterThanOrEqual(0);
