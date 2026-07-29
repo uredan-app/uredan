@@ -19,6 +19,7 @@ If unrelated changes, conflicts, missing credentials, or network access make
 that update unsafe or impossible, stop and report the blocker. Never stash,
 discard, overwrite, or merge around user changes merely to satisfy this
 startup requirement.
+
 ## Product contract
 
 Nunc is a single-user, English-first daily planner. The MVP consists of:
