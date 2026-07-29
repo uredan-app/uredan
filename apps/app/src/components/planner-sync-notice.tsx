@@ -66,8 +66,8 @@ export function PlannerSyncNotice({
       className={cn(
         "flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm",
         isActionableError
-          ? "border-amber-200 bg-amber-50 text-amber-950"
-          : "border-border bg-stone-50 text-foreground"
+          ? "border-warning-border bg-warning-surface text-warning-foreground"
+          : "border-border bg-muted text-foreground"
       )}
     >
       <span className="flex min-w-0 items-center gap-2">

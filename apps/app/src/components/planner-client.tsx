@@ -96,6 +96,7 @@ import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
 import { TaskDeleteDialog } from "./task-delete-dialog";
 import { TaskInspector } from "./task-inspector";
+import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
 
 type TaskGroups = PlannerTaskGroups;
 type MobileView = "planner" | "braindump";
@@ -372,7 +373,7 @@ function DropZone({
       data-drop-target={isDropTarget || undefined}
       aria-busy={busy || undefined}
       className={cn(
-        "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-stone-100 data-[drop-target]:shadow-[0_0_0_2px_var(--ring)] motion-reduce:transition-none",
+        "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-muted data-[drop-target]:shadow-[0_0_0_2px_var(--ring)] motion-reduce:transition-none",
         className
       )}
     >
@@ -459,6 +460,7 @@ export function PlannerClient({
   initialTasks,
   initialStartDate,
   initialToday,
+  appearance,
   offlineAccessEndsAt,
   syncScopeToken,
   entitlement,
@@ -471,6 +473,8 @@ export function PlannerClient({
   persistenceKey
 }: PlannerClientProps) {
   const router = useRouter();
+  const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
+  const plannerAppearance = appearance ?? runtimeAppearance;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
   const initialWeekStart = useMemo(() => getPlannerWeekStart(initialStartDate), [initialStartDate]);
@@ -1954,9 +1958,16 @@ export function PlannerClient({
       onDragEnd={handleDragEnd}
     >
       <div
-        className="min-h-dvh bg-stone-50 text-foreground"
+        className="nunc-app-canvas min-h-dvh text-foreground"
+        data-nunc-theme-scope
+        data-color-mode={plannerAppearance.colorMode}
+        data-visual-theme={plannerAppearance.visualTheme}
+        data-logo-phase={appearancePhase}
         data-planner-ready={storageReady ? "true" : "false"}
       >
+        {appearance ? (
+          <ThemePreferenceSync appearance={appearance} timeZone={user.timeZone} />
+        ) : null}
         <p id={instructionsId} className="sr-only">
           To move a task, focus its drag handle and press Space or Enter. Use the arrow keys to
           choose a position, then press Space or Enter again to drop. Press Escape to cancel.
@@ -1971,7 +1982,7 @@ export function PlannerClient({
         <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span className="flex items-center gap-2">
-              <Logo appearance="auto" timeZone={user.timeZone} size={30} title="Nunc" />
+              <Logo appearance={appearancePhase} size={30} title="Nunc" />
               <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
                 nunc
               </span>
@@ -2022,7 +2033,7 @@ export function PlannerClient({
 
             <DropdownMenu>
               <DropdownMenuTrigger
-                className="grid size-9 place-content-center rounded-full border border-border bg-stone-100 text-xs font-semibold outline-none hover:bg-stone-200 focus-visible:ring-2 focus-visible:ring-ring"
+                className="grid size-9 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`Open account menu for ${user.email}`}
               >
                 {userInitials}
@@ -2077,12 +2088,12 @@ export function PlannerClient({
           {notice ? (
             <div
               role="alert"
-              className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+              className="flex items-center justify-between gap-4 rounded-lg border bg-muted/80 px-3 py-2 text-sm text-foreground"
             >
               <span>{notice}</span>
               <button
                 type="button"
-                className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+                className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={dismissNotice}
               >
                 Dismiss
@@ -2139,8 +2150,8 @@ export function PlannerClient({
               className={cn(
                 "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 showWeeklyBacklog
-                  ? "bg-stone-900 text-white"
-                  : "bg-transparent text-muted-foreground hover:bg-stone-100"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-transparent text-muted-foreground hover:bg-accent"
               )}
             >
               <span className="block text-xs font-semibold">Backlog</span>
@@ -2168,8 +2179,8 @@ export function PlannerClient({
                   className={cn(
                     "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "bg-stone-900 text-white"
-                      : "bg-transparent text-muted-foreground hover:bg-stone-100"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-transparent text-muted-foreground hover:bg-accent"
                   )}
                 >
                   <span className="block text-xs font-semibold">
@@ -2179,7 +2190,7 @@ export function PlannerClient({
                     aria-hidden="true"
                     className={cn(
                       "mt-0.5 block text-[0.6875rem] tabular-nums",
-                      active ? "text-white/75" : "text-muted-foreground"
+                      active ? "text-primary-foreground/75" : "text-muted-foreground"
                     )}
                   >
                     {remainingMinutes === null ? "—" : `${remainingMinutes}m`}
@@ -2467,7 +2478,7 @@ export function PlannerClient({
               <InboxIcon className="size-5" aria-hidden="true" />
               Braindump
               {braindumpTasks.length > 0 ? (
-                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-stone-900 px-1 text-[0.625rem] leading-4 text-white">
+                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
                   {braindumpTasks.length}
                 </span>
               ) : null}

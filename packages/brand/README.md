@@ -1,7 +1,7 @@
 # @nunc/brand
 
-The source of truth for Nunc identity assets, neutral product tokens, and
-time-of-day logo behavior.
+The source of truth for Nunc identity assets, paired appearance tokens,
+curated ambient themes, and time-of-day behavior.
 
 ## React
 
@@ -31,6 +31,36 @@ become product behavior.
 
 When rendering on the server, pass the saved profile timezone and a stable
 timestamp to avoid a hydration boundary changing between renders.
+
+## Appearance
+
+```tsx
+import {
+  defaultAppearancePreferences,
+  normalizeAppearancePreferences,
+  resolveColorMode
+} from "@nunc/brand";
+```
+
+The appearance contract supports `system`, `light`, and `dark` color modes,
+plus `neutral`, `ocean`, `violet`, `aurora`, `ember`, and `time` visual themes.
+Use `normalizeAppearancePreferences` at untrusted boundaries. The `time` theme
+uses the same saved-timezone phase ranges as the logo; schedule phase changes
+with `millisecondsUntilNextLogoPhase`.
+
+Ambient paint is opt-in so public surfaces stay light and neutral:
+
+```tsx
+<main
+  data-nunc-theme-scope
+  data-color-mode={preferences.colorMode}
+  data-visual-theme={preferences.visualTheme}
+  data-logo-phase={phase}
+/>
+```
+
+The scope owns only the ambient app canvas. Cards, controls, status colors, and
+focus indicators continue to consume semantic tokens.
 
 ## Tokens and assets
 

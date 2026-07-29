@@ -34,5 +34,5 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Conditional: Story = { args: { muted: true } };
 export const ConsumerOverride: Story = {
-  args: { className: "border-stone-400 px-8" }
+  args: { className: "border-border-strong px-8" }
 };

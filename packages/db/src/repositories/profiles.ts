@@ -20,6 +20,13 @@ export interface EnsureProfileInput {
   now?: Date;
 }
 
+export interface ProfilePreferences {
+  timezone?: string;
+  locale?: string;
+  colorMode?: string;
+  visualTheme?: string;
+}
+
 export function createProfileRepository(database: Database = getDb()) {
   return {
     async ensureWithTrial(input: EnsureProfileInput): Promise<Profile> {
@@ -73,15 +80,17 @@ export function createProfileRepository(database: Database = getDb()) {
       return profile ?? null;
     },
 
-    async updatePreferences(
-      userId: string,
-      preferences: { timezone?: string; locale?: string }
-    ): Promise<Profile> {
+    async updatePreferences(userId: string, preferences: ProfilePreferences): Promise<Profile> {
       const timezone =
         preferences.timezone === undefined
           ? undefined
           : ianaTimezoneSchema.parse(preferences.timezone);
-      if (timezone === undefined && !preferences.locale) {
+      if (
+        timezone === undefined &&
+        !preferences.locale &&
+        preferences.colorMode === undefined &&
+        preferences.visualTheme === undefined
+      ) {
         const [current] = await database
           .select()
           .from(profiles)
@@ -98,6 +107,10 @@ export function createProfileRepository(database: Database = getDb()) {
         .set({
           ...(timezone === undefined ? {} : { timezone }),
           ...(preferences.locale ? { locale: preferences.locale } : {}),
+          ...(preferences.colorMode === undefined ? {} : { colorMode: preferences.colorMode }),
+          ...(preferences.visualTheme === undefined
+            ? {}
+            : { visualTheme: preferences.visualTheme }),
           updatedAt: new Date()
         })
         .where(eq(profiles.userId, userId))

@@ -7,7 +7,7 @@ function InlineError({ className, ...props }: React.ComponentProps<"p">) {
     <p
       role="alert"
       className={cn(
-        "rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm leading-5 text-red-800",
+        "rounded-md border border-error-border bg-error-surface px-3 py-2 text-sm leading-5 text-error-foreground",
         className
       )}
       {...props}

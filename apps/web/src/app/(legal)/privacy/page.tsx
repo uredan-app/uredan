@@ -14,7 +14,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated July 27, 2026</p>
+        <p className="legal-updated">Last updated July 28, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -43,7 +43,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Planner content:</strong> task titles, notes, completion state, dates, ordering,
-            estimates, and preferences such as timezone.
+            estimates, and preferences such as timezone and appearance choices.
           </li>
           <li>
             <strong>Subscription information:</strong> customer and subscription identifiers, plan,

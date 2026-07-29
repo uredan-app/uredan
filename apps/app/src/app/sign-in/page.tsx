@@ -28,8 +28,12 @@ export default async function SignInPage({
   if (session && !isMockAuthMode()) redirect(returnTo);
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-stone-50 pb-[max(3rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(3rem,env(safe-area-inset-top))]">
-      <section className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-7 shadow-[0_18px_60px_rgba(28,25,23,0.08)] sm:p-9">
+    <main
+      className="nunc-app-canvas grid min-h-dvh place-items-center pb-[max(3rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(3rem,env(safe-area-inset-top))]"
+      data-nunc-theme-scope
+      data-visual-theme="neutral"
+    >
+      <section className="w-full max-w-sm rounded-2xl border bg-card p-7 text-card-foreground shadow-[0_18px_60px_color-mix(in_oklab,var(--foreground)_8%,transparent)] sm:p-9">
         <Link href="/" aria-label="Nunc home" className="inline-flex">
           <Logo appearance="day" size={36} variant="mark" title="Nunc" />
         </Link>

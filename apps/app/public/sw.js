@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "nunc-offline";
-const CACHE_NAME = `${CACHE_PREFIX}-v2`;
+const CACHE_NAME = "nunc-offline-v3";
 const OFFLINE_URL = "/offline";
 const OFFLINE_PLANNER_URL = "/offline/planner";
 

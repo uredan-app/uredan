@@ -39,9 +39,9 @@ const priorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
 };
 
 const priorityClasses: Record<Exclude<TaskPriority, "none">, string> = {
-  low: "border-sky-200 bg-sky-50 text-sky-700",
-  medium: "border-amber-200 bg-amber-50 text-amber-800",
-  high: "border-rose-200 bg-rose-50 text-rose-700"
+  low: "border-info-border bg-info-surface text-info-foreground",
+  medium: "border-warning-border bg-warning-surface text-warning-foreground",
+  high: "border-error-border bg-error-surface text-error-foreground"
 };
 
 function getTaskMetadata(task: TaskCardTask): string[] {
@@ -78,7 +78,7 @@ function TaskCard({
       data-completed={task.completed || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-[0_1px_2px_rgba(28,25,23,0.08),0_5px_14px_rgba(28,25,23,0.07)] transition-[border-color,background-color,box-shadow] hover:border-stone-200 hover:shadow-[0_2px_4px_rgba(28,25,23,0.09),0_7px_18px_rgba(28,25,23,0.08)] motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-stone-400 data-[selected]:bg-stone-50 data-[selected]:shadow-[0_0_0_1px_var(--ring),0_5px_14px_rgba(28,25,23,0.07)]",
+        "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none data-[completed]:bg-muted/50 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
         className
       )}
     >

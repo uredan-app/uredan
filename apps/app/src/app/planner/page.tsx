@@ -49,10 +49,11 @@ export default async function PlannerPage({
 
   return (
     <PlannerClient
-      key={`${payload.user.id}:${payload.timezone}:${payload.today}`}
+      key={`${payload.user.id}:${payload.timezone}:${payload.today}:${payload.appearance.colorMode}:${payload.appearance.visualTheme}`}
       initialTasks={payload.tasks}
       initialStartDate={payload.startDate}
       initialToday={payload.today}
+      appearance={payload.appearance}
       offlineAccessEndsAt={payload.offlineAccessEndsAt}
       syncScopeToken={
         payload.mode === "live"

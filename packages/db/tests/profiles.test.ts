@@ -8,6 +8,8 @@ const existingProfile: Profile = {
   userId: "5e2a64a5-1753-4743-a879-8c08635347bd",
   timezone: "Europe/Zagreb",
   locale: "en",
+  colorMode: "dark",
+  visualTheme: "ocean",
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
   rolloverCheckpoint: "2026-07-27",
@@ -107,6 +109,46 @@ describe("profile preferences", () => {
     expect(profileUpdate?.timezone).toBe("America/New_York");
     expect(profileUpdate).not.toHaveProperty("rolloverCheckpoint");
     expect(profile.rolloverCheckpoint).toBe("2026-07-27");
+  });
+
+  it("updates appearance fields without changing unrelated profile state", async () => {
+    const returning = vi.fn().mockResolvedValue([
+      {
+        ...existingProfile,
+        colorMode: "system",
+        visualTheme: "time"
+      }
+    ]);
+    const where = vi.fn(() => ({ returning }));
+    let profileUpdate: Record<string, unknown> | undefined;
+    const set = vi.fn((update: Record<string, unknown>) => {
+      profileUpdate = update;
+      return { where };
+    });
+    const database = {
+      update: vi.fn(() => ({ set }))
+    } as unknown as Database;
+
+    const profile = await createProfileRepository(database).updatePreferences(
+      existingProfile.userId,
+      {
+        colorMode: "system",
+        visualTheme: "time"
+      }
+    );
+
+    expect(profileUpdate).toMatchObject({
+      colorMode: "system",
+      visualTheme: "time"
+    });
+    expect(profileUpdate).not.toHaveProperty("timezone");
+    expect(profileUpdate).not.toHaveProperty("locale");
+    expect(profileUpdate).not.toHaveProperty("rolloverCheckpoint");
+    expect(profile).toMatchObject({
+      colorMode: "system",
+      visualTheme: "time",
+      rolloverCheckpoint: "2026-07-27"
+    });
   });
 });
 

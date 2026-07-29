@@ -18,11 +18,13 @@ Nunc is a single-user, English-first daily planner. The MVP consists of:
 - an app-managed, cardless 72-hour trial;
 - Stripe Managed Payments subscriptions at EUR 9.99 per week or EUR 407.49 per
   year, with the annual price displayed as EUR 7.99/week;
+- device-following, light, and dark appearance modes plus the curated neutral,
+  single-hue, multi-hue, and time-of-day themes accepted in ADR 0011;
 - a separate public website, authenticated app, and Storybook.
 
 Calendar integrations, timers, recurrence, subtasks, projects, teams, AI,
-voice capture, native applications, and dark product surfaces are not part of
-the MVP unless a later accepted ADR adds them.
+voice capture, and native applications are not part of the MVP unless a later
+accepted ADR adds them.
 
 ## Repository shape
 
@@ -51,9 +53,10 @@ Before adding feature UI:
 4. add its required Storybook coverage;
 5. then compose the product feature.
 
-The visual language is minimalist white/Stone gray with Figtree typography.
-Gradients are reserved for the circular, time-adaptive Nunc identity and
-deliberate small accents.
+The visual language is minimalist Stone gray with paired light/dark surfaces
+and Figtree typography. Gradients are reserved for the circular, time-adaptive
+Nunc identity, deliberate small accents, and the low-chroma authenticated-app
+canvas themes accepted in ADR 0011.
 
 Use shadcn preset `bKZTObBI` with Base UI (`@base-ui/react`). Radix packages,
 imports, generated primitives, and copy-pasted Radix implementations are not

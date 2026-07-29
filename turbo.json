@@ -58,7 +58,8 @@
       "dependsOn": ["^build"]
     },
     "test:e2e": {
-      "cache": false
+      "cache": false,
+      "env": ["NUNC_E2E_APP_PORT", "NUNC_E2E_WEB_METADATA_URL", "NUNC_E2E_WEB_PORT"]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]

@@ -102,6 +102,8 @@ beforeEach(() => {
     userId: ownerId,
     timezone: "UTC",
     locale: "en",
+    colorMode: null,
+    visualTheme: null,
     trialStartedAt: null,
     trialEndsAt: null,
     rolloverCheckpoint: null,
@@ -308,6 +310,51 @@ describe("planner entitlement clock", () => {
     });
 
     await expect(getWritablePlannerContext(headers)).rejects.toBeInstanceOf(PlannerReadOnlyError);
+  });
+});
+
+describe("planner appearance preferences", () => {
+  it("returns the owner-scoped live appearance with the local time phase", async () => {
+    profile = {
+      ...profile,
+      timezone: "Europe/Zagreb",
+      colorMode: "dark",
+      visualTheme: "aurora"
+    };
+
+    const payload = await loadPlanner(requestHeaders(new Date("2026-07-27T12:00:00.000Z")));
+
+    expect(payload).toMatchObject({
+      appearance: {
+        colorMode: "dark",
+        visualTheme: "aurora"
+      },
+      timezone: "Europe/Zagreb"
+    });
+  });
+
+  it("uses validated mirror cookies in mock mode and defaults invalid values", async () => {
+    runtimeMocks.isMockAuthMode.mockReturnValue(true);
+
+    const selected = await loadPlanner(
+      requestHeaders(new Date("2026-07-27T20:00:00.000Z"), {
+        cookie: "nunc_timezone=Europe%2FZagreb; nunc_color_mode=light; nunc_visual_theme=time"
+      })
+    );
+    expect(selected).toMatchObject({
+      appearance: { colorMode: "light", visualTheme: "time" },
+      timezone: "Europe/Zagreb"
+    });
+
+    const defaults = await loadPlanner(
+      requestHeaders(new Date("2026-07-27T12:00:00.000Z"), {
+        cookie: "nunc_color_mode=sepia; nunc_visual_theme=rainbow"
+      })
+    );
+    expect(defaults.appearance).toEqual({
+      colorMode: "system",
+      visualTheme: "neutral"
+    });
   });
 });
 

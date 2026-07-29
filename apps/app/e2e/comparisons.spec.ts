@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  WEB_METADATA_URL,
   WEB_URL,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
@@ -36,7 +37,7 @@ test("comparison hub and a representative guide are accessible and internally li
   ).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
-    `${WEB_URL}/compare/ellie`
+    `${WEB_METADATA_URL}/compare/ellie`
   );
   await expect(
     page.getByRole("table", { name: "Nunc and Ellie workflow comparison" })
