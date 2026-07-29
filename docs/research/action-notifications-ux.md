@@ -168,10 +168,13 @@ ambient gradients never encode status. They sit above task elevation and
 application overlays. Checkout feedback that originates in the open pricing
 dialog uses the dialog-scoped toaster so it remains inside the modal
 accessibility and focus boundary; dialog-specific validation still remains
-beside its recovery control. Desktop uses the top-right corner. Below 600 px
-notifications use the top center with 16 px side margins and safe-area offset,
-avoiding the bottom navigation and the day-swipe surface. A toast consumes its
-own pointer/touch gesture so it cannot navigate days.
+beside its recovery control. The pricing-dialog toaster uses the top-right
+corner on desktop and the top center with 16 px side margins and safe-area
+offset below 600 px. Global notifications use the bottom-right corner on
+desktop and sit above bottom navigation with 16 px side margins on compact
+layouts. This keeps persistent feedback clear of the planner's day picker and
+account navigation. A toast consumes its own pointer/touch gesture so it cannot
+navigate days.
 
 The toaster does not take focus when a notification appears. Sonner's polite
 live region is the sole announcement for the same message; Nunc must not repeat
