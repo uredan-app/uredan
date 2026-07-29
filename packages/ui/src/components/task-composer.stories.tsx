@@ -19,6 +19,22 @@ const outsideFocusSubmit = fn(
     })
 );
 
+let resolvePendingSuccess: (() => void) | undefined;
+const pendingSuccessSubmit = fn(
+  () =>
+    new Promise<void>((resolve) => {
+      resolvePendingSuccess = resolve;
+    })
+);
+
+let rejectPendingFailure: ((reason?: unknown) => void) | undefined;
+const pendingFailureSubmit = fn(
+  () =>
+    new Promise<void>((_resolve, reject) => {
+      rejectPendingFailure = reject;
+    })
+);
+
 const meta = {
   title: "Product/TaskComposer",
   component: TaskComposer,
@@ -194,6 +210,49 @@ export const PendingSubmit: Story = {
     await expect(input).toHaveAttribute("readonly");
     await expect(input.closest("form")).toHaveAttribute("aria-busy", "true");
     await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeDisabled();
+  }
+};
+
+export const PendingSuccessIgnoresEscape: Story = {
+  args: { onSubmit: pendingSuccessSubmit },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Keep saving this{Enter}");
+    await expect(input).toHaveAttribute("readonly");
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toHaveValue("Keep saving this");
+    await expect(input).toHaveFocus();
+
+    resolvePendingSuccess?.();
+    await waitFor(() => expect(input).toHaveValue(""));
+    await waitFor(() => expect(input).toHaveFocus());
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull()
+    );
+  }
+};
+
+export const PendingFailureIgnoresEscape: Story = {
+  args: { onSubmit: pendingFailureSubmit },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Keep this failed draft{Enter}");
+    await expect(input).toHaveAttribute("readonly");
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toHaveValue("Keep this failed draft");
+    await expect(input).toHaveFocus();
+
+    rejectPendingFailure?.(new Error("Offline"));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Task could not be added. Try again."
+    );
+    await expect(input).toHaveValue("Keep this failed draft");
+    await expect(input).toHaveFocus();
+    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeEnabled();
   }
 };
 

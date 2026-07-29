@@ -100,6 +100,7 @@ function TaskComposer({
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
+      if (submittingRef.current) return;
       setTitle("");
       setError(null);
       event.currentTarget.blur();
