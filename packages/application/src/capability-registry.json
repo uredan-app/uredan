@@ -1,0 +1,225 @@
+{
+  "registryVersion": 1,
+  "capabilities": [
+    {
+      "id": "tasks.list",
+      "useCase": "listTasks",
+      "inputSchema": "tasksListInput",
+      "outputSchema": "tasksListOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_list",
+        "scope": "tasks:read",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.get",
+      "useCase": "getTask",
+      "inputSchema": "taskGetInput",
+      "outputSchema": "taskGetOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/[taskId]/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_get",
+        "scope": "tasks:read",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.create",
+      "useCase": "createTask",
+      "inputSchema": "taskCreateInput",
+      "outputSchema": "taskMutationOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_create",
+        "scope": "tasks:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.update",
+      "useCase": "updateTask",
+      "inputSchema": "taskUpdateInput",
+      "outputSchema": "taskMutationOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/[taskId]/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_update",
+        "scope": "tasks:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.set_completion",
+      "useCase": "setTaskCompleted",
+      "inputSchema": "taskSetCompletedInput",
+      "outputSchema": "taskMutationOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/[taskId]/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_set_completed",
+        "scope": "tasks:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.move",
+      "useCase": "moveTask",
+      "inputSchema": "taskMoveInput",
+      "outputSchema": "taskMutationOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/[taskId]/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_move",
+        "scope": "tasks:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.reorder",
+      "useCase": "reorderTask",
+      "inputSchema": "taskReorderInput",
+      "outputSchema": "taskMutationOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/reorder/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_reorder",
+        "scope": "tasks:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.delete",
+      "useCase": "deleteTask",
+      "inputSchema": "taskDeleteInput",
+      "outputSchema": "taskDeleteOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/tasks/[taskId]/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "tasks_delete",
+        "scope": "tasks:delete",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "preferences.read",
+      "useCase": "getPreferences",
+      "inputSchema": "preferencesGetInput",
+      "outputSchema": "preferencesOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/settings/page.tsx",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "preferences_get",
+        "scope": "preferences:read",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    },
+    {
+      "id": "preferences.update",
+      "useCase": "updatePreferences",
+      "inputSchema": "preferencesUpdateInput",
+      "outputSchema": "preferencesOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/preferences/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": {
+        "tool": "preferences_update",
+        "scope": "preferences:write",
+        "schemaVersion": 1,
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      "exemption": null
+    }
+  ]
+}

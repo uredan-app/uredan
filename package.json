@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:architecture",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:architecture && pnpm mcp:check",
     "check:architecture": "node scripts/check-architecture.mjs",
     "clean": "turbo run clean",
     "db:check": "turbo run db:check --filter=@nunc/db",
@@ -18,6 +18,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint scripts && turbo run lint",
+    "mcp:check": "node scripts/mcp-check.mjs",
     "storybook": "turbo run dev --filter=@nunc/storybook",
     "storybook:build": "turbo run build --filter=@nunc/storybook",
     "storybook:test": "turbo run test --filter=@nunc/storybook",

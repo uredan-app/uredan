@@ -24,6 +24,7 @@ For UX-impacting changes:
 
 - [ ] `pnpm format:check`
 - [ ] `pnpm check:architecture`
+- [ ] `pnpm mcp:check`
 - [ ] `pnpm lint`
 - [ ] `pnpm typecheck`
 - [ ] Relevant unit/integration tests
@@ -47,6 +48,20 @@ For UX-impacting changes:
 - [ ] Owner is derived from a server session and every query is owner-scoped
 - [ ] Subscription access depends on signed webhook state, not a redirect
 - [ ] Logs and screenshots contain no sensitive or customer content
+
+## Capability parity
+
+<!-- List stable capability IDs affected by this change, or write "None". -->
+
+Affected capability IDs:
+
+- [ ] Each affected authenticated user-data/workflow capability has equivalent
+      browser and MCP coverage
+- [ ] Any exemption uses an allowed category and records a narrow reason
+- [ ] Canonical input/output schemas, domain errors, ownership, entitlement,
+      timezone, ordering, and sync semantics are shared
+- [ ] MCP logs, audit events, errors, fixtures, and snapshots contain no task
+      content, credentials, raw arguments/results, or provider payloads
 
 ## Rollout
 

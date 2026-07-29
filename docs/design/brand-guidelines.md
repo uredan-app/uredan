@@ -158,6 +158,10 @@ Do not:
 - Let an ambient theme recolor semantic text, focus, warning, error, success,
   destructive, priority, or selection meaning.
 - Let Time of day override an explicit Light or Dark appearance choice.
+- Give AI access or connected-client controls a separate visual identity,
+  vendor color, glowing treatment, or decorative gradient. They use the same
+  quiet Settings hierarchy, semantic tokens, and Nunc identity as every other
+  account control.
 
 ## Source of truth
 

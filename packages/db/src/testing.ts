@@ -92,6 +92,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
 
     async assertMigrationsApplied() {
       const [tables] = await queryRows<{
+        mcpAuditEvents: string | null;
+        mcpOAuthGrants: string | null;
         profiles: string | null;
         rateLimits: string | null;
         syncMutationReceipts: string | null;
@@ -101,6 +103,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         `select
            to_regclass('public.profiles')::text as "profiles",
            to_regclass('public.tasks')::text as "tasks",
+           to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
+           to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
            to_regclass('public.rate_limits')::text as "rateLimits",
            to_regclass('public.sync_mutation_receipts')::text as "syncMutationReceipts",
            to_regclass('public.task_changes')::text as "taskChanges"`
@@ -109,6 +113,8 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
       if (
         !tables?.profiles ||
         !tables.tasks ||
+        !tables.mcpOAuthGrants ||
+        !tables.mcpAuditEvents ||
         !tables.rateLimits ||
         !tables.syncMutationReceipts ||
         !tables.taskChanges
@@ -147,7 +153,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
 
     async reset() {
       await pool.query(
-        "truncate table sync_mutation_receipts, task_changes, rate_limits, billing_events, subscriptions, tasks, profiles restart identity cascade"
+        "truncate table mcp_audit_events, mcp_oauth_grants, sync_mutation_receipts, task_changes, rate_limits, billing_events, subscriptions, tasks, profiles restart identity cascade"
       );
       await pool.query('delete from neon_auth."user"');
     },

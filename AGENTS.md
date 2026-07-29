@@ -41,21 +41,37 @@ Calendar integrations, timers, recurrence, subtasks, projects, teams, AI,
 voice capture, and native applications are not part of the MVP unless a later
 accepted ADR adds them.
 
+[ADR 0012](./docs/adr/0012-mcp-first-application-access.md) accepts one narrow
+AI expansion: provider-neutral, authenticated MCP access to canonical Nunc
+capabilities. MCP is a primary application adapter, not an automation wrapper
+around browser routes. Every new authenticated user-data or workflow
+capability ships with browser and MCP semantics in the same change unless its
+registry entry records an allowed presentation, authentication, billing,
+account-administration, or internal-operation exemption.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:
 
 ```text
-apps/app ---------> packages/{ui,brand,db,auth,billing}
+apps/app ---------> packages/{ui,brand,db,auth,billing,application,mcp}
 apps/web ---------> packages/{ui,brand}
 apps/storybook ---> packages/{ui,brand}
 packages/ui ------> Base UI
+packages/mcp -----> packages/application
+packages/application -> packages/{db,billing,brand}
 ```
 
 Applications must not import source files from another application. Packages
 must expose public entrypoints; consumers must not reach into package-internal
 paths. Database, auth, and billing code stays server-only and must never be
 imported by `apps/web`.
+
+Browser routes and MCP tools construct trusted application principals from
+their validated authentication adapters and call `@nunc/application`.
+Transport code must not import repositories or reproduce ownership,
+entitlement, timezone, rollover, ordering, conflict, or deletion logic.
+`@nunc/mcp` is server-only and must not import Next.js, React, or UI packages.
 
 ## Required design sequence
 
@@ -191,6 +207,7 @@ pnpm install
 pnpm dev
 pnpm format:check
 pnpm check:architecture
+pnpm mcp:check
 pnpm lint
 pnpm typecheck
 pnpm db:check
@@ -215,6 +232,8 @@ A change is complete only when:
   affected by the change have been considered;
 - new shared UI exports have colocated stories;
 - there are no Radix dependencies or imports;
+- every affected capability ID has matching browser and MCP coverage or an
+  allowed, reasoned registry exemption, and `pnpm mcp:check` passes;
 - authentication, ownership, entitlements, webhook authority, and secrets
   remain server-enforced;
 - schema changes include a safe migration and rollback/forward-fix notes;

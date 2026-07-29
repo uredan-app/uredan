@@ -1,0 +1,310 @@
+import type { McpOAuthGrant } from "@nunc/db";
+import type { MockMcpConfig, WorkosMcpConfig } from "@nunc/mcp";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  listSettingsMcpConnections,
+  providerSafeClientName,
+  resolveSettingsMcpRevocationTarget,
+  resolveSettingsMcpConfiguration,
+  revokeMcpAccessForAccountDeletion,
+  revokeSettingsMcpConnection,
+  settingsMcpConnectionId
+} from "./mcp-settings-server";
+
+const ownerId = "00000000-0000-4000-8000-000000000000";
+const now = new Date("2026-07-29T12:00:00.000Z");
+const grant: McpOAuthGrant = {
+  id: "11111111-1111-4111-8111-111111111111",
+  ownerId,
+  tokenSubjectHash: "a".repeat(64),
+  clientId: "client_private_identifier",
+  sessionIdHash: "b".repeat(64),
+  scopes: ["tasks:read"],
+  connectedAt: now,
+  lastUsedAt: now,
+  revokedAt: null,
+  updatedAt: now
+};
+const mockConfig: MockMcpConfig = {
+  appOrigin: "http://localhost:3000",
+  authMode: "mock",
+  enabled: true,
+  grantHashSecret: "s".repeat(32),
+  resourceUrl: "http://localhost:3000/mcp"
+};
+const workosConfig: WorkosMcpConfig = {
+  apiKey: "workos-api-key",
+  appOrigin: "https://app.nunc.example",
+  authKitDomain: "https://auth.nunc.example",
+  authMode: "workos",
+  enabled: true,
+  grantHashSecret: "s".repeat(32),
+  introspectionClientId: "introspection-client",
+  introspectionClientSecret: "introspection-secret",
+  issuer: "https://auth.nunc.example",
+  jwksUrl: "https://auth.nunc.example/oauth2/jwks",
+  resourceUrl: "https://app.nunc.example/mcp"
+};
+
+function repository(grants: McpOAuthGrant[] = [grant]) {
+  return {
+    list: vi.fn().mockResolvedValue(grants),
+    revokeByClient: vi.fn().mockResolvedValue(grants.length),
+    revokeAll: vi.fn().mockResolvedValue(grants.length)
+  };
+}
+
+describe("Settings MCP configuration", () => {
+  it("keeps feature-off Settings independent from partial MCP configuration", () => {
+    expect(
+      resolveSettingsMcpConfiguration({
+        NEXT_PUBLIC_APP_URL: "not-a-url",
+        NUNC_MCP_ENABLED: "false"
+      })
+    ).toMatchObject({ enabled: false, available: false });
+  });
+
+  it("fails closed without serializing partial configuration", () => {
+    expect(
+      resolveSettingsMcpConfiguration({
+        NEXT_PUBLIC_APP_URL: "https://app.nunc.example",
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "workos"
+      })
+    ).toEqual({
+      enabled: true,
+      available: false,
+      endpoint: "https://unavailable.invalid/mcp",
+      config: null
+    });
+  });
+
+  it("accepts complete isolated mock configuration", () => {
+    expect(
+      resolveSettingsMcpConfiguration({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3000",
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock",
+        RATE_LIMIT_SECRET: "s".repeat(32)
+      })
+    ).toMatchObject({
+      enabled: true,
+      available: true,
+      endpoint: "http://localhost:3000/mcp",
+      config: { authMode: "mock" }
+    });
+  });
+});
+
+describe("Settings MCP connection projection", () => {
+  it("uses provider grants as authority and local grants only for usage timestamps", async () => {
+    const store = repository([
+      grant,
+      {
+        ...grant,
+        id: "22222222-2222-4222-8222-222222222222",
+        sessionIdHash: "c".repeat(64)
+      }
+    ]);
+    const connections = await listSettingsMcpConnections(ownerId, workosConfig, {
+      repository: store,
+      listAuthorized: vi.fn().mockResolvedValue([
+        {
+          applicationId: "provider-application-id",
+          clientId: grant.clientId,
+          name: "Planning assistant",
+          scopes: ["openid", "tasks:read", "preferences:read", "offline_access"]
+        }
+      ])
+    });
+
+    expect(connections).toEqual([
+      {
+        id: settingsMcpConnectionId(ownerId, grant.clientId, workosConfig.grantHashSecret),
+        name: "Planning assistant",
+        scopes: ["tasks:read", "preferences:read"],
+        connectedAt: now.toISOString(),
+        lastUsedAt: now.toISOString()
+      }
+    ]);
+    expect(JSON.stringify(connections)).not.toContain(grant.clientId);
+    expect(JSON.stringify(connections)).not.toContain("provider-application-id");
+  });
+
+  it("shows and resolves a provider-authorized client before its first MCP request", async () => {
+    const store = repository([]);
+    const listAuthorized = vi.fn().mockResolvedValue([
+      {
+        applicationId: "provider-application-id",
+        clientId: grant.clientId,
+        name: "Fresh client",
+        scopes: ["openid", "tasks:read"]
+      }
+    ]);
+    const connections = await listSettingsMcpConnections(ownerId, workosConfig, {
+      repository: store,
+      listAuthorized
+    });
+
+    expect(connections).toEqual([
+      {
+        id: expect.stringMatching(/^mcp_[A-Za-z0-9_-]{43}$/),
+        name: "Fresh client",
+        scopes: ["tasks:read"],
+        connectedAt: null,
+        lastUsedAt: null
+      }
+    ]);
+    await expect(
+      resolveSettingsMcpRevocationTarget(ownerId, connections[0]!.id, workosConfig, {
+        repository: store,
+        listAuthorized
+      })
+    ).resolves.toEqual({
+      applicationId: "provider-application-id",
+      clientId: grant.clientId
+    });
+  });
+
+  it("uses a generic name for unsafe provider display text", () => {
+    expect(providerSafeClientName(`client\nidentifier`)).toBe("AI client");
+    expect(providerSafeClientName("trusted\u202Emoc.elpmaxe")).toBe("AI client");
+    expect(providerSafeClientName("client\u0085identifier")).toBe("AI client");
+    expect(providerSafeClientName("a".repeat(161))).toBe("AI client");
+  });
+});
+
+describe("Settings MCP revocation", () => {
+  it("confirms provider revocation before irreversible local revocation", async () => {
+    const order: string[] = [];
+    const store = repository();
+    store.revokeByClient.mockImplementation(async () => {
+      order.push("local");
+      return 1;
+    });
+
+    await revokeSettingsMcpConnection(
+      ownerId,
+      {
+        applicationId: "provider-application-id",
+        clientId: grant.clientId
+      },
+      workosConfig,
+      {
+        repository: store,
+        revokeAuthorized: vi.fn(async () => {
+          order.push("provider");
+        })
+      }
+    );
+
+    expect(order).toEqual(["provider", "local"]);
+    expect(store.revokeByClient).toHaveBeenCalledWith(ownerId, grant.clientId);
+  });
+
+  it("leaves all local sessions active when provider revocation fails", async () => {
+    const store = repository();
+
+    await expect(
+      revokeSettingsMcpConnection(
+        ownerId,
+        {
+          applicationId: "provider-application-id",
+          clientId: grant.clientId
+        },
+        workosConfig,
+        {
+          repository: store,
+          revokeAuthorized: vi.fn().mockRejectedValue(new Error("provider failed"))
+        }
+      )
+    ).rejects.toThrow("provider failed");
+    expect(store.revokeByClient).not.toHaveBeenCalled();
+  });
+
+  it("deletes the standalone identity before revoking all local grants", async () => {
+    const order: string[] = [];
+    const store = repository();
+    store.revokeAll.mockImplementation(async () => {
+      order.push("local");
+      return 1;
+    });
+
+    await revokeMcpAccessForAccountDeletion(
+      ownerId,
+      {
+        NUNC_MCP_ENABLED: "false",
+        NUNC_MCP_AUTH_MODE: "workos",
+        NEXT_PUBLIC_APP_URL: workosConfig.appOrigin,
+        NUNC_MCP_RESOURCE_URL: workosConfig.resourceUrl,
+        RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
+        WORKOS_API_KEY: workosConfig.apiKey,
+        WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
+        WORKOS_MCP_INTROSPECTION_CLIENT_ID: workosConfig.introspectionClientId,
+        WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: workosConfig.introspectionClientSecret
+      },
+      {
+        repository: store,
+        deleteStandaloneUser: vi.fn(async () => {
+          order.push("provider");
+        })
+      }
+    );
+
+    expect(order).toEqual(["provider", "local"]);
+  });
+
+  it("leaves local grants active when standalone identity deletion is not confirmed", async () => {
+    const store = repository();
+
+    await expect(
+      revokeMcpAccessForAccountDeletion(
+        ownerId,
+        {
+          NUNC_MCP_ENABLED: "true",
+          NUNC_MCP_AUTH_MODE: "workos",
+          NEXT_PUBLIC_APP_URL: workosConfig.appOrigin,
+          NUNC_MCP_RESOURCE_URL: workosConfig.resourceUrl,
+          RATE_LIMIT_SECRET: workosConfig.grantHashSecret,
+          WORKOS_API_KEY: workosConfig.apiKey,
+          WORKOS_AUTHKIT_DOMAIN: workosConfig.authKitDomain,
+          WORKOS_MCP_INTROSPECTION_CLIENT_ID: workosConfig.introspectionClientId,
+          WORKOS_MCP_INTROSPECTION_CLIENT_SECRET: workosConfig.introspectionClientSecret
+        },
+        {
+          repository: store,
+          deleteStandaloneUser: vi.fn().mockRejectedValue(new Error("provider failed"))
+        }
+      )
+    ).rejects.toThrow("provider failed");
+    expect(store.revokeAll).not.toHaveBeenCalled();
+  });
+
+  it("preserves feature-off account deletion when MCP was never configured", async () => {
+    const store = repository();
+
+    await revokeMcpAccessForAccountDeletion(
+      ownerId,
+      { NUNC_MCP_ENABLED: "false" },
+      { repository: store }
+    );
+
+    expect(store.revokeAll).not.toHaveBeenCalled();
+  });
+
+  it("revokes local mock grants without calling a provider", async () => {
+    const store = repository();
+    await revokeMcpAccessForAccountDeletion(
+      ownerId,
+      {
+        NEXT_PUBLIC_APP_URL: mockConfig.appOrigin,
+        NUNC_MCP_ENABLED: "true",
+        NUNC_MCP_AUTH_MODE: "mock",
+        RATE_LIMIT_SECRET: mockConfig.grantHashSecret
+      },
+      { repository: store }
+    );
+    expect(store.revokeAll).toHaveBeenCalledWith(ownerId);
+  });
+});

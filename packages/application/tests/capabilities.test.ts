@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  capabilityIds,
+  capabilityRegistry,
+  capabilitySchemaBindings,
+  mcpCapabilityRegistrations
+} from "../src";
+
+describe("capability registry", () => {
+  it("contains every initial stable capability exactly once", () => {
+    expect(capabilityRegistry.registryVersion).toBe(1);
+    expect(capabilityRegistry.capabilities.map(({ id }) => id)).toEqual(capabilityIds);
+    expect(new Set(capabilityRegistry.capabilities.map(({ id }) => id)).size).toBe(10);
+  });
+
+  it("maps every capability to browser and versioned MCP adapters", () => {
+    for (const entry of capabilityRegistry.capabilities) {
+      expect(entry.browser.adapter).not.toBe("");
+      expect(entry.browser.schemaVersion).toBe(1);
+      expect(entry.mcp).not.toBeNull();
+      expect(entry.mcp?.schemaVersion).toBe(1);
+      expect(entry.exemption).toBeNull();
+    }
+
+    expect(mcpCapabilityRegistrations.map(({ name }) => name)).toEqual([
+      "tasks_list",
+      "tasks_get",
+      "tasks_create",
+      "tasks_update",
+      "tasks_set_completed",
+      "tasks_move",
+      "tasks_reorder",
+      "tasks_delete",
+      "preferences_get",
+      "preferences_update"
+    ]);
+  });
+
+  it("binds executable Zod input and output schemas", () => {
+    for (const entry of capabilityRegistry.capabilities) {
+      const binding = capabilitySchemaBindings[entry.id];
+      expect(binding.inputName).toBe(entry.inputSchema);
+      expect(binding.outputName).toBe(entry.outputSchema);
+      expect(typeof binding.input.safeParse).toBe("function");
+      expect(typeof binding.output.safeParse).toBe("function");
+    }
+  });
+});

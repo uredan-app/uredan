@@ -1,0 +1,596 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+import {
+  rateLimitedError,
+  type ApplicationPrincipal,
+  type CapabilityInputMap,
+  type CapabilityId,
+  type CapabilityOutputMap,
+  type NuncApplicationService
+} from "@nunc/application";
+import { createMcpAuditEventRepository, createMcpOAuthGrantRepository } from "@nunc/db";
+import {
+  createNuncMcpPostHandler,
+  externalAuthIdSchema,
+  protectedResourceMetadata,
+  proxyAuthorizationServerMetadata,
+  resolveMcpConfig,
+  verifyMockMcpToken,
+  verifyWorkosMcpToken,
+  type EnabledMcpConfig,
+  type McpConfig,
+  type McpToolAuditSink,
+  type McpToolCategory,
+  type McpToolRateLimiter,
+  type WorkosMcpConfig
+} from "@nunc/mcp/server";
+
+import { createApplicationServerRuntime } from "./application-server";
+import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
+
+const MAX_MCP_BODY_BYTES = 1_048_576;
+const MCP_RESUME_TTL_SECONDS = 10 * 60;
+const MCP_RESUME_COOKIE_NAME = "nunc_mcp_resume";
+const MCP_RESUME_VERSION = 1;
+const AUDIT_REASON_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+const TASK_MUTATION_CAPABILITIES = new Set<CapabilityId>([
+  "tasks.create",
+  "tasks.update",
+  "tasks.set_completion",
+  "tasks.move",
+  "tasks.reorder",
+  "tasks.delete"
+]);
+
+export const mcpResumeContract = {
+  cookieName: MCP_RESUME_COOKIE_NAME,
+  cookiePath: "/auth/mcp",
+  settingsQuery: "resumeMcp=1",
+  callbackQuery: "resume=1",
+  ttlSeconds: MCP_RESUME_TTL_SECONDS
+} as const;
+
+export type McpAvailability =
+  | { readonly status: "disabled"; readonly config: McpConfig }
+  | { readonly status: "enabled"; readonly config: EnabledMcpConfig }
+  | { readonly status: "unavailable" };
+
+type McpResumePayload = {
+  readonly v: typeof MCP_RESUME_VERSION;
+  readonly externalAuthId: string;
+  readonly expiresAt: number;
+};
+
+function noStoreHeaders(input?: HeadersInit): Headers {
+  const headers = new Headers(input);
+  headers.set("Cache-Control", "no-store");
+  return headers;
+}
+
+function jsonError(message: string, status: number): Response {
+  return Response.json(
+    { error: message },
+    {
+      status,
+      headers: noStoreHeaders()
+    }
+  );
+}
+
+export function mcpNotFoundResponse(): Response {
+  return jsonError("Not found.", 404);
+}
+
+export function mcpUnavailableResponse(): Response {
+  return jsonError("AI access is temporarily unavailable.", 503);
+}
+
+export function mcpMethodNotAllowedResponse(allow = "POST"): Response {
+  return Response.json(
+    { error: "Method not allowed." },
+    {
+      status: 405,
+      headers: noStoreHeaders({ Allow: allow })
+    }
+  );
+}
+
+export function resolveMcpAvailability(): McpAvailability {
+  try {
+    const config = resolveMcpConfig();
+    return config.enabled ? { status: "enabled", config } : { status: "disabled", config };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+function workosAvailability():
+  | { readonly status: "enabled"; readonly config: WorkosMcpConfig }
+  | { readonly status: "disabled" }
+  | { readonly status: "unavailable" } {
+  const availability = resolveMcpAvailability();
+  if (availability.status !== "enabled") return availability;
+  if (availability.config.authMode !== "workos") return { status: "disabled" };
+  return { status: "enabled", config: availability.config };
+}
+
+function hasExactRequestUrl(request: Request, config: McpConfig, pathname: string): boolean {
+  try {
+    const url = new URL(request.url);
+    return (
+      url.origin === config.appOrigin &&
+      url.pathname === pathname &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasAllowedOrigin(request: Request, config: McpConfig): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  if (origin === "null") return false;
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.origin === config.appOrigin &&
+      origin === parsed.origin &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      parsed.pathname === "/" &&
+      parsed.search === "" &&
+      parsed.hash === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isCanonicalMcpRequest(
+  request: Request,
+  config: McpConfig,
+  pathname: string
+): boolean {
+  return hasExactRequestUrl(request, config, pathname) && hasAllowedOrigin(request, config);
+}
+
+function opaqueClientDigest(clientId: string, secret: string): string {
+  return createHmac("sha256", secret)
+    .update("nunc-mcp-audit-v1")
+    .update("\0client\0")
+    .update(clientId)
+    .digest("hex");
+}
+
+function safeAuditReason(reason: string | undefined): string {
+  const normalized = reason?.toLowerCase();
+  return normalized && AUDIT_REASON_PATTERN.test(normalized) ? normalized : "internal";
+}
+
+function createGrantStore() {
+  const repository = createMcpOAuthGrantRepository();
+  return {
+    async authorize(input: {
+      readonly clientId: string;
+      readonly ownerId: string;
+      readonly scopes: readonly string[];
+      readonly sessionIdHash: string;
+      readonly tokenSubjectHash: string;
+    }) {
+      const grant = await repository.registerOrTouch(input.ownerId, {
+        clientId: input.clientId,
+        scopes: input.scopes,
+        sessionIdHash: input.sessionIdHash,
+        tokenSubjectHash: input.tokenSubjectHash
+      });
+      return { grantId: grant.id, revoked: false };
+    }
+  };
+}
+
+function createAuditSink(config: EnabledMcpConfig): McpToolAuditSink {
+  const repository = createMcpAuditEventRepository();
+  return {
+    async start(input) {
+      await repository.start(input.ownerId, {
+        requestId: input.requestId,
+        clientIdHash: opaqueClientDigest(input.clientId, config.grantHashSecret),
+        tool: input.tool,
+        category: input.category
+      });
+    },
+    async finish(input) {
+      if (input.outcome === "succeeded") {
+        await repository.finish(input.ownerId, input.requestId, {
+          outcome: "succeeded"
+        });
+        return;
+      }
+      await repository.finish(input.ownerId, input.requestId, {
+        outcome: input.outcome,
+        reason: safeAuditReason(input.reason)
+      });
+    }
+  };
+}
+
+function policyForCategory(category: McpToolCategory) {
+  switch (category) {
+    case "read":
+      return rateLimitPolicies.mcpRead;
+    case "write":
+      return rateLimitPolicies.mcpWrite;
+    case "delete":
+      return rateLimitPolicies.mcpDelete;
+  }
+}
+
+function createToolRateLimiter(request: Request): McpToolRateLimiter {
+  return {
+    async consume(input) {
+      try {
+        await enforceRateLimit({
+          request,
+          policy: policyForCategory(input.category),
+          ownerId: input.ownerId,
+          subjectSuffix: input.clientId
+        });
+      } catch (error) {
+        if (error instanceof RateLimitExceededError) {
+          return { retryAfterSeconds: error.retryAfterSeconds };
+        }
+        throw error;
+      }
+    }
+  };
+}
+
+function withCanonicalTaskMutationLimit(
+  application: NuncApplicationService,
+  request: Request
+): NuncApplicationService {
+  return new Proxy(application, {
+    get(target, property, receiver) {
+      if (property !== "execute") return Reflect.get(target, property, receiver);
+      return async <Id extends CapabilityId>(
+        capabilityId: Id,
+        principal: ApplicationPrincipal,
+        input: CapabilityInputMap[Id]
+      ): Promise<CapabilityOutputMap[Id]> => {
+        if (TASK_MUTATION_CAPABILITIES.has(capabilityId)) {
+          try {
+            await enforceRateLimit({
+              request,
+              policy: rateLimitPolicies.taskMutation,
+              ownerId: principal.subject
+            });
+          } catch (error) {
+            if (error instanceof RateLimitExceededError) {
+              throw rateLimitedError(error.retryAfterSeconds);
+            }
+            throw error;
+          }
+        }
+        return target.execute(capabilityId, principal, input);
+      };
+    }
+  });
+}
+
+export async function boundedMcpRequest(request: Request): Promise<Request | Response> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsed = Number(declaredLength);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      return jsonError("The request body length is invalid.", 400);
+    }
+    if (parsed > MAX_MCP_BODY_BYTES) {
+      return jsonError("The request body is too large.", 413);
+    }
+  }
+
+  const chunks: Uint8Array[] = [];
+  let bodyLength = 0;
+  const reader = request.body?.getReader();
+  try {
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bodyLength += value.byteLength;
+        if (bodyLength > MAX_MCP_BODY_BYTES) {
+          await reader.cancel();
+          return jsonError("The request body is too large.", 413);
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    try {
+      await reader?.cancel();
+    } catch {
+      // The safe read failure below remains authoritative.
+    }
+    return jsonError("The request body could not be read.", 400);
+  } finally {
+    reader?.releaseLock();
+  }
+
+  const body = new Uint8Array(bodyLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Request(request, { body });
+}
+
+function bearerVerifier(config: EnabledMcpConfig) {
+  const grantStore = createGrantStore();
+  return async (_request: Request, bearerToken?: string) => {
+    if (!bearerToken) return undefined;
+    try {
+      const verified =
+        config.authMode === "mock"
+          ? await verifyMockMcpToken(bearerToken, config, grantStore)
+          : await verifyWorkosMcpToken(bearerToken, config, { grantStore });
+      return verified.authInfo;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+function responseWithNoStore(response: Response): Response {
+  const body = [204, 205, 304].includes(response.status) ? null : response.body;
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: noStoreHeaders(response.headers)
+  });
+}
+
+export async function handleMcpPost(request: Request): Promise<Response> {
+  const availability = resolveMcpAvailability();
+  if (availability.status === "disabled") return mcpNotFoundResponse();
+  if (availability.status === "unavailable") return mcpUnavailableResponse();
+  const { config } = availability;
+
+  if (!isCanonicalMcpRequest(request, config, "/mcp")) {
+    return jsonError("The MCP resource is not available at this origin.", 403);
+  }
+  if (request.method !== "POST") return mcpMethodNotAllowedResponse();
+  const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    return jsonError("MCP requests must use application/json.", 415);
+  }
+
+  try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.mcpVerification
+    });
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      return Response.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: noStoreHeaders({ "Retry-After": String(error.retryAfterSeconds) })
+        }
+      );
+    }
+    return mcpUnavailableResponse();
+  }
+
+  const bounded = await boundedMcpRequest(request);
+  if (bounded instanceof Response) return bounded;
+
+  try {
+    const runtime = createApplicationServerRuntime(request.headers);
+    const handler = createNuncMcpPostHandler({
+      application: withCanonicalTaskMutationLimit(runtime.application, request),
+      audit: createAuditSink(config),
+      config,
+      rateLimiter: createToolRateLimiter(request),
+      verifyToken: bearerVerifier(config)
+    });
+    return responseWithNoStore(await handler(bounded));
+  } catch {
+    return mcpUnavailableResponse();
+  }
+}
+
+function metadataHeaders(): Headers {
+  return noStoreHeaders({
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Accept, Content-Type",
+    Vary: "Origin"
+  });
+}
+
+export async function handleProtectedResourceMetadata(
+  request: Request,
+  pathname: "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp"
+): Promise<Response> {
+  const availability = workosAvailability();
+  if (availability.status === "disabled") return mcpNotFoundResponse();
+  if (availability.status === "unavailable") return mcpUnavailableResponse();
+  if (!hasExactRequestUrl(request, availability.config, pathname)) {
+    return mcpNotFoundResponse();
+  }
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: metadataHeaders() });
+  }
+  if (request.method !== "GET") return mcpMethodNotAllowedResponse("GET, OPTIONS");
+  return Response.json(protectedResourceMetadata(availability.config), {
+    headers: metadataHeaders()
+  });
+}
+
+export async function handleAuthorizationServerMetadata(request: Request): Promise<Response> {
+  const availability = workosAvailability();
+  if (availability.status === "disabled") return mcpNotFoundResponse();
+  if (availability.status === "unavailable") return mcpUnavailableResponse();
+  if (
+    !hasExactRequestUrl(request, availability.config, "/.well-known/oauth-authorization-server")
+  ) {
+    return mcpNotFoundResponse();
+  }
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: metadataHeaders() });
+  }
+  if (request.method !== "GET") return mcpMethodNotAllowedResponse("GET, OPTIONS");
+  try {
+    return Response.json(await proxyAuthorizationServerMetadata(availability.config), {
+      headers: metadataHeaders()
+    });
+  } catch {
+    return mcpUnavailableResponse();
+  }
+}
+
+function resumeSignature(encoded: string, secret: string): Buffer {
+  return createHmac("sha256", secret)
+    .update("nunc-mcp-resume-v1")
+    .update("\0")
+    .update(encoded)
+    .digest();
+}
+
+export function createMcpResumeState(
+  externalAuthId: string,
+  secret: string,
+  now = new Date()
+): string {
+  const payload: McpResumePayload = {
+    v: MCP_RESUME_VERSION,
+    externalAuthId: externalAuthIdSchema.parse(externalAuthId),
+    expiresAt: Math.floor(now.getTime() / 1000) + MCP_RESUME_TTL_SECONDS
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${encoded}.${resumeSignature(encoded, secret).toString("base64url")}`;
+}
+
+export function readMcpResumeState(
+  value: string | undefined,
+  secret: string,
+  now = new Date()
+): string | null {
+  if (!value || value.length > 1_024) return null;
+  const [encoded, suppliedSignature, extra] = value.split(".");
+  if (!encoded || !suppliedSignature || extra) return null;
+  let supplied: Buffer;
+  try {
+    supplied = Buffer.from(suppliedSignature, "base64url");
+  } catch {
+    return null;
+  }
+  const expected = resumeSignature(encoded, secret);
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return null;
+
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (
+      Object.keys(payload).length !== 3 ||
+      payload.v !== MCP_RESUME_VERSION ||
+      typeof payload.expiresAt !== "number" ||
+      !Number.isSafeInteger(payload.expiresAt) ||
+      payload.expiresAt <= Math.floor(now.getTime() / 1000)
+    ) {
+      return null;
+    }
+    const externalAuthId = externalAuthIdSchema.safeParse(payload.externalAuthId);
+    return externalAuthId.success ? externalAuthId.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readCookie(request: Request, name: string): string | undefined {
+  const encoded = request.headers
+    .get("cookie")
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  if (!encoded) return undefined;
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return undefined;
+  }
+}
+
+export function mcpResumeCookie(
+  value: string,
+  config: WorkosMcpConfig,
+  maxAge = MCP_RESUME_TTL_SECONDS
+): string {
+  const secure = new URL(config.appOrigin).protocol === "https:" ? "; Secure" : "";
+  return `${MCP_RESUME_COOKIE_NAME}=${encodeURIComponent(
+    value
+  )}; Path=/auth/mcp; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export function clearMcpResumeCookie(config: WorkosMcpConfig): string {
+  return mcpResumeCookie("", config, 0);
+}
+
+export function getWorkosMcpAvailability() {
+  return workosAvailability();
+}
+
+export async function enforceMcpAuthCompletionLimit(
+  request: Request,
+  ownerId?: string
+): Promise<Response | null> {
+  try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.mcpAuthCompletion,
+      ownerId
+    });
+    return null;
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      return Response.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: noStoreHeaders({ "Retry-After": String(error.retryAfterSeconds) })
+        }
+      );
+    }
+    return mcpUnavailableResponse();
+  }
+}
+
+export async function enforceMcpPreAuthLimit(request: Request): Promise<Response | null> {
+  try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.mcpUnauthenticated
+    });
+    return null;
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      return Response.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: noStoreHeaders({ "Retry-After": String(error.retryAfterSeconds) })
+        }
+      );
+    }
+    return mcpUnavailableResponse();
+  }
+}

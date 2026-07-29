@@ -7,6 +7,9 @@
     "NEXT_PUBLIC_WEB_URL",
     "NUNC_AUTH_MODE",
     "NUNC_BILLING_MODE",
+    "NUNC_MCP_AUTH_MODE",
+    "NUNC_MCP_ENABLED",
+    "NUNC_MCP_RESOURCE_URL",
     "NUNC_PREVIEW_DATABASE_ISOLATED"
   ],
   "tasks": {
@@ -22,6 +25,13 @@
         "DATABASE_URL_UNPOOLED",
         "NEON_AUTH_BASE_URL",
         "NEON_AUTH_COOKIE_SECRET",
+        "NUNC_MCP_AUTH_MODE",
+        "NUNC_MCP_ENABLED",
+        "NUNC_MCP_RESOURCE_URL",
+        "WORKOS_API_KEY",
+        "WORKOS_AUTHKIT_DOMAIN",
+        "WORKOS_MCP_INTROSPECTION_CLIENT_ID",
+        "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET",
         "VERCEL_ENV"
       ],
       "outputs": [".next/**", "!.next/cache/**"]

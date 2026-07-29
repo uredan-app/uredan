@@ -1,0 +1,165 @@
+# MCP AI access UX impact
+
+Status: Accepted implementation brief
+
+Reviewed: 2026-07-29
+
+## User outcome and frequency
+
+A signed-in Nunc user can understand and authorize an AI client to work with
+their planner, copy the canonical MCP endpoint, review the exact access granted,
+and revoke a connection later. This is an occasional setup and account-control
+journey, not part of daily planning.
+
+Success means a user can complete standards-based OAuth from their chosen
+client without handling a token or secret, can tell which operations are
+read-only or permanently destructive, and can disconnect a client without
+affecting their Nunc session or other clients.
+
+## Existing journey and regression surface
+
+Desktop currently uses the account menu → Settings. Mobile uses the existing
+Account item in bottom navigation. Settings is an authenticated, online-only
+page containing Profile, Appearance, Subscription, and Delete account. It also
+activates the current browser replica partition, so post-sign-in return to
+Settings is already a safe account-bound destination.
+
+The standard planner journey remains unchanged. The setup journey is:
+
+1. Open the existing Account/Settings entry.
+2. Find AI access, understand the endpoint, OAuth, scopes, and deletion rules.
+3. Copy the endpoint and finish setup in the external client.
+4. Return to the same Settings section to review or revoke the connection.
+
+The delta to daily planning is zero steps. No planner control, navigation item,
+wizard, or arrival modal is added.
+
+Adjacent regression surfaces are Settings section order, mobile wrapping,
+authenticated return paths, Google sign-in, offline replica activation,
+read-only subscription state, account deletion, sign-out, clipboard failure,
+feature-off and partial-configuration states, and focus return after a revoke
+confirmation.
+
+## Current pattern evidence
+
+Reviewed from current official product and protocol documentation on
+2026-07-29:
+
+- [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+  start from the client, ask for a remote MCP URL, and then complete OAuth.
+  This supports presenting one canonical endpoint in Nunc rather than adding a
+  vendor-specific Connect button.
+- [ChatGPT developer mode](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta.svgz)
+  and [ChatGPT apps](https://help.openai.com/en/articles/11487775-connectors-in)
+  put connector creation and authorization in the consuming client. Nunc
+  should explain the same server capabilities without branching its server or
+  Settings layout by client.
+- The [MCP authorization tutorial](https://modelcontextprotocol.io/docs/tutorials/security/authorization)
+  uses protected-resource metadata, OAuth discovery, resource indicators, and
+  PKCE rather than copied bearer credentials.
+- The [MCP security guidance](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices)
+  reinforces least privilege, exact audience validation, secure redirects, and
+  explicit consent for sensitive tools.
+
+Authenticated Claude and ChatGPT workspaces were not available, so their exact
+current button labels, focus behavior, and narrow-layout rendering could not be
+inspected. The decision uses their official setup hierarchy and the protocol's
+security model, not copied branding or ornamental treatment.
+
+## Options and rejected alternatives
+
+1. A planner-header AI button was rejected because setup is occasional and
+   would add noise to the highest-frequency surface.
+2. A new AI top-level destination was rejected because existing Settings owns
+   account integrations, access, and revocation.
+3. Vendor-specific Connect buttons were rejected because OAuth starts in the
+   external client and client branches would undermine provider neutrality.
+4. Showing or generating a long-lived personal token was rejected because it
+   creates copy/paste secret handling and weaker revocation.
+5. Hiding scopes and permanent delete inside documentation was rejected because
+   consent must be understandable before authorization.
+6. An AI access section in existing Settings was chosen. Active connections
+   remain inline; revocation uses one confirmation because it interrupts an
+   external client immediately.
+
+## Recommended integration and before/after steps
+
+Add AI access after Subscription and before Delete account:
+
+- a plain description that clients connect through the user's Nunc account;
+- the canonical `/mcp` endpoint in a wrapping, selectable code surface;
+- a labelled Copy endpoint button with polite success or inline failure
+  feedback;
+- grouped scope descriptions for task read, write, permanent delete, preference
+  read, and preference write;
+- explicit copy that expired trial or subscription data remains readable while
+  task mutations are rejected;
+- setup links for Codex, Claude, and a generic Streamable HTTP OAuth client;
+- an active-connections list sourced from authorized WorkOS applications,
+  showing only client label, Nunc scopes, and a last-used date when the client
+  has made a local tool request;
+- a Disconnect action with one confirmation and predictable focus return.
+
+The user begins OAuth in the external client. If Nunc authentication is needed,
+the guarded flow returns through the existing Google sign-in and back to
+Settings before completing authorization. Cancellation returns control to the
+external client without creating a local grant. Nunc never renders or copies
+access tokens, client secrets, OAuth codes, provider identifiers, or an owner
+ID.
+
+## State, responsive, accessibility, and data contract
+
+- Desktop: use the existing Settings content width and stacked section rhythm.
+  Endpoint and actions may share a row only when the endpoint can still wrap.
+- Mobile/touch: at 375 px, endpoint and actions stack with no horizontal page
+  overflow; buttons keep at least a 44 px effective target.
+- Keyboard: tab order follows heading, endpoint, copy action, documentation,
+  connections, then disconnect actions. Copy retains focus. A disconnect dialog
+  traps focus, closes with Escape, and returns focus to its invoking connection
+  or the section heading if that row disappears.
+- Reduced motion: no new ambient or looping motion. Feedback is immediate and
+  uses the existing short state transition at most.
+- Loading: the server-rendered endpoint and explanations preserve layout. The
+  connection list uses a quiet labelled loading state only while refreshing.
+- Empty: “No AI clients are connected” is sufficient; copying the endpoint is
+  the next action.
+- Error: clipboard failure selects the endpoint when practical and exposes an
+  inline alert. Connection-load or revoke failure retains the last confirmed
+  list, keeps focus, and offers retry.
+- Disabled/unavailable: feature-off renders no AI access section and `/mcp`
+  remains unavailable. Partial or unsafe server configuration fails closed and
+  shows a generic unavailable message without environment detail.
+- Read-only: the endpoint, OAuth setup, reads, preference access, and
+  connection management remain available. Explain that task writes will be
+  server-rejected; do not imply that the client can bypass entitlement.
+- Offline: Settings and OAuth remain online-only. The cached planner continues
+  its existing offline behavior and never queues grant changes.
+- Rollback: copy has no data rollback. A failed provider revocation leaves the
+  connection active and visible. The UI never optimistically claims that
+  access ended; local grants are revoked only after provider revocation
+  succeeds.
+- Destructive: task deletion is a separately scoped permanent tool and is
+  disclosed before authorization. Disconnecting a client revokes access but
+  does not delete tasks or sign the user out.
+- Ownership and authority: Neon session validation owns Settings and
+  completion. WorkOS plus the local owner-scoped grant are jointly authoritative
+  for MCP access. PostgreSQL remains authoritative for preferences and tasks.
+- Account lifecycle: sign-out leaves grants intact. Account deletion revokes
+  connected clients after billing cancellation and before deleting the identity;
+  provider failure stops the destructive flow.
+
+## Verification plan
+
+- Unit-test safe endpoint rendering, feature gating, copy success/failure,
+  connection-state parsing, revoke rollback, and secret exclusion.
+- Test authenticated return handling, cancellation, unsafe redirect rejection,
+  and replica activation across the Google sign-in continuation.
+- Add keyboard, touch, 200% zoom, reduced-motion, and accessibility coverage at
+  375 × 812 and representative desktop widths.
+- Verify loading, empty, error, unavailable, read-only, and revoke-confirmation
+  states without exposing configuration or identifiers.
+- Re-run the unchanged planner, Settings Profile/Appearance/Subscription,
+  sign-out, offline, and account-deletion journeys.
+- Against an isolated non-production environment, follow the documented Codex,
+  Claude, and generic-client setup and verify all clients discover the same
+  tools, scopes, and domain semantics.

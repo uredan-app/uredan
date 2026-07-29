@@ -145,6 +145,29 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
   }
 
   return {
+    async getAllForOwner(ownerId: string): Promise<Task[]> {
+      return database
+        .select()
+        .from(tasks)
+        .where(eq(tasks.ownerId, ownerId))
+        .orderBy(
+          asc(tasks.plannedDate),
+          asc(tasks.backlogWeekStart),
+          asc(tasks.sortKey),
+          asc(tasks.positionKey),
+          asc(tasks.createdAt),
+          asc(tasks.id)
+        );
+    },
+
+    async getPlacement(ownerId: string, placement: TaskPlacement): Promise<Task[]> {
+      return database
+        .select()
+        .from(tasks)
+        .where(listCondition(ownerId, placement))
+        .orderBy(asc(tasks.sortKey), asc(tasks.positionKey), asc(tasks.createdAt), asc(tasks.id));
+    },
+
     async getPlannerRange(ownerId: string, input: PlannerRangeInput): Promise<Task[]> {
       const range = plannerRangeInputSchema.parse(input);
       const endDate = addCalendarDays(range.startDate, range.days - 1);

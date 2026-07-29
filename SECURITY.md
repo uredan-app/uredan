@@ -24,6 +24,15 @@ receives security fixes.
 - Every product query has an explicit owner predicate.
 - Production Auth and data live in a production-only Neon project. Previews
   use a separate development project with synthetic data.
+- MCP bearer tokens are verified for signature, exact issuer and `/mcp`
+  audience, expiry, OAuth client, active provider state, explicit scopes,
+  namespaced owner claim, and a matching active local grant before an
+  application principal exists.
+- WorkOS Standalone Connect never replaces Neon Auth. Its guarded completion
+  derives the owner from the server session and redirects only to the configured
+  AuthKit origin.
+- Production and nonproduction WorkOS resources, clients, grants, and secrets
+  are isolated. Partial MCP configuration fails closed.
 
 ### Billing
 
@@ -34,8 +43,8 @@ receives security fixes.
 - Store each event ID once and make processing safe to replay.
 - Checkout redirects never grant an entitlement.
 - Trial and subscription write access is enforced at every server mutation.
-- Account deletion confirms renewable-subscription cancellation before
-  deleting product or identity data.
+- Account deletion confirms renewable-subscription cancellation and connected
+  MCP-client revocation before deleting product or identity data.
 
 ### Application and data
 
@@ -44,10 +53,18 @@ receives security fixes.
 - Task notes are plain text in the MVP; never render them as untrusted HTML.
 - Apply CSRF and same-origin protections to state-changing browser requests.
 - Rate-limit sign-in, task mutation, checkout, webhook, account deletion, and
-  cron endpoints appropriately.
+  cron endpoints appropriately. MCP additionally limits unauthenticated source
+  traffic and independent owner-plus-client read, write, and delete budgets
+  through privacy-preserving Postgres keys.
 - Keep security headers, including a restrictive Content Security Policy,
   enabled in production.
 - Never edit Neon Auth's managed schema from a product migration.
+- An MCP request may omit `Origin` for a native client. A present origin must
+  exactly match the configured app origin. Only an Authorization-header bearer
+  credential is accepted; query and cookie tokens are rejected.
+- Foreign and missing task IDs are indistinguishable. MCP inputs never accept
+  owner IDs, timezone overrides, raw ordering keys, numeric positions, or
+  revisions.
 
 ### Secrets and logs
 
@@ -60,12 +77,16 @@ receives security fixes.
 - Do not log task titles or notes, access/refresh tokens, session cookies,
   database URLs, Stripe keys, card details, customer addresses, or raw webhook
   bodies.
+- MCP audit and operational events never contain task IDs or content, tool
+  arguments/results, OAuth codes, authorization headers, client secrets,
+  provider payloads, network addresses, or raw exceptions.
 
 ## Dependency and change safety
 
-CI uses a frozen lockfile, rejects Radix packages/imports, and runs lint,
-typecheck, tests, migration validation, Storybook accessibility checks,
-production builds, and browser smoke tests.
+CI uses a frozen lockfile, rejects Radix packages/imports, checks capability
+parity and server-only transport boundaries, and runs lint, typecheck, tests,
+migration validation, Storybook accessibility checks, production builds, and
+browser smoke tests.
 
 Schema changes are additive and backward-compatible. Production migrations and
 deployments originate from a CI-validated `main` pull-request chain anchored to

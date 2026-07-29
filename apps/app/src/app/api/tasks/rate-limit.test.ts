@@ -1,19 +1,19 @@
-import type * as PlannerServerModule from "@/lib/planner-server";
+import type * as ApplicationServerModule from "@/lib/application-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   enforceRateLimit: vi.fn(),
-  getViewerSession: vi.fn(),
-  getWritablePlannerContext: vi.fn()
+  getBrowserApplicationRuntime: vi.fn(),
+  getViewerSession: vi.fn()
 }));
 
-vi.mock("@/lib/planner-server", async (importOriginal) => {
-  const original = await importOriginal<typeof PlannerServerModule>();
+vi.mock("@/lib/application-server", async (importOriginal) => {
+  const original = await importOriginal<typeof ApplicationServerModule>();
   return {
     ...original,
-    getWritablePlannerContext: routeMocks.getWritablePlannerContext
+    getBrowserApplicationRuntime: routeMocks.getBrowserApplicationRuntime
   };
 });
 
@@ -73,6 +73,6 @@ describe("task mutation rate limiting", () => {
         policy: expect.objectContaining({ scope: "task-mutation" })
       })
     );
-    expect(routeMocks.getWritablePlannerContext).not.toHaveBeenCalled();
+    expect(routeMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
   });
 });

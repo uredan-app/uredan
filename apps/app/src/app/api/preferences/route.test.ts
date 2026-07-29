@@ -1,20 +1,20 @@
-import type * as DbModule from "@nunc/db";
+import type * as ApplicationServerModule from "@/lib/application-server";
 import type * as RuntimeModule from "@/lib/runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const preferenceMocks = vi.hoisted(() => ({
+  getBrowserApplicationRuntime: vi.fn(),
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn(),
+  principal: { subject: "owner-1", transport: "browser" as const },
   updatePreferences: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
-  const original = await importOriginal<typeof DbModule>();
+vi.mock("@/lib/application-server", async (importOriginal) => {
+  const original = await importOriginal<typeof ApplicationServerModule>();
   return {
     ...original,
-    createProfileRepository: () => ({
-      updatePreferences: preferenceMocks.updatePreferences
-    })
+    getBrowserApplicationRuntime: preferenceMocks.getBrowserApplicationRuntime
   };
 });
 
@@ -60,10 +60,17 @@ describe("profile preferences route", () => {
         image: null
       }
     });
+    preferenceMocks.getBrowserApplicationRuntime.mockResolvedValue({
+      application: { updatePreferences: preferenceMocks.updatePreferences },
+      ownerId: "owner-1",
+      principal: preferenceMocks.principal
+    });
     preferenceMocks.updatePreferences.mockResolvedValue({
-      timezone: "Europe/Zagreb",
-      colorMode: "dark",
-      visualTheme: "aurora"
+      preferences: {
+        timezone: "Europe/Zagreb",
+        colorMode: "dark",
+        visualTheme: "aurora"
+      }
     });
   });
 
@@ -76,9 +83,10 @@ describe("profile preferences route", () => {
       colorMode: "dark",
       visualTheme: "aurora"
     });
-    expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith("owner-1", {
+    expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith(preferenceMocks.principal, {
       timezone: "Europe/Zagreb"
     });
+    expect(preferenceMocks.getBrowserApplicationRuntime).toHaveBeenCalledWith(expect.any(Headers));
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("set-cookie")).toContain("nunc_timezone=Europe%2FZagreb");
     expect(response.headers.get("set-cookie")).toContain("nunc_color_mode=dark");
@@ -90,7 +98,7 @@ describe("profile preferences route", () => {
     const response = await PATCH(preferenceRequest({ visualTheme: "time" }));
 
     expect(response.status).toBe(200);
-    expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith("owner-1", {
+    expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith(preferenceMocks.principal, {
       visualTheme: "time"
     });
   });
@@ -119,6 +127,7 @@ describe("profile preferences route", () => {
 
     expect(response.status).toBe(403);
     expect(preferenceMocks.getViewerSession).not.toHaveBeenCalled();
+    expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
     expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
 
@@ -128,6 +137,7 @@ describe("profile preferences route", () => {
     const response = await PATCH(preferenceRequest({ timezone: "Europe/Zagreb" }));
 
     expect(response.status).toBe(401);
+    expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
     expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
 
@@ -157,9 +167,11 @@ describe("profile preferences route", () => {
 
   it("falls back from null live appearance values", async () => {
     preferenceMocks.updatePreferences.mockResolvedValue({
-      timezone: "Europe/Zagreb",
-      colorMode: null,
-      visualTheme: null
+      preferences: {
+        timezone: "Europe/Zagreb",
+        colorMode: "system",
+        visualTheme: "neutral"
+      }
     });
 
     const response = await PATCH(preferenceRequest({ colorMode: "system" }));

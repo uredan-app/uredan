@@ -78,6 +78,53 @@ describe("enforceRateLimit", () => {
     expect(input?.keyHash).not.toContain("sensitive-owner-id");
   });
 
+  it("isolates owner allowances by a bounded secondary subject without storing it", async () => {
+    const consume = vi.fn<RateLimitStore["consume"]>(async (input) => ({
+      requestCount: 1,
+      windowStartedAt: input.now ?? new Date(),
+      resetAt: new Date((input.now ?? new Date()).getTime() + input.windowMs)
+    }));
+
+    await enforceRateLimit({
+      request: request(),
+      ownerId: "owner-1",
+      subjectSuffix: "provider-client-a",
+      policy,
+      secret,
+      store: { consume }
+    });
+    await enforceRateLimit({
+      request: request(),
+      ownerId: "owner-1",
+      subjectSuffix: "provider-client-b",
+      policy,
+      secret,
+      store: { consume }
+    });
+
+    const first = consume.mock.calls[0]?.[0].keyHash;
+    const second = consume.mock.calls[1]?.[0].keyHash;
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(second).toMatch(/^[a-f0-9]{64}$/);
+    expect(first).not.toBe(second);
+    expect(first).not.toContain("provider-client-a");
+  });
+
+  it("fails closed for an invalid secondary subject", async () => {
+    const store: RateLimitStore = { consume: vi.fn() };
+
+    await expect(
+      enforceRateLimit({
+        request: request(),
+        subjectSuffix: "provider-client-without-owner",
+        policy,
+        secret,
+        store
+      })
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+    expect(store.consume).not.toHaveBeenCalled();
+  });
+
   it("hashes a Vercel-trusted request source before storage", async () => {
     process.env.VERCEL = "1";
     const consume = vi.fn<RateLimitStore["consume"]>(async (input) => ({

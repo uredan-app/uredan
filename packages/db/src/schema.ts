@@ -293,6 +293,136 @@ export const rateLimits = pgTable(
   ]
 );
 
+export const mcpOAuthGrants = pgTable(
+  "mcp_oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    tokenSubjectHash: text("token_subject_hash").notNull(),
+    clientId: text("client_id").notNull(),
+    sessionIdHash: text("session_id_hash").notNull(),
+    scopes: text("scopes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    connectedAt: timestamp("connected_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp("last_used_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp("revoked_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    uniqueIndex("mcp_oauth_grants_owner_session_idx").on(table.ownerId, table.sessionIdHash),
+    index("mcp_oauth_grants_owner_revoked_connected_idx").on(
+      table.ownerId,
+      table.revokedAt,
+      table.connectedAt
+    ),
+    check("mcp_oauth_grants_subject_hash_valid", sql`${table.tokenSubjectHash} ~ '^[a-f0-9]{64}$'`),
+    check(
+      "mcp_oauth_grants_client_id_valid",
+      sql`char_length(btrim(${table.clientId})) between 1 and 512`
+    ),
+    check("mcp_oauth_grants_session_hash_valid", sql`${table.sessionIdHash} ~ '^[a-f0-9]{64}$'`),
+    check("mcp_oauth_grants_scopes_valid", sql`cardinality(${table.scopes}) <= 32`),
+    check("mcp_oauth_grants_last_used_valid", sql`${table.lastUsedAt} >= ${table.connectedAt}`),
+    check(
+      "mcp_oauth_grants_revoked_at_valid",
+      sql`${table.revokedAt} is null or ${table.revokedAt} >= ${table.connectedAt}`
+    )
+  ]
+);
+
+export const mcpAuditEvents = pgTable(
+  "mcp_audit_events",
+  {
+    requestId: uuid("request_id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    clientIdHash: text("client_id_hash").notNull(),
+    tool: text("tool").notNull(),
+    category: text("category").$type<"read" | "write" | "delete">().notNull(),
+    outcome: text("outcome")
+      .$type<"started" | "succeeded" | "denied" | "failed">()
+      .notNull()
+      .default("started"),
+    reason: text("reason"),
+    startedAt: timestamp("started_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    durationMs: integer("duration_ms")
+  },
+  (table) => [
+    index("mcp_audit_events_owner_started_idx").on(table.ownerId, table.startedAt),
+    index("mcp_audit_events_outcome_started_idx").on(table.outcome, table.startedAt),
+    check("mcp_audit_events_client_hash_valid", sql`${table.clientIdHash} ~ '^[a-f0-9]{64}$'`),
+    check("mcp_audit_events_tool_valid", sql`${table.tool} ~ '^[a-z][a-z0-9_.-]{0,99}$'`),
+    check("mcp_audit_events_category_valid", sql`${table.category} in ('read', 'write', 'delete')`),
+    check(
+      "mcp_audit_events_outcome_valid",
+      sql`${table.outcome} in ('started', 'succeeded', 'denied', 'failed')`
+    ),
+    check(
+      "mcp_audit_events_reason_valid",
+      sql`${table.reason} is null or ${table.reason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "mcp_audit_events_terminal_valid",
+      sql`(
+        ${table.outcome} = 'started'
+        and ${table.reason} is null
+        and ${table.finishedAt} is null
+        and ${table.durationMs} is null
+      ) or (
+        ${table.outcome} = 'succeeded'
+        and ${table.reason} is null
+        and ${table.finishedAt} is not null
+        and ${table.durationMs} is not null
+      ) or (
+        ${table.outcome} in ('denied', 'failed')
+        and ${table.reason} is not null
+        and ${table.finishedAt} is not null
+        and ${table.durationMs} is not null
+      )`
+    ),
+    check(
+      "mcp_audit_events_duration_valid",
+      sql`${table.durationMs} is null or ${table.durationMs} >= 0`
+    ),
+    check(
+      "mcp_audit_events_finished_at_valid",
+      sql`${table.finishedAt} is null or ${table.finishedAt} >= ${table.startedAt}`
+    )
+  ]
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
 export type Task = typeof tasks.$inferSelect;
@@ -305,3 +435,7 @@ export type Subscription = typeof subscriptions.$inferSelect;
 export type NewSubscription = typeof subscriptions.$inferInsert;
 export type BillingEvent = typeof billingEvents.$inferSelect;
 export type RateLimit = typeof rateLimits.$inferSelect;
+export type McpOAuthGrant = typeof mcpOAuthGrants.$inferSelect;
+export type NewMcpOAuthGrant = typeof mcpOAuthGrants.$inferInsert;
+export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
+export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;

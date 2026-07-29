@@ -51,6 +51,9 @@ import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } fro
 
 import { ThemePreferenceSync, useThemeRuntime } from "@/components/theme-runtime";
 
+import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
+import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
+
 const plans: PricingPlan[] = [
   {
     key: "weekly_eur",
@@ -85,7 +88,9 @@ export type SettingsClientProps = {
   };
   billingMode: BillingMode;
   replicaSessionBinding: string | null;
+  resumeMcp?: boolean;
   timezone: string;
+  mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
 };
 
 const colorModeOptions: {
@@ -168,7 +173,9 @@ export function SettingsClient({
   subscription,
   billingMode,
   replicaSessionBinding,
-  timezone
+  resumeMcp = false,
+  timezone,
+  mcpAccess
 }: SettingsClientProps) {
   const router = useRouter();
   const themeRuntime = useThemeRuntime();
@@ -183,6 +190,7 @@ export function SettingsClient({
   const [timezoneInput, setTimezoneInput] = useState(timezone);
   const [timezonePending, setTimezonePending] = useState(false);
   const timezonePendingRef = useRef(false);
+  const mcpResumeStartedRef = useRef(false);
   const [timezoneError, setTimezoneError] = useState<string | null>(null);
   const [timezoneMessage, setTimezoneMessage] = useState<string | null>(null);
   const [mismatchDismissed, setMismatchDismissed] = useState(false);
@@ -210,17 +218,28 @@ export function SettingsClient({
   const preferencePending = appearancePending || timezonePending;
 
   useEffect(() => {
-    if (!replicaSessionBinding) return;
     let cancelled = false;
-    void activatePlannerReplicaSession(user.id, replicaSessionBinding).catch(() => {
-      if (!cancelled) {
+    void activateSettingsSessionForMcpResume({
+      activate: async () => {
+        if (replicaSessionBinding) {
+          await activatePlannerReplicaSession(user.id, replicaSessionBinding);
+        }
+      },
+      isCancelled: () => cancelled,
+      onActivationError: () => {
         setError("This planner session could not be activated. Reload and try again.");
-      }
+      },
+      relay: () => {
+        if (mcpResumeStartedRef.current) return;
+        mcpResumeStartedRef.current = true;
+        window.location.replace(mcpResumeRelayPath);
+      },
+      resumeRequested: resumeMcp
     });
     return () => {
       cancelled = true;
     };
-  }, [replicaSessionBinding, user.id]);
+  }, [replicaSessionBinding, resumeMcp, user.id]);
 
   async function recoverCurrentReplicaSession(): Promise<boolean> {
     if (!replicaSessionBinding) return false;
@@ -791,6 +810,8 @@ export function SettingsClient({
                 : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
           </p>
         </section>
+
+        {mcpAccess ? <McpAccessController {...mcpAccess} timeZone={savedTimezone} /> : null}
 
         <section className="mt-10 rounded-xl border border-error-border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
           <h2 className="text-base font-semibold text-error-foreground">Delete account</h2>
