@@ -1,0 +1,621 @@
+import type { z } from "zod";
+
+import { ApplicationError, notFoundError } from "../errors";
+import { requireTaskScope, type ApplicationPrincipal, type TaskScope } from "../principal";
+import {
+  createAdvancedTaskApplication,
+  type AdvancedTaskApplicationPort
+} from "./advanced/application";
+import type { AdvancedTaskMutationCapabilityId } from "./advanced/capability-schemas";
+import {
+  archiveTaskListInputSchema,
+  archiveTaskListOutputSchema,
+  assignTaskOrganizationInputSchema,
+  assignTaskOrganizationOutputSchema,
+  clearTaskDueInputSchema,
+  clearTaskDueOutputSchema,
+  createTaskInputSchema,
+  createTaskListInputSchema,
+  createTaskListOutputSchema,
+  createTaskOutputSchema,
+  deleteTaskInputSchema,
+  deleteTaskOutputSchema,
+  getTaskInputSchema,
+  getTaskOutputSchema,
+  listTaskListsInputSchema,
+  listTaskListsOutputSchema,
+  listTasksInputSchema,
+  listTasksOutputSchema,
+  moveTaskInputSchema,
+  moveTaskOutputSchema,
+  queryTasksInputSchema,
+  queryTasksOutputSchema,
+  removeTaskListInputSchema,
+  removeTaskListOutputSchema,
+  reorderTaskInputSchema,
+  reorderTaskListsInputSchema,
+  reorderTaskListsOutputSchema,
+  reorderTaskOrganizationInputSchema,
+  reorderTaskOrganizationOutputSchema,
+  reorderTaskOutputSchema,
+  restoreTaskInputSchema,
+  restoreTaskListInputSchema,
+  restoreTaskListOutputSchema,
+  restoreTaskOutputSchema,
+  setTaskCompletedInputSchema,
+  setTaskCompletedOutputSchema,
+  setTaskDueInputSchema,
+  setTaskDueOutputSchema,
+  trashTaskInputSchema,
+  trashTaskOutputSchema,
+  updateTaskInputSchema,
+  updateTaskListInputSchema,
+  updateTaskListOutputSchema,
+  updateTaskOutputSchema,
+  type Task,
+  type TaskList,
+  type TaskMutationCapabilityId
+} from "./schemas";
+
+type ListTasksInput = z.output<typeof listTasksInputSchema>;
+type ListTasksOutput = z.output<typeof listTasksOutputSchema>;
+type QueryTasksInput = z.output<typeof queryTasksInputSchema>;
+type QueryTasksOutput = z.output<typeof queryTasksOutputSchema>;
+type CreateTaskInput = z.output<typeof createTaskInputSchema>;
+type UpdateTaskInput = z.output<typeof updateTaskInputSchema>;
+type SetTaskCompletedInput = z.output<typeof setTaskCompletedInputSchema>;
+type MoveTaskInput = z.output<typeof moveTaskInputSchema>;
+type ReorderTaskInput = z.output<typeof reorderTaskInputSchema>;
+type AssignTaskOrganizationInput = z.output<typeof assignTaskOrganizationInputSchema>;
+type ReorderTaskOrganizationInput = z.output<typeof reorderTaskOrganizationInputSchema>;
+type SetTaskDueInput = z.output<typeof setTaskDueInputSchema>;
+type ClearTaskDueInput = z.output<typeof clearTaskDueInputSchema>;
+type TrashTaskInput = z.output<typeof trashTaskInputSchema>;
+type RestoreTaskInput = z.output<typeof restoreTaskInputSchema>;
+type DeleteTaskInput = z.output<typeof deleteTaskInputSchema>;
+type ListTaskListsInput = z.output<typeof listTaskListsInputSchema>;
+type CreateTaskListInput = z.output<typeof createTaskListInputSchema>;
+type UpdateTaskListInput = z.output<typeof updateTaskListInputSchema>;
+type ArchiveTaskListInput = z.output<typeof archiveTaskListInputSchema>;
+type RestoreTaskListInput = z.output<typeof restoreTaskListInputSchema>;
+type ReorderTaskListsInput = z.output<typeof reorderTaskListsInputSchema>;
+type RemoveTaskListInput = z.output<typeof removeTaskListInputSchema>;
+
+type WithoutMutationId<T extends { mutationId: string }> = Omit<T, "mutationId">;
+
+export type TaskProfilePort = {
+  ensure(input: { ownerId: string; now: Date }): Promise<{ timezone: string }>;
+};
+
+export type TaskEntitlementPort = {
+  evaluate(input: { ownerId: string; now: Date }): Promise<{ canWrite: boolean }>;
+};
+
+export type TaskRolloverPort = {
+  run(input: { ownerId: string; localToday: string; now: Date }): Promise<void>;
+};
+
+export type TaskIdempotencyPort = {
+  execute<TResult>(
+    input: {
+      ownerId: string;
+      mutationId: string;
+      operation: TaskMutationCapabilityId;
+      payload: unknown;
+    },
+    mutation: () => Promise<TResult>
+  ): Promise<TResult>;
+};
+
+export type TaskRepositoryPort = {
+  list(ownerId: string, input: ListTasksInput & { localToday: string }): Promise<ListTasksOutput>;
+  query(
+    ownerId: string,
+    input: QueryTasksInput & { localToday: string }
+  ): Promise<QueryTasksOutput>;
+  get(ownerId: string, taskId: string): Promise<Task | null>;
+  create(ownerId: string, input: WithoutMutationId<CreateTaskInput>): Promise<Task>;
+  update(ownerId: string, input: WithoutMutationId<UpdateTaskInput>): Promise<Task | null>;
+  setCompleted(
+    ownerId: string,
+    input: WithoutMutationId<SetTaskCompletedInput>
+  ): Promise<Task | null>;
+  move(ownerId: string, input: WithoutMutationId<MoveTaskInput>): Promise<Task | null>;
+  reorder(ownerId: string, input: WithoutMutationId<ReorderTaskInput>): Promise<Task[]>;
+  assignOrganization(
+    ownerId: string,
+    input: WithoutMutationId<AssignTaskOrganizationInput>
+  ): Promise<Task[]>;
+  reorderOrganization(
+    ownerId: string,
+    input: WithoutMutationId<ReorderTaskOrganizationInput>
+  ): Promise<Task[]>;
+  setDue(ownerId: string, input: WithoutMutationId<SetTaskDueInput>): Promise<Task | null>;
+  clearDue(ownerId: string, input: WithoutMutationId<ClearTaskDueInput>): Promise<Task | null>;
+  trash(ownerId: string, input: WithoutMutationId<TrashTaskInput>): Promise<Task | null>;
+  restore(ownerId: string, input: WithoutMutationId<RestoreTaskInput>): Promise<Task | null>;
+  delete(ownerId: string, input: WithoutMutationId<DeleteTaskInput>): Promise<boolean>;
+};
+
+export type TaskListRepositoryPort = {
+  list(ownerId: string, input: ListTaskListsInput): Promise<TaskList[]>;
+  create(ownerId: string, input: WithoutMutationId<CreateTaskListInput>): Promise<TaskList>;
+  update(ownerId: string, input: WithoutMutationId<UpdateTaskListInput>): Promise<TaskList | null>;
+  archive(
+    ownerId: string,
+    input: WithoutMutationId<ArchiveTaskListInput>
+  ): Promise<TaskList | null>;
+  restore(
+    ownerId: string,
+    input: WithoutMutationId<RestoreTaskListInput>
+  ): Promise<TaskList | null>;
+  reorder(ownerId: string, input: WithoutMutationId<ReorderTaskListsInput>): Promise<TaskList[]>;
+  remove(
+    ownerId: string,
+    input: WithoutMutationId<RemoveTaskListInput>
+  ): Promise<{
+    listId: string;
+    removed: true;
+    version: number;
+    unassignedTaskCount: number;
+  } | null>;
+};
+
+export type AdvancedTaskIdempotencyPort = {
+  execute<TResult>(
+    input: {
+      ownerId: string;
+      idempotencyKey: string;
+      operation: AdvancedTaskMutationCapabilityId;
+      payload: unknown;
+    },
+    mutation: () => Promise<TResult>
+  ): Promise<TResult>;
+};
+
+export type TaskApplicationPorts = {
+  profiles: TaskProfilePort;
+  entitlements: TaskEntitlementPort;
+  rollover: TaskRolloverPort;
+  idempotency: TaskIdempotencyPort;
+  tasks: TaskRepositoryPort;
+  lists: TaskListRepositoryPort;
+  advanced?: AdvancedTaskApplicationPort;
+  advancedIdempotency?: AdvancedTaskIdempotencyPort;
+  clock?: () => Date;
+};
+
+function dateInTimeZone(now: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new ApplicationError("INVALID_INPUT", "The task request was not valid.");
+  }
+  return result.data;
+}
+
+function parseOutput<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+  }
+  return result.data;
+}
+
+function requireTask(task: Task | null): Task {
+  if (!task) throw notFoundError();
+  return task;
+}
+
+function requireList(list: TaskList | null): TaskList {
+  if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+  return list;
+}
+
+export function createTaskApplication(ports: TaskApplicationPorts) {
+  const now = () => ports.clock?.() ?? new Date();
+
+  async function prepare(
+    principal: ApplicationPrincipal,
+    scope: TaskScope
+  ): Promise<{ localToday: string; timezone: string; now: string }> {
+    requireTaskScope(principal, scope);
+    const requestTime = now();
+    const profile = await ports.profiles.ensure({
+      ownerId: principal.ownerId,
+      now: requestTime
+    });
+    const localToday = dateInTimeZone(requestTime, profile.timezone);
+    await ports.rollover.run({
+      ownerId: principal.ownerId,
+      localToday,
+      now: requestTime
+    });
+
+    if (scope !== "tasks:read") {
+      const entitlement = await ports.entitlements.evaluate({
+        ownerId: principal.ownerId,
+        now: requestTime
+      });
+      if (!entitlement.canWrite) {
+        throw new ApplicationError(
+          "READ_ONLY",
+          "Your planner is read-only. Choose a plan to continue making changes."
+        );
+      }
+    }
+
+    return { localToday, timezone: profile.timezone, now: requestTime.toISOString() };
+  }
+
+  async function mutation<
+    Input extends { mutationId: string },
+    Output,
+    Payload extends WithoutMutationId<Input> = WithoutMutationId<Input>
+  >(options: {
+    principal: ApplicationPrincipal;
+    scope: Exclude<TaskScope, "tasks:read">;
+    operation: TaskMutationCapabilityId;
+    schema: z.ZodType<Input>;
+    outputSchema: z.ZodType<Output>;
+    input: unknown;
+    execute(ownerId: string, payload: Payload): Promise<Output>;
+  }): Promise<Output> {
+    const input = parseInput(options.schema, options.input);
+    await prepare(options.principal, options.scope);
+    const { mutationId, ...payload } = input;
+    const result = await ports.idempotency.execute(
+      {
+        ownerId: options.principal.ownerId,
+        mutationId,
+        operation: options.operation,
+        payload
+      },
+      () => options.execute(options.principal.ownerId, payload as Payload)
+    );
+    return parseOutput(options.outputSchema, result);
+  }
+
+  const advancedApplication = createAdvancedTaskApplication({
+    port: ports.advanced,
+    prepare,
+    executeIdempotently(input, execute) {
+      if (!ports.advancedIdempotency) {
+        throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+      }
+      return ports.advancedIdempotency.execute(input, execute);
+    }
+  });
+
+  return {
+    ...advancedApplication,
+    async list(principal: ApplicationPrincipal, input: unknown): Promise<ListTasksOutput> {
+      const parsedInput = parseInput(listTasksInputSchema, input);
+      const { localToday } = await prepare(principal, "tasks:read");
+      return parseOutput(
+        listTasksOutputSchema,
+        await ports.tasks.list(principal.ownerId, { ...parsedInput, localToday })
+      );
+    },
+
+    async query(principal: ApplicationPrincipal, input: unknown): Promise<QueryTasksOutput> {
+      const parsedInput = parseInput(queryTasksInputSchema, input);
+      const { localToday } = await prepare(principal, "tasks:read");
+      let effectiveInput = parsedInput;
+      if (parsedInput.savedViewId) {
+        if (!ports.advanced) {
+          throw new ApplicationError(
+            "UNAVAILABLE",
+            "Saved task views are temporarily unavailable."
+          );
+        }
+        const savedView = await ports.advanced.getSavedView(
+          principal.ownerId,
+          parsedInput.savedViewId
+        );
+        if (!savedView || savedView.archived) {
+          throw new ApplicationError("NOT_FOUND", "The saved task view was not found.");
+        }
+        effectiveInput = queryTasksInputSchema.parse({
+          savedViewId: savedView.id,
+          view: savedView.definition.base,
+          filters: savedView.definition.filters,
+          sort: savedView.definition.sort,
+          cursor: parsedInput.cursor,
+          limit: parsedInput.limit
+        });
+      }
+      return parseOutput(
+        queryTasksOutputSchema,
+        await ports.tasks.query(principal.ownerId, { ...effectiveInput, localToday })
+      );
+    },
+
+    async get(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(getTaskInputSchema, input);
+      await prepare(principal, "tasks:read");
+      return parseOutput(getTaskOutputSchema, {
+        task: requireTask(await ports.tasks.get(principal.ownerId, parsedInput.taskId))
+      });
+    },
+
+    create(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.create",
+        schema: createTaskInputSchema,
+        outputSchema: createTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: await ports.tasks.create(ownerId, payload) };
+        }
+      });
+    },
+
+    update(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.update",
+        schema: updateTaskInputSchema,
+        outputSchema: updateTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.update(ownerId, payload)) };
+        }
+      });
+    },
+
+    setCompleted(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.set_completed",
+        schema: setTaskCompletedInputSchema,
+        outputSchema: setTaskCompletedOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.setCompleted(ownerId, payload)) };
+        }
+      });
+    },
+
+    move(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.move",
+        schema: moveTaskInputSchema,
+        outputSchema: moveTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.move(ownerId, payload)) };
+        }
+      });
+    },
+
+    reorder(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.reorder",
+        schema: reorderTaskInputSchema,
+        outputSchema: reorderTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { tasks: await ports.tasks.reorder(ownerId, payload) };
+        }
+      });
+    },
+
+    assignOrganization(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.assign_organization",
+        schema: assignTaskOrganizationInputSchema,
+        outputSchema: assignTaskOrganizationOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { tasks: await ports.tasks.assignOrganization(ownerId, payload) };
+        }
+      });
+    },
+
+    reorderOrganization(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.reorder_organization",
+        schema: reorderTaskOrganizationInputSchema,
+        outputSchema: reorderTaskOrganizationOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { tasks: await ports.tasks.reorderOrganization(ownerId, payload) };
+        }
+      });
+    },
+
+    setDue(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.set_due",
+        schema: setTaskDueInputSchema,
+        outputSchema: setTaskDueOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.setDue(ownerId, payload)) };
+        }
+      });
+    },
+
+    clearDue(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.clear_due",
+        schema: clearTaskDueInputSchema,
+        outputSchema: clearTaskDueOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.clearDue(ownerId, payload)) };
+        }
+      });
+    },
+
+    trash(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.trash",
+        schema: trashTaskInputSchema,
+        outputSchema: trashTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.trash(ownerId, payload)) };
+        }
+      });
+    },
+
+    restore(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.restore",
+        schema: restoreTaskInputSchema,
+        outputSchema: restoreTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { task: requireTask(await ports.tasks.restore(ownerId, payload)) };
+        }
+      });
+    },
+
+    delete(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:delete",
+        operation: "tasks.delete",
+        schema: deleteTaskInputSchema,
+        outputSchema: deleteTaskOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          if (!(await ports.tasks.delete(ownerId, payload))) throw notFoundError();
+          return {
+            deleted: true as const,
+            taskId: payload.taskId,
+            version: payload.expectedVersion
+          };
+        }
+      });
+    },
+
+    async listLists(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(listTaskListsInputSchema, input);
+      await prepare(principal, "tasks:read");
+      return parseOutput(listTaskListsOutputSchema, {
+        lists: await ports.lists.list(principal.ownerId, parsedInput)
+      });
+    },
+
+    createList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.create",
+        schema: createTaskListInputSchema,
+        outputSchema: createTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: await ports.lists.create(ownerId, payload) };
+        }
+      });
+    },
+
+    updateList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.update",
+        schema: updateTaskListInputSchema,
+        outputSchema: updateTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireList(await ports.lists.update(ownerId, payload)) };
+        }
+      });
+    },
+
+    archiveList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.archive",
+        schema: archiveTaskListInputSchema,
+        outputSchema: archiveTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireList(await ports.lists.archive(ownerId, payload)) };
+        }
+      });
+    },
+
+    restoreList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.restore",
+        schema: restoreTaskListInputSchema,
+        outputSchema: restoreTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireList(await ports.lists.restore(ownerId, payload)) };
+        }
+      });
+    },
+
+    reorderLists(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.reorder",
+        schema: reorderTaskListsInputSchema,
+        outputSchema: reorderTaskListsOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { lists: await ports.lists.reorder(ownerId, payload) };
+        }
+      });
+    },
+
+    removeList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:delete",
+        operation: "lists.remove",
+        schema: removeTaskListInputSchema,
+        outputSchema: removeTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          const result = await ports.lists.remove(ownerId, payload);
+          if (!result) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+          return result;
+        }
+      });
+    }
+  };
+}
+
+export type TaskApplication = ReturnType<typeof createTaskApplication>;

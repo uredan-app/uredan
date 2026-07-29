@@ -1,0 +1,947 @@
+import {
+  ApplicationError,
+  createBrowserPrincipal,
+  createTaskApplication,
+  type ApplicationPrincipal,
+  type PersonalTask as Task,
+  type TaskApplication,
+  type TaskApplicationPorts,
+  type TaskDue,
+  type TaskQueryTask,
+  type TaskList as ApplicationTaskList,
+  type TaskMutationCapabilityId,
+  type TaskOrganization,
+  type PersonalTaskPlacement as TaskPlacement
+} from "@uredan/application";
+import {
+  TaskConflictError,
+  TaskListConflictError,
+  TaskListNotFoundError,
+  TaskNotFoundError,
+  type MutationReceiptResult,
+  type TaskList,
+  type TaskView,
+  type TrashedTaskView
+} from "@uredan/db";
+
+import {
+  getReadableTaskSystemContext,
+  loadTrashTaskScope,
+  prepareTaskSystemMutation,
+  queryTaskLibrary,
+  taskSystemRequestHash,
+  TaskSystemVersionSetConflictError,
+  type TaskLibraryQuery,
+  type TaskSystemContext
+} from "./task-system-server";
+import {
+  cancelDueRelativeReminder,
+  cancelTaskLifecycleReminder,
+  rescheduleDueRelativeReminder
+} from "./advanced-task-persistence";
+import {
+  decodePlannerListCursor,
+  encodePlannerListCursor,
+  PlannerListCursorError
+} from "./planner-list-cursor";
+
+export type BrowserTaskPayload = {
+  id: string;
+  title: string;
+  notes: string | null;
+  plannedMinutes: number | null;
+  priority: Task["priority"];
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+  completedAt: string | null;
+  rolloverCount: number;
+  sortKey: number;
+  version: number;
+  listId: string | null;
+  organizationSortKey: number;
+  dueDate: string | null;
+  dueTime: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  checklistProgress?: { completed: number; total: number } | null;
+  labels?: { id: string; name: string }[];
+  recurrenceStatus?: "active" | "paused" | null;
+  reminder?: {
+    localDate: string;
+    localTime: string;
+    timezone: string;
+    status: "scheduled" | "suspended";
+  } | null;
+};
+
+export type BrowserTaskListPayload = {
+  id: string;
+  name: string;
+  sortKey: number;
+  archivedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BrowserTaskApplication = {
+  application: TaskApplication;
+  principal: ApplicationPrincipal;
+  serializeTask(task: Task | TaskQueryTask): BrowserTaskPayload;
+  serializeList(list: ApplicationTaskList): BrowserTaskListPayload;
+};
+
+type ActiveRepositories = ReturnType<TaskSystemContext["repositoriesFor"]>;
+type TaskApplicationAuthority = Pick<
+  TaskApplicationPorts,
+  "profiles" | "entitlements" | "rollover"
+>;
+
+function iso(value: Date): string {
+  return value.toISOString();
+}
+
+function isTrashedTask(task: TaskView): task is TrashedTaskView {
+  return "deletedAt" in task && task.deletedAt instanceof Date;
+}
+
+function canonicalTask(task: TaskView): Task {
+  const trashed = isTrashedTask(task);
+  const completedAt = task.completedAt?.toISOString() ?? null;
+  const lifecycle: Task["lifecycle"] = trashed
+    ? {
+        state: "trashed",
+        completedAt,
+        trashedAt: task.deletedAt.toISOString()
+      }
+    : completedAt
+      ? {
+          state: "completed",
+          completedAt,
+          trashedAt: null
+        }
+      : {
+          state: "active",
+          completedAt: null,
+          trashedAt: null
+        };
+
+  return {
+    id: task.id,
+    version: task.version,
+    title: task.title,
+    notes: task.notes,
+    plannedMinutes: task.plannedMinutes,
+    priority: task.priority,
+    organization: canonicalOrganization(task.listId),
+    placement: canonicalPlacement(task.plannedDate, task.backlogWeekStart),
+    due: canonicalDue(task.dueDate, task.dueTime),
+    lifecycle,
+    rolloverCount: task.rolloverCount,
+    createdAt: iso(task.createdAt),
+    updatedAt: iso(task.updatedAt)
+  };
+}
+
+function canonicalList(list: TaskList): ApplicationTaskList {
+  return {
+    id: list.id,
+    name: list.name,
+    version: list.version,
+    archivedAt: list.archivedAt?.toISOString() ?? null,
+    createdAt: iso(list.createdAt),
+    updatedAt: iso(list.updatedAt)
+  };
+}
+
+export function canonicalOrganization(listId: string | null): TaskOrganization {
+  return listId === null ? { kind: "braindump" } : { kind: "list", listId };
+}
+
+export function canonicalPlacement(
+  plannedDate: string | null,
+  backlogWeekStart: string | null
+): TaskPlacement {
+  if (plannedDate !== null) return { kind: "planned_day", date: plannedDate };
+  if (backlogWeekStart !== null) {
+    return { kind: "weekly_backlog", weekStart: backlogWeekStart };
+  }
+  return { kind: "none" };
+}
+
+export function canonicalDue(dueDate: string | null, dueTime: string | null): TaskDue | null {
+  return dueDate === null ? null : { date: dueDate, time: dueTime };
+}
+
+export function nativePlacement(placement: TaskPlacement): {
+  plannedDate: string | null;
+  backlogWeekStart: string | null;
+} {
+  if (placement.kind === "planned_day") {
+    return { plannedDate: placement.date, backlogWeekStart: null };
+  }
+  if (placement.kind === "weekly_backlog") {
+    return { plannedDate: null, backlogWeekStart: placement.weekStart };
+  }
+  return { plannedDate: null, backlogWeekStart: null };
+}
+
+function readPlannerListCursor(
+  value: string | undefined,
+  expected: Parameters<typeof decodePlannerListCursor>[1]
+): ReturnType<typeof decodePlannerListCursor> {
+  try {
+    return decodePlannerListCursor(value, expected);
+  } catch (error) {
+    if (error instanceof PlannerListCursorError) {
+      throw new ApplicationError("INVALID_INPUT", error.message);
+    }
+    throw error;
+  }
+}
+
+function mutationResources(result: unknown): MutationReceiptResult["resources"] {
+  if (typeof result !== "object" || result === null) {
+    throw new TaskConflictError("The mutation completed without an authoritative result.");
+  }
+  const record = result as Record<string, unknown>;
+  if ("task" in record) {
+    const task = record.task as Task;
+    return [{ id: task.id, version: task.version }];
+  }
+  if ("tasks" in record) {
+    return (record.tasks as Task[]).map(({ id, version }) => ({ id, version }));
+  }
+  if ("list" in record) {
+    const list = record.list as ApplicationTaskList;
+    return [{ id: list.id, version: list.version }];
+  }
+  if ("lists" in record) {
+    return (record.lists as ApplicationTaskList[]).map(({ id, version }) => ({ id, version }));
+  }
+  if (
+    ("deleted" in record && record.deleted === true) ||
+    ("removed" in record && record.removed === true)
+  ) {
+    const resourceId =
+      typeof record.taskId === "string"
+        ? record.taskId
+        : typeof record.listId === "string"
+          ? record.listId
+          : null;
+    if (resourceId !== null && typeof record.version === "number") {
+      return [{ id: resourceId, version: record.version }];
+    }
+  }
+  throw new TaskConflictError("The mutation completed without an authoritative result.");
+}
+
+function requireReceiptResource(
+  result: MutationReceiptResult,
+  resourceId?: string
+): MutationReceiptResult["resources"][number] {
+  const resource =
+    resourceId === undefined
+      ? result.resources[0]
+      : result.resources.find(({ id }) => id === resourceId);
+  if (!resource) throw new TaskConflictError("The mutation receipt was incomplete.");
+  return resource;
+}
+
+function assertExactCurrentVersions(
+  tasks: readonly TaskView[],
+  expectedVersions: Readonly<Record<string, number>>
+): void {
+  const currentIds = new Set(tasks.map(({ id }) => id));
+  const expectedIds = Object.keys(expectedVersions);
+  if (
+    currentIds.size !== expectedIds.length ||
+    expectedIds.some((taskId) => !currentIds.has(taskId)) ||
+    tasks.some(({ id, version }) => expectedVersions[id] !== version)
+  ) {
+    throw new TaskSystemVersionSetConflictError();
+  }
+}
+
+export function createBrowserTaskApplication(
+  context: TaskSystemContext,
+  authority?: TaskApplicationAuthority
+): BrowserTaskApplication {
+  const taskViews = new Map<string, TaskView>();
+  const taskLists = new Map<string, TaskList>();
+  let activeRepositories: ActiveRepositories = {
+    taskRepository: context.taskRepository,
+    taskListRepository: context.taskListRepository,
+    taskChecklistRepository: context.taskChecklistRepository,
+    taskLabelRepository: context.taskLabelRepository,
+    taskRecurrenceRepository: context.taskRecurrenceRepository,
+    taskReminderRepository: context.taskReminderRepository
+  };
+
+  function assertOwner(ownerId: string): void {
+    if (ownerId !== context.ownerId) {
+      throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+    }
+  }
+
+  function cacheTask(task: TaskView): Task {
+    taskViews.set(task.id, task);
+    return canonicalTask(task);
+  }
+
+  function cacheList(list: TaskList): ApplicationTaskList {
+    taskLists.set(list.id, list);
+    return canonicalList(list);
+  }
+
+  async function requireActiveTask(taskId: string): Promise<Task> {
+    const task = await activeRepositories.taskRepository.getById(context.ownerId, taskId);
+    if (!task) throw new TaskNotFoundError(taskId);
+    return cacheTask(task);
+  }
+
+  async function requireTrashedTask(taskId: string): Promise<Task> {
+    const task = await activeRepositories.taskRepository.getByIdIncludingTrash(
+      context.ownerId,
+      taskId
+    );
+    if (!task || !isTrashedTask(task)) throw new TaskNotFoundError(taskId);
+    return cacheTask(task);
+  }
+
+  async function requireList(listId: string): Promise<ApplicationTaskList> {
+    const list = await activeRepositories.taskListRepository.getById(context.ownerId, listId);
+    if (!list) throw new TaskListNotFoundError(listId);
+    return cacheList(list);
+  }
+
+  async function requireListRestoreProof(
+    ownerId: string,
+    listId: string,
+    restoreMutationId: string
+  ): Promise<void> {
+    const receipt = await context.mutationReceiptRepository.get(ownerId, restoreMutationId);
+    const [resource] = receipt?.result.resources ?? [];
+    if (
+      !receipt ||
+      receipt.ownerId !== ownerId ||
+      receipt.mutationId !== restoreMutationId ||
+      receipt.operation !== "lists.remove" ||
+      receipt.result.resources.length !== 1 ||
+      resource?.id !== listId
+    ) {
+      throw new TaskConflictError("The List restore proof was invalid.");
+    }
+  }
+
+  async function rejectRecurrenceLifecycleBypass(taskId: string): Promise<void> {
+    const occurrence = await activeRepositories.taskRecurrenceRepository.getOccurrenceByTask(
+      context.ownerId,
+      taskId
+    );
+    if (occurrence && occurrence.status !== "detached") {
+      throw new ApplicationError(
+        "CONFLICT",
+        "This recurring task must be changed through its recurrence series.",
+        {
+          requiredCapability: "recurrence.apply",
+          seriesId: occurrence.seriesId,
+          occurrenceId: taskId
+        }
+      );
+    }
+  }
+
+  async function rejectClosedRecurrenceMutation(taskIds: readonly string[]): Promise<void> {
+    const occurrences = await activeRepositories.taskRecurrenceRepository.getOccurrencesByTasks(
+      context.ownerId,
+      taskIds
+    );
+    const closed = occurrences.find(({ status }) => status !== "active" && status !== "detached");
+    if (closed) {
+      throw new ApplicationError("CONFLICT", "A closed recurring occurrence cannot be changed.", {
+        conflictKind: "recurrence_history_locked",
+        seriesId: closed.seriesId,
+        occurrenceId: closed.taskId,
+        occurrenceStatus: closed.status
+      });
+    }
+  }
+
+  async function replayMutation(
+    operation: string,
+    payload: unknown,
+    receipt: MutationReceiptResult
+  ): Promise<unknown> {
+    if (operation === "tasks.delete") {
+      const taskId = (payload as { taskId: string }).taskId;
+      const resource = requireReceiptResource(receipt, taskId);
+      return { deleted: true, taskId, version: resource.version };
+    }
+    if (operation === "lists.remove") {
+      const input = payload as {
+        listId: string;
+        unassignTasks: boolean;
+        expectedTaskVersions: Record<string, number>;
+      };
+      const resource = requireReceiptResource(receipt, input.listId);
+      return {
+        listId: input.listId,
+        removed: true,
+        version: resource.version,
+        unassignedTaskCount: input.unassignTasks
+          ? Object.keys(input.expectedTaskVersions).length
+          : 0
+      };
+    }
+    if (operation === "tasks.trash") {
+      const resource = requireReceiptResource(receipt);
+      return { task: await requireTrashedTask(resource.id) };
+    }
+    if (
+      operation === "tasks.reorder" ||
+      operation === "tasks.assign_organization" ||
+      operation === "tasks.reorder_organization"
+    ) {
+      return {
+        tasks: await Promise.all(receipt.resources.map(({ id }) => requireActiveTask(id)))
+      };
+    }
+    if (
+      operation === "tasks.create" ||
+      operation === "tasks.update" ||
+      operation === "tasks.set_completed" ||
+      operation === "tasks.move" ||
+      operation === "tasks.set_due" ||
+      operation === "tasks.clear_due" ||
+      operation === "tasks.restore"
+    ) {
+      const resource = requireReceiptResource(receipt);
+      return { task: await requireActiveTask(resource.id) };
+    }
+    if (operation === "lists.reorder") {
+      return {
+        lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
+      };
+    }
+    if (
+      operation === "lists.create" ||
+      operation === "lists.update" ||
+      operation === "lists.archive" ||
+      operation === "lists.restore"
+    ) {
+      const resource = requireReceiptResource(receipt);
+      return { list: await requireList(resource.id) };
+    }
+    throw new TaskConflictError("The mutation receipt operation was not recognized.");
+  }
+
+  async function executeIdempotently<TResult>(
+    input: {
+      ownerId: string;
+      mutationId: string;
+      operation: TaskMutationCapabilityId;
+      payload: unknown;
+    },
+    mutation: () => Promise<TResult>
+  ): Promise<TResult> {
+    assertOwner(input.ownerId);
+    let executed = false;
+    let value: TResult | undefined;
+    const receipt = await context.mutationReceiptRepository.executeOnce(
+      context.ownerId,
+      {
+        mutationId: input.mutationId,
+        operation: input.operation,
+        requestHash: taskSystemRequestHash(input.operation, input.payload)
+      },
+      async (database) => {
+        const previousRepositories = activeRepositories;
+        activeRepositories = context.repositoriesFor(database);
+        try {
+          value = await mutation();
+          executed = true;
+          return { resources: mutationResources(value) };
+        } finally {
+          activeRepositories = previousRepositories;
+        }
+      }
+    );
+
+    if (receipt.replayed) {
+      return (await replayMutation(input.operation, input.payload, receipt.result)) as TResult;
+    }
+    if (!executed) {
+      throw new TaskConflictError("The mutation completed without an authoritative result.");
+    }
+    return value as TResult;
+  }
+
+  const ports: TaskApplicationPorts = {
+    profiles: authority?.profiles ?? {
+      async ensure({ ownerId }) {
+        assertOwner(ownerId);
+        return { timezone: "UTC" };
+      }
+    },
+    entitlements: authority?.entitlements ?? {
+      async evaluate({ ownerId }) {
+        assertOwner(ownerId);
+        return { canWrite: true };
+      }
+    },
+    rollover: authority?.rollover ?? {
+      async run({ ownerId }) {
+        assertOwner(ownerId);
+      }
+    },
+    idempotency: {
+      execute: executeIdempotently
+    },
+    tasks: {
+      async list(ownerId, input) {
+        assertOwner(ownerId);
+        const startDate = input.startDate ?? context.today;
+        const cursor = readPlannerListCursor(input.cursor, {
+          startDate,
+          days: input.days
+        });
+        const page = await activeRepositories.taskRepository.getPlannerRangePage(ownerId, {
+          startDate,
+          days: input.days,
+          limit: input.limit,
+          ...(cursor ? { cursor } : {})
+        });
+        const taskIds = page.tasks.map(({ id }) => id);
+        const [labelRows, checklistProgressRows, recurrenceStatusRows, reminderRows] =
+          await Promise.all([
+            activeRepositories.taskLabelRepository.listForTasks(ownerId, taskIds),
+            activeRepositories.taskChecklistRepository.listProgressForTasks(ownerId, taskIds),
+            activeRepositories.taskRecurrenceRepository.getStatusesByTasks(ownerId, taskIds),
+            activeRepositories.taskReminderRepository.listForTasks(ownerId, taskIds)
+          ]);
+        const labelsByTask = new Map<string, { id: string; name: string }[]>();
+        for (const { taskId, label } of labelRows) {
+          const labels = labelsByTask.get(taskId) ?? [];
+          labels.push({ id: label.id, name: label.name });
+          labelsByTask.set(taskId, labels);
+        }
+        const checklistProgressByTask = new Map(
+          checklistProgressRows.map(({ taskId, completed, total }) => [
+            taskId,
+            { completed, total }
+          ])
+        );
+        const recurrenceStatusByTask = new Map(
+          recurrenceStatusRows.map(({ taskId, status }) => [taskId, status])
+        );
+        const reminderByTask = new Map(
+          reminderRows.flatMap((reminder) =>
+            reminder.status === "scheduled" || reminder.status === "suspended"
+              ? [
+                  [
+                    reminder.taskId,
+                    {
+                      localDate: reminder.localDate,
+                      localTime: reminder.localTime,
+                      timezone: reminder.timezone,
+                      status: reminder.status
+                    }
+                  ] as const
+                ]
+              : []
+          )
+        );
+        return {
+          tasks: page.tasks.map((task) => ({
+            ...cacheTask(task),
+            checklistProgress: checklistProgressByTask.get(task.id) ?? null,
+            labels: labelsByTask.get(task.id) ?? [],
+            recurrenceStatus: recurrenceStatusByTask.get(task.id) ?? null,
+            reminder: reminderByTask.get(task.id) ?? null
+          })),
+          nextCursor:
+            page.nextCursor === null
+              ? null
+              : encodePlannerListCursor({
+                  startDate,
+                  days: input.days,
+                  ...page.nextCursor
+                })
+        };
+      },
+      async query(ownerId, input) {
+        assertOwner(ownerId);
+        const { localToday: _localToday, ...query } = input;
+        const page = await queryTaskLibrary(
+          {
+            ...context,
+            taskRepository: activeRepositories.taskRepository,
+            taskListRepository: activeRepositories.taskListRepository,
+            taskChecklistRepository: activeRepositories.taskChecklistRepository,
+            taskLabelRepository: activeRepositories.taskLabelRepository
+          },
+          query as TaskLibraryQuery
+        );
+        return {
+          tasks: page.tasks.map((task) => ({
+            ...cacheTask(task),
+            checklistProgress: page.checklistProgressByTask[task.id] ?? null,
+            labels: page.labelsByTask[task.id] ?? [],
+            recurrenceStatus: page.recurrenceStatusByTask[task.id] ?? null,
+            reminder: page.reminderByTask[task.id] ?? null
+          })),
+          nextCursor: page.nextCursor,
+          total: page.total
+        };
+      },
+      async get(ownerId, taskId) {
+        assertOwner(ownerId);
+        const task = await activeRepositories.taskRepository.getByIdIncludingTrash(ownerId, taskId);
+        if (!task) throw new TaskNotFoundError(taskId);
+        return cacheTask(task);
+      },
+      async create(ownerId, input) {
+        assertOwner(ownerId);
+        const placement = nativePlacement(input.placement);
+        const task = await activeRepositories.taskRepository.createWithTaskSystemMetadata(ownerId, {
+          ...(input.taskId ? { id: input.taskId } : {}),
+          title: input.title,
+          notes: input.notes,
+          plannedMinutes: input.plannedMinutes,
+          priority: input.priority,
+          ...placement,
+          listId: input.organization.kind === "list" ? input.organization.listId : null,
+          dueDate: input.due?.date ?? null,
+          dueTime: input.due?.time ?? null
+        });
+        return cacheTask(task);
+      },
+      async update(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        return cacheTask(
+          await activeRepositories.taskRepository.update(ownerId, input.taskId, input.changes, {
+            expectedVersion: input.expectedVersion
+          })
+        );
+      },
+      async setCompleted(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectRecurrenceLifecycleBypass(input.taskId);
+        const task = await activeRepositories.taskRepository.setCompletion(
+          ownerId,
+          input.taskId,
+          input.completed,
+          new Date(),
+          { expectedVersion: input.expectedVersion },
+          input.completed
+            ? async (database) => {
+                await cancelTaskLifecycleReminder(
+                  context.repositoriesFor(database).taskReminderRepository,
+                  ownerId,
+                  input.taskId,
+                  "task_completed"
+                );
+              }
+            : undefined
+        );
+        return cacheTask(task);
+      },
+      async move(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        return cacheTask(
+          await activeRepositories.taskRepository.move(
+            ownerId,
+            input.taskId,
+            nativePlacement(input.placement),
+            { expectedVersion: input.expectedVersion }
+          )
+        );
+      },
+      async reorder(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation(input.lists.flatMap(({ taskIds }) => taskIds));
+        const tasks = await activeRepositories.taskRepository.reorder(
+          ownerId,
+          {
+            lists: input.lists.map(({ placement, taskIds }) => ({
+              ...nativePlacement(placement),
+              taskIds
+            }))
+          },
+          { expectedVersions: input.expectedVersions }
+        );
+        return tasks.map(cacheTask);
+      },
+      async assignOrganization(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation(input.taskIds);
+        const listId = input.organization.kind === "list" ? input.organization.listId : null;
+        if (listId !== null) {
+          const list = await activeRepositories.taskListRepository.getById(ownerId, listId);
+          if (!list) throw new TaskListNotFoundError(listId);
+          if (list.version !== input.expectedListVersion) {
+            throw new TaskListConflictError(
+              "The target List version did not match the current version."
+            );
+          }
+        }
+        const tasks = await activeRepositories.taskListRepository.assignTasks(
+          ownerId,
+          { taskIds: input.taskIds, listId },
+          { expectedVersions: input.expectedVersions }
+        );
+        return tasks.map(cacheTask);
+      },
+      async reorderOrganization(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation(input.taskIds);
+        const tasks = await activeRepositories.taskListRepository.reorderTasks(
+          ownerId,
+          {
+            listId: input.organization.kind === "list" ? input.organization.listId : null,
+            taskIds: input.taskIds
+          },
+          { expectedVersions: input.expectedVersions }
+        );
+        return tasks.map(cacheTask);
+      },
+      async setDue(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        return cacheTask(
+          await activeRepositories.taskRepository.setDue(
+            ownerId,
+            input.taskId,
+            { dueDate: input.due.date, dueTime: input.due.time },
+            { expectedVersion: input.expectedVersion },
+            async (database, task) => {
+              const scoped = context.repositoriesFor(database);
+              await rescheduleDueRelativeReminder(
+                scoped.taskReminderRepository,
+                ownerId,
+                task,
+                context.now
+              );
+            }
+          )
+        );
+      },
+      async clearDue(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        return cacheTask(
+          await activeRepositories.taskRepository.clearDue(
+            ownerId,
+            input.taskId,
+            {
+              expectedVersion: input.expectedVersion
+            },
+            async (database) => {
+              const scoped = context.repositoriesFor(database);
+              await cancelDueRelativeReminder(scoped.taskReminderRepository, ownerId, input.taskId);
+            }
+          )
+        );
+      },
+      async trash(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectRecurrenceLifecycleBypass(input.taskId);
+        const task = await activeRepositories.taskRepository.trash(
+          ownerId,
+          input.taskId,
+          {
+            expectedVersion: input.expectedVersion
+          },
+          async (database) => {
+            await cancelTaskLifecycleReminder(
+              context.repositoriesFor(database).taskReminderRepository,
+              ownerId,
+              input.taskId,
+              "task_trashed"
+            );
+          }
+        );
+        return cacheTask(task);
+      },
+      async restore(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        return cacheTask(
+          await activeRepositories.taskRepository.restore(ownerId, input.taskId, {
+            expectedVersion: input.expectedVersion
+          })
+        );
+      },
+      async delete(ownerId, input) {
+        assertOwner(ownerId);
+        await activeRepositories.taskRepository.permanentlyDelete(ownerId, input.taskId, {
+          expectedVersion: input.expectedVersion
+        });
+        return true;
+      }
+    },
+    lists: {
+      async list(ownerId, input) {
+        assertOwner(ownerId);
+        return (
+          await activeRepositories.taskListRepository.list(ownerId, {
+            archived: input.archived
+          })
+        ).map(cacheList);
+      },
+      async create(ownerId, input) {
+        assertOwner(ownerId);
+        if (input.listId !== undefined) {
+          if (input.restoreMutationId === undefined) {
+            throw new TaskConflictError("The List restore proof was invalid.");
+          }
+          await requireListRestoreProof(ownerId, input.listId, input.restoreMutationId);
+        }
+        return cacheList(
+          await activeRepositories.taskListRepository.create(ownerId, {
+            id: input.listId,
+            name: input.name,
+            sortKey: input.sortKey
+          })
+        );
+      },
+      async update(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await activeRepositories.taskListRepository.rename(
+            ownerId,
+            input.listId,
+            { name: input.name },
+            { expectedVersion: input.expectedVersion }
+          )
+        );
+      },
+      async archive(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await activeRepositories.taskListRepository.archive(ownerId, input.listId, {
+            expectedVersion: input.expectedVersion
+          })
+        );
+      },
+      async restore(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await activeRepositories.taskListRepository.restore(ownerId, input.listId, {
+            expectedVersion: input.expectedVersion
+          })
+        );
+      },
+      async reorder(ownerId, input) {
+        assertOwner(ownerId);
+        return (
+          await activeRepositories.taskListRepository.reorder(
+            ownerId,
+            { listIds: input.listIds },
+            { expectedVersions: input.expectedVersions }
+          )
+        ).map(cacheList);
+      },
+      async remove(ownerId, input) {
+        assertOwner(ownerId);
+        const list = await activeRepositories.taskListRepository.getById(ownerId, input.listId);
+        if (!list) throw new TaskListNotFoundError(input.listId);
+        if (list.version !== input.expectedVersion) {
+          throw new TaskListConflictError("The List version did not match the current version.");
+        }
+        const activeTasks = await activeRepositories.taskListRepository.getTasks(
+          ownerId,
+          input.listId
+        );
+        const trashedTasks = await loadTrashTaskScope(activeRepositories.taskRepository, ownerId, {
+          listId: input.listId
+        });
+        assertExactCurrentVersions([...activeTasks, ...trashedTasks], input.expectedTaskVersions);
+        const result = await activeRepositories.taskListRepository.remove(ownerId, input.listId, {
+          expectedVersion: input.expectedVersion,
+          unassignTasks: input.unassignTasks
+        });
+        return {
+          listId: input.listId,
+          removed: true,
+          version: input.expectedVersion,
+          unassignedTaskCount: result.unassignedTaskCount
+        };
+      }
+    },
+    clock: () => new Date(`${context.today}T12:00:00.000Z`)
+  };
+
+  const application = createTaskApplication(ports);
+  const principal = createBrowserPrincipal(context.ownerId);
+
+  return {
+    application,
+    principal,
+    serializeTask(task) {
+      const native = taskViews.get(task.id);
+      if (!native) {
+        throw new TaskConflictError("The authoritative task payload was unavailable.");
+      }
+      const plannedDate = task.placement.kind === "planned_day" ? task.placement.date : null;
+      const backlogWeekStart =
+        task.placement.kind === "weekly_backlog" ? task.placement.weekStart : null;
+      const completedAt = task.lifecycle.state === "active" ? null : task.lifecycle.completedAt;
+      return {
+        id: task.id,
+        title: task.title,
+        notes: task.notes,
+        plannedMinutes: task.plannedMinutes,
+        priority: task.priority,
+        plannedDate,
+        backlogWeekStart,
+        completedAt,
+        rolloverCount: task.rolloverCount,
+        sortKey: native.sortKey,
+        version: task.version,
+        listId: task.organization.kind === "list" ? task.organization.listId : null,
+        organizationSortKey: native.organizationSortKey,
+        dueDate: task.due?.date ?? null,
+        dueTime: task.due?.time ?? null,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+        ...("checklistProgress" in task ? { checklistProgress: task.checklistProgress } : {}),
+        ...("labels" in task ? { labels: task.labels } : {}),
+        ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
+        ...("reminder" in task ? { reminder: task.reminder } : {}),
+        ...(task.lifecycle.state === "trashed" ? { deletedAt: task.lifecycle.trashedAt } : {})
+      };
+    },
+    serializeList(list) {
+      const native = taskLists.get(list.id);
+      if (!native) {
+        throw new TaskListConflictError("The authoritative List payload was unavailable.");
+      }
+      return {
+        id: list.id,
+        name: list.name,
+        sortKey: native.sortKey,
+        archivedAt: list.archivedAt,
+        version: list.version,
+        createdAt: list.createdAt,
+        updatedAt: list.updatedAt
+      };
+    }
+  };
+}
+
+export async function getReadableBrowserTaskApplication(
+  requestHeaders: Headers
+): Promise<BrowserTaskApplication> {
+  return createBrowserTaskApplication(await getReadableTaskSystemContext(requestHeaders));
+}
+
+export async function prepareBrowserTaskApplicationMutation(
+  request: Request
+): Promise<BrowserTaskApplication> {
+  return createBrowserTaskApplication(await prepareTaskSystemMutation(request));
+}

@@ -41,6 +41,16 @@ For UX-impacting changes:
 - [ ] Every new `@uredan/ui` export has a colocated story
 - [ ] A component with a second production consumer moved to `@uredan/ui`
 
+## Capability parity
+
+- [ ] No authenticated user-data or workflow capability changed
+- [ ] Changed capabilities have versioned `@uredan/application` schemas
+- [ ] Capability registry includes browser and MCP mappings and least-privilege
+      scopes
+- [ ] Browser and MCP adapters use the same application policy and contract
+      tests
+- [ ] Any exemption uses an allowed category and links an accepted ADR
+
 ## Data, auth, and billing
 
 - [ ] No schema change

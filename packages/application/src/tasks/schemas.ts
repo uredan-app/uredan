@@ -1,0 +1,781 @@
+import { z } from "zod";
+
+const MAX_BATCH_SIZE = 100;
+const MAX_LIST_REMOVAL_SCOPE = 10_000;
+
+function isDateOnly(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+function addExactVersionIssues(
+  resourceIds: readonly string[],
+  versions: Readonly<Record<string, number>>,
+  context: z.RefinementCtx,
+  path: PropertyKey[]
+): void {
+  const uniqueResourceIds = new Set(resourceIds);
+  const versionIds = Object.keys(versions);
+  if (
+    uniqueResourceIds.size !== resourceIds.length ||
+    versionIds.length !== uniqueResourceIds.size ||
+    versionIds.some((resourceId) => !uniqueResourceIds.has(resourceId))
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Expected versions must exactly match the affected resource IDs.",
+      path
+    });
+  }
+}
+
+export const dateOnlySchema = z.string().refine(isDateOnly, {
+  message: "Expected a valid calendar date in YYYY-MM-DD format."
+});
+
+export const weeklyBacklogStartSchema = dateOnlySchema.refine(
+  (value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay() === 1;
+  },
+  { message: "A weekly backlog must start on Monday." }
+);
+
+export const dueTimeSchema = z
+  .string()
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Expected a local time in HH:mm format.");
+
+export const mutationIdSchema = z.uuid();
+export const taskIdSchema = z.uuid();
+export const taskListIdSchema = z.uuid();
+export const taskVersionSchema = z.number().int().nonnegative();
+export const taskListVersionSchema = z.number().int().positive();
+export const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
+
+export const expectedTaskVersionsSchema = z
+  .record(taskIdSchema, taskVersionSchema)
+  .refine((versions) => Object.keys(versions).length <= MAX_BATCH_SIZE, {
+    message: `At most ${MAX_BATCH_SIZE} task versions may be supplied.`
+  });
+
+const expectedListRemovalTaskVersionsSchema = z
+  .record(taskIdSchema, taskVersionSchema)
+  .refine((versions) => Object.keys(versions).length <= MAX_LIST_REMOVAL_SCOPE, {
+    message: `At most ${MAX_LIST_REMOVAL_SCOPE} task versions may be supplied for List removal.`
+  });
+
+export const expectedTaskListVersionsSchema = z
+  .record(taskListIdSchema, taskListVersionSchema)
+  .refine((versions) => Object.keys(versions).length <= MAX_BATCH_SIZE, {
+    message: `At most ${MAX_BATCH_SIZE} List versions may be supplied.`
+  });
+
+export const taskOrganizationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("braindump") }).strict(),
+  z
+    .object({
+      kind: z.literal("list"),
+      listId: taskListIdSchema
+    })
+    .strict()
+]);
+
+export const taskPlacementSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }).strict(),
+  z
+    .object({
+      kind: z.literal("planned_day"),
+      date: dateOnlySchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("weekly_backlog"),
+      weekStart: weeklyBacklogStartSchema
+    })
+    .strict()
+]);
+
+export const taskDueSchema = z
+  .object({
+    date: dateOnlySchema,
+    time: dueTimeSchema.nullable().optional().default(null)
+  })
+  .strict();
+
+const instantSchema = z.string().datetime({ offset: true });
+
+export const taskLifecycleSchema = z.discriminatedUnion("state", [
+  z
+    .object({
+      state: z.literal("active"),
+      completedAt: z.null(),
+      trashedAt: z.null()
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("completed"),
+      completedAt: instantSchema,
+      trashedAt: z.null()
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("trashed"),
+      completedAt: instantSchema.nullable(),
+      trashedAt: instantSchema
+    })
+    .strict()
+]);
+
+const taskTitleInputSchema = z.string().trim().min(1).max(240);
+const taskNotesInputSchema = z.string().max(2_000).nullable();
+const legacyTaskTitleSchema = z.string().trim().min(1).max(500);
+const legacyTaskNotesSchema = z.string().max(10_000).nullable();
+const plannedMinutesSchema = z.number().int().min(1).max(1440).nullable();
+
+export const taskSchema = z
+  .object({
+    id: taskIdSchema,
+    version: taskVersionSchema,
+    title: legacyTaskTitleSchema,
+    notes: legacyTaskNotesSchema,
+    plannedMinutes: plannedMinutesSchema,
+    priority: taskPrioritySchema,
+    organization: taskOrganizationSchema,
+    placement: taskPlacementSchema,
+    due: taskDueSchema.nullable(),
+    lifecycle: taskLifecycleSchema,
+    rolloverCount: z.number().int().nonnegative(),
+    createdAt: instantSchema,
+    updatedAt: instantSchema
+  })
+  .strict();
+
+export const taskListSchema = z
+  .object({
+    id: taskListIdSchema,
+    name: z.string().trim().min(1).max(100),
+    version: taskListVersionSchema,
+    archivedAt: instantSchema.nullable(),
+    createdAt: instantSchema,
+    updatedAt: instantSchema
+  })
+  .strict();
+
+export const taskResultSchema = z.object({ task: taskSchema }).strict();
+export const tasksResultSchema = z
+  .object({ tasks: z.array(taskSchema).max(MAX_BATCH_SIZE) })
+  .strict();
+export const taskListResultSchema = z.object({ list: taskListSchema }).strict();
+
+const taskFieldsSchema = z
+  .object({
+    title: taskTitleInputSchema.optional(),
+    notes: taskNotesInputSchema.optional(),
+    plannedMinutes: plannedMinutesSchema.optional(),
+    priority: taskPrioritySchema.optional()
+  })
+  .strict();
+
+export const listTasksInputSchema = z
+  .object({
+    startDate: dateOnlySchema.optional(),
+    days: z.number().int().min(1).max(31).default(7),
+    limit: z.number().int().min(1).max(100).default(100),
+    cursor: z.string().min(1).max(512).optional()
+  })
+  .strict();
+
+export const taskQueryLabelSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().trim().min(1).max(100)
+  })
+  .strict();
+export const taskChecklistProgressSchema = z
+  .object({
+    completed: z.number().int().nonnegative(),
+    total: z.number().int().positive().max(100)
+  })
+  .strict()
+  .refine(({ completed, total }) => completed <= total, {
+    message: "Completed checklist items cannot exceed the checklist total."
+  });
+export const taskRecurrenceStatusSchema = z.enum(["active", "paused"]);
+export const taskReminderSummarySchema = z
+  .object({
+    localDate: dateOnlySchema,
+    localTime: dueTimeSchema,
+    timezone: z.string().trim().min(1).max(100),
+    status: z.enum(["scheduled", "suspended"])
+  })
+  .strict();
+const taskSummarySchema = taskSchema.extend({
+  checklistProgress: taskChecklistProgressSchema.nullable().default(null),
+  labels: z.array(taskQueryLabelSchema).max(100).default([]),
+  recurrenceStatus: taskRecurrenceStatusSchema.nullable().default(null),
+  reminder: taskReminderSummarySchema.nullable().default(null)
+});
+
+export const listTasksOutputSchema = z
+  .object({
+    tasks: z.array(taskSummarySchema).max(100),
+    nextCursor: z.string().min(1).max(512).nullable()
+  })
+  .strict();
+
+export const taskQueryViewSchema = z.enum([
+  "today",
+  "upcoming",
+  "all",
+  "important",
+  "overdue",
+  "completed",
+  "trash",
+  "list"
+]);
+
+export const taskQuerySortSchema = z.enum([
+  "default",
+  "title_asc",
+  "planned_asc",
+  "due_asc",
+  "priority_desc",
+  "completed_desc",
+  "created_desc"
+]);
+
+export const taskDueFilterSchema = z.enum(["none", "overdue", "today", "upcoming"]);
+export const taskPlacementFilterSchema = z.enum(["unscheduled", "planned", "backlog"]);
+export const taskLabelMatchSchema = z.enum(["any", "all"]);
+
+export const taskQueryDateFilterSchema = z
+  .object({
+    field: z.enum(["planned_date", "due_date"]),
+    operator: z.enum(["before", "on", "after", "between"]),
+    date: dateOnlySchema,
+    through: dateOnlySchema.optional()
+  })
+  .strict()
+  .superRefine((filter, context) => {
+    if (filter.operator === "between") {
+      if (!filter.through || filter.through < filter.date) {
+        context.addIssue({
+          code: "custom",
+          message: "A date range requires an ending date on or after its starting date.",
+          path: ["through"]
+        });
+      }
+    } else if (filter.through) {
+      context.addIssue({
+        code: "custom",
+        message: "Only a date range can include an ending date.",
+        path: ["through"]
+      });
+    }
+  });
+
+export const taskQueryFilterSchema = z.discriminatedUnion("field", [
+  z
+    .object({
+      field: z.literal("search"),
+      query: z.string().trim().min(1).max(500)
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("list"),
+      operator: z.literal("is_any_of"),
+      ids: z
+        .array(taskListIdSchema)
+        .min(1)
+        .max(100)
+        .refine((values) => new Set(values).size === values.length, {
+          message: "List IDs must be unique."
+        })
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("label"),
+      operator: z.enum(["has_any", "has_all"]),
+      ids: z
+        .array(z.uuid())
+        .min(1)
+        .max(100)
+        .refine((values) => new Set(values).size === values.length, {
+          message: "Label IDs must be unique."
+        })
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("placement"),
+      value: taskPlacementFilterSchema
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("due_state"),
+      value: taskDueFilterSchema
+    })
+    .strict(),
+  taskQueryDateFilterSchema,
+  z
+    .object({
+      field: z.literal("priority"),
+      values: z
+        .array(taskPrioritySchema)
+        .min(1)
+        .max(4)
+        .refine((values) => new Set(values).size === values.length, {
+          message: "Priority values must be unique."
+        })
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("completion"),
+      value: z.enum(["active", "completed"])
+    })
+    .strict()
+]);
+
+export const queryTasksInputSchema = z
+  .object({
+    view: taskQueryViewSchema.default("all"),
+    listId: taskListIdSchema.optional(),
+    savedViewId: z.uuid().optional(),
+    query: z.string().trim().max(500).default(""),
+    priority: taskPrioritySchema.optional(),
+    due: taskDueFilterSchema.optional(),
+    placement: taskPlacementFilterSchema.optional(),
+    labelIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Label IDs must be unique."
+      })
+      .optional(),
+    labelMatch: taskLabelMatchSchema.default("any"),
+    filters: z
+      .array(taskQueryFilterSchema)
+      .max(9)
+      .refine(
+        (filters) => new Set(filters.map(({ field }) => field)).size === filters.length,
+        "A task query can contain at most one filter for each field."
+      )
+      .default([]),
+    sort: taskQuerySortSchema.default("default"),
+    cursor: z.string().min(1).max(2_000).optional(),
+    limit: z.number().int().min(1).max(100).default(50)
+  })
+  .strict()
+  .superRefine(({ view, listId }, context) => {
+    if (view === "list" && listId === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "A List ID is required for the List view.",
+        path: ["listId"]
+      });
+    } else if (view !== "list" && listId !== undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "A List ID is valid only for the List view.",
+        path: ["listId"]
+      });
+    }
+  });
+
+export const queryTasksOutputSchema = z
+  .object({
+    tasks: z.array(taskSummarySchema).max(100),
+    nextCursor: z.string().min(1).max(2_000).nullable(),
+    total: z.number().int().nonnegative()
+  })
+  .strict();
+
+export const getTaskInputSchema = z.object({ taskId: taskIdSchema }).strict();
+export const getTaskOutputSchema = taskResultSchema;
+
+export const createTaskInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema.optional(),
+    title: taskTitleInputSchema,
+    notes: taskNotesInputSchema.optional().default(null),
+    plannedMinutes: plannedMinutesSchema.optional().default(null),
+    priority: taskPrioritySchema.optional().default("none"),
+    organization: taskOrganizationSchema.optional().default({ kind: "braindump" }),
+    placement: taskPlacementSchema.optional().default({ kind: "none" }),
+    due: taskDueSchema.nullable().optional().default(null)
+  })
+  .strict();
+export const createTaskOutputSchema = taskResultSchema;
+
+export const updateTaskInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    changes: taskFieldsSchema.refine((value) => Object.keys(value).length > 0, {
+      message: "At least one task field must be supplied."
+    })
+  })
+  .strict();
+export const updateTaskOutputSchema = taskResultSchema;
+
+export const setTaskCompletedInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    completed: z.boolean()
+  })
+  .strict();
+export const setTaskCompletedOutputSchema = taskResultSchema;
+
+export const moveTaskInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    placement: taskPlacementSchema
+  })
+  .strict();
+export const moveTaskOutputSchema = taskResultSchema;
+
+const reorderTaskListSchema = z
+  .object({
+    placement: taskPlacementSchema,
+    taskIds: z.array(taskIdSchema).max(MAX_BATCH_SIZE)
+  })
+  .strict();
+
+export const reorderTaskInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    lists: z.array(reorderTaskListSchema).min(1).max(32),
+    expectedVersions: expectedTaskVersionsSchema
+  })
+  .strict()
+  .superRefine(({ lists, expectedVersions }, context) => {
+    const placements = new Set<string>();
+    const taskIds: string[] = [];
+    for (const [listIndex, list] of lists.entries()) {
+      const placement = JSON.stringify(list.placement);
+      if (placements.has(placement)) {
+        context.addIssue({
+          code: "custom",
+          message: "Each affected planning placement must appear exactly once.",
+          path: ["lists", listIndex, "placement"]
+        });
+      }
+      placements.add(placement);
+      taskIds.push(...list.taskIds);
+    }
+    if (taskIds.length > MAX_BATCH_SIZE) {
+      context.addIssue({
+        code: "custom",
+        message: `At most ${MAX_BATCH_SIZE} tasks may be reordered.`,
+        path: ["lists"]
+      });
+    }
+    addExactVersionIssues(taskIds, expectedVersions, context, ["expectedVersions"]);
+  });
+export const reorderTaskOutputSchema = tasksResultSchema;
+
+export const assignTaskOrganizationInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskIds: z.array(taskIdSchema).min(1).max(MAX_BATCH_SIZE),
+    organization: taskOrganizationSchema,
+    expectedVersions: expectedTaskVersionsSchema,
+    expectedListVersion: taskListVersionSchema.optional()
+  })
+  .strict()
+  .superRefine(({ taskIds, organization, expectedVersions, expectedListVersion }, context) => {
+    addExactVersionIssues(taskIds, expectedVersions, context, ["expectedVersions"]);
+    if (organization.kind === "list" && expectedListVersion === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "A target List version is required.",
+        path: ["expectedListVersion"]
+      });
+    }
+    if (organization.kind === "braindump" && expectedListVersion !== undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "Braindump assignment does not accept a List version.",
+        path: ["expectedListVersion"]
+      });
+    }
+  });
+export const assignTaskOrganizationOutputSchema = tasksResultSchema;
+
+export const reorderTaskOrganizationInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    organization: taskOrganizationSchema,
+    taskIds: z.array(taskIdSchema).max(MAX_BATCH_SIZE),
+    expectedVersions: expectedTaskVersionsSchema
+  })
+  .strict()
+  .superRefine(({ taskIds, expectedVersions }, context) => {
+    addExactVersionIssues(taskIds, expectedVersions, context, ["expectedVersions"]);
+  });
+export const reorderTaskOrganizationOutputSchema = tasksResultSchema;
+
+export const setTaskDueInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    due: taskDueSchema
+  })
+  .strict();
+export const setTaskDueOutputSchema = taskResultSchema;
+
+const versionedTaskMutationSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema
+  })
+  .strict();
+
+export const clearTaskDueInputSchema = versionedTaskMutationSchema;
+export const clearTaskDueOutputSchema = taskResultSchema;
+export const trashTaskInputSchema = versionedTaskMutationSchema;
+export const trashTaskOutputSchema = taskResultSchema;
+export const restoreTaskInputSchema = versionedTaskMutationSchema;
+export const restoreTaskOutputSchema = taskResultSchema;
+export const deleteTaskInputSchema = versionedTaskMutationSchema;
+export const deleteTaskOutputSchema = z
+  .object({
+    deleted: z.literal(true),
+    taskId: taskIdSchema,
+    version: taskVersionSchema
+  })
+  .strict();
+
+const taskListNameSchema = z.string().trim().min(1).max(100);
+
+export const listTaskListsInputSchema = z
+  .object({
+    archived: z.boolean().default(false)
+  })
+  .strict();
+export const listTaskListsOutputSchema = z
+  .object({
+    lists: z.array(taskListSchema).max(MAX_BATCH_SIZE)
+  })
+  .strict();
+
+export const createTaskListInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    name: taskListNameSchema,
+    listId: taskListIdSchema.optional(),
+    restoreMutationId: mutationIdSchema.optional(),
+    sortKey: z.number().finite().optional()
+  })
+  .strict()
+  .superRefine(({ listId, restoreMutationId, sortKey }, context) => {
+    if ((listId === undefined) !== (restoreMutationId === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "A prior List removal mutation is required to restore an explicit List ID.",
+        path: [listId === undefined ? "listId" : "restoreMutationId"]
+      });
+    }
+    if (sortKey !== undefined && (listId === undefined || restoreMutationId === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "A List sort key can only be restored with a proven List identity.",
+        path: ["sortKey"]
+      });
+    }
+  });
+export const createTaskListOutputSchema = taskListResultSchema;
+
+const versionedTaskListMutationSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listId: taskListIdSchema,
+    expectedVersion: taskListVersionSchema
+  })
+  .strict();
+
+export const updateTaskListInputSchema = versionedTaskListMutationSchema.extend({
+  name: taskListNameSchema
+});
+export const updateTaskListOutputSchema = taskListResultSchema;
+export const archiveTaskListInputSchema = versionedTaskListMutationSchema;
+export const archiveTaskListOutputSchema = taskListResultSchema;
+export const restoreTaskListInputSchema = versionedTaskListMutationSchema;
+export const restoreTaskListOutputSchema = taskListResultSchema;
+
+export const reorderTaskListsInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listIds: z.array(taskListIdSchema).max(MAX_BATCH_SIZE),
+    expectedVersions: expectedTaskListVersionsSchema
+  })
+  .strict()
+  .superRefine(({ listIds, expectedVersions }, context) => {
+    addExactVersionIssues(listIds, expectedVersions, context, ["expectedVersions"]);
+  });
+export const reorderTaskListsOutputSchema = z
+  .object({
+    lists: z.array(taskListSchema).max(MAX_BATCH_SIZE)
+  })
+  .strict();
+
+export const removeTaskListInputSchema = versionedTaskListMutationSchema.extend({
+  expectedTaskVersions: expectedListRemovalTaskVersionsSchema,
+  unassignTasks: z.boolean()
+});
+export const removeTaskListOutputSchema = z
+  .object({
+    listId: taskListIdSchema,
+    removed: z.literal(true),
+    version: taskListVersionSchema,
+    unassignedTaskCount: z.number().int().nonnegative()
+  })
+  .strict();
+
+export const capabilitySchemasById = {
+  "tasks.list_v2": {
+    input: listTasksInputSchema,
+    output: listTasksOutputSchema
+  },
+  "tasks.query": {
+    input: queryTasksInputSchema,
+    output: queryTasksOutputSchema
+  },
+  "tasks.get_v2": {
+    input: getTaskInputSchema,
+    output: getTaskOutputSchema
+  },
+  "tasks.create_v2": {
+    input: createTaskInputSchema,
+    output: createTaskOutputSchema
+  },
+  "tasks.update_v2": {
+    input: updateTaskInputSchema,
+    output: updateTaskOutputSchema
+  },
+  "tasks.set_completion_v2": {
+    input: setTaskCompletedInputSchema,
+    output: setTaskCompletedOutputSchema
+  },
+  "tasks.move_v2": {
+    input: moveTaskInputSchema,
+    output: moveTaskOutputSchema
+  },
+  "tasks.reorder_v2": {
+    input: reorderTaskInputSchema,
+    output: reorderTaskOutputSchema
+  },
+  "tasks.assign_organization": {
+    input: assignTaskOrganizationInputSchema,
+    output: assignTaskOrganizationOutputSchema
+  },
+  "tasks.reorder_organization": {
+    input: reorderTaskOrganizationInputSchema,
+    output: reorderTaskOrganizationOutputSchema
+  },
+  "tasks.set_due": {
+    input: setTaskDueInputSchema,
+    output: setTaskDueOutputSchema
+  },
+  "tasks.clear_due": {
+    input: clearTaskDueInputSchema,
+    output: clearTaskDueOutputSchema
+  },
+  "tasks.trash": {
+    input: trashTaskInputSchema,
+    output: trashTaskOutputSchema
+  },
+  "tasks.restore": {
+    input: restoreTaskInputSchema,
+    output: restoreTaskOutputSchema
+  },
+  "tasks.delete_v2": {
+    input: deleteTaskInputSchema,
+    output: deleteTaskOutputSchema
+  },
+  "lists.list": {
+    input: listTaskListsInputSchema,
+    output: listTaskListsOutputSchema
+  },
+  "lists.create": {
+    input: createTaskListInputSchema,
+    output: createTaskListOutputSchema
+  },
+  "lists.update": {
+    input: updateTaskListInputSchema,
+    output: updateTaskListOutputSchema
+  },
+  "lists.archive": {
+    input: archiveTaskListInputSchema,
+    output: archiveTaskListOutputSchema
+  },
+  "lists.restore": {
+    input: restoreTaskListInputSchema,
+    output: restoreTaskListOutputSchema
+  },
+  "lists.reorder": {
+    input: reorderTaskListsInputSchema,
+    output: reorderTaskListsOutputSchema
+  },
+  "lists.remove": {
+    input: removeTaskListInputSchema,
+    output: removeTaskListOutputSchema
+  }
+} as const satisfies Record<string, { input: z.ZodType; output: z.ZodType }>;
+
+export type CoreTaskCapabilityId = keyof typeof capabilitySchemasById;
+export type CoreTaskReadCapabilityId =
+  "tasks.list_v2" | "tasks.query" | "tasks.get_v2" | "lists.list";
+export type TaskMutationCapabilityId =
+  | "tasks.create"
+  | "tasks.update"
+  | "tasks.set_completed"
+  | "tasks.move"
+  | "tasks.reorder"
+  | "tasks.assign_organization"
+  | "tasks.reorder_organization"
+  | "tasks.set_due"
+  | "tasks.clear_due"
+  | "tasks.trash"
+  | "tasks.restore"
+  | "tasks.delete"
+  | "lists.create"
+  | "lists.update"
+  | "lists.archive"
+  | "lists.restore"
+  | "lists.reorder"
+  | "lists.remove";
+export type Task = z.output<typeof taskSchema>;
+export type TaskQueryTask = z.output<typeof queryTasksOutputSchema>["tasks"][number];
+export type TaskQueryLabel = z.output<typeof taskQueryLabelSchema>;
+export type TaskRecurrenceStatus = z.output<typeof taskRecurrenceStatusSchema>;
+export type TaskDue = z.output<typeof taskDueSchema>;
+export type TaskLifecycle = z.output<typeof taskLifecycleSchema>;
+export type TaskList = z.output<typeof taskListSchema>;
+export type TaskOrganization = z.output<typeof taskOrganizationSchema>;
+export type TaskPlacement = z.output<typeof taskPlacementSchema>;

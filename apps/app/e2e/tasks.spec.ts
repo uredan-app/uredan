@@ -1,0 +1,359 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
+
+async function gotoTasks(page: Page) {
+  await page.goto(`${APP_URL}/tasks/today`);
+  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+}
+
+async function selectTaskView(page: Page, name: string) {
+  if (isCompactLayout(page)) {
+    await page.getByRole("combobox", { name: "Task view" }).click();
+    await page.getByRole("option", { name }).click();
+    return;
+  }
+  await page.getByRole("navigation", { name: "Task views" }).getByRole("button", { name }).click();
+}
+
+test("navigates URL-addressable task views and searches titles and notes", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch notes" })
+  ).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search tasks" });
+  await search.fill("launch");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/\/tasks\/today\?query=launch$/);
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch notes" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
+  ).toHaveCount(0);
+
+  await selectTaskView(page, "All");
+  await expect(page).toHaveURL(/\/tasks\/all\?query=launch$/);
+});
+
+test("opens Task Library details, saves changes, and restores row focus", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "View details for Review launch notes" }).click();
+  const inspector = page.locator("[data-task-inspector]");
+  await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
+  const title = inspector.getByRole("textbox", { name: "Task", exact: true });
+  await title.fill("Review launch plan");
+  await title.blur();
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch plan" })
+  ).toBeVisible();
+
+  await inspector.locator("[data-task-inspector-close]").click();
+  await expect(inspector).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch plan" })
+  ).toBeFocused();
+});
+
+test("keeps library filters URL-addressable across views and clears them together", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("combobox", { name: "Filter by priority" }).click();
+  await page.getByRole("option", { name: "High priority" }).click();
+
+  await expect(page).toHaveURL(/\/tasks\/today\?priority=high$/);
+  await expect(
+    page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch notes" })
+  ).toHaveCount(0);
+
+  await selectTaskView(page, "All");
+  await expect(page).toHaveURL(/\/tasks\/all\?priority=high$/);
+
+  await page.getByRole("combobox", { name: "Sort tasks" }).click();
+  await page.getByRole("option", { name: "Due date" }).click();
+  await expect(page).toHaveURL(/\/tasks\/all\?priority=high&sort=due_asc$/);
+
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(page).toHaveURL(/\/tasks\/all$/);
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch notes" })
+  ).toBeVisible();
+});
+
+test("groups Today, sorts by title, and links to import", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await expect(page.getByRole("heading", { name: /Planned today/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import tasks" })).toHaveAttribute(
+    "href",
+    "/tasks/import"
+  );
+
+  await page.getByRole("combobox", { name: "Sort tasks" }).click();
+  await page.getByRole("option", { name: "Title A–Z" }).click();
+  await expect(page).toHaveURL(/sort=title_asc/);
+  const taskTitles = page.locator('[data-slot="task-card"] button[aria-label^="View details"]');
+  await expect(taskTitles.nth(0)).toHaveAttribute(
+    "aria-label",
+    "View details for Review launch notes"
+  );
+});
+
+test("uses explicit selection to assign tasks and safely removes a nonempty List", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Work");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await selectTaskView(page, "All");
+
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Select Review launch notes" }).click();
+  await page.getByRole("checkbox", { name: "Select Shape the day before it shapes you" }).click();
+  await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
+  await page.getByRole("option", { name: "Work" }).click();
+  await expect(page.getByText("2 selected")).toHaveCount(0);
+
+  await selectTaskView(page, "Work");
+  await expect(page.getByRole("heading", { name: /Active/ })).toContainText("2");
+  await page.getByRole("button", { name: "Remove Work" }).click();
+  const removal = page.getByRole("alertdialog", { name: "Remove this List?" });
+  await expect(removal).toContainText("2 tasks will move to Braindump");
+  await removal.getByRole("textbox", { name: "List name" }).fill("Work");
+  await removal.getByRole("button", { name: "Remove List" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+});
+
+test("offers immediate Trash undo and restores focus to the task", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Move Review launch notes to Trash" }).click();
+  const undoStatus = page.getByText("Moved “Review launch notes” to Trash.").locator("..");
+  await undoStatus.getByRole("button", { name: "Undo" }).click();
+
+  await expect(
+    page.getByRole("button", { name: "View details for Review launch notes" })
+  ).toBeFocused();
+});
+
+test("keeps Trash completion read-only and requires the exact title for permanent deletion", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page
+    .getByRole("button", { name: "Move Shape the day before it shapes you to Trash" })
+    .click();
+  await selectTaskView(page, "Trash");
+  await expect(
+    page.getByRole("checkbox", { name: "Complete: Shape the day before it shapes you" })
+  ).toBeDisabled();
+
+  await page.getByRole("button", { name: "Delete permanently" }).click();
+  const deletion = page.getByRole("alertdialog", { name: "Permanently delete this task?" });
+  const confirm = deletion.getByRole("textbox", { name: "Task title" });
+  await confirm.fill("wrong title");
+  await expect(deletion.getByRole("button", { name: "Delete permanently" })).toBeDisabled();
+  await confirm.fill("Shape the day before it shapes you");
+  await deletion.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.getByRole("heading", { name: "Trash is empty" })).toBeVisible();
+});
+
+test("captures from Tasks with Q and keeps the safe Braindump default", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.keyboard.press("q");
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(quickAdd).toBeVisible();
+  await expect(
+    quickAdd.getByText("New tasks start in Braindump with no planned day.")
+  ).toBeVisible();
+  await quickAdd.getByRole("textbox", { name: "Task title" }).fill("Library capture");
+  await quickAdd.getByRole("button", { name: "Add task" }).click();
+  await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+
+  await selectTaskView(page, "All");
+  await expect(
+    page.getByRole("button", { name: "View details for Library capture" })
+  ).toBeVisible();
+});
+
+test("keeps reminder landing inside the app-global Quick Add shell", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/tasks/reminder/00000000-0000-4000-8000-000000000001`);
+  await expect(
+    page.getByRole("heading", { name: "This task is no longer available" })
+  ).toBeVisible();
+
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Create a task" }).click();
+  } else {
+    await expect(page.getByRole("button", { name: /New task/ })).toHaveAttribute(
+      "data-quick-add-shortcut-ready",
+      "true"
+    );
+    await page.keyboard.press("q");
+  }
+
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(quickAdd).toBeVisible();
+  await expect(
+    quickAdd.getByText("New tasks start in Braindump with no planned day.")
+  ).toBeVisible();
+});
+
+test("creates, renames, archives, undoes, and restores a List", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Work");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await expect(page.getByRole("heading", { name: "Work", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Rename Work" }).click();
+  const rename = page.getByRole("textbox", { name: "Rename List" });
+  await rename.fill("Focus");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
+  const focusListUrl = page.url();
+
+  await page.getByRole("button", { name: "Remove Focus" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  const removeUndo = page.getByText("Removed empty List “Focus”.").locator("..");
+  await removeUndo.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(focusListUrl);
+
+  await page.getByRole("button", { name: "Archive Focus" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+
+  await selectTaskView(page, "Focus");
+  await page.getByRole("button", { name: "Archive Focus" }).click();
+  await selectTaskView(page, "Archived items");
+  await expect(page.getByText("Focus", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open Focus", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
+  await expect(
+    page.getByText("This List is archived. Its tasks are read-only until you restore the List.")
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Rename Focus" })).toHaveCount(0);
+  await selectTaskView(page, "Archived items");
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
+});
+
+test("creates, renames, archives, undoes, and restores a neutral label", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a label" }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Focus label");
+  await page.getByRole("button", { name: "Create label", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Focus label", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
+
+  await page.getByRole("button", { name: "Rename Focus label" }).click();
+  await page.getByRole("textbox", { name: "Rename label" }).fill("Deep work");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Archive Deep work" }).click();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
+  await expect(
+    page.getByText(/The filter remains active and has not been broadened/)
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
+
+  await selectTaskView(page, "Deep work");
+  await page.getByRole("button", { name: "Archive Deep work" }).click();
+  await selectTaskView(page, "Archived items");
+  await expect(page.locator("#archived-labels-heading")).toBeVisible();
+  await expect(page.getByText("Deep work", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
+});
+
+test("saves a structured view and restores it through navigation and browser history", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  await page.getByRole("combobox", { name: "Filter by priority" }).click();
+  await page.getByRole("option", { name: "High priority" }).click();
+  await page.getByRole("button", { name: "Save view", exact: true }).click();
+  const savedViewName = page.getByRole("textbox", { name: "Saved view name" });
+  await savedViewName.fill("High focus");
+  await savedViewName.press("Enter");
+  await expect(page.getByRole("heading", { name: "High focus", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks\/today\?priority=high&saved=[0-9a-f-]+$/);
+
+  await page.getByRole("button", { name: "Rename High focus" }).click();
+  await page.getByRole("textbox", { name: "Rename saved view" }).fill("Deep focus");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Deep focus", exact: true })).toBeVisible();
+
+  await selectTaskView(page, "All");
+  await selectTaskView(page, "Deep focus");
+  await expect(page).toHaveURL(/\/tasks\/today\?priority=high&saved=[0-9a-f-]+$/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Deep focus", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Archive Deep focus" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await selectTaskView(page, "Deep focus");
+  await page.getByRole("button", { name: "Archive Deep focus" }).click();
+  await selectTaskView(page, "Archived items");
+  await expect(page.locator("#archived-saved-views-heading")).toBeVisible();
+  await expect(page.getByText("Deep focus", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+});
+
+test("exposes Planner, Braindump, Tasks, and Account on mobile", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  test.skip(!isCompactLayout(page), "Mobile navigation is visible only on compact layouts.");
+  await gotoTasks(page);
+
+  const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  await expect(navigation.getByRole("link", { name: "Planner" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Braindump" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  await expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+});

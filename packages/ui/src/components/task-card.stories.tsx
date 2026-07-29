@@ -114,6 +114,80 @@ export const Minimal: Story = {
   }
 };
 
+export const PersonalTaskMetadata: Story = {
+  args: {
+    task: {
+      ...task,
+      listName: "Home",
+      dueLabel: "Today, 16:30",
+      dueState: "today",
+      checklistProgress: { completed: 2, total: 5 },
+      labels: ["Calls"],
+      recurrenceStatus: "active",
+      reminderLabel: "Jul 30 · 09:00",
+      reminderStatus: "scheduled",
+      reminderTimeZone: "Europe/Zagreb"
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Home")).toBeVisible();
+    await expect(canvas.getByText(/Due Today, 16:30/)).toBeVisible();
+    await expect(canvas.getByLabelText("2 of 5 checklist items complete")).toBeVisible();
+    await expect(canvas.getByText("Calls")).toBeVisible();
+    await expect(canvas.getByRole("img", { name: "Repeating task" })).toBeVisible();
+    await expect(
+      canvas.getByRole("img", {
+        name: "Reminder Jul 30 · 09:00 Europe/Zagreb"
+      })
+    ).toBeVisible();
+  }
+};
+
+export const PausedRepeating: Story = {
+  args: {
+    task: {
+      ...task,
+      recurrenceStatus: "paused"
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("img", { name: "Repeating task, paused" })).toBeVisible();
+    await expect(canvas.getByText("Paused")).toBeVisible();
+  }
+};
+
+export const SuspendedReminder: Story = {
+  args: {
+    task: {
+      ...task,
+      reminderLabel: "Jul 30 · 09:00",
+      reminderStatus: "suspended",
+      reminderTimeZone: "Europe/Zagreb"
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("img", {
+        name: "Reminder Jul 30 · 09:00 Europe/Zagreb. Notifications paused"
+      })
+    ).toBeVisible();
+    await expect(canvas.getByText("Jul 30 · 09:00 · Paused")).toBeVisible();
+  }
+};
+
+export const Overdue: Story = {
+  args: {
+    task: {
+      ...task,
+      dueLabel: "Yesterday",
+      dueState: "overdue"
+    }
+  }
+};
+
 export const NarrowLongTitle: Story = {
   decorators: [
     (Story) => (

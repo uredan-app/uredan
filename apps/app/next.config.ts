@@ -20,10 +20,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   transpilePackages: [
+    "@uredan/application",
     "@uredan/auth",
     "@uredan/billing",
     "@uredan/brand",
     "@uredan/db",
+    "@uredan/mcp",
     "@uredan/ui"
   ],
   async headers() {

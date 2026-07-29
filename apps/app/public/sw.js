@@ -3,6 +3,10 @@ const LEGACY_CACHE_PREFIX = "nunc-offline";
 const CACHE_NAME = "uredan-offline-v3";
 const OFFLINE_URL = "/offline";
 const OFFLINE_PLANNER_URL = "/offline/planner";
+const PUSH_DEDUPE_DATABASE = "uredan-push-dedupe";
+const PUSH_DEDUPE_STORE = "deliveries";
+const PUSH_DEDUPE_LIMIT = 100;
+const PUSH_DEDUPE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function immutableAssetUrls(html) {
   const urls = new Set();
@@ -41,6 +45,68 @@ async function refreshOfflineShell() {
     cacheOfflineDocument(cache, OFFLINE_URL),
     cacheOfflineDocument(cache, OFFLINE_PLANNER_URL)
   ]);
+}
+
+function openPushDedupeDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(PUSH_DEDUPE_DATABASE, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(PUSH_DEDUPE_STORE, { keyPath: "key" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function claimPushDelivery(deliveryKey) {
+  const database = await openPushDedupeDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(PUSH_DEDUPE_STORE, "readwrite");
+    const store = transaction.objectStore(PUSH_DEDUPE_STORE);
+    const getRequest = store.get(deliveryKey);
+    let claimed = false;
+    getRequest.onsuccess = () => {
+      if (getRequest.result) return;
+      claimed = true;
+      const now = Date.now();
+      store.put({ key: deliveryKey, receivedAt: now });
+      const allRequest = store.getAll();
+      allRequest.onsuccess = () => {
+        const records = allRequest.result.sort((left, right) => right.receivedAt - left.receivedAt);
+        for (const record of records) {
+          if (
+            record.receivedAt < now - PUSH_DEDUPE_MAX_AGE_MS ||
+            records.indexOf(record) >= PUSH_DEDUPE_LIMIT
+          ) {
+            store.delete(record.key);
+          }
+        }
+      };
+    };
+    transaction.oncomplete = () => {
+      database.close();
+      resolve(claimed);
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error);
+    };
+  });
+}
+
+async function releasePushDelivery(deliveryKey) {
+  const database = await openPushDedupeDatabase();
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction(PUSH_DEDUPE_STORE, "readwrite");
+    transaction.objectStore(PUSH_DEDUPE_STORE).delete(deliveryKey);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+  database.close();
 }
 
 self.addEventListener("install", (event) => {
@@ -114,4 +180,68 @@ self.addEventListener("fetch", (event) => {
         .catch(() => undefined)
     );
   }
+});
+
+self.addEventListener("push", (event) => {
+  let payload = null;
+  try {
+    payload = event.data ? event.data.json() : null;
+  } catch {
+    payload = null;
+  }
+  const taskId =
+    payload && typeof payload.taskId === "string" && /^[0-9a-f-]{36}$/i.test(payload.taskId)
+      ? payload.taskId
+      : null;
+  const deliveryKey =
+    payload && typeof payload.deliveryKey === "string"
+      ? payload.deliveryKey.slice(0, 256)
+      : "unknown";
+  if (!taskId) return;
+
+  event.waitUntil(
+    claimPushDelivery(deliveryKey)
+      .catch(() => true)
+      .then(async (claimed) => {
+        if (!claimed) return;
+        try {
+          await self.registration.showNotification("Uredan reminder", {
+            body: "Open Uredan to review your reminder.",
+            icon: "/icons/icon-192.png",
+            badge: "/icons/icon-192.png",
+            tag: `uredan-reminder-${deliveryKey}`,
+            renotify: false,
+            data: { path: `/tasks/reminder/${encodeURIComponent(taskId)}` }
+          });
+        } catch (error) {
+          await releasePushDelivery(deliveryKey).catch(() => undefined);
+          throw error;
+        }
+      })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const requestedPath = event.notification.data?.path;
+  const path =
+    typeof requestedPath === "string" && /^\/tasks\/reminder\/[0-9a-f-]{36}$/i.test(requestedPath)
+      ? requestedPath
+      : "/tasks/today";
+  const target = new URL(path, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then(async (windowClients) => {
+        const existing = windowClients.find(
+          (client) => new URL(client.url).origin === self.location.origin
+        );
+        if (existing) {
+          await existing.navigate(target);
+          return existing.focus();
+        }
+        return self.clients.openWindow(target);
+      })
+  );
 });

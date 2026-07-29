@@ -34,6 +34,21 @@ const nullableNotesSchema = z.string().max(10_000).nullable();
 const nullableMinutesSchema = z.number().int().min(1).max(1_440).nullable();
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
 const positionKeySchema = z.string().regex(POSITION_KEY_PATTERN);
+const dueTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const syncTaskLabelSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().trim().min(1).max(100)
+  })
+  .strict();
+const syncTaskReminderSchema = z
+  .object({
+    localDate: dateOnlySchema,
+    localTime: dueTimeSchema,
+    timezone: z.string().trim().min(1).max(100),
+    status: z.enum(["scheduled", "suspended"])
+  })
+  .strict();
 const syncContinuationSchema = z
   .object({
     revision: revisionSchema,
@@ -71,6 +86,23 @@ const syncTaskObjectSchema = z
     positionKey: positionKeySchema,
     completedAt: instantSchema.nullable(),
     rolloverCount: z.number().int().nonnegative(),
+    version: z.number().int().nonnegative().default(0),
+    listId: z.uuid().nullable().default(null),
+    organizationSortKey: z.number().finite().nullable().default(null),
+    dueDate: dateOnlySchema.nullable().default(null),
+    dueTime: dueTimeSchema.nullable().default(null),
+    checklistProgress: z
+      .object({
+        completed: z.number().int().nonnegative(),
+        total: z.number().int().positive().max(100)
+      })
+      .strict()
+      .refine(({ completed, total }) => completed <= total)
+      .nullable()
+      .default(null),
+    labels: z.array(syncTaskLabelSchema).max(100).default([]),
+    recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
+    reminder: syncTaskReminderSchema.nullable().default(null),
     revision: revisionSchema,
     createdAt: instantSchema,
     updatedAt: instantSchema

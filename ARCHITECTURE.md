@@ -12,8 +12,8 @@ Browser
   `-- uredan app (apps/app)
           |-- Neon Auth (Google only)
           |-- browser routes --------\
-          |                            > @uredan/application --> @uredan/db
-          |-- /mcp + WorkOS OAuth ----/                         |
+          |                            > @uredan/application --ports--> @uredan/db adapters
+          |-- /mcp + WorkOS OAuth ----/                                      |
           `-- billing routes/jobs ----> @uredan/billing --> Stripe
 
 Storybook (apps/storybook) ----------> @uredan/ui + @uredan/brand
@@ -38,9 +38,10 @@ Storybook (apps/storybook) ----------> @uredan/ui + @uredan/brand
 The dependency graph flows from applications into packages. Applications do
 not import one another. `web` cannot depend on `application`, `mcp`, `db`,
 `auth`, or `billing`. Server-only packages must guard against client bundling.
-`application` owns domain orchestration and may depend on `db`, `billing`, and
-`brand`; `mcp` depends on `application` and protocol/auth libraries but not on
-React, Next.js, UI, or repositories.
+`application` owns domain orchestration behind injected ports and does not
+depend on `db`, billing providers, React, Next.js, or MCP libraries. `mcp`
+depends on `application` and protocol/auth libraries but not on React, Next.js,
+UI, or repositories.
 
 ## Interface and rendering model
 
@@ -49,7 +50,10 @@ loading, with client islands for drag-and-drop and low-latency task edits.
 Server actions and route handlers validate input with Zod, derive ownership
 from the Neon Auth session, and return authoritative records.
 
-Authenticated user-data capabilities are declared in one typed registry.
+Authenticated user-data capabilities are declared in typed application
+registries. The original MCP v1 registry remains stable for existing clients;
+materially changed task contracts use versioned IDs and tools in the expanded
+task manifest.
 Browser adapters derive a trusted application principal from a validated Neon
 session. MCP derives the same principal shape only after WorkOS token,
 resource, scope, client, and local-grant verification. Neither transport
@@ -85,8 +89,9 @@ trusted.
 ## MCP and external application access
 
 The provider-neutral MCP server is a stateless Streamable HTTP endpoint at
-`POST /mcp`. It exposes generated tool registrations from the capability
-registry and calls only `@uredan/application`. It has no SSE transport,
+`POST /mcp`. It exposes generated tool registrations from the stable v1
+registry and expanded versioned task manifest, and calls only
+`@uredan/application`. It has no SSE transport,
 resources, prompts, or experimental protocol tasks in v1. Weekly Backlog,
 offline revision/tombstone visibility, saved timezone, and appearance
 preferences are part of the canonical capability contract.
@@ -103,6 +108,12 @@ MCP writes use the same owner lock, transactions, revision/change records, and
 tombstones as browser and offline-sync writes. Browser replicas therefore
 observe external changes through the existing sync stream; the browser sync
 protocol is not itself exposed as an MCP tool.
+
+The historical `GET /api/tasks` URL remains a bounded compatibility reader.
+Its former POST, item-mutation, and reorder methods return `410 Gone`; all new
+writes use the idempotent, expected-version `/api/task-system/*` adapters so a
+legacy route cannot bypass recurrence, reminder, entitlement, or conflict
+policy.
 
 ## Trial, billing, and entitlements
 

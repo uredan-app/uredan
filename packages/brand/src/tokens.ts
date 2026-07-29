@@ -67,6 +67,16 @@ export const brandTokens = {
       infoBorder: "#075985"
     }
   },
+  label: {
+    stone: "#78716c",
+    blue: "#2563eb",
+    teal: "#0d9488",
+    green: "#16a34a",
+    amber: "#d97706",
+    orange: "#ea580c",
+    rose: "#e11d48",
+    violet: "#7c3aed"
+  },
   ambient: {
     neutral: {
       light: "none",

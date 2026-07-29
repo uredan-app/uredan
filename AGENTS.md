@@ -46,20 +46,19 @@ AI expansion: provider-neutral, authenticated MCP access to canonical Uredan
 capabilities. MCP is a primary application adapter, not an automation wrapper
 around browser routes. Every new authenticated user-data or workflow
 capability ships with browser and MCP semantics in the same change unless its
-registry entry records an allowed presentation, authentication, billing,
-account-administration, or internal-operation exemption.
+registry entry records an allowed presentation, sign-in, billing, account
+administration, or internal-operations exemption.
 
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:
 
 ```text
-apps/app ---------> packages/{ui,brand,db,auth,billing,application,mcp}
+apps/app ---------> packages/{ui,brand,application,db,auth,billing}
+apps/app ---------> packages/mcp -> packages/application
 apps/web ---------> packages/{ui,brand}
 apps/storybook ---> packages/{ui,brand}
 packages/ui ------> Base UI
-packages/mcp -----> packages/application
-packages/application -> packages/{db,billing,brand}
 ```
 
 Applications must not import source files from another application. Packages
@@ -67,11 +66,33 @@ must expose public entrypoints; consumers must not reach into package-internal
 paths. Database, auth, and billing code stays server-only and must never be
 imported by `apps/web`.
 
-Browser routes and MCP tools construct trusted application principals from
-their validated authentication adapters and call `@uredan/application`.
-Transport code must not import repositories or reproduce ownership,
-entitlement, timezone, rollover, ordering, conflict, or deletion logic.
-`@uredan/mcp` is server-only and must not import Next.js, React, or UI packages.
+## Capability and MCP parity
+
+`@uredan/application` is the server-only, provider-neutral boundary for
+authenticated user-data and workflow capabilities. Browser routes and MCP
+tools construct trusted principals from their validated authentication
+adapters and call the same application use case. Transport code must not import
+repositories or reproduce ownership, entitlement, timezone, rollover,
+ordering, conflict, or deletion logic.
+
+The original MCP v1 contracts remain in
+`packages/application/src/capability-registry.json`. Register every new or
+materially changed task capability in
+`packages/application/src/capability-manifest.json` with versioned schemas, its
+browser entrypoint, and an MCP tool and least-privilege scope. A changed v1
+contract receives a versioned capability and tool instead of silently breaking
+existing clients. Exemptions are limited to presentation, sign-in, billing,
+account administration, and internal operations, and require an accepted ADR.
+
+Lists, due dates, search, Trash, Quick Add, recurrence, reminders, checklists,
+labels, and imports are not complete until browser and MCP adapters share
+contract coverage. `@uredan/mcp` is server-only and must not import Next.js,
+React, UI packages, or database repositories.
+
+Run `pnpm mcp:check` for every capability or package-boundary change. A green
+registry check does not imply that the disabled transport has production
+OAuth, a production principal, or production access. See `docs/mcp.md` and
+ADR 0012.
 
 ## Required design sequence
 
@@ -242,7 +263,7 @@ A change is complete only when:
 - every new user-visible feature or material user-visible behavior change has a
   completed UX impact brief linked in the pull request, including
   current-pattern evidence and regression coverage;
-- `pnpm format:check`, `pnpm check:architecture`, `pnpm lint`,
+- `pnpm format:check`, `pnpm check:architecture`, `pnpm mcp:check`, `pnpm lint`,
   `pnpm typecheck`, relevant tests, and relevant builds pass;
 - logs contain no task notes, OAuth tokens, payment details, secrets, or raw
   webhook bodies;

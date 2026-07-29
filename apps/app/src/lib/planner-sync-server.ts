@@ -1,18 +1,29 @@
 import { createHash } from "node:crypto";
 
 import {
-  allocateOwnerTaskRevision,
+  ApplicationError,
+  createTaskInputSchema as canonicalCreateTaskInputSchema
+} from "@uredan/application";
+import {
+  createTaskChecklistRepository,
+  createTaskLabelRepository,
+  createTaskListRepository,
+  createTaskReminderRepository,
+  createTaskRecurrenceRepository,
+  createTaskRepository,
   getDb,
   profiles,
   reconcileOwnerTaskChanges,
-  recordOwnerTaskChanges,
   syncMutationReceipts,
   taskChanges,
+  taskTrash,
   tasks,
+  TaskConflictError,
   type Database,
-  type Task
+  type Task,
+  type TaskRepositoryDatabase
 } from "@uredan/db";
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
 import {
   PLANNER_SYNC_CHANGE_LIMIT,
@@ -26,7 +37,13 @@ import {
   type SyncMutation,
   type SyncMutationResult
 } from "./planner-sync-protocol";
-import { serializeSyncTask, type SyncEntitlementView } from "./planner-server";
+import { createBrowserTaskApplication } from "./task-application-server";
+import type { TaskSystemContext } from "./task-system-server";
+import {
+  serializeSyncTask,
+  serializeSyncTasksWithMetadata,
+  type SyncEntitlementView
+} from "./planner-server";
 
 const TRANSACTION_RETRY_LIMIT = 3;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
@@ -34,6 +51,7 @@ const LEGACY_SORT_KEY_SCALE = 1_000_000_000_000;
 const PATCH_FIELDS = ["title", "notes", "plannedMinutes", "priority"] as const;
 
 type PatchMutation = Extract<SyncMutation, { kind: "patch" }>;
+type CreateMutation = Extract<SyncMutation, { kind: "create" }>;
 type StoredReceipt = typeof syncMutationReceipts.$inferSelect;
 type StoredTaskChange = typeof taskChanges.$inferSelect;
 type AppliedMutationResult = {
@@ -91,6 +109,74 @@ function requestHash(mutation: SyncMutation): string {
 
 function legacySortKey(positionKey: string): number {
   return Number(BigInt(positionKey)) / LEGACY_SORT_KEY_SCALE;
+}
+
+export function canonicalSyncCreateInput(mutation: CreateMutation) {
+  const result = canonicalCreateTaskInputSchema.safeParse({
+    mutationId: mutation.mutationId,
+    taskId: mutation.task.id,
+    title: mutation.task.title,
+    notes: mutation.task.notes,
+    plannedMinutes: mutation.task.plannedMinutes,
+    priority: mutation.task.priority,
+    organization: { kind: "braindump" },
+    placement:
+      mutation.task.plannedDate !== null
+        ? { kind: "planned_day", date: mutation.task.plannedDate }
+        : mutation.task.backlogWeekStart !== null
+          ? {
+              kind: "weekly_backlog",
+              weekStart: mutation.task.backlogWeekStart
+            }
+          : { kind: "none" },
+    due: null
+  });
+  return result.success ? result.data : null;
+}
+
+function createCanonicalSyncApplication(
+  database: TaskRepositoryDatabase,
+  ownerId: string,
+  now: Date
+) {
+  const repositoriesFor = (taskDatabase: TaskRepositoryDatabase) => ({
+    taskRepository: createTaskRepository(taskDatabase),
+    taskListRepository: createTaskListRepository(taskDatabase),
+    taskChecklistRepository: createTaskChecklistRepository(taskDatabase),
+    taskLabelRepository: createTaskLabelRepository(taskDatabase),
+    taskRecurrenceRepository: createTaskRecurrenceRepository(taskDatabase),
+    taskReminderRepository: createTaskReminderRepository(taskDatabase)
+  });
+  const repositories = repositoriesFor(database);
+  const mutationReceiptRepository = {
+    async get() {
+      return null;
+    },
+    async record() {
+      throw new Error("Sync uses its protocol receipt instead of a browser mutation receipt.");
+    },
+    async executeOnce(
+      receiptOwnerId: string,
+      _input: unknown,
+      mutation: (transaction: TaskRepositoryDatabase) => Promise<unknown>
+    ) {
+      if (receiptOwnerId !== ownerId) {
+        throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+      }
+      return {
+        replayed: false,
+        result: await mutation(database)
+      };
+    }
+  } as TaskSystemContext["mutationReceiptRepository"];
+  return createBrowserTaskApplication({
+    ownerId,
+    today: now.toISOString().slice(0, 10),
+    now,
+    ...repositories,
+    mutationReceiptRepository,
+    repositoriesFor
+  });
 }
 
 function conflictingPatchFields(task: Task, mutation: PatchMutation): string[] {
@@ -235,7 +321,18 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const query = transaction
             .select()
             .from(tasks)
-            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)));
+            .where(
+              and(
+                eq(tasks.ownerId, ownerId),
+                eq(tasks.id, mutation.taskId),
+                sql`not exists (
+                  select 1
+                  from ${taskTrash}
+                  where ${taskTrash.taskId} = ${tasks.id}
+                    and ${taskTrash.ownerId} = ${ownerId}
+                )`
+              )
+            );
           const [task] = lock ? await query.for("update").limit(1) : await query.limit(1);
           return task ?? null;
         };
@@ -277,28 +374,53 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return result;
         };
 
-        const commitChange = async (
-          changeKind: "upsert" | "delete",
-          revision: bigint,
-          changedAt: Date,
-          result: PersistedMutationResult
-        ): Promise<SyncMutationResult> => {
-          await recordOwnerTaskChanges(
-            transaction,
-            ownerId,
-            revision,
-            [{ taskId: mutation.taskId, changeKind, changedAt }],
-            changedAt
-          );
-          return storeResult(result);
-        };
-
         if (!canWrite) {
           return storeResult(rejectedResult(mutation.mutationId, "read-only"));
         }
 
+        const canonical = createCanonicalSyncApplication(transaction, ownerId, now);
+        const canonicalTaskRepository = createTaskRepository(transaction);
+        const currentTaskView = async (includeTrash = false) =>
+          includeTrash
+            ? canonicalTaskRepository.getByIdIncludingTrash(ownerId, mutation.taskId)
+            : canonicalTaskRepository.getById(ownerId, mutation.taskId);
+        const canonicalConflict = async (
+          error: unknown,
+          fields: string[]
+        ): Promise<SyncMutationResult | null> => {
+          if (error instanceof ApplicationError) {
+            if (error.code === "INVALID_INPUT") {
+              return storeResult(rejectedResult(mutation.mutationId, "invalid"));
+            }
+            if (error.code === "NOT_FOUND") {
+              const deletion = await latestTaskChange();
+              return storeResult(
+                deletion?.changeKind === "delete"
+                  ? conflictResult(mutation.mutationId, "deleted", [], null)
+                  : rejectedResult(mutation.mutationId, "not-found")
+              );
+            }
+            if (error.code === "CONFLICT") {
+              return storeResult(
+                conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+              );
+            }
+            return null;
+          }
+          if (error instanceof TaskConflictError) {
+            return storeResult(
+              conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+            );
+          }
+          return null;
+        };
+
         if (mutation.kind === "create") {
           if (mutation.task.id !== mutation.taskId) {
+            return storeResult(rejectedResult(mutation.mutationId, "invalid"));
+          }
+          const canonicalInput = canonicalSyncCreateInput(mutation);
+          if (!canonicalInput) {
             return storeResult(rejectedResult(mutation.mutationId, "invalid"));
           }
 
@@ -307,39 +429,32 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             return storeResult(conflictResult(mutation.mutationId, "already-exists", [], current));
           }
 
-          const revision = await allocateOwnerTaskRevision(transaction, ownerId);
-          const [created] = await transaction
-            .insert(tasks)
-            .values({
-              id: mutation.task.id,
-              ownerId,
-              title: mutation.task.title,
-              notes: mutation.task.notes,
-              plannedMinutes: mutation.task.plannedMinutes,
-              priority: mutation.task.priority,
-              plannedDate: mutation.task.plannedDate,
-              backlogWeekStart: mutation.task.backlogWeekStart,
-              positionKey: mutation.task.positionKey,
-              sortKey: legacySortKey(mutation.task.positionKey),
-              completedAt: null,
-              rolloverCount: 0,
-              revision,
-              createdAt: now,
-              updatedAt: now
-            })
-            .onConflictDoNothing({ target: tasks.id })
-            .returning();
-
-          if (!created) {
-            return storeResult(conflictResult(mutation.mutationId, "already-exists", [], null));
+          try {
+            await canonical.application.create(canonical.principal, canonicalInput);
+          } catch (error) {
+            if (error instanceof TaskConflictError || error instanceof ApplicationError) {
+              if (error instanceof ApplicationError && error.code !== "CONFLICT") {
+                if (error.code === "INVALID_INPUT") {
+                  return storeResult(rejectedResult(mutation.mutationId, "invalid"));
+                }
+                if (error.code !== "NOT_FOUND") throw error;
+              }
+              return storeResult(conflictResult(mutation.mutationId, "already-exists", [], null));
+            }
+            throw error;
           }
-
-          return commitChange(
-            "upsert",
-            revision,
-            created.updatedAt,
-            appliedResult(mutation.mutationId, revision)
-          );
+          const created = await currentTaskView();
+          if (!created || created.revision === null) {
+            throw new Error("Canonical task creation did not allocate a sync revision.");
+          }
+          const sortKey = legacySortKey(mutation.task.positionKey);
+          if (created.positionKey !== mutation.task.positionKey || created.sortKey !== sortKey) {
+            await transaction
+              .update(tasks)
+              .set({ positionKey: mutation.task.positionKey, sortKey })
+              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
+          }
+          return storeResult(appliedResult(mutation.mutationId, created.revision));
         }
 
         if (mutation.baseRevision === null) {
@@ -380,23 +495,21 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
           }
 
-          const revision = await allocateOwnerTaskRevision(transaction, ownerId);
-          const [updated] = await transaction
-            .update(tasks)
-            .set({
-              ...mutation.values,
-              revision,
-              updatedAt: now
-            })
-            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)))
-            .returning();
+          try {
+            await canonical.application.update(canonical.principal, {
+              mutationId: mutation.mutationId,
+              taskId: mutation.taskId,
+              expectedVersion: current.version ?? 0,
+              changes: mutation.values
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, fields.length > 0 ? fields : ["task"]);
+            if (result) return result;
+            throw error;
+          }
+          const updated = await currentTaskView();
           if (!updated) throw new Error("The task disappeared during synchronization.");
-          return commitChange(
-            "upsert",
-            revision,
-            updated.updatedAt,
-            appliedResult(mutation.mutationId, revision)
-          );
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
         }
 
         if (mutation.kind === "set-completion") {
@@ -405,23 +518,21 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
           }
 
-          const revision = await allocateOwnerTaskRevision(transaction, ownerId);
-          const [updated] = await transaction
-            .update(tasks)
-            .set({
-              completedAt: mutation.completed ? now : null,
-              revision,
-              updatedAt: now
-            })
-            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)))
-            .returning();
+          try {
+            await canonical.application.setCompleted(canonical.principal, {
+              mutationId: mutation.mutationId,
+              taskId: mutation.taskId,
+              expectedVersion: current.version ?? 0,
+              completed: mutation.completed
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, ["completion"]);
+            if (result) return result;
+            throw error;
+          }
+          const updated = await currentTaskView();
           if (!updated) throw new Error("The task disappeared during synchronization.");
-          return commitChange(
-            "upsert",
-            revision,
-            updated.updatedAt,
-            appliedResult(mutation.mutationId, revision)
-          );
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
         }
 
         if (mutation.kind === "place") {
@@ -433,36 +544,53 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
           }
 
-          const revision = await allocateOwnerTaskRevision(transaction, ownerId);
-          const [updated] = await transaction
-            .update(tasks)
-            .set({
-              plannedDate: mutation.plannedDate,
-              backlogWeekStart: mutation.backlogWeekStart,
-              positionKey: mutation.positionKey,
-              sortKey: legacySortKey(mutation.positionKey),
-              revision,
-              updatedAt: now
-            })
-            .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)))
-            .returning();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return commitChange(
-            "upsert",
-            revision,
-            updated.updatedAt,
-            appliedResult(mutation.mutationId, revision)
-          );
+          const placement =
+            mutation.plannedDate !== null
+              ? { kind: "planned_day" as const, date: mutation.plannedDate }
+              : mutation.backlogWeekStart !== null
+                ? {
+                    kind: "weekly_backlog" as const,
+                    weekStart: mutation.backlogWeekStart
+                  }
+                : { kind: "none" as const };
+          try {
+            await canonical.application.move(canonical.principal, {
+              mutationId: mutation.mutationId,
+              taskId: mutation.taskId,
+              expectedVersion: current.version ?? 0,
+              placement
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, ["placement"]);
+            if (result) return result;
+            throw error;
+          }
+          const moved = await currentTaskView();
+          if (!moved) throw new Error("The task disappeared during synchronization.");
+          const sortKey = legacySortKey(mutation.positionKey);
+          if (moved.positionKey !== mutation.positionKey || moved.sortKey !== sortKey) {
+            await transaction
+              .update(tasks)
+              .set({ positionKey: mutation.positionKey, sortKey })
+              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)));
+          }
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(moved)));
         }
 
-        const revision = await allocateOwnerTaskRevision(transaction, ownerId);
-        const [deleted] = await transaction
-          .delete(tasks)
-          .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)))
-          .returning({ id: tasks.id });
+        try {
+          await canonical.application.trash(canonical.principal, {
+            mutationId: mutation.mutationId,
+            taskId: mutation.taskId,
+            expectedVersion: current.version ?? 0
+          });
+        } catch (error) {
+          const result = await canonicalConflict(error, ["lifecycle"]);
+          if (result) return result;
+          throw error;
+        }
+        const deleted = await currentTaskView(true);
         if (!deleted) throw new Error("The task disappeared during synchronization.");
-
-        return commitChange("delete", revision, now, appliedResult(mutation.mutationId, revision));
+        return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(deleted)));
       },
       {
         isolationLevel: "read committed",
@@ -580,14 +708,18 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           for (const change of page) latestByTask.set(change.taskId, change);
 
           const taskIds = [...latestByTask.keys()];
-          const currentTasks =
-            taskIds.length === 0
-              ? []
-              : await transaction
-                  .select()
-                  .from(tasks)
-                  .where(and(eq(tasks.ownerId, ownerId), inArray(tasks.id, taskIds)));
+          const taskRepository = createTaskRepository(transaction);
+          const currentTasks = (
+            await Promise.all(taskIds.map((taskId) => taskRepository.getById(ownerId, taskId)))
+          ).flatMap((task) => (task ? [task] : []));
+          const serializedTasks = await serializeSyncTasksWithMetadata(ownerId, currentTasks, {
+            checklist: createTaskChecklistRepository(transaction),
+            labels: createTaskLabelRepository(transaction),
+            recurrence: createTaskRecurrenceRepository(transaction),
+            reminders: createTaskReminderRepository(transaction)
+          });
           const currentById = new Map(currentTasks.map((task) => [task.id, task]));
+          const serializedById = new Map(serializedTasks.map((task) => [task.id, task]));
 
           const changes: SyncChange[] = [];
           for (const change of latestByTask.values()) {
@@ -604,10 +736,12 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             if (!task) continue;
             const revision = requireTaskRevision(task);
             if (revision !== change.revision) continue;
+            const serialized = serializedById.get(task.id);
+            if (!serialized) continue;
             changes.push({
               kind: "upsert",
               revision: revision.toString(),
-              task: serializeSyncTask(task)
+              task: serialized
             });
           }
           changes.sort((left, right) => {

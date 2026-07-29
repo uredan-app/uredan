@@ -8,6 +8,7 @@ import {
 import { applicationRouteError, getBrowserApplicationRuntime } from "@/lib/application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
 import { PlannerAuthenticationError } from "@/lib/planner-server";
+import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 export const dynamic = "force-dynamic";
@@ -107,6 +108,11 @@ export async function PATCH(request: Request): Promise<Response> {
       );
     }
 
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.accountPreferenceMutation,
+      ownerId: session.user.id
+    });
     const runtime = await getBrowserApplicationRuntime(request.headers);
     const result = await runtime.application.updatePreferences(runtime.principal, input.data);
     return preferencesResponse(request, result.preferences);

@@ -14,6 +14,7 @@ export type BraindumpPanelProps = {
   destinationId?: string;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
+  footer?: ReactNode;
   onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
   onClose?: () => void;
   readOnly?: boolean;
@@ -29,6 +30,7 @@ function BraindumpPanel({
   destinationId = "braindump",
   renderTask,
   children,
+  footer,
   onAddTask,
   onClose,
   readOnly = false,
@@ -90,6 +92,10 @@ function BraindumpPanel({
         ) : (
           taskContent
         )}
+
+        {footer ? (
+          <footer className="mt-auto border-t border-border p-1 pt-2">{footer}</footer>
+        ) : null}
       </div>
     </aside>
   );

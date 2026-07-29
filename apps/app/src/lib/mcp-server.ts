@@ -1,12 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
+  ApplicationError,
   rateLimitedError,
   type ApplicationPrincipal,
   type CapabilityInputMap,
   type CapabilityId,
   type CapabilityOutputMap,
-  type UredanApplicationService
+  type UredanApplicationService,
+  type TaskApplication
 } from "@uredan/application";
 import { createMcpAuditEventRepository, createMcpOAuthGrantRepository } from "@uredan/db";
 import {
@@ -27,6 +29,9 @@ import {
 
 import { createApplicationServerRuntime } from "./application-server";
 import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
+import { createBrowserTaskApplication } from "./task-application-server";
+import { createTaskSystemContextForOwner } from "./task-system-server";
+import { dateInTimeZone } from "./zoned-date";
 
 const MAX_MCP_BODY_BYTES = 1_048_576;
 const MCP_RESUME_TTL_SECONDS = 10 * 60;
@@ -281,6 +286,65 @@ function withCanonicalTaskMutationLimit(
   });
 }
 
+async function createMcpTaskApplication(
+  principal: ApplicationPrincipal,
+  requestHeaders: Headers
+): Promise<TaskApplication> {
+  const now = new Date();
+  const runtime = createApplicationServerRuntime(requestHeaders, now);
+  const access = await runtime.ports.accounts.getAccess(principal.subject, now);
+  const assertOwner = (ownerId: string) => {
+    if (ownerId !== principal.subject) {
+      throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+    }
+  };
+  const context = createTaskSystemContextForOwner({
+    ownerId: principal.subject,
+    today: dateInTimeZone(now, access.timezone),
+    now
+  });
+  return createBrowserTaskApplication(context, {
+    profiles: {
+      async ensure({ ownerId }) {
+        assertOwner(ownerId);
+        return { timezone: access.timezone };
+      }
+    },
+    entitlements: {
+      async evaluate({ ownerId }) {
+        assertOwner(ownerId);
+        return { canWrite: access.canWrite };
+      }
+    },
+    rollover: {
+      async run({ ownerId, localToday, now: rolloverNow }) {
+        assertOwner(ownerId);
+        if (access.canWrite) {
+          await runtime.ports.accounts.rollover(ownerId, localToday, rolloverNow);
+        }
+      }
+    }
+  }).application;
+}
+
+async function enforceCanonicalTaskMutationLimit(
+  request: Request,
+  principal: ApplicationPrincipal
+): Promise<void> {
+  try {
+    await enforceRateLimit({
+      request,
+      policy: rateLimitPolicies.taskMutation,
+      ownerId: principal.subject
+    });
+  } catch (error) {
+    if (error instanceof RateLimitExceededError) {
+      throw rateLimitedError(error.retryAfterSeconds);
+    }
+    throw error;
+  }
+}
+
 export async function boundedMcpRequest(request: Request): Promise<Request | Response> {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
@@ -397,6 +461,8 @@ export async function handleMcpPost(request: Request): Promise<Response> {
       audit: createAuditSink(config),
       config,
       rateLimiter: createToolRateLimiter(request),
+      taskApplicationFor: (principal) => createMcpTaskApplication(principal, request.headers),
+      taskMutationLimiter: (principal) => enforceCanonicalTaskMutationLimit(request, principal),
       verifyToken: bearerVerifier(config)
     });
     return responseWithNoStore(await handler(bounded));

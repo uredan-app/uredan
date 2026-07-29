@@ -1,0 +1,483 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ApplicationError,
+  createBrowserPrincipal,
+  createMcpPrincipal,
+  createTaskApplication,
+  type PersonalTask as Task,
+  type TaskApplicationPorts,
+  type TaskIdempotencyPort,
+  type TaskList
+} from "../src";
+
+const ownerId = "11111111-1111-4111-8111-111111111111";
+const taskId = "22222222-2222-4222-8222-222222222222";
+const listId = "33333333-3333-4333-8333-333333333333";
+const mutationId = "44444444-4444-4444-8444-444444444444";
+const now = new Date("2026-07-28T22:30:00.000Z");
+
+const task: Task = {
+  id: taskId,
+  version: 3,
+  title: "Review the day",
+  notes: null,
+  plannedMinutes: 20,
+  priority: "medium",
+  organization: { kind: "braindump" },
+  placement: { kind: "planned_day", date: "2026-07-29" },
+  due: { date: "2026-07-30", time: null },
+  lifecycle: {
+    state: "active",
+    completedAt: null,
+    trashedAt: null
+  },
+  rolloverCount: 0,
+  createdAt: "2026-07-28T08:00:00.000Z",
+  updatedAt: "2026-07-29T08:00:00.000Z"
+};
+
+const list: TaskList = {
+  id: listId,
+  name: "Launch",
+  version: 2,
+  archivedAt: null,
+  createdAt: "2026-07-28T08:00:00.000Z",
+  updatedAt: "2026-07-29T08:00:00.000Z"
+};
+
+const executeIdempotently: TaskIdempotencyPort["execute"] = async (_input, mutation) => mutation();
+
+function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplicationPorts {
+  return {
+    profiles: {
+      ensure: vi.fn().mockResolvedValue({ timezone: "Europe/Zagreb" })
+    },
+    entitlements: {
+      evaluate: vi.fn().mockResolvedValue({ canWrite: true })
+    },
+    rollover: {
+      run: vi.fn().mockResolvedValue(undefined)
+    },
+    idempotency: {
+      execute: vi.fn(executeIdempotently) as unknown as TaskIdempotencyPort["execute"]
+    },
+    tasks: {
+      list: vi.fn().mockResolvedValue({
+        tasks: [
+          {
+            ...task,
+            checklistProgress: null,
+            labels: [],
+            recurrenceStatus: null,
+            reminder: null
+          }
+        ],
+        nextCursor: null
+      }),
+      query: vi.fn().mockResolvedValue({
+        tasks: [
+          {
+            ...task,
+            checklistProgress: null,
+            labels: [],
+            recurrenceStatus: "active",
+            reminder: null
+          }
+        ],
+        nextCursor: null,
+        total: 1
+      }),
+      get: vi.fn().mockResolvedValue(task),
+      create: vi.fn().mockResolvedValue(task),
+      update: vi.fn().mockResolvedValue(task),
+      setCompleted: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        lifecycle: {
+          state: "completed",
+          completedAt: "2026-07-29T08:00:00.000Z",
+          trashedAt: null
+        }
+      }),
+      move: vi.fn().mockResolvedValue(task),
+      reorder: vi.fn().mockResolvedValue([task]),
+      assignOrganization: vi.fn().mockResolvedValue([task]),
+      reorderOrganization: vi.fn().mockResolvedValue([task]),
+      setDue: vi.fn().mockResolvedValue(task),
+      clearDue: vi.fn().mockResolvedValue({ ...task, due: null }),
+      trash: vi.fn().mockResolvedValue({
+        ...task,
+        version: 4,
+        lifecycle: {
+          state: "trashed",
+          completedAt: null,
+          trashedAt: "2026-07-29T08:00:00.000Z"
+        }
+      }),
+      restore: vi.fn().mockResolvedValue(task),
+      delete: vi.fn().mockResolvedValue(true)
+    },
+    lists: {
+      list: vi.fn().mockResolvedValue([list]),
+      create: vi.fn().mockResolvedValue(list),
+      update: vi.fn().mockResolvedValue(list),
+      archive: vi.fn().mockResolvedValue({
+        ...list,
+        version: 3,
+        archivedAt: "2026-07-29T08:00:00.000Z"
+      }),
+      restore: vi.fn().mockResolvedValue(list),
+      reorder: vi.fn().mockResolvedValue([list]),
+      remove: vi.fn().mockResolvedValue({
+        listId,
+        removed: true,
+        version: 2,
+        unassignedTaskCount: 0
+      })
+    },
+    clock: () => now,
+    ...overrides
+  };
+}
+
+describe("task application service", () => {
+  it("derives the owner and local day from a validated principal before reads", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(application.list(createBrowserPrincipal(ownerId), {})).resolves.toEqual({
+      tasks: [
+        {
+          ...task,
+          checklistProgress: null,
+          labels: [],
+          recurrenceStatus: null,
+          reminder: null
+        }
+      ],
+      nextCursor: null
+    });
+    expect(ports.profiles.ensure).toHaveBeenCalledWith({ ownerId, now });
+    expect(ports.rollover.run).toHaveBeenCalledWith({
+      ownerId,
+      localToday: "2026-07-29",
+      now
+    });
+    expect(ports.tasks.list).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ localToday: "2026-07-29", days: 7, limit: 100 })
+    );
+    expect(ports.entitlements.evaluate).not.toHaveBeenCalled();
+  });
+
+  it("passes smart-view query defaults and the local day through the shared repository port", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(
+      application.query(createBrowserPrincipal(ownerId), {
+        view: "overdue",
+        query: "review",
+        due: "overdue",
+        sort: "due_asc"
+      })
+    ).resolves.toEqual({
+      tasks: [
+        {
+          ...task,
+          checklistProgress: null,
+          labels: [],
+          recurrenceStatus: "active",
+          reminder: null
+        }
+      ],
+      nextCursor: null,
+      total: 1
+    });
+    expect(ports.tasks.query).toHaveBeenCalledWith(ownerId, {
+      view: "overdue",
+      query: "review",
+      due: "overdue",
+      labelMatch: "any",
+      filters: [],
+      sort: "due_asc",
+      limit: 50,
+      localToday: "2026-07-29"
+    });
+  });
+
+  it("resolves a stored saved-view definition before executing tasks.query", async () => {
+    const savedViewId = "55555555-5555-4555-8555-555555555555";
+    const getSavedView = vi.fn().mockResolvedValue({
+      id: savedViewId,
+      name: "Completed launch work",
+      normalizedName: "completed launch work",
+      archived: false,
+      version: 2,
+      definition: {
+        base: "completed",
+        filters: [
+          { field: "list", operator: "is_any_of", ids: [listId] },
+          {
+            field: "planned_date",
+            operator: "between",
+            date: "2026-07-01",
+            through: "2026-07-31"
+          },
+          { field: "priority", values: ["medium", "high"] },
+          { field: "completion", value: "completed" }
+        ],
+        sort: "completed_desc"
+      }
+    });
+    const ports = createPorts({
+      advanced: { getSavedView } as unknown as NonNullable<TaskApplicationPorts["advanced"]>
+    });
+    const application = createTaskApplication(ports);
+
+    await application.query(createBrowserPrincipal(ownerId), {
+      savedViewId,
+      limit: 25
+    });
+
+    expect(getSavedView).toHaveBeenCalledWith(ownerId, savedViewId);
+    expect(ports.tasks.query).toHaveBeenCalledWith(ownerId, {
+      savedViewId,
+      view: "completed",
+      query: "",
+      labelMatch: "any",
+      filters: [
+        { field: "list", operator: "is_any_of", ids: [listId] },
+        {
+          field: "planned_date",
+          operator: "between",
+          date: "2026-07-01",
+          through: "2026-07-31"
+        },
+        { field: "priority", values: ["medium", "high"] },
+        { field: "completion", value: "completed" }
+      ],
+      sort: "completed_desc",
+      limit: 25,
+      localToday: "2026-07-29"
+    });
+  });
+
+  it("enforces MCP scopes before touching user data", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(
+      application.create(createMcpPrincipal(ownerId, ["tasks:read"], "test-client"), {
+        mutationId,
+        title: "Cannot write"
+      })
+    ).rejects.toMatchObject({
+      code: "PERMISSION_DENIED"
+    });
+    expect(ports.profiles.ensure).not.toHaveBeenCalled();
+    expect(ports.tasks.create).not.toHaveBeenCalled();
+  });
+
+  it("passes a client-stable ID through the canonical create policy with shared defaults", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await application.create(createBrowserPrincipal(ownerId), {
+      mutationId,
+      taskId,
+      title: "  Offline capture  "
+    });
+
+    expect(ports.tasks.create).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      title: "Offline capture",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      organization: { kind: "braindump" },
+      placement: { kind: "none" },
+      due: null
+    });
+  });
+
+  it("preserves reads while rejecting every mutation in read-only mode", async () => {
+    const ports = createPorts({
+      entitlements: {
+        evaluate: vi.fn().mockResolvedValue({ canWrite: false })
+      }
+    });
+    const application = createTaskApplication(ports);
+    const principal = createBrowserPrincipal(ownerId);
+
+    await expect(application.get(principal, { taskId })).resolves.toEqual({ task });
+    await expect(
+      application.update(principal, {
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        changes: { title: "Blocked" }
+      })
+    ).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(ports.tasks.update).not.toHaveBeenCalled();
+    expect(ports.idempotency.execute).not.toHaveBeenCalled();
+  });
+
+  it("delegates mutation replay policy to the injected idempotency port", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(
+      application.update(createBrowserPrincipal(ownerId), {
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        changes: { title: "Updated" }
+      })
+    ).resolves.toEqual({ task });
+
+    expect(ports.idempotency.execute).toHaveBeenCalledWith(
+      {
+        ownerId,
+        mutationId,
+        operation: "tasks.update",
+        payload: {
+          taskId,
+          expectedVersion: 3,
+          changes: { title: "Updated" }
+        }
+      },
+      expect.any(Function)
+    );
+    expect(ports.tasks.update).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3,
+      changes: { title: "Updated" }
+    });
+  });
+
+  it("uses the same owner, version, and idempotency policy for due, Trash, and List mutations", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const principal = createBrowserPrincipal(ownerId);
+
+    await application.setDue(principal, {
+      mutationId,
+      taskId,
+      expectedVersion: 3,
+      due: { date: "2026-07-31", time: "09:15" }
+    });
+    await application.trash(principal, {
+      mutationId: "55555555-5555-4555-8555-555555555555",
+      taskId,
+      expectedVersion: 3
+    });
+    await application.archiveList(principal, {
+      mutationId: "66666666-6666-4666-8666-666666666666",
+      listId,
+      expectedVersion: 2
+    });
+
+    expect(ports.tasks.setDue).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3,
+      due: { date: "2026-07-31", time: "09:15" }
+    });
+    expect(ports.tasks.trash).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      expectedVersion: 3
+    });
+    expect(ports.lists.archive).toHaveBeenCalledWith(ownerId, {
+      listId,
+      expectedVersion: 2
+    });
+  });
+
+  it("passes a proven explicit List restore through the shared idempotency boundary", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const restoreMutationId = "77777777-7777-4777-8777-777777777777";
+
+    await application.createList(createBrowserPrincipal(ownerId), {
+      mutationId,
+      name: "Launch",
+      listId,
+      restoreMutationId,
+      sortKey: 4096
+    });
+
+    expect(ports.idempotency.execute).toHaveBeenCalledWith(
+      {
+        ownerId,
+        mutationId,
+        operation: "lists.create",
+        payload: {
+          name: "Launch",
+          listId,
+          restoreMutationId,
+          sortKey: 4096
+        }
+      },
+      expect.any(Function)
+    );
+    expect(ports.lists.create).toHaveBeenCalledWith(ownerId, {
+      name: "Launch",
+      listId,
+      restoreMutationId,
+      sortKey: 4096
+    });
+  });
+
+  it("does not distinguish a foreign resource from a missing resource", async () => {
+    const missingTaskPorts = createPorts();
+    missingTaskPorts.tasks.get = vi.fn().mockResolvedValue(null);
+    const missingListPorts = createPorts();
+    missingListPorts.lists.update = vi.fn().mockResolvedValue(null);
+
+    await expect(
+      createTaskApplication(missingTaskPorts).get(createBrowserPrincipal(ownerId), { taskId })
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "The task was not found."
+    });
+    await expect(
+      createTaskApplication(missingListPorts).updateList(createBrowserPrincipal(ownerId), {
+        mutationId,
+        listId,
+        expectedVersion: 2,
+        name: "Missing"
+      })
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "The List was not found."
+    });
+  });
+
+  it("returns stable invalid-input and invalid-adapter-output errors", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+
+    await expect(
+      application.create(createBrowserPrincipal(ownerId), {
+        mutationId,
+        title: "t".repeat(241)
+      })
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: "The task request was not valid."
+    });
+    expect(ports.profiles.ensure).not.toHaveBeenCalled();
+
+    const invalidOutputPorts = createPorts();
+    invalidOutputPorts.tasks.get = vi.fn().mockResolvedValue({
+      ...task,
+      lifecycle: { state: "active", completedAt: null, trashedAt: "secret-invalid-state" }
+    });
+    await expect(
+      createTaskApplication(invalidOutputPorts).get(createBrowserPrincipal(ownerId), { taskId })
+    ).rejects.toEqual(
+      new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.")
+    );
+  });
+});

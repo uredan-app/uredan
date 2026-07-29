@@ -65,6 +65,15 @@
   --uredan-color-dark-info-surface: rgb(12 74 110 / 0.32);
   --uredan-color-dark-info-border: #075985;
 
+  --uredan-label-stone: #78716c;
+  --uredan-label-blue: #2563eb;
+  --uredan-label-teal: #0d9488;
+  --uredan-label-green: #16a34a;
+  --uredan-label-amber: #d97706;
+  --uredan-label-orange: #ea580c;
+  --uredan-label-rose: #e11d48;
+  --uredan-label-violet: #7c3aed;
+
   --uredan-ambient-neutral-light: none;
   --uredan-ambient-neutral-dark: none;
   --uredan-ambient-ocean-light:

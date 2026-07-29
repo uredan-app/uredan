@@ -65,8 +65,11 @@ routes and MCP tools derive trusted principals from their own validated
 authentication adapters and call it directly; they do not call one another or
 import repositories.
 
-Every capability registry entry includes a stable ID, application use case,
-browser adapter, MCP tool plus scope and schema version, or an exemption.
+The original MCP v1 registry remains stable for existing clients. Every new or
+materially changed task capability is recorded in the expanded capability
+manifest with a versioned ID, application use case, browser adapter, MCP tool
+plus scope and schema identity, or an exemption. Breaking v1 behavior requires
+a new versioned capability and tool.
 Exemptions are limited to presentation, sign-in/authentication, billing,
 account administration, and internal operations and must explain why no
 external semantic equivalent exists.

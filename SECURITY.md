@@ -58,6 +58,9 @@ receives security fixes.
   through privacy-preserving Postgres keys.
 - Keep security headers, including a restrictive Content Security Policy,
   enabled in production.
+- Send only generic reminder copy and opaque identifiers through Web Push.
+  Restrict subscription endpoints to reviewed browser push-service hosts and
+  reject redirects.
 - Never edit Neon Auth's managed schema from a product migration.
 - An MCP request may omit `Origin` for a native client. A present origin must
   exactly match the configured app origin. Only an Authorization-header bearer
@@ -74,9 +77,13 @@ receives security fixes.
   `apps/app` Vercel project.
 - Rotate a credential immediately if it reaches source control, build output,
   logs, screenshots, support content, or a preview environment.
+- Treat `WEB_PUSH_VAPID_PRIVATE_KEY` as a production-only secret. Treat push
+  subscription endpoints, `p256dh` keys, and authentication secrets as
+  sensitive account data; never log them or include them in support output.
+  The VAPID public key is intentionally public.
 - Do not log task titles or notes, access/refresh tokens, session cookies,
-  database URLs, Stripe keys, card details, customer addresses, or raw webhook
-  bodies.
+  database URLs, Stripe keys, card details, customer addresses, push
+  subscription data, or raw webhook bodies.
 - MCP audit and operational events never contain task IDs or content, tool
   arguments/results, OAuth codes, authorization headers, client secrets,
   provider payloads, network addresses, or raw exceptions.

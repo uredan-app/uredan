@@ -5,6 +5,7 @@ import {
   isWeeklyBacklogGroup,
   placementForGroup,
   taskGroup,
+  taskProjectionGroups,
   weeklyBacklogGroup,
   type PlannerTask
 } from "./planner";
@@ -17,11 +18,16 @@ export type PlannerReorderList = {
   taskIds: string[];
 };
 
+export type PlannerOrganizationReorder = {
+  taskIds: string[];
+};
+
 export type PlannerOptimisticChange =
   | { kind: "create"; task: PlannerTask }
   | { kind: "update"; taskId: string; values: Partial<PlannerTask> }
   | { kind: "delete"; taskId: string }
-  | { kind: "reorder"; lists: PlannerReorderList[] };
+  | { kind: "reorder"; lists: PlannerReorderList[] }
+  | { kind: "reorder-organization"; order: PlannerOrganizationReorder };
 
 export type PlannerMutationLayer = {
   id: number;
@@ -45,6 +51,12 @@ function normalizeGroups(groups: PlannerTaskGroups): PlannerTaskGroups {
     Object.entries(groups).map(([group, tasks]) => [
       group,
       tasks.map((task, index) => {
+        if (group === BRAINDUMP_GROUP) {
+          return {
+            ...task,
+            organizationSortKey: (index + 1) * 1024
+          };
+        }
         const placement = placementForGroup(group);
         return {
           ...task,
@@ -61,16 +73,36 @@ function replaceTask(
   taskId: string,
   task: PlannerTask
 ): PlannerTaskGroups {
+  const previous = Object.values(groups)
+    .flat()
+    .find((candidate) => candidate.id === taskId || candidate.id === task.id);
+  const mergedTask: PlannerTask = {
+    ...task,
+    checklistProgress:
+      task.checklistProgress === undefined ? previous?.checklistProgress : task.checklistProgress,
+    labels: task.labels === undefined ? previous?.labels : task.labels,
+    labelIds: task.labelIds === undefined ? previous?.labelIds : task.labelIds,
+    recurrenceStatus:
+      task.recurrenceStatus === undefined ? previous?.recurrenceStatus : task.recurrenceStatus,
+    reminder: task.reminder === undefined ? previous?.reminder : task.reminder
+  };
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
       tasks.filter((candidate) => candidate.id !== taskId && candidate.id !== task.id)
     ])
   ) as PlannerTaskGroups;
-  const destination = taskGroup(task);
-  next[destination] = [...(next[destination] ?? []), task].sort(
-    (left, right) => left.sortKey - right.sortKey || left.id.localeCompare(right.id)
-  );
+  for (const destination of taskProjectionGroups(mergedTask)) {
+    next[destination] = [...(next[destination] ?? []), mergedTask].sort((left, right) => {
+      const leftOrder =
+        destination === BRAINDUMP_GROUP ? (left.organizationSortKey ?? left.sortKey) : left.sortKey;
+      const rightOrder =
+        destination === BRAINDUMP_GROUP
+          ? (right.organizationSortKey ?? right.sortKey)
+          : right.sortKey;
+      return leftOrder - rightOrder;
+    });
+  }
   return normalizeGroups(next);
 }
 
@@ -80,36 +112,35 @@ function updateTask(
   values: Partial<PlannerTask>
 ): PlannerTaskGroups {
   let existing: PlannerTask | undefined;
-  let existingGroup: string | undefined;
-  let existingIndex = -1;
+  const existingIndices = new Map<string, number>();
 
   for (const [group, tasks] of Object.entries(groups)) {
     const index = tasks.findIndex((task) => task.id === taskId);
     if (index >= 0) {
-      existing = tasks[index];
-      existingGroup = group;
-      existingIndex = index;
-      break;
+      existing ??= tasks[index];
+      existingIndices.set(group, index);
     }
   }
 
-  if (!existing || existingGroup === undefined) return groups;
+  if (!existing) return groups;
 
   const task = { ...existing, ...values };
-  const destination = taskGroup(task);
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
       tasks.filter((candidate) => candidate.id !== taskId)
     ])
   ) as PlannerTaskGroups;
-  const destinationTasks = [...(next[destination] ?? [])];
-  const insertionIndex =
-    destination === existingGroup
-      ? Math.min(existingIndex, destinationTasks.length)
-      : destinationTasks.length;
-  destinationTasks.splice(insertionIndex, 0, task);
-  next[destination] = destinationTasks;
+  for (const destination of taskProjectionGroups(task)) {
+    const destinationTasks = [...(next[destination] ?? [])];
+    const existingIndex = existingIndices.get(destination);
+    const insertionIndex =
+      existingIndex === undefined
+        ? destinationTasks.length
+        : Math.min(existingIndex, destinationTasks.length);
+    destinationTasks.splice(insertionIndex, 0, task);
+    next[destination] = destinationTasks;
+  }
   return normalizeGroups(next);
 }
 
@@ -159,6 +190,32 @@ function reorderLists(groups: PlannerTaskGroups, lists: PlannerReorderList[]): P
   return normalizeGroups(next);
 }
 
+function reorderOrganization(
+  groups: PlannerTaskGroups,
+  order: PlannerOrganizationReorder
+): PlannerTaskGroups {
+  const braindump = groups[BRAINDUMP_GROUP] ?? [];
+  const taskById = new Map(braindump.map((task) => [task.id, task]));
+  const orderedIds = new Set(order.taskIds);
+  const ordered = order.taskIds.flatMap((taskId) => {
+    const task = taskById.get(taskId);
+    return task ? [task] : [];
+  });
+
+  // Keep tasks restored by an older failed mutation at their prior relative
+  // position instead of letting a newer organization reorder drop them.
+  for (const task of braindump) {
+    if (orderedIds.has(task.id)) continue;
+    const priorIndex = braindump.findIndex((candidate) => candidate.id === task.id);
+    ordered.splice(Math.max(0, Math.min(priorIndex, ordered.length)), 0, task);
+  }
+
+  return normalizeGroups({
+    ...groups,
+    [BRAINDUMP_GROUP]: ordered
+  });
+}
+
 export function applyPlannerChange(
   groups: PlannerTaskGroups,
   change: PlannerOptimisticChange
@@ -172,6 +229,8 @@ export function applyPlannerChange(
       return removeTask(groups, change.taskId);
     case "reorder":
       return reorderLists(groups, change.lists);
+    case "reorder-organization":
+      return reorderOrganization(groups, change.order);
   }
 }
 
@@ -236,7 +295,16 @@ export function confirmPlannerMutation(
                     )
                   }))
                 }
-              : candidate.change
+              : candidate.change.kind === "reorder-organization"
+                ? {
+                    ...candidate.change,
+                    order: {
+                      taskIds: candidate.change.order.taskIds.map((taskId) =>
+                        taskId === temporaryId ? persistedId : taskId
+                      )
+                    }
+                  }
+                : candidate.change
       }));
     }
   }
@@ -269,7 +337,7 @@ export function mergePlannerRange(
   const replacedGroups = new Set([BRAINDUMP_GROUP, ...dates]);
   for (const date of dates) replacedGroups.add(weeklyBacklogGroup(date));
   const outsideRange = flattenTaskGroups(state.authoritative).filter(
-    (task) => !replacedGroups.has(taskGroup(task))
+    (task) => task.listId != null && !replacedGroups.has(taskGroup(task))
   );
   const allDates = Array.from(
     new Set([
@@ -282,7 +350,68 @@ export function mergePlannerRange(
 
   return {
     ...state,
-    authoritative: groupTasks([...outsideRange, ...tasks], allDates)
+    authoritative: groupTasks(
+      Array.from(new Map([...outsideRange, ...tasks].map((task) => [task.id, task])).values()),
+      allDates
+    )
+  };
+}
+
+export function appendPlannerRangePage(
+  state: PlannerMutationState,
+  tasks: PlannerTask[],
+  dates: string[]
+): PlannerMutationState {
+  const allDates = Array.from(
+    new Set([
+      ...Object.keys(state.authoritative).filter(
+        (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+      ),
+      ...dates
+    ])
+  );
+  const mergedTasks = new Map(
+    flattenTaskGroups(state.authoritative).map((task) => [task.id, task])
+  );
+  for (const task of tasks) mergedTasks.set(task.id, task);
+  return {
+    ...state,
+    authoritative: groupTasks([...mergedTasks.values()], allDates)
+  };
+}
+
+export function mergePlannerDestinationRange(
+  state: PlannerMutationState,
+  tasks: PlannerTask[],
+  destinationGroups: string[]
+): PlannerMutationState {
+  const planningDates = destinationGroups.filter(
+    (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+  );
+  const refreshed = groupTasks(tasks, planningDates);
+  const authoritative = { ...state.authoritative };
+  for (const group of destinationGroups) {
+    authoritative[group] = refreshed[group] ?? [];
+  }
+  return {
+    ...state,
+    authoritative
+  };
+}
+
+export function mergePlannerTaskMetadata(
+  state: PlannerMutationState,
+  taskId: string,
+  values: Partial<
+    Pick<
+      PlannerTask,
+      "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+    >
+  >
+): PlannerMutationState {
+  return {
+    ...state,
+    authoritative: updateTask(state.authoritative, taskId, values)
   };
 }
 
@@ -295,6 +424,10 @@ export function plannerListKey(
   backlogWeekStart: string | null = null
 ): string {
   return `list:${groupForPlacement(plannedDate, backlogWeekStart)}`;
+}
+
+export function plannerOrganizationKey(): string {
+  return "organization:braindump";
 }
 
 export function resolvePlannerTaskId(

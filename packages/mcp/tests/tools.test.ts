@@ -1,4 +1,12 @@
-import type { UredanApplicationService } from "@uredan/application";
+import {
+  ApplicationError,
+  ApplicationPrincipal,
+  mcpCapabilityRegistrations,
+  taskCapabilityIds,
+  taskCapabilityRegistry,
+  type UredanApplicationService,
+  type TaskApplication
+} from "@uredan/application";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { describe, expect, it, vi } from "vitest";
@@ -31,15 +39,18 @@ type CapturedTool = (
 
 function captureTools(): {
   readonly callbacks: Map<string, CapturedTool>;
+  readonly configs: Map<string, Record<string, unknown>>;
   readonly server: McpServer;
 } {
   const callbacks = new Map<string, CapturedTool>();
+  const configs = new Map<string, Record<string, unknown>>();
   const server = {
-    registerTool: vi.fn((name: string, _config: unknown, callback: CapturedTool) => {
+    registerTool: vi.fn((name: string, config: Record<string, unknown>, callback: CapturedTool) => {
       callbacks.set(name, callback);
+      configs.set(name, config);
     })
   } as unknown as McpServer;
-  return { callbacks, server };
+  return { callbacks, configs, server };
 }
 
 function applicationReturningPreferences(): UredanApplicationService {
@@ -69,6 +80,265 @@ function rateLimiter(
 }
 
 describe("MCP tool enforcement", () => {
+  it("registers expanded tools alongside stable v1 with their declared least-privilege scopes", () => {
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      taskApplicationFor: async () => ({}) as TaskApplication,
+      taskMutationLimiter: async () => undefined
+    });
+
+    const stableNames = mcpCapabilityRegistrations.map(({ name }) => name);
+    const expandedNames = taskCapabilityIds.flatMap((id) => {
+      const mapping = taskCapabilityRegistry[id].mcp;
+      return mapping ? [mapping.tool] : [];
+    });
+
+    expect(new Set([...stableNames, ...expandedNames]).size).toBe(
+      stableNames.length + expandedNames.length
+    );
+    expect(server.registerTool).toHaveBeenCalledTimes(stableNames.length + expandedNames.length);
+    expect(callbacks.has("tasks_list")).toBe(true);
+    expect(callbacks.has("tasks_list_v2")).toBe(true);
+    expect(callbacks.has("labels_list")).toBe(true);
+
+    for (const id of taskCapabilityIds) {
+      const capability = taskCapabilityRegistry[id];
+      if (!capability.mcp) continue;
+      expect(configs.get(capability.mcp.tool)).toMatchObject({
+        annotations: {
+          readOnlyHint: capability.mode === "read",
+          destructiveHint: capability.mode === "delete",
+          idempotentHint: true,
+          openWorldHint: false
+        },
+        _meta: {
+          "uredan/capability": id,
+          "uredan/requiredScope": capability.mcp.scope
+        }
+      });
+    }
+  });
+
+  it("injects the shared task application with a branded OAuth client principal", async () => {
+    const events: string[] = [];
+    const listLabels = vi.fn(async () => ({ labels: [] }));
+    const taskApplication = { listLabels } as unknown as TaskApplication;
+    const taskApplicationFor = vi.fn(async (principal: ApplicationPrincipal) => {
+      events.push(`application:${principal.clientId}`);
+      return taskApplication;
+    });
+    const taskMutationLimiter = vi.fn(async () => undefined);
+    const audit = auditSink({
+      start: vi.fn(async () => {
+        events.push("audit:start");
+      }),
+      finish: vi.fn(async ({ outcome }) => {
+        events.push(`audit:finish:${outcome}`);
+      })
+    });
+    const limiter = rateLimiter(async ({ category }) => {
+      events.push(`rate:${category}`);
+    });
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      rateLimiter: limiter,
+      taskApplicationFor,
+      taskMutationLimiter
+    });
+
+    const result = await callbacks.get("labels_list")!(
+      {},
+      {
+        authInfo: {
+          ...authInfo,
+          scopes: ["tasks:read"]
+        }
+      }
+    );
+
+    const principal = taskApplicationFor.mock.calls[0]![0];
+    expect(principal).toBeInstanceOf(ApplicationPrincipal);
+    expect(principal).toMatchObject({
+      subject: ownerId,
+      transport: "mcp",
+      clientId: "client_123",
+      scopes: ["tasks:read"]
+    });
+    expect(listLabels).toHaveBeenCalledWith(principal, { archived: false });
+    expect(taskMutationLimiter).not.toHaveBeenCalled();
+    expect(events).toEqual([
+      "audit:start",
+      "rate:read",
+      "application:client_123",
+      "audit:finish:succeeded"
+    ]);
+    expect(result.structuredContent).toEqual({ labels: [] });
+  });
+
+  it("audits and denies an expanded tool before application injection without its scope", async () => {
+    const taskApplicationFor = vi.fn(async () => ({}) as TaskApplication);
+    const taskMutationLimiter = vi.fn(async () => undefined);
+    const audit = auditSink();
+    const limiter = rateLimiter();
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      rateLimiter: limiter,
+      taskApplicationFor,
+      taskMutationLimiter
+    });
+
+    const result = await callbacks.get("tasks_create_v2")!(
+      {},
+      {
+        authInfo: {
+          ...authInfo,
+          scopes: ["tasks:read"]
+        }
+      }
+    );
+
+    expect(limiter.consume).toHaveBeenCalledWith({
+      category: "write",
+      clientId: "client_123",
+      ownerId
+    });
+    expect(taskMutationLimiter).not.toHaveBeenCalled();
+    expect(taskApplicationFor).not.toHaveBeenCalled();
+    expect(audit.finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "denied",
+        ownerId,
+        reason: "PERMISSION_DENIED"
+      })
+    );
+    expect(JSON.parse(result.content[0]!.text).error.code).toBe("PERMISSION_DENIED");
+  });
+
+  it("applies both category and canonical task mutation limits before an expanded write", async () => {
+    const events: string[] = [];
+    const taskApplicationFor = vi.fn(async () => ({}) as TaskApplication);
+    const taskMutationLimiter = vi.fn(async (principal: ApplicationPrincipal, id: string) => {
+      events.push(`task-rate:${id}:${principal.clientId}`);
+      throw new ApplicationError("RATE_LIMITED", "Too many requests. Try again later.", {
+        retryAfterSeconds: 45
+      });
+    });
+    const audit = auditSink({
+      start: vi.fn(async () => {
+        events.push("audit:start");
+      }),
+      finish: vi.fn(async ({ outcome }) => {
+        events.push(`audit:finish:${outcome}`);
+      })
+    });
+    const limiter = rateLimiter(async ({ category }) => {
+      events.push(`category-rate:${category}`);
+    });
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      rateLimiter: limiter,
+      taskApplicationFor,
+      taskMutationLimiter
+    });
+
+    const result = await callbacks.get("tasks_create_v2")!(
+      {},
+      {
+        authInfo: {
+          ...authInfo,
+          scopes: ["tasks:write"]
+        }
+      }
+    );
+
+    expect(events).toEqual([
+      "audit:start",
+      "category-rate:write",
+      "task-rate:tasks.create_v2:client_123",
+      "audit:finish:denied"
+    ]);
+    expect(taskApplicationFor).not.toHaveBeenCalled();
+    expect(JSON.parse(result.content[0]!.text).error).toEqual({
+      code: "RATE_LIMITED",
+      message: "Too many requests. Try again later.",
+      retryAfterSeconds: 45
+    });
+  });
+
+  it("fails closed when an expanded mutation has no canonical task mutation limiter", async () => {
+    const taskApplicationFor = vi.fn(async () => ({}) as TaskApplication);
+    const audit = auditSink();
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      rateLimiter: rateLimiter(),
+      taskApplicationFor
+    });
+
+    const result = await callbacks.get("tasks_delete_v2")!(
+      {},
+      {
+        authInfo: {
+          ...authInfo,
+          scopes: ["tasks:delete"]
+        }
+      }
+    );
+
+    expect(taskApplicationFor).not.toHaveBeenCalled();
+    expect(audit.finish).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", ownerId, reason: "UNAVAILABLE" })
+    );
+    expect(JSON.parse(result.content[0]!.text).error.code).toBe("UNAVAILABLE");
+  });
+
+  it("does not expose application or persistence details in expanded tool errors", async () => {
+    const taskApplication = {
+      listLabels: vi
+        .fn()
+        .mockRejectedValue(
+          new ApplicationError("NOT_FOUND", "Secret label title and persistence detail")
+        )
+    } as unknown as TaskApplication;
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      rateLimiter: rateLimiter(),
+      taskApplicationFor: async () => taskApplication,
+      taskMutationLimiter: async () => undefined
+    });
+
+    const result = await callbacks.get("labels_list")!(
+      {},
+      {
+        authInfo: {
+          ...authInfo,
+          scopes: ["tasks:read"]
+        }
+      }
+    );
+    const text = result.content[0]!.text;
+
+    expect(text).not.toContain("Secret label title");
+    expect(JSON.parse(text)).toEqual({
+      error: {
+        code: "NOT_FOUND",
+        message: "The requested item was not found."
+      }
+    });
+  });
+
   it("durably starts the audit before recording a rate-limit denial", async () => {
     const events: string[] = [];
     const application = applicationReturningPreferences();

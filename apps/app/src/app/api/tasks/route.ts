@@ -11,20 +11,18 @@ import {
   getBrowserApplicationRuntime,
   legacyTasksForOwner
 } from "@/lib/application-server";
+import {
+  getReadableBrowserTaskApplication,
+  type BrowserTaskPayload
+} from "@/lib/task-application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
 import { PlannerAuthenticationError } from "@/lib/planner-server";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import { taskSystemRouteError } from "@/lib/task-system-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const plannerRangeSchema = z
-  .object({
-    startDate: dateOnlySchema,
-    days: z.number().int().min(1).max(31).default(7)
-  })
-  .strict();
 
 const createBrowserTaskSchema = z
   .object({
@@ -41,13 +39,6 @@ const createBrowserTaskSchema = z
     path: ["backlogWeekStart"]
   });
 
-function addCalendarDays(value: string, days: number): string {
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(year!, month! - 1, day));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 function taskPlacement(input: {
   plannedDate: string | null;
   backlogWeekStart: string | null;
@@ -59,6 +50,31 @@ function taskPlacement(input: {
   return { kind: "braindump" };
 }
 
+function plannerTask(task: BrowserTaskPayload) {
+  return {
+    id: task.id,
+    title: task.title,
+    notes: task.notes ?? undefined,
+    plannedMinutes: task.plannedMinutes ?? undefined,
+    priority: task.priority,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
+    completed: task.completedAt !== null,
+    rolloverCount: task.rolloverCount,
+    sortKey: task.sortKey,
+    version: task.version,
+    listId: task.listId,
+    organizationSortKey: task.organizationSortKey,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+    checklistProgress: task.checklistProgress ?? null,
+    labels: task.labels?.map(({ name }) => name) ?? [],
+    labelIds: task.labels?.map(({ id }) => id) ?? [],
+    recurrenceStatus: task.recurrenceStatus ?? null,
+    reminder: task.reminder ?? null
+  };
+}
+
 export async function GET(request: Request): Promise<Response> {
   try {
     if (isMockAuthMode()) {
@@ -66,32 +82,19 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const url = new URL(request.url);
-    const range = plannerRangeSchema.parse({
-      startDate: url.searchParams.get("startDate"),
-      days: Number(url.searchParams.get("days") ?? 7)
+    const browser = await getReadableBrowserTaskApplication(request.headers);
+    const result = await browser.application.list(browser.principal, {
+      startDate: url.searchParams.get("startDate") ?? undefined,
+      days: Number(url.searchParams.get("days") ?? 7),
+      limit: Number(url.searchParams.get("limit") ?? 100),
+      cursor: url.searchParams.get("cursor") ?? undefined
     });
-    const runtime = await getBrowserApplicationRuntime(request.headers);
-    const taskIds: string[] = [];
-    let cursor: string | null = null;
-    do {
-      const page = await runtime.application.listTasks(runtime.principal, {
-        filter: {
-          kind: "range",
-          startDate: range.startDate,
-          endDate: addCalendarDays(range.startDate, range.days - 1),
-          includeBraindump: true
-        },
-        limit: 100,
-        cursor
-      });
-      taskIds.push(...page.tasks.map(({ id }) => id));
-      cursor = page.nextCursor;
-    } while (cursor);
-
-    const tasks = await legacyTasksForOwner(runtime, runtime.ownerId, taskIds);
-    return Response.json({ tasks });
+    return Response.json({
+      tasks: result.tasks.map((task) => plannerTask(browser.serializeTask(task))),
+      nextCursor: result.nextCursor
+    });
   } catch (error) {
-    return applicationRouteError(error) ?? routeError(error);
+    return taskSystemRouteError(error);
   }
 }
 

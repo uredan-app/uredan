@@ -1,0 +1,2156 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import {
+  ApplicationError,
+  taskAdvancedChecklists,
+  taskAdvancedImports,
+  taskAdvancedLabelsAndSavedViews,
+  taskAdvancedRecurrence,
+  taskAdvancedReminders,
+  taskAdvancedShared,
+  type AdvancedTaskApplicationPort,
+  type AdvancedTaskMutationCapabilityId
+} from "@uredan/application";
+import {
+  AdvancedEntityConflictError,
+  AdvancedEntityNotFoundError,
+  allocateOwnerTaskRevision,
+  createTaskChecklistRepository,
+  createTaskImportRepository,
+  createTaskLabelRepository,
+  createTaskListRepository,
+  createTaskRecurrenceRepository,
+  createTaskReminderRepository,
+  createTaskRepository,
+  createTaskSavedViewRepository,
+  positionKeyFromLegacySortKey,
+  recordOwnerTaskChanges,
+  taskChecklistItems,
+  taskDue,
+  taskLabelAssignments,
+  taskOrganization,
+  taskReminders,
+  tasks,
+  TaskConflictError,
+  TaskNotFoundError,
+  type TaskImportBatchView,
+  type TaskLabel,
+  type AdvancedMutationResult,
+  type TaskRecurrenceSeriesView,
+  type TaskReminder,
+  type TaskRepositoryDatabase,
+  type TaskSavedView,
+  type TaskView
+} from "@uredan/db";
+
+export type AdvancedRepositories = {
+  checklists: ReturnType<typeof createTaskChecklistRepository>;
+  imports: ReturnType<typeof createTaskImportRepository>;
+  labels: ReturnType<typeof createTaskLabelRepository>;
+  lists: ReturnType<typeof createTaskListRepository>;
+  recurrence: ReturnType<typeof createTaskRecurrenceRepository>;
+  reminders: ReturnType<typeof createTaskReminderRepository>;
+  savedViews: ReturnType<typeof createTaskSavedViewRepository>;
+  tasks: ReturnType<typeof createTaskRepository>;
+};
+
+export function createAdvancedRepositories(
+  database?: TaskRepositoryDatabase
+): AdvancedRepositories {
+  return {
+    checklists: database
+      ? createTaskChecklistRepository(database)
+      : createTaskChecklistRepository(),
+    imports: database ? createTaskImportRepository(database) : createTaskImportRepository(),
+    labels: database ? createTaskLabelRepository(database) : createTaskLabelRepository(),
+    lists: database ? createTaskListRepository(database) : createTaskListRepository(),
+    recurrence: database
+      ? createTaskRecurrenceRepository(database)
+      : createTaskRecurrenceRepository(),
+    reminders: database ? createTaskReminderRepository(database) : createTaskReminderRepository(),
+    savedViews: database
+      ? createTaskSavedViewRepository(database)
+      : createTaskSavedViewRepository(),
+    tasks: database ? createTaskRepository(database) : createTaskRepository()
+  };
+}
+
+const digestPort = {
+  digest(value: string): string {
+    return createHash("sha256").update(value).digest("hex");
+  }
+};
+
+const GENERATED_RECURRENCE_TASK_INITIAL_VERSION = 1;
+
+function recurrenceUndoGeneratedOccurrenceConflict(
+  seriesId: string,
+  occurrenceId: string
+): ApplicationError {
+  return new ApplicationError(
+    "CONFLICT",
+    "Undo is no longer available because the generated occurrence changed.",
+    {
+      conflictKind: "recurrence_undo_generated_occurrence_changed",
+      seriesId,
+      occurrenceId
+    }
+  );
+}
+
+function generatedOccurrenceIsUntouched(
+  series: TaskRecurrenceSeriesView,
+  task: TaskView,
+  reminder: TaskReminder | null
+): boolean {
+  const occurrence = series.currentOccurrence;
+  if (!occurrence || occurrence.taskId !== task.id) return false;
+
+  const expectedListId =
+    series.template.organization.kind === "list" ? series.template.organization.listId : null;
+  const taskMatches =
+    task.version === GENERATED_RECURRENCE_TASK_INITIAL_VERSION &&
+    task.title === series.template.title &&
+    task.notes === series.template.notes &&
+    task.plannedMinutes === series.template.plannedMinutes &&
+    task.priority === series.template.priority &&
+    task.listId === expectedListId &&
+    task.sortKey === 1024 &&
+    task.organizationSortKey === 1024 &&
+    task.plannedDate === (series.anchorKind === "planned_date" ? occurrence.anchorDate : null) &&
+    task.backlogWeekStart === null &&
+    task.dueDate === (series.anchorKind === "due_date" ? occurrence.anchorDate : null) &&
+    task.dueTime === null &&
+    task.completedAt === null &&
+    task.rolloverCount === 0;
+  if (!taskMatches) return false;
+
+  const reminderTemplate = series.template.reminder;
+  if (!reminderTemplate) return reminder === null;
+  const expectedExpiredAtCreation =
+    reminder !== null && reminder.resolvedAt.getTime() <= reminder.createdAt.getTime();
+  return (
+    reminder !== null &&
+    reminder.taskId === task.id &&
+    reminder.version === 1 &&
+    reminder.localDate ===
+      taskAdvancedShared.addDateOnlyDays(
+        occurrence.anchorDate,
+        reminderTemplate.dayOffsetFromAnchor
+      ) &&
+    reminder.localTime === reminderTemplate.localTime &&
+    reminder.timezone === series.timezone &&
+    reminder.status === (expectedExpiredAtCreation ? "cancelled" : "scheduled") &&
+    reminder.deliveredAt === null &&
+    reminder.suspensionReason === null &&
+    reminder.cancellationReason === (expectedExpiredAtCreation ? "expired" : null) &&
+    reminder.deliveryClaimedAt === null &&
+    reminder.deliveryClaimToken === null &&
+    reminder.deliveryAttempts === 0 &&
+    reminder.nextDeliveryAttemptAt === null
+  );
+}
+
+function requireDomainResult<T>(
+  result:
+    | Readonly<{ ok: true; value: T }>
+    | Readonly<{
+        ok: false;
+        error: {
+          code: string;
+          message: string;
+          details?: Readonly<Record<string, unknown>>;
+        };
+      }>
+): T {
+  if (result.ok) return result.value;
+  const code =
+    result.error.code === "NOT_FOUND"
+      ? "NOT_FOUND"
+      : result.error.code === "INVALID_INPUT"
+        ? "INVALID_INPUT"
+        : result.error.code === "UNAVAILABLE"
+          ? "UNAVAILABLE"
+          : "CONFLICT";
+  throw new ApplicationError(code, result.error.message, result.error.details);
+}
+
+function canonicalRecurrence(
+  series: TaskRecurrenceSeriesView
+): taskAdvancedRecurrence.RecurrenceSeries {
+  return taskAdvancedRecurrence.recurrenceSeriesSchema.parse({
+    id: series.id,
+    version: series.version,
+    status: series.status,
+    timezone: series.timezone,
+    anchorKind: series.anchorKind,
+    rule: series.rule,
+    template: series.template,
+    currentOccurrence: series.currentOccurrence
+      ? {
+          id: series.currentOccurrence.taskId,
+          sequence: series.currentOccurrence.sequence,
+          anchorDate: series.currentOccurrence.anchorDate
+        }
+      : null
+  });
+}
+
+export function canonicalReminder(reminder: TaskReminder): taskAdvancedReminders.Reminder {
+  return taskAdvancedReminders.reminderSchema.parse({
+    id: reminder.id,
+    taskId: reminder.taskId,
+    version: reminder.version,
+    localDate: reminder.localDate,
+    localTime: reminder.localTime,
+    timezone: reminder.timezone,
+    schedule:
+      reminder.scheduleKind === "relative_to_due"
+        ? {
+            kind: "relative_to_due",
+            minutesBeforeDue: reminder.dueOffsetMinutes
+          }
+        : { kind: "exact" },
+    resolved: {
+      instant: reminder.resolvedAt.toISOString(),
+      resolution: reminder.resolution
+    },
+    status: reminder.status,
+    deliveryKey: reminder.deliveryKey,
+    deliveredAt: reminder.deliveredAt?.toISOString() ?? null,
+    suspensionReason: reminder.suspensionReason,
+    cancellationReason: reminder.cancellationReason
+  });
+}
+
+export function persistedReminder(reminder: taskAdvancedReminders.Reminder) {
+  return {
+    id: reminder.id,
+    taskId: reminder.taskId,
+    version: reminder.version,
+    scheduleVersion: reminder.version,
+    localDate: reminder.localDate,
+    localTime: reminder.localTime,
+    timezone: reminder.timezone,
+    scheduleKind: reminder.schedule.kind,
+    dueOffsetMinutes:
+      reminder.schedule.kind === "relative_to_due" ? reminder.schedule.minutesBeforeDue : null,
+    resolvedAt: new Date(reminder.resolved.instant),
+    resolution: reminder.resolved.resolution,
+    status: reminder.status,
+    deliveryKey: reminder.deliveryKey,
+    deliveredAt: reminder.deliveredAt ? new Date(reminder.deliveredAt) : null,
+    suspensionReason: reminder.suspensionReason,
+    cancellationReason: reminder.cancellationReason
+  };
+}
+
+export function expirePastScheduledReminder(
+  reminder: taskAdvancedReminders.Reminder,
+  now: Date
+): taskAdvancedReminders.Reminder {
+  if (new Date(reminder.resolved.instant).getTime() > now.getTime()) return reminder;
+  // The scheduled intermediate state has not been persisted or dispatched.
+  // Store one terminal transition at the version allocated by setReminder so
+  // repository optimistic-concurrency invariants still advance exactly once.
+  return taskAdvancedReminders.reminderSchema.parse({
+    ...reminder,
+    status: "cancelled",
+    deliveredAt: null,
+    suspensionReason: null,
+    cancellationReason: "expired"
+  });
+}
+
+function canonicalLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.Label {
+  return taskAdvancedLabelsAndSavedViews.labelSchema.parse({
+    id: label.id,
+    name: label.name,
+    normalizedName: label.normalizedName,
+    colorToken: label.colorToken,
+    archived: label.archivedAt !== null,
+    version: label.version
+  });
+}
+
+function canonicalSavedView(view: TaskSavedView): taskAdvancedLabelsAndSavedViews.SavedTaskView {
+  return taskAdvancedLabelsAndSavedViews.savedTaskViewSchema.parse({
+    id: view.id,
+    name: view.name,
+    normalizedName: view.normalizedName,
+    definition: view.definition,
+    archived: view.archivedAt !== null,
+    version: view.version
+  });
+}
+
+function canonicalImportBatch(view: TaskImportBatchView): taskAdvancedImports.ImportBatchState {
+  const { batch } = view;
+  const committed =
+    batch.status === "committed" ||
+    batch.status === "rolling_back" ||
+    batch.status === "rolled_back"
+      ? {
+          tasks: view.importedTasks.map(({ taskId, initialVersion }) => ({
+            taskId,
+            initialVersion
+          })),
+          createdListIds: view.createdEntities
+            .filter(({ entityKind }) => entityKind === "list")
+            .map(({ entityId }) => entityId),
+          createdLabelIds: view.createdEntities
+            .filter(({ entityKind }) => entityKind === "label")
+            .map(({ entityId }) => entityId)
+        }
+      : null;
+
+  return taskAdvancedImports.importBatchStateSchema.parse({
+    id: batch.id,
+    source: batch.source,
+    sourceFingerprint: batch.sourceFingerprint,
+    mappingVersion: batch.mappingVersion,
+    previewVersion: batch.previewVersion,
+    previewFingerprint: batch.previewFingerprint,
+    taskCount: batch.taskCount,
+    blockingErrorCount: batch.blockingErrorCount,
+    status: batch.status,
+    commitAttempt:
+      batch.commitIdempotencyKey && batch.commitFingerprint
+        ? {
+            idempotencyKey: batch.commitIdempotencyKey,
+            fingerprint: batch.commitFingerprint
+          }
+        : null,
+    committed,
+    rollbackAttempt:
+      batch.rollbackIdempotencyKey && batch.rollbackFingerprint
+        ? {
+            idempotencyKey: batch.rollbackIdempotencyKey,
+            fingerprint: batch.rollbackFingerprint
+          }
+        : null
+  });
+}
+
+type LocalParts = {
+  date: string;
+  time: string;
+  wall: string;
+};
+
+const reminderFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const reminderResolutionCache = new Map<string, taskAdvancedReminders.ReminderTimeResolution>();
+const MAX_REMINDER_FORMATTERS = 64;
+const MAX_REMINDER_RESOLUTIONS = 2_048;
+
+function cachedFormatter(timezone: string): Intl.DateTimeFormat {
+  const existing = reminderFormatterCache.get(timezone);
+  if (existing) return existing;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  });
+  if (reminderFormatterCache.size >= MAX_REMINDER_FORMATTERS) {
+    const oldest = reminderFormatterCache.keys().next().value;
+    if (oldest) reminderFormatterCache.delete(oldest);
+  }
+  reminderFormatterCache.set(timezone, formatter);
+  return formatter;
+}
+
+function localParts(instant: Date, formatter: Intl.DateTimeFormat): LocalParts {
+  const parts = formatter.formatToParts(instant);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const date = `${values.year}-${values.month}-${values.day}`;
+  const time = `${values.hour}:${values.minute}`;
+  return { date, time, wall: `${date}T${time}` };
+}
+
+function localDateTimeMinusMinutes(
+  localDate: string,
+  localTime: string,
+  minutes: number
+): { localDate: string; localTime: string } {
+  const [year, month, day] = localDate.split("-").map(Number);
+  const [hour, minute] = localTime.split(":").map(Number);
+  const adjusted = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute! - minutes));
+  return {
+    localDate: adjusted.toISOString().slice(0, 10),
+    localTime: adjusted.toISOString().slice(11, 16)
+  };
+}
+
+function rememberResolution(
+  key: string,
+  resolution: taskAdvancedReminders.ReminderTimeResolution
+): taskAdvancedReminders.ReminderTimeResolution {
+  if (reminderResolutionCache.size >= MAX_REMINDER_RESOLUTIONS) {
+    const oldest = reminderResolutionCache.keys().next().value;
+    if (oldest) reminderResolutionCache.delete(oldest);
+  }
+  reminderResolutionCache.set(key, resolution);
+  return resolution;
+}
+
+/**
+ * Resolve a local wall-clock minute without silently changing DST semantics.
+ * Ambiguous minutes choose the earlier instant; gap minutes advance to the
+ * first representable wall-clock minute, matching the advanced domain policy.
+ */
+export function resolveReminderLocalDateTime(input: {
+  localDate: string;
+  localTime: string;
+  timezone: string;
+}): taskAdvancedReminders.ReminderTimeResolution {
+  const cacheKey = `${input.timezone}\0${input.localDate}T${input.localTime}`;
+  const cached = reminderResolutionCache.get(cacheKey);
+  if (cached) return cached;
+  // Constructing the cached formatter validates the IANA identifier.
+  const formatter = cachedFormatter(input.timezone);
+  const targetWall = `${input.localDate}T${input.localTime}`;
+  const naive = Date.parse(`${targetWall}:00.000Z`);
+  const offsets = new Set<number>();
+
+  for (let hours = -48; hours <= 48; hours += 6) {
+    const sample = new Date(naive + hours * 60 * 60 * 1000);
+    const wall = localParts(sample, formatter);
+    const wallAsUtc = Date.parse(`${wall.wall}:00.000Z`);
+    offsets.add(wallAsUtc - sample.getTime());
+  }
+
+  function candidatesFor(wall: string, wallAsUtc: number): Date[] {
+    return [...offsets]
+      .map((offset) => new Date(wallAsUtc - offset))
+      .filter((candidate) => localParts(candidate, formatter).wall === wall)
+      .sort((left, right) => left.getTime() - right.getTime());
+  }
+
+  const candidates = candidatesFor(targetWall, naive);
+  const uniqueCandidates = candidates.filter(
+    (candidate, index) => index === 0 || candidate.getTime() !== candidates[index - 1]!.getTime()
+  );
+
+  if (uniqueCandidates.length === 1) {
+    return rememberResolution(cacheKey, {
+      kind: "exact",
+      instant: uniqueCandidates[0]!.toISOString()
+    });
+  }
+  if (uniqueCandidates.length > 1) {
+    return rememberResolution(cacheKey, {
+      kind: "ambiguous",
+      earlierInstant: uniqueCandidates[0]!.toISOString(),
+      laterInstant: uniqueCandidates.at(-1)!.toISOString()
+    });
+  }
+
+  // Walk forward in wall-clock minutes rather than scanning every instant
+  // around the transition. Typical DST gaps resolve in at most 60 iterations;
+  // the 36-hour bound also covers historical whole-day timezone skips.
+  for (let minutes = 1; minutes <= 36 * 60; minutes += 1) {
+    const shiftedNaive = naive + minutes * 60_000;
+    const shiftedWall = new Date(shiftedNaive).toISOString().slice(0, 16);
+    const [firstValidInstant] = candidatesFor(shiftedWall, shiftedNaive);
+    if (firstValidInstant) {
+      const local = localParts(firstValidInstant, formatter);
+      return rememberResolution(cacheKey, {
+        kind: "gap",
+        firstValidInstant: firstValidInstant.toISOString(),
+        adjustedLocalDate: local.date,
+        adjustedLocalTime: local.time
+      });
+    }
+  }
+  throw new ApplicationError("UNAVAILABLE", "The reminder time could not be resolved.");
+}
+
+const reminderTimeZonePort = {
+  resolveLocalDateTime: resolveReminderLocalDateTime
+};
+
+type DueRelativeReminderRepository = Pick<
+  ReturnType<typeof createTaskReminderRepository>,
+  "getForTask" | "save"
+>;
+
+export async function rescheduleDueRelativeReminder(
+  reminderRepository: DueRelativeReminderRepository,
+  ownerId: string,
+  task: Pick<TaskView, "id" | "dueDate" | "dueTime">,
+  now = new Date()
+): Promise<void> {
+  const current = await reminderRepository.getForTask(ownerId, task.id, {
+    forUpdate: true
+  });
+  if (
+    !current ||
+    current.scheduleKind !== "relative_to_due" ||
+    current.dueOffsetMinutes === null ||
+    (current.status !== "scheduled" && current.status !== "suspended")
+  ) {
+    return;
+  }
+  if (!task.dueDate || !task.dueTime) {
+    const transition = requireDomainResult(
+      taskAdvancedReminders.cancelReminder(canonicalReminder(current), {
+        expectedVersion: current.version,
+        idempotencyKey: `due-removed-${current.id}-v${current.version}`,
+        reason: "due_removed"
+      })
+    );
+    await reminderRepository.save(ownerId, persistedReminder(transition.reminder), current.version);
+    return;
+  }
+
+  const effective = localDateTimeMinusMinutes(task.dueDate, task.dueTime, current.dueOffsetMinutes);
+  const scheduled = requireDomainResult(
+    taskAdvancedReminders.setReminder(
+      canonicalReminder(current),
+      {
+        reminderId: current.id,
+        taskId: current.taskId,
+        expectedVersion: current.version,
+        idempotencyKey: `due-reschedule-${current.id}-v${current.version}`,
+        ...effective,
+        timezone: current.timezone,
+        schedule: {
+          kind: "relative_to_due",
+          minutesBeforeDue: current.dueOffsetMinutes
+        }
+      },
+      reminderTimeZonePort
+    )
+  );
+  const next =
+    new Date(scheduled.reminder.resolved.instant) <= now
+      ? taskAdvancedReminders.reminderSchema.parse({
+          ...scheduled.reminder,
+          status: "cancelled",
+          deliveredAt: null,
+          suspensionReason: null,
+          cancellationReason: "expired"
+        })
+      : scheduled.reminder;
+  await reminderRepository.save(ownerId, persistedReminder(next), current.version);
+}
+
+export async function cancelDueRelativeReminder(
+  reminderRepository: DueRelativeReminderRepository,
+  ownerId: string,
+  taskId: string
+): Promise<void> {
+  const current = await reminderRepository.getForTask(ownerId, taskId, {
+    forUpdate: true
+  });
+  if (
+    !current ||
+    current.scheduleKind !== "relative_to_due" ||
+    (current.status !== "scheduled" && current.status !== "suspended")
+  ) {
+    return;
+  }
+  const transition = requireDomainResult(
+    taskAdvancedReminders.cancelReminder(canonicalReminder(current), {
+      expectedVersion: current.version,
+      idempotencyKey: `due-removed-${current.id}-v${current.version}`,
+      reason: "due_removed"
+    })
+  );
+  await reminderRepository.save(ownerId, persistedReminder(transition.reminder), current.version);
+}
+
+export async function cancelTaskLifecycleReminder(
+  reminderRepository: DueRelativeReminderRepository,
+  ownerId: string,
+  taskId: string,
+  reason: "task_completed" | "task_trashed"
+): Promise<void> {
+  const current = await reminderRepository.getForTask(ownerId, taskId, {
+    forUpdate: true
+  });
+  if (!current || current.status === "cancelled" || current.status === "delivered") {
+    return;
+  }
+  const transition = requireDomainResult(
+    taskAdvancedReminders.cancelReminder(canonicalReminder(current), {
+      expectedVersion: current.version,
+      idempotencyKey: `task-lifecycle-${current.id}-v${current.version}`,
+      reason
+    })
+  );
+  await reminderRepository.save(ownerId, persistedReminder(transition.reminder), current.version);
+}
+
+async function applyRecurrenceTemplateToCurrent(
+  scoped: AdvancedRepositories,
+  ownerId: string,
+  series: taskAdvancedRecurrence.RecurrenceSeries,
+  effect: Extract<taskAdvancedRecurrence.RecurrenceEffect, { kind: "apply_template_to_current" }>
+): Promise<void> {
+  let task = await scoped.tasks.getById(ownerId, effect.occurrenceId);
+  if (!task) throw new AdvancedEntityNotFoundError("task");
+  if (task.version !== effect.expectedOccurrenceVersion) {
+    throw new AdvancedEntityConflictError(
+      "The current recurring occurrence changed before its scoped edit."
+    );
+  }
+
+  task = await scoped.tasks.update(
+    ownerId,
+    task.id,
+    {
+      title: effect.template.title,
+      notes: effect.template.notes,
+      plannedMinutes: effect.template.plannedMinutes,
+      priority: effect.template.priority
+    },
+    { expectedVersion: task.version }
+  );
+
+  const targetListId =
+    effect.template.organization.kind === "list" ? effect.template.organization.listId : null;
+  if (task.listId !== targetListId) {
+    [task] = await scoped.lists.assignTasks(
+      ownerId,
+      { taskIds: [task.id], listId: targetListId },
+      { expectedVersions: { [task.id]: task.version } }
+    );
+  }
+
+  const assignedLabels = await scoped.labels.setTaskLabels(ownerId, task.id, {
+    expectedTaskVersion: task.version,
+    labelIds: effect.template.labelIds
+  });
+  task = (await scoped.tasks.getById(ownerId, task.id))!;
+  if (task.version !== assignedLabels.taskVersion) {
+    throw new AdvancedEntityConflictError(
+      "The current recurring occurrence changed while applying labels."
+    );
+  }
+
+  const checklist = await scoped.checklists.listForTask(ownerId, task.id);
+  const checklistResult = await scoped.checklists.replace(ownerId, task.id, {
+    expectedTaskVersion: task.version,
+    expectedItemVersions: Object.fromEntries(checklist.map(({ id, version }) => [id, version])),
+    items: effect.template.checklistTitles.map((title, index) => {
+      const current = checklist[index];
+      return current
+        ? {
+            id: current.id,
+            title,
+            completed: current.completed,
+            version: current.title === title ? current.version : current.version + 1
+          }
+        : {
+            id: randomUUID(),
+            title,
+            completed: false,
+            version: 1
+          };
+    })
+  });
+  task = (await scoped.tasks.getById(ownerId, task.id))!;
+  if (task.version !== checklistResult.taskVersion) {
+    throw new AdvancedEntityConflictError(
+      "The current recurring occurrence changed while applying its checklist."
+    );
+  }
+
+  const reminder = await scoped.reminders.getForTask(ownerId, task.id, {
+    forUpdate: true
+  });
+  if (!effect.template.reminder) {
+    if (reminder && reminder.status !== "cancelled") {
+      const transition = requireDomainResult(
+        taskAdvancedReminders.cancelReminder(canonicalReminder(reminder), {
+          expectedVersion: reminder.version,
+          idempotencyKey: `recurrence-scope-${series.id}-v${series.version}`,
+          reason: "reminder_removed"
+        })
+      );
+      await scoped.reminders.save(
+        ownerId,
+        persistedReminder(transition.reminder),
+        reminder.version
+      );
+    }
+    return;
+  }
+
+  const anchorDate = series.currentOccurrence?.anchorDate;
+  if (!anchorDate || series.currentOccurrence?.id !== task.id) {
+    throw new AdvancedEntityConflictError(
+      "The current recurring occurrence changed before its reminder was applied."
+    );
+  }
+  const localDate = taskAdvancedShared.addDateOnlyDays(
+    anchorDate,
+    effect.template.reminder.dayOffsetFromAnchor
+  );
+  const transition = requireDomainResult(
+    taskAdvancedReminders.setReminder(
+      reminder ? canonicalReminder(reminder) : null,
+      {
+        reminderId: reminder?.id ?? randomUUID(),
+        taskId: task.id,
+        expectedVersion: reminder?.version ?? null,
+        idempotencyKey: `recurrence-scope-${series.id}-v${series.version}`,
+        localDate,
+        localTime: effect.template.reminder.localTime,
+        timezone: series.timezone,
+        schedule: { kind: "exact" }
+      },
+      reminderTimeZonePort
+    )
+  );
+  const next = expirePastScheduledReminder(transition.reminder, new Date());
+  await scoped.reminders.save(ownerId, persistedReminder(next), reminder?.version ?? null);
+}
+
+async function materializeRecurringOccurrence(
+  database: TaskRepositoryDatabase,
+  ownerId: string,
+  occurrence: taskAdvancedRecurrence.MaterializedRecurringOccurrence
+): Promise<void> {
+  const listId =
+    occurrence.task.organization.kind === "list" ? occurrence.task.organization.listId : null;
+  const plannedDate = occurrence.anchorKind === "planned_date" ? occurrence.anchorDate : null;
+  const dueDate = occurrence.anchorKind === "due_date" ? occurrence.anchorDate : null;
+  const now = new Date();
+  const sortKey = 1024;
+  const revision = await allocateOwnerTaskRevision(database, ownerId);
+
+  await database.insert(tasks).values({
+    id: occurrence.id,
+    ownerId,
+    title: occurrence.task.title,
+    notes: occurrence.task.notes,
+    plannedMinutes: occurrence.task.plannedMinutes,
+    priority: occurrence.task.priority,
+    plannedDate,
+    sortKey,
+    positionKey: positionKeyFromLegacySortKey(sortKey),
+    revision,
+    version: 1,
+    createdAt: now,
+    updatedAt: now
+  });
+  await database.insert(taskOrganization).values({
+    taskId: occurrence.id,
+    ownerId,
+    listId,
+    sortKey: 1024,
+    createdAt: now,
+    updatedAt: now
+  });
+  if (dueDate) {
+    await database.insert(taskDue).values({
+      taskId: occurrence.id,
+      ownerId,
+      dueDate,
+      dueTime: null,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+  if (occurrence.checklistTitles.length > 0) {
+    await database.insert(taskChecklistItems).values(
+      occurrence.checklistTitles.map((title, index) => ({
+        id: randomUUID(),
+        taskId: occurrence.id,
+        ownerId,
+        title,
+        completed: false,
+        sortKey: index + 1,
+        version: 1,
+        createdAt: now,
+        updatedAt: now
+      }))
+    );
+  }
+  if (occurrence.task.labelIds.length > 0) {
+    await database.insert(taskLabelAssignments).values(
+      occurrence.task.labelIds.map((labelId) => ({
+        ownerId,
+        taskId: occurrence.id,
+        labelId,
+        createdAt: now
+      }))
+    );
+  }
+  if (occurrence.reminderIntent) {
+    const reminderId = randomUUID();
+    const transition = requireDomainResult(
+      taskAdvancedReminders.setReminder(
+        null,
+        {
+          reminderId,
+          taskId: occurrence.id,
+          expectedVersion: null,
+          idempotencyKey: `recurrence-reminder-${reminderId}`,
+          localDate: occurrence.reminderIntent.localDate,
+          localTime: occurrence.reminderIntent.localTime,
+          timezone: occurrence.reminderIntent.timezone
+        },
+        reminderTimeZonePort
+      )
+    );
+    const reminder = expirePastScheduledReminder(transition.reminder, now);
+    await database.insert(taskReminders).values({
+      ...persistedReminder(reminder),
+      ownerId,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
+  await recordOwnerTaskChanges(database, ownerId, revision, [
+    { taskId: occurrence.id, changeKind: "upsert", changedAt: now }
+  ]);
+}
+
+async function cancelOccurrenceReminder(
+  repositories: AdvancedRepositories,
+  ownerId: string,
+  taskId: string,
+  reason: "series_skipped" | "series_stopped" | "task_completed" | "task_trashed"
+): Promise<void> {
+  const current = await repositories.reminders.getForTask(ownerId, taskId, { forUpdate: true });
+  if (!current || current.status === "cancelled" || current.status === "delivered") return;
+  const transition = requireDomainResult(
+    taskAdvancedReminders.cancelReminder(canonicalReminder(current), {
+      expectedVersion: current.version,
+      idempotencyKey: `lifecycle-reminder-${current.id}-v${current.version}`,
+      reason
+    })
+  );
+  await repositories.reminders.save(
+    ownerId,
+    persistedReminder(transition.reminder),
+    current.version
+  );
+}
+
+async function stopImportedRecurrenceForRollback(
+  repositories: AdvancedRepositories,
+  ownerId: string,
+  importedTaskId: string
+): Promise<{ detachedOccurrenceTaskId: string | null }> {
+  const current = await repositories.recurrence.getByTask(ownerId, importedTaskId);
+  if (!current || current.status === "stopped") {
+    return { detachedOccurrenceTaskId: null };
+  }
+
+  const transition = requireDomainResult(
+    taskAdvancedRecurrence.transitionRecurrence(canonicalRecurrence(current), {
+      kind: "stop",
+      expectedVersion: current.version,
+      idempotencyKey: `import-rollback-stop-${current.id}-v${current.version}`
+    })
+  );
+  const detachedOccurrenceTaskId = current.currentOccurrence?.taskId ?? null;
+  await repositories.recurrence.persistTransition(ownerId, current.id, {
+    expectedVersion: current.version,
+    status: transition.series.status,
+    timezone: transition.series.timezone,
+    anchorKind: transition.series.anchorKind,
+    rule: transition.series.rule,
+    template: transition.series.template,
+    occurrence: detachedOccurrenceTaskId
+      ? {
+          kind: "detach",
+          taskId: detachedOccurrenceTaskId
+        }
+      : { kind: "preserve" }
+  });
+  return { detachedOccurrenceTaskId };
+}
+
+async function restoreLifecycleCancelledOccurrenceReminder(
+  repositories: AdvancedRepositories,
+  ownerId: string,
+  taskId: string,
+  cancellationReason: "series_skipped" | "series_stopped",
+  idempotencyScope: "undo-skip" | "undo-stop"
+): Promise<void> {
+  const current = await repositories.reminders.getForTask(ownerId, taskId, {
+    forUpdate: true
+  });
+  const now = new Date();
+  if (
+    !current ||
+    current.status !== "cancelled" ||
+    current.cancellationReason !== cancellationReason ||
+    current.resolvedAt.getTime() <= now.getTime()
+  ) {
+    return;
+  }
+  const transition = requireDomainResult(
+    taskAdvancedReminders.setReminder(
+      canonicalReminder(current),
+      {
+        reminderId: current.id,
+        taskId,
+        expectedVersion: current.version,
+        idempotencyKey: `${idempotencyScope}-reminder-${current.id}-v${current.version}`,
+        localDate: current.localDate,
+        localTime: current.localTime,
+        timezone: current.timezone
+      },
+      reminderTimeZonePort,
+      now.toISOString()
+    )
+  );
+  await repositories.reminders.save(
+    ownerId,
+    persistedReminder(transition.reminder),
+    current.version
+  );
+}
+
+function importPreviewFromView(view: TaskImportBatchView): taskAdvancedImports.ImportPreview {
+  const rows = view.rows.map(({ payload }) =>
+    taskAdvancedImports.importPreviewRowSchema.parse(payload)
+  );
+  const validRows = rows.filter(
+    (
+      row
+    ): row is Extract<
+      (typeof rows)[number],
+      {
+        status: "valid";
+      }
+    > => row.status === "valid"
+  );
+  const mappedLists = new Map<
+    string,
+    Extract<(typeof validRows)[number]["list"], { kind: "new" | "matched" }>
+  >();
+  const mappedLabels = new Map<string, (typeof validRows)[number]["labels"][number]>();
+  for (const row of validRows) {
+    if (row.list) {
+      mappedLists.set(
+        taskAdvancedLabelsAndSavedViews.labelNameSchema.parse(row.list.name).toLocaleLowerCase(),
+        row.list
+      );
+    }
+    for (const label of row.labels) {
+      mappedLabels.set(label.name.trim().normalize("NFKC").toLocaleLowerCase("en-US"), label);
+    }
+  }
+  const invalidRows = rows.length - validRows.length;
+  return taskAdvancedImports.importPreviewSchema.parse({
+    batchId: view.batch.id,
+    source: view.batch.source,
+    sourceFingerprint: view.batch.sourceFingerprint,
+    mappingVersion: view.batch.mappingVersion,
+    timezone: view.batch.timezone,
+    previewFingerprint: view.batch.previewFingerprint,
+    rows,
+    totals: {
+      tasks: validRows.length,
+      invalidRows,
+      completedTasks: validRows.filter(({ row }) => row.completed).length,
+      checklistItems: validRows.reduce((total, { row }) => total + row.checklistTitles.length, 0),
+      newLists: [...mappedLists.values()].filter(({ kind }) => kind === "new").length,
+      matchedLists: [...mappedLists.values()].filter(({ kind }) => kind === "matched").length,
+      newLabels: [...mappedLabels.values()].filter(({ kind }) => kind === "new").length,
+      matchedLabels: [...mappedLabels.values()].filter(({ kind }) => kind === "matched").length
+    },
+    hasBlockingErrors: invalidRows > 0
+  });
+}
+
+export function createAdvancedTaskPersistencePort(
+  options: {
+    repositories?: AdvancedRepositories;
+    getRepositories?: () => AdvancedRepositories;
+    repositoriesFor?: (database: TaskRepositoryDatabase) => AdvancedRepositories;
+  } = {}
+): AdvancedTaskApplicationPort {
+  const repositories = () =>
+    options.getRepositories?.() ?? options.repositories ?? createAdvancedRepositories();
+  const repositoriesFor = options.repositoriesFor ?? createAdvancedRepositories;
+
+  return {
+    async getRecurrence(ownerId, input) {
+      const value = input.seriesId
+        ? await repositories().recurrence.getById(ownerId, input.seriesId)
+        : await repositories().recurrence.getByTask(ownerId, input.taskId!);
+      return value ? canonicalRecurrence(value) : null;
+    },
+
+    async createRecurrence(ownerId, input) {
+      const created = await repositories().recurrence.create(ownerId, {
+        id: input.seriesId,
+        status: "active",
+        timezone: input.timezone,
+        anchorKind: input.anchorKind,
+        rule: input.rule,
+        template: input.template,
+        occurrence: {
+          taskId: input.taskId,
+          sequence: 1,
+          anchorDate: input.anchorDate
+        }
+      });
+      return canonicalRecurrence(created);
+    },
+
+    async applyRecurrence(ownerId, input) {
+      const current = await repositories().recurrence.getById(ownerId, input.seriesId);
+      if (!current) {
+        throw new ApplicationError("NOT_FOUND", "The recurrence series was not found.");
+      }
+      const transition = requireDomainResult(
+        taskAdvancedRecurrence.transitionRecurrence(canonicalRecurrence(current), input.command)
+      );
+      const occurrence =
+        input.command.kind === "stop"
+          ? current.currentOccurrence
+            ? {
+                kind: "detach" as const,
+                taskId: current.currentOccurrence.taskId
+              }
+            : { kind: "preserve" as const }
+          : input.command.kind === "undo_stop"
+            ? {
+                kind: "reattach" as const,
+                occurrence: {
+                  taskId: input.command.occurrence.id,
+                  sequence: input.command.occurrence.sequence,
+                  anchorDate: input.command.occurrence.anchorDate
+                }
+              }
+            : input.command.kind === "undo_skip"
+              ? {
+                  kind: "undo_close" as const,
+                  previous: {
+                    taskId: input.command.previousOccurrence.id,
+                    sequence: input.command.previousOccurrence.sequence,
+                    anchorDate: input.command.previousOccurrence.anchorDate
+                  },
+                  generatedTaskId: input.command.generatedOccurrenceId
+                }
+              : input.command.kind === "complete" ||
+                  input.command.kind === "skip" ||
+                  input.command.kind === "trash"
+                ? {
+                    kind: "close" as const,
+                    taskId: input.command.occurrenceId,
+                    status:
+                      input.command.kind === "complete"
+                        ? ("completed" as const)
+                        : input.command.kind === "skip"
+                          ? ("skipped" as const)
+                          : ("trashed" as const),
+                    next: transition.nextOccurrence
+                      ? {
+                          taskId: transition.nextOccurrence.id,
+                          sequence: transition.nextOccurrence.sequence,
+                          anchorDate: transition.nextOccurrence.anchorDate
+                        }
+                      : null
+                  }
+                : { kind: "preserve" as const };
+
+      const persisted = await repositories().recurrence.persistTransition(
+        ownerId,
+        input.seriesId,
+        {
+          expectedVersion: input.command.expectedVersion,
+          status: transition.series.status,
+          timezone: transition.series.timezone,
+          anchorKind: transition.series.anchorKind,
+          rule: transition.series.rule,
+          template: transition.series.template,
+          occurrence
+        },
+        async (database) => {
+          const scoped = repositoriesFor(database);
+          const scopedTemplateEffect = transition.effects.find(
+            (
+              effect
+            ): effect is Extract<
+              taskAdvancedRecurrence.RecurrenceEffect,
+              { kind: "apply_template_to_current" }
+            > => effect.kind === "apply_template_to_current"
+          );
+          if (scopedTemplateEffect) {
+            await applyRecurrenceTemplateToCurrent(
+              scoped,
+              ownerId,
+              transition.series,
+              scopedTemplateEffect
+            );
+          } else if (input.command.kind === "stop" && current.currentOccurrence) {
+            await cancelOccurrenceReminder(
+              scoped,
+              ownerId,
+              current.currentOccurrence.taskId,
+              "series_stopped"
+            );
+          } else if (
+            input.command.kind === "complete" ||
+            input.command.kind === "skip" ||
+            input.command.kind === "trash"
+          ) {
+            const task = await scoped.tasks.getById(ownerId, input.command.occurrenceId);
+            if (!task) throw new AdvancedEntityNotFoundError("task");
+            if (input.command.kind === "complete") {
+              await scoped.tasks.setCompletion(ownerId, task.id, true, new Date(), {
+                expectedVersion: task.version
+              });
+            } else {
+              await scoped.tasks.trash(ownerId, task.id, {
+                expectedVersion: task.version
+              });
+            }
+            await cancelOccurrenceReminder(
+              scoped,
+              ownerId,
+              task.id,
+              input.command.kind === "complete"
+                ? "task_completed"
+                : input.command.kind === "trash"
+                  ? "task_trashed"
+                  : "series_skipped"
+            );
+          } else if (input.command.kind === "undo_stop") {
+            await restoreLifecycleCancelledOccurrenceReminder(
+              scoped,
+              ownerId,
+              input.command.occurrence.id,
+              "series_stopped",
+              "undo-stop"
+            );
+          } else if (input.command.kind === "undo_skip") {
+            const previousTask = await scoped.tasks.getByIdIncludingTrash(
+              ownerId,
+              input.command.previousOccurrence.id
+            );
+            if (!previousTask || !("deletedAt" in previousTask)) {
+              throw new AdvancedEntityConflictError(
+                "The skipped task is no longer available to restore."
+              );
+            }
+            let generatedTask: TaskView | null = null;
+            if (input.command.generatedOccurrenceId) {
+              generatedTask = await scoped.tasks.getById(
+                ownerId,
+                input.command.generatedOccurrenceId
+              );
+              if (!generatedTask) {
+                throw recurrenceUndoGeneratedOccurrenceConflict(
+                  input.seriesId,
+                  input.command.generatedOccurrenceId
+                );
+              }
+              // persistTransition holds the owner advisory transaction lock used
+              // by task and reminder mutations. That lock protects the
+              // no-reminder case; FOR UPDATE also pins an existing reminder
+              // through the version/state proof and cascade delete.
+              const generatedReminder = await scoped.reminders.getForTask(
+                ownerId,
+                generatedTask.id,
+                { forUpdate: true }
+              );
+              if (!generatedOccurrenceIsUntouched(current, generatedTask, generatedReminder)) {
+                throw recurrenceUndoGeneratedOccurrenceConflict(input.seriesId, generatedTask.id);
+              }
+            }
+            await scoped.tasks.restore(ownerId, previousTask.id, {
+              expectedVersion: previousTask.version
+            });
+            await restoreLifecycleCancelledOccurrenceReminder(
+              scoped,
+              ownerId,
+              previousTask.id,
+              "series_skipped",
+              "undo-skip"
+            );
+            if (generatedTask) {
+              try {
+                await scoped.tasks.deleteActiveGeneratedTask(ownerId, generatedTask.id, {
+                  expectedVersion: GENERATED_RECURRENCE_TASK_INITIAL_VERSION
+                });
+              } catch (error) {
+                if (error instanceof TaskConflictError || error instanceof TaskNotFoundError) {
+                  throw recurrenceUndoGeneratedOccurrenceConflict(input.seriesId, generatedTask.id);
+                }
+                throw error;
+              }
+            }
+          }
+          if (transition.nextOccurrence) {
+            await materializeRecurringOccurrence(database, ownerId, transition.nextOccurrence);
+          }
+        }
+      );
+      return canonicalRecurrence(persisted);
+    },
+
+    async getReminder(ownerId, taskId) {
+      const reminder = await repositories().reminders.getForTask(ownerId, taskId);
+      return reminder ? canonicalReminder(reminder) : null;
+    },
+
+    async setReminder(ownerId, input) {
+      const repositorySet = repositories();
+      const [current, task] = await Promise.all([
+        repositorySet.reminders.getForTask(ownerId, input.taskId),
+        repositorySet.tasks.getById(ownerId, input.taskId)
+      ]);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      const { now, timezone, schedule, ...identity } = input;
+      const effective =
+        schedule.kind === "exact"
+          ? {
+              localDate: schedule.localDate,
+              localTime: schedule.localTime
+            }
+          : task.dueDate && task.dueTime
+            ? localDateTimeMinusMinutes(task.dueDate, task.dueTime, schedule.minutesBeforeDue)
+            : null;
+      if (!effective) {
+        throw new ApplicationError(
+          "INVALID_INPUT",
+          "A due-relative reminder requires a due date and due time."
+        );
+      }
+      const command = {
+        ...identity,
+        ...effective,
+        timezone,
+        schedule:
+          schedule.kind === "exact"
+            ? ({ kind: "exact" } as const)
+            : ({
+                kind: "relative_to_due",
+                minutesBeforeDue: schedule.minutesBeforeDue
+              } as const)
+      };
+      const transition = requireDomainResult(
+        taskAdvancedReminders.setReminder(
+          current ? canonicalReminder(current) : null,
+          command,
+          reminderTimeZonePort,
+          now
+        )
+      );
+      return canonicalReminder(
+        await repositorySet.reminders.save(
+          ownerId,
+          persistedReminder(transition.reminder),
+          command.expectedVersion
+        )
+      );
+    },
+
+    async cancelReminder(ownerId, input) {
+      const current = await repositories().reminders.getForTask(ownerId, input.taskId);
+      if (!current || current.id !== input.reminderId) {
+        throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
+      }
+      const command = {
+        expectedVersion: input.expectedVersion,
+        idempotencyKey: input.idempotencyKey,
+        reason: input.reason
+      };
+      const transition = requireDomainResult(
+        taskAdvancedReminders.cancelReminder(canonicalReminder(current), command)
+      );
+      return canonicalReminder(
+        await repositories().reminders.save(
+          ownerId,
+          persistedReminder(transition.reminder),
+          input.expectedVersion
+        )
+      );
+    },
+
+    async snoozeReminder(ownerId, input) {
+      const current = await repositories().reminders.getForTask(ownerId, input.taskId);
+      if (!current || current.id !== input.reminderId) {
+        throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
+      }
+      const command = {
+        expectedVersion: input.expectedVersion,
+        idempotencyKey: input.idempotencyKey,
+        localDate: input.localDate,
+        localTime: input.localTime,
+        timezone: input.timezone
+      };
+      const transition = requireDomainResult(
+        taskAdvancedReminders.snoozeReminder(
+          canonicalReminder(current),
+          command,
+          reminderTimeZonePort,
+          input.now
+        )
+      );
+      return canonicalReminder(
+        await repositories().reminders.save(
+          ownerId,
+          persistedReminder(transition.reminder),
+          input.expectedVersion
+        )
+      );
+    },
+
+    async dismissReminder(ownerId, input) {
+      const current = await repositories().reminders.getForTask(ownerId, input.taskId);
+      if (!current || current.id !== input.reminderId) {
+        throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
+      }
+      const command = {
+        expectedVersion: input.expectedVersion,
+        idempotencyKey: input.idempotencyKey
+      };
+      const transition = requireDomainResult(
+        taskAdvancedReminders.dismissReminder(canonicalReminder(current), command)
+      );
+      return canonicalReminder(
+        await repositories().reminders.save(
+          ownerId,
+          persistedReminder(transition.reminder),
+          input.expectedVersion
+        )
+      );
+    },
+
+    async getChecklist(ownerId, taskId) {
+      const [task, items] = await Promise.all([
+        repositories().tasks.getById(ownerId, taskId),
+        repositories().checklists.listForTask(ownerId, taskId)
+      ]);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      return {
+        taskId,
+        taskVersion: task.version,
+        items: taskAdvancedChecklists.checklistSchema.parse(items)
+      };
+    },
+
+    async applyChecklist(ownerId, input) {
+      const current = await repositories().checklists.listForTask(ownerId, input.taskId);
+      const transition = requireDomainResult(
+        taskAdvancedChecklists.applyChecklistCommand(current, input.command)
+      );
+      const persisted = await repositories().checklists.replace(ownerId, input.taskId, {
+        expectedTaskVersion: input.expectedTaskVersion,
+        expectedItemVersions: Object.fromEntries(current.map(({ id, version }) => [id, version])),
+        items: [...transition.items]
+      });
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        items: taskAdvancedChecklists.checklistSchema.parse(persisted.items),
+        undo: transition.undo
+      };
+    },
+
+    async listLabels(ownerId, input) {
+      return (await repositories().labels.list(ownerId, input)).map(canonicalLabel);
+    },
+
+    async getTaskLabels(ownerId, taskId) {
+      const [task, labels] = await Promise.all([
+        repositories().tasks.getById(ownerId, taskId),
+        repositories().labels.getForTask(ownerId, taskId)
+      ]);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      return {
+        taskId,
+        taskVersion: task.version,
+        labels: labels.map(canonicalLabel)
+      };
+    },
+
+    async applyLabel(ownerId, command) {
+      const current = (await repositories().labels.list(ownerId, { archived: "all" })).map(
+        canonicalLabel
+      );
+      requireDomainResult(taskAdvancedLabelsAndSavedViews.applyLabelCommand(current, command));
+      const persisted =
+        command.kind === "create"
+          ? await repositories().labels.create(ownerId, {
+              id: command.id,
+              name: command.name,
+              colorToken: command.colorToken,
+              expectedCount: command.expectedCount
+            })
+          : command.kind === "rename"
+            ? await repositories().labels.rename(
+                ownerId,
+                command.labelId,
+                command.name,
+                command.expectedVersion
+              )
+            : command.kind === "set_color"
+              ? await repositories().labels.setColor(
+                  ownerId,
+                  command.labelId,
+                  command.colorToken,
+                  command.expectedVersion
+                )
+              : await repositories().labels.setArchived(
+                  ownerId,
+                  command.labelId,
+                  command.kind === "archive",
+                  command.expectedVersion
+                );
+      return canonicalLabel(persisted);
+    },
+
+    async assignLabels(ownerId, input) {
+      const persisted = await repositories().labels.setTaskLabels(ownerId, input.taskId, {
+        expectedTaskVersion: input.expectedTaskVersion,
+        labelIds: input.labelIds
+      });
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        labels: persisted.labels.map(canonicalLabel)
+      };
+    },
+
+    async removeLabel(ownerId, input) {
+      const current = (await repositories().labels.list(ownerId, { archived: "all" })).map(
+        canonicalLabel
+      );
+      requireDomainResult(taskAdvancedLabelsAndSavedViews.validateLabelRemoval(current, input));
+      const removed = await repositories().labels.remove(ownerId, input.labelId, {
+        expectedVersion: input.expectedVersion
+      });
+      return {
+        labelId: removed.labelId,
+        removed: true,
+        version: removed.version
+      };
+    },
+
+    async listSavedViews(ownerId, input) {
+      return (await repositories().savedViews.list(ownerId, input)).map(canonicalSavedView);
+    },
+
+    async getSavedView(ownerId, viewId) {
+      const view = await repositories().savedViews.getById(ownerId, viewId);
+      return view ? canonicalSavedView(view) : null;
+    },
+
+    async applySavedView(ownerId, command) {
+      const current = (await repositories().savedViews.list(ownerId, { archived: "all" })).map(
+        canonicalSavedView
+      );
+      requireDomainResult(
+        taskAdvancedLabelsAndSavedViews.applySavedTaskViewCommand(current, command)
+      );
+      if (command.kind === "create") {
+        return canonicalSavedView(
+          await repositories().savedViews.create(ownerId, {
+            id: command.id,
+            name: command.name,
+            definition: command.definition,
+            expectedCount: command.expectedCount
+          })
+        );
+      }
+      if (command.kind === "rename") {
+        return canonicalSavedView(
+          await repositories().savedViews.update(
+            ownerId,
+            command.viewId,
+            { name: command.name },
+            command.expectedVersion
+          )
+        );
+      }
+      if (command.kind === "update_definition") {
+        return canonicalSavedView(
+          await repositories().savedViews.update(
+            ownerId,
+            command.viewId,
+            { definition: command.definition },
+            command.expectedVersion
+          )
+        );
+      }
+      if (command.kind === "reorder") {
+        const moved = await repositories().savedViews.move(
+          ownerId,
+          command.viewId,
+          command.targetIndex,
+          command.expectedVersion
+        );
+        const view = moved.find(({ id }) => id === command.viewId);
+        if (!view) throw new AdvancedEntityNotFoundError("saved view");
+        return canonicalSavedView(view);
+      }
+      return canonicalSavedView(
+        await repositories().savedViews.setArchived(
+          ownerId,
+          command.viewId,
+          command.kind === "archive",
+          command.expectedVersion
+        )
+      );
+    },
+
+    async previewImport(ownerId, input) {
+      const activeRepositories = repositories();
+      const now = new Date();
+      await activeRepositories.imports.purgeExpiredPreviewsForOwner(ownerId, {
+        limit: 25,
+        now
+      });
+      const [lists, labels] = await Promise.all([
+        Promise.all([
+          activeRepositories.lists.list(ownerId),
+          activeRepositories.lists.list(ownerId, { archived: true })
+        ]).then((values) => values.flat()),
+        activeRepositories.labels.list(ownerId, { archived: "all" })
+      ]);
+      const preview = taskAdvancedImports.buildImportPreview(
+        {
+          batchId: input.batchId,
+          source: input.source,
+          sourceFingerprint: input.sourceFingerprint,
+          mappingVersion: input.mappingVersion,
+          timezone: input.timezone,
+          fileSizeBytes: input.fileSizeBytes,
+          rows: input.rows,
+          existingLists: lists.map(({ id, name }) => ({ id, name })),
+          existingLabels: labels.map(({ id, name }) => ({ id, name }))
+        },
+        digestPort
+      );
+      const staged = await activeRepositories.imports.stagePreview(ownerId, {
+        id: preview.batchId,
+        source: preview.source,
+        sourceFingerprint: preview.sourceFingerprint,
+        mappingVersion: preview.mappingVersion,
+        timezone: preview.timezone,
+        previewVersion: 1,
+        previewFingerprint: preview.previewFingerprint,
+        taskCount: preview.totals.tasks,
+        blockingErrorCount: preview.totals.invalidRows,
+        expiresAt: new Date(now.getTime() + 23 * 60 * 60 * 1000),
+        rows: preview.rows.map((row) => ({
+          sourceRow: row.sourceRow,
+          sourceId: row.status === "valid" ? row.row.sourceId : null,
+          status: row.status,
+          payload: row
+        }))
+      });
+      if (
+        staged.replayed &&
+        (staged.batch.batch.status !== "preview_ready" || staged.batch.rows.length === 0)
+      ) {
+        throw new ApplicationError(
+          "CONFLICT",
+          "The staged import preview is no longer available. Create a new preview."
+        );
+      }
+      return {
+        preview: staged.replayed ? importPreviewFromView(staged.batch) : preview,
+        batch: canonicalImportBatch(staged.batch)
+      };
+    },
+
+    async commitImport(ownerId, input) {
+      const current = await repositories().imports.getById(ownerId, input.batchId);
+      if (!current) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      const state = canonicalImportBatch(current);
+      const prepared = requireDomainResult(
+        taskAdvancedImports.prepareImportCommit(
+          state,
+          {
+            expectedPreviewVersion: input.expectedPreviewVersion,
+            idempotencyKey: input.idempotencyKey
+          },
+          digestPort
+        )
+      );
+      if (state.status === "committed") return state;
+      const beginning = await repositories().imports.beginCommit(ownerId, input.batchId, {
+        expectedVersion: current.batch.version,
+        idempotencyKey: input.idempotencyKey,
+        fingerprint: prepared.batch.commitAttempt!.fingerprint
+      });
+      if (beginning.batch.batch.status === "committed") {
+        return canonicalImportBatch(beginning.batch);
+      }
+
+      const committed = await repositories().imports.completeCommit(
+        ownerId,
+        input.batchId,
+        {
+          expectedVersion: beginning.batch.batch.version,
+          idempotencyKey: input.idempotencyKey
+        },
+        async (database) => {
+          const scoped = repositoriesFor(database);
+          const previewRows = beginning.batch.rows
+            .map(({ payload }) => taskAdvancedImports.importPreviewRowSchema.parse(payload))
+            .filter(
+              (
+                row
+              ): row is Extract<
+                ReturnType<typeof taskAdvancedImports.importPreviewRowSchema.parse>,
+                { status: "valid" }
+              > => row.status === "valid"
+            );
+          const listsByName = new Map<string, string>();
+          const labelsByName = new Map<string, string>();
+          const createdEntities: Array<{ kind: "list" | "label"; id: string }> = [];
+          const allLabels = await scoped.labels.list(ownerId, { archived: "all" });
+          let labelCount = allLabels.length;
+          for (const row of previewRows) {
+            if (row.list?.kind === "matched") {
+              listsByName.set(
+                row.list.name.trim().normalize("NFKC").toLocaleLowerCase("en-US"),
+                row.list.id
+              );
+            } else if (row.list) {
+              const key = row.list.name.trim().normalize("NFKC").toLocaleLowerCase("en-US");
+              if (!listsByName.has(key)) {
+                const list = await scoped.lists.create(ownerId, { name: row.list.name });
+                listsByName.set(key, list.id);
+                createdEntities.push({ kind: "list", id: list.id });
+              }
+            }
+            for (const label of row.labels) {
+              const key = label.name.trim().normalize("NFKC").toLocaleLowerCase("en-US");
+              if (label.kind === "matched") {
+                labelsByName.set(key, label.id);
+              } else if (!labelsByName.has(key)) {
+                const id = randomUUID();
+                const created = await scoped.labels.create(ownerId, {
+                  id,
+                  name: label.name,
+                  expectedCount: labelCount
+                });
+                labelCount += 1;
+                labelsByName.set(key, created.id);
+                createdEntities.push({ kind: "label", id: created.id });
+              }
+            }
+          }
+
+          const provenance: Array<{
+            taskId: string;
+            sourceRow: number;
+            initialVersion: number;
+          }> = [];
+          for (const previewRow of previewRows) {
+            const row = previewRow.row;
+            const listId = previewRow.list
+              ? (listsByName.get(
+                  previewRow.list.name.trim().normalize("NFKC").toLocaleLowerCase("en-US")
+                ) ?? null)
+              : null;
+            const placement =
+              row.placement.kind === "planned_day"
+                ? {
+                    plannedDate: row.placement.date,
+                    backlogWeekStart: null
+                  }
+                : row.placement.kind === "weekly_backlog"
+                  ? {
+                      plannedDate: null,
+                      backlogWeekStart: row.placement.weekStart
+                    }
+                  : { plannedDate: null, backlogWeekStart: null };
+            let task = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+              title: row.title,
+              notes: row.notes,
+              plannedMinutes: null,
+              priority: row.priority,
+              ...placement,
+              listId,
+              dueDate: row.dueDate,
+              dueTime: row.dueTime
+            });
+            if (row.checklistTitles.length > 0) {
+              const checklist = await scoped.checklists.replace(ownerId, task.id, {
+                expectedTaskVersion: task.version,
+                expectedItemVersions: {},
+                items: row.checklistTitles.map((title) => ({
+                  id: randomUUID(),
+                  title,
+                  completed: false,
+                  version: 1
+                }))
+              });
+              task = (await scoped.tasks.getById(ownerId, task.id))!;
+              if (task.version !== checklist.taskVersion) {
+                throw new AdvancedEntityConflictError("The imported checklist changed.");
+              }
+            }
+            const labelIds = previewRow.labels.map((label) => {
+              const id = labelsByName.get(
+                label.name.trim().normalize("NFKC").toLocaleLowerCase("en-US")
+              );
+              if (!id) throw new AdvancedEntityNotFoundError("label");
+              return id;
+            });
+            if (labelIds.length > 0) {
+              const assignment = await scoped.labels.setTaskLabels(ownerId, task.id, {
+                expectedTaskVersion: task.version,
+                labelIds
+              });
+              task = (await scoped.tasks.getById(ownerId, task.id))!;
+              if (task.version !== assignment.taskVersion) {
+                throw new AdvancedEntityConflictError("The imported labels changed.");
+              }
+            }
+            if (row.completed) {
+              task = await scoped.tasks.setCompletion(ownerId, task.id, true, new Date(), {
+                expectedVersion: task.version
+              });
+            }
+            if (row.recurrence) {
+              const anchorDate =
+                row.placement.kind === "planned_day" ? row.placement.date : row.dueDate;
+              if (!anchorDate) {
+                throw new AdvancedEntityConflictError(
+                  "An imported recurring task requires a planned or due date."
+                );
+              }
+              await scoped.recurrence.create(ownerId, {
+                id: randomUUID(),
+                status: "active",
+                timezone: beginning.batch.batch.timezone,
+                anchorKind: row.placement.kind === "planned_day" ? "planned_date" : "due_date",
+                rule: row.recurrence,
+                template: {
+                  title: row.title,
+                  notes: row.notes,
+                  plannedMinutes: null,
+                  priority: row.priority,
+                  organization: listId ? { kind: "list", listId } : { kind: "braindump" },
+                  labelIds,
+                  checklistTitles: row.checklistTitles,
+                  reminder: null
+                },
+                occurrence: {
+                  taskId: task.id,
+                  sequence: 1,
+                  anchorDate
+                }
+              });
+              task = (await scoped.tasks.getById(ownerId, task.id))!;
+            }
+            provenance.push({
+              taskId: task.id,
+              sourceRow: previewRow.sourceRow,
+              initialVersion: task.version
+            });
+          }
+          return { tasks: provenance, createdEntities };
+        }
+      );
+      return canonicalImportBatch(committed.batch);
+    },
+
+    async getImportStatus(ownerId, batchId) {
+      const imports = repositories().imports;
+      await imports.purgeExpiredPreviewsForOwner(ownerId, {
+        batchId,
+        limit: 1
+      });
+      const value = await imports.getById(ownerId, batchId);
+      return value ? canonicalImportBatch(value) : null;
+    },
+
+    async cancelImport(ownerId, input) {
+      const current = await repositories().imports.getById(ownerId, input.batchId);
+      if (!current) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      if (current.batch.previewVersion !== input.expectedPreviewVersion) {
+        throw new ApplicationError("CONFLICT", "The import preview has changed.");
+      }
+      requireDomainResult(taskAdvancedImports.cancelImportBatch(canonicalImportBatch(current)));
+      return canonicalImportBatch(
+        await repositories().imports.cancelPreview(ownerId, input.batchId, current.batch.version)
+      );
+    },
+
+    async rollbackImport(ownerId, input) {
+      const current = await repositories().imports.getById(ownerId, input.batchId);
+      if (!current) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      const activeTasks = await Promise.all(
+        current.importedTasks.map(({ taskId }) =>
+          repositories().tasks.getByIdIncludingTrash(ownerId, taskId)
+        )
+      );
+      const currentVersions = current.importedTasks.flatMap(({ taskId }) => {
+        const task = activeTasks.find((candidate) => candidate?.id === taskId);
+        return task ? [{ taskId, initialVersion: task.version }] : [];
+      });
+      const preparation = requireDomainResult(
+        taskAdvancedImports.prepareImportRollback(
+          canonicalImportBatch(current),
+          {
+            idempotencyKey: input.idempotencyKey,
+            confirmEditedTasks: input.confirmEditedTasks,
+            currentTaskVersions: currentVersions
+          },
+          digestPort
+        )
+      );
+      if (preparation.kind === "needs_confirmation") {
+        return {
+          ...preparation,
+          editedTaskIds: [...preparation.editedTaskIds]
+        };
+      }
+      const beginning = await repositories().imports.beginRollback(ownerId, input.batchId, {
+        expectedVersion: current.batch.version,
+        idempotencyKey: input.idempotencyKey,
+        fingerprint: preparation.batch.rollbackAttempt!.fingerprint
+      });
+      if (beginning.batch.batch.status === "rolled_back") {
+        return {
+          kind: "rolled_back",
+          batch: canonicalImportBatch(beginning.batch),
+          replayed: true
+        };
+      }
+      const rolledBack = await repositories().imports.completeRollback(
+        ownerId,
+        input.batchId,
+        {
+          expectedVersion: beginning.batch.batch.version,
+          idempotencyKey: input.idempotencyKey
+        },
+        async (database) => {
+          const scoped = repositoriesFor(database);
+          const taskDispositions = [];
+          for (const imported of beginning.batch.importedTasks) {
+            const { detachedOccurrenceTaskId } = await stopImportedRecurrenceForRollback(
+              scoped,
+              ownerId,
+              imported.taskId
+            );
+            if (detachedOccurrenceTaskId && detachedOccurrenceTaskId !== imported.taskId) {
+              await cancelOccurrenceReminder(
+                scoped,
+                ownerId,
+                detachedOccurrenceTaskId,
+                "series_stopped"
+              );
+            }
+            await cancelOccurrenceReminder(scoped, ownerId, imported.taskId, "task_trashed");
+            const currentTask = await scoped.tasks.getByIdIncludingTrash(ownerId, imported.taskId);
+            if (currentTask && !("deletedAt" in currentTask)) {
+              const trashed = await scoped.tasks.trash(ownerId, imported.taskId, {
+                expectedVersion: currentTask.version
+              });
+              taskDispositions.push({
+                taskId: imported.taskId,
+                disposition: "trashed" as const,
+                taskVersion: trashed.version
+              });
+            } else if (currentTask) {
+              taskDispositions.push({
+                taskId: imported.taskId,
+                disposition: "trashed" as const,
+                taskVersion: currentTask.version
+              });
+            } else {
+              taskDispositions.push({
+                taskId: imported.taskId,
+                disposition: "missing" as const,
+                taskVersion: null
+              });
+            }
+          }
+
+          const entityDispositions = [];
+          for (const entity of beginning.batch.createdEntities) {
+            if (entity.entityKind === "list") {
+              const list = await scoped.lists.getById(ownerId, entity.entityId);
+              if (!list) {
+                entityDispositions.push({
+                  kind: "list" as const,
+                  id: entity.entityId,
+                  disposition: "missing" as const
+                });
+                continue;
+              }
+              const remaining = await scoped.lists.getTasks(ownerId, entity.entityId);
+              if (remaining.length > 0) {
+                entityDispositions.push({
+                  kind: "list" as const,
+                  id: entity.entityId,
+                  disposition: "retained_in_use" as const
+                });
+              } else if (list.archivedAt) {
+                entityDispositions.push({
+                  kind: "list" as const,
+                  id: entity.entityId,
+                  disposition: "archived" as const
+                });
+              } else {
+                await scoped.lists.archive(ownerId, entity.entityId, {
+                  expectedVersion: list.version
+                });
+                entityDispositions.push({
+                  kind: "list" as const,
+                  id: entity.entityId,
+                  disposition: "archived" as const
+                });
+              }
+            } else {
+              const label = await scoped.labels.getById(ownerId, entity.entityId);
+              if (!label) {
+                entityDispositions.push({
+                  kind: "label" as const,
+                  id: entity.entityId,
+                  disposition: "missing" as const
+                });
+                continue;
+              }
+              if (label.archivedAt) {
+                entityDispositions.push({
+                  kind: "label" as const,
+                  id: entity.entityId,
+                  disposition: "archived" as const
+                });
+                continue;
+              }
+              const activeAssignmentCount = await scoped.labels.countActiveTaskAssignments(
+                ownerId,
+                entity.entityId
+              );
+              if (activeAssignmentCount > 0) {
+                entityDispositions.push({
+                  kind: "label" as const,
+                  id: entity.entityId,
+                  disposition: "retained_in_use" as const
+                });
+                continue;
+              }
+              await scoped.labels.setArchived(ownerId, entity.entityId, true, label.version);
+              entityDispositions.push({
+                kind: "label" as const,
+                id: entity.entityId,
+                disposition: "archived" as const
+              });
+            }
+          }
+          return { taskDispositions, entityDispositions };
+        }
+      );
+      return {
+        kind: "rolled_back",
+        batch: canonicalImportBatch(rolledBack.batch),
+        replayed: rolledBack.replayed
+      };
+    }
+  };
+}
+
+function recordValue(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+  }
+  return value as Record<string, unknown>;
+}
+
+export function advancedMutationResources(
+  operation: AdvancedTaskMutationCapabilityId,
+  value: unknown
+): AdvancedMutationResult["resources"] {
+  const output = recordValue(value);
+  if ("series" in output) {
+    const series = recordValue(output.series);
+    return [
+      {
+        kind: "recurrence_series",
+        id: String(series.id),
+        version: Number(series.version)
+      }
+    ];
+  }
+  if ("reminder" in output) {
+    const reminder = recordValue(output.reminder);
+    return [
+      {
+        kind: "reminder",
+        id: String(reminder.id),
+        version: Number(reminder.version)
+      }
+    ];
+  }
+  if ("taskId" in output && "taskVersion" in output) {
+    return [
+      {
+        kind: operation === "labels.assign" ? "task_labels" : "task_checklist",
+        id: String(output.taskId),
+        version: Number(output.taskVersion)
+      }
+    ];
+  }
+  if (output.removed === true && "labelId" in output && "version" in output) {
+    return [
+      {
+        kind: "label_removed",
+        id: String(output.labelId),
+        version: Number(output.version)
+      }
+    ];
+  }
+  if ("label" in output) {
+    const label = recordValue(output.label);
+    return [
+      {
+        kind: "label",
+        id: String(label.id),
+        version: Number(label.version)
+      }
+    ];
+  }
+  if ("view" in output) {
+    const view = recordValue(output.view);
+    return [
+      {
+        kind: "saved_view",
+        id: String(view.id),
+        version: Number(view.version)
+      }
+    ];
+  }
+  if ("batch" in output) {
+    const batch = recordValue(output.batch);
+    return [
+      {
+        kind: "import_batch",
+        id: String(batch.id),
+        version: Number(batch.previewVersion)
+      }
+    ];
+  }
+  if ("result" in output) {
+    const result = recordValue(output.result);
+    const batch = recordValue(result.batch);
+    const resources: AdvancedMutationResult["resources"] = [
+      {
+        kind: "import_batch",
+        id: String(batch.id),
+        version: Number(batch.previewVersion)
+      }
+    ];
+    if (result.kind === "needs_confirmation" && Array.isArray(result.editedTaskIds)) {
+      resources.push(
+        ...result.editedTaskIds.map((id) => ({
+          kind: "edited_import_task",
+          id: String(id),
+          version: 0
+        }))
+      );
+    }
+    return resources;
+  }
+  throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+}
+
+export async function replayAdvancedTaskMutation(input: {
+  operation: AdvancedTaskMutationCapabilityId;
+  ownerId: string;
+  payload: unknown;
+  repositories: AdvancedRepositories;
+  port: AdvancedTaskApplicationPort;
+}): Promise<unknown> {
+  const payload = recordValue(input.payload);
+  switch (input.operation) {
+    case "recurrence.create":
+    case "recurrence.apply": {
+      const seriesId = String(payload.seriesId);
+      return {
+        series: await input.port.getRecurrence(input.ownerId, { seriesId })
+      };
+    }
+    case "reminders.set":
+    case "reminders.cancel":
+    case "reminders.snooze":
+    case "reminders.dismiss": {
+      return {
+        reminder: await input.port.getReminder(input.ownerId, String(payload.taskId))
+      };
+    }
+    case "checklists.apply": {
+      return {
+        ...(await input.port.getChecklist(input.ownerId, String(payload.taskId))),
+        undo: null
+      };
+    }
+    case "labels.apply": {
+      const command = recordValue(payload.command);
+      const labelId = String(command.kind === "create" ? command.id : command.labelId);
+      const label = (await input.port.listLabels(input.ownerId, { archived: "all" })).find(
+        ({ id }) => id === labelId
+      );
+      if (!label) throw new ApplicationError("NOT_FOUND", "The label was not found.");
+      return { label };
+    }
+    case "labels.assign":
+      return input.port.getTaskLabels(input.ownerId, String(payload.taskId));
+    case "labels.remove":
+      return {
+        labelId: String(payload.labelId),
+        removed: true,
+        version: Number(payload.expectedVersion)
+      };
+    case "saved_views.apply": {
+      const command = recordValue(payload.command);
+      const viewId = String(command.kind === "create" ? command.id : command.viewId);
+      const view = (await input.port.listSavedViews(input.ownerId, { archived: "all" })).find(
+        ({ id }) => id === viewId
+      );
+      if (!view) throw new ApplicationError("NOT_FOUND", "The saved view was not found.");
+      return { view };
+    }
+    case "imports.preview": {
+      const view = await input.repositories.imports.getById(input.ownerId, String(payload.batchId));
+      if (!view) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      return {
+        preview: importPreviewFromView(view),
+        batch: canonicalImportBatch(view)
+      };
+    }
+    case "imports.commit":
+    case "imports.cancel": {
+      const batch = await input.port.getImportStatus(input.ownerId, String(payload.batchId));
+      if (!batch) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      return { batch };
+    }
+    case "imports.rollback": {
+      const batch = await input.port.getImportStatus(input.ownerId, String(payload.batchId));
+      if (!batch) throw new ApplicationError("NOT_FOUND", "The import batch was not found.");
+      if (batch.status === "rolled_back") {
+        return {
+          result: {
+            kind: "rolled_back",
+            batch,
+            replayed: true
+          }
+        };
+      }
+      return {
+        result: await input.port.rollbackImport(input.ownerId, {
+          batchId: String(payload.batchId),
+          idempotencyKey: String(payload.idempotencyKey),
+          confirmEditedTasks: Boolean(payload.confirmEditedTasks)
+        })
+      };
+    }
+  }
+}
+
+export { canonicalImportBatch, canonicalLabel, canonicalRecurrence };

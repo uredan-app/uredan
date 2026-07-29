@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { BRAINDUMP_GROUP, groupTasks, weeklyBacklogGroup, type PlannerTask } from "./planner";
 import {
+  appendPlannerRangePage,
   beginPlannerMutation,
   confirmPlannerMutation,
   createPlannerMutationQueue,
   createPlannerMutationState,
   failPlannerMutation,
   materializePlannerMutations,
+  mergePlannerDestinationRange,
   mergePlannerRange,
+  mergePlannerTaskMetadata,
   plannerListKey,
+  plannerOrganizationKey,
   plannerTaskKey,
   resolvePlannerTaskId,
   resolvePlannerTaskReference
@@ -24,6 +28,8 @@ function task(id: string, plannedDate: string | null, title = id): PlannerTask {
     priority: "none",
     plannedDate,
     backlogWeekStart: null,
+    listId: plannedDate === null ? null : "test-list",
+    organizationSortKey: 1024,
     completed: false,
     rolloverCount: 0,
     sortKey: 1024
@@ -31,6 +37,26 @@ function task(id: string, plannedDate: string | null, title = id): PlannerTask {
 }
 
 describe("planner optimistic mutation ledger", () => {
+  it("refreshes an off-range destination without truncating the loaded Braindump", () => {
+    const destinationDate = "2026-08-20";
+    const braindump = task("braindump", null);
+    const staleDestination = task("stale-destination", destinationDate);
+    const freshDestination = task("fresh-destination", destinationDate);
+    const state = createPlannerMutationState(
+      [braindump, staleDestination],
+      [...dates, destinationDate]
+    );
+
+    const merged = mergePlannerDestinationRange(
+      state,
+      [task("unloaded-braindump", null), freshDestination],
+      [destinationDate]
+    );
+
+    expect(merged.authoritative[BRAINDUMP_GROUP]).toEqual([braindump]);
+    expect(merged.authoritative[destinationDate]).toEqual([freshDestination]);
+  });
+
   it("removes only a failed layer and reapplies newer work", () => {
     let state = createPlannerMutationState([task("one", dates[0]!)], dates);
     state = beginPlannerMutation(state, {
@@ -219,6 +245,30 @@ describe("planner optimistic mutation ledger", () => {
     expect(visible[BRAINDUMP_GROUP]?.[0]?.id).toBe("inbox");
   });
 
+  it("appends a planner page without discarding prior groups or optimistic work", () => {
+    let state = createPlannerMutationState(
+      [task("one", dates[0]!), task("inbox-one", null), task("outside", "2026-08-10")],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "typing" } }
+    });
+    state = appendPlannerRangePage(
+      state,
+      [task("inbox-one", null, "refreshed"), task("inbox-two", null)],
+      dates
+    );
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]?.[0]?.title).toBe("typing");
+    expect(visible["2026-08-10"]?.[0]?.id).toBe("outside");
+    expect(visible[BRAINDUMP_GROUP]?.map(({ id }) => id)).toEqual(["inbox-one", "inbox-two"]);
+    expect(visible[BRAINDUMP_GROUP]?.[0]?.title).toBe("refreshed");
+    expect(state.pending).toHaveLength(1);
+  });
+
   it("restores a failed delete without losing a newer reorder", () => {
     let state = createPlannerMutationState(
       [task("one", dates[0]!), task("two", dates[0]!), task("three", dates[0]!)],
@@ -270,6 +320,36 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
+  it("reorders Braindump independently without clearing a task's planned day", () => {
+    const plannedUnassigned = {
+      ...task("planned", dates[0]!),
+      listId: null,
+      organizationSortKey: 1024
+    };
+    const capture = {
+      ...task("capture", null),
+      organizationSortKey: 2048
+    };
+    let state = createPlannerMutationState([plannedUnassigned, capture], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerOrganizationKey()],
+      change: {
+        kind: "reorder-organization",
+        order: { taskIds: ["capture", "planned"] }
+      }
+    });
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["capture", "planned"]);
+    expect(visible[dates[0]!]).toEqual([
+      expect.objectContaining({
+        id: "planned",
+        plannedDate: dates[0]
+      })
+    ]);
+  });
+
   it("reconciles a temporary create ID with the authoritative ID", () => {
     let state = createPlannerMutationState([], dates);
     state = beginPlannerMutation(state, {
@@ -310,6 +390,43 @@ describe("planner optimistic mutation ledger", () => {
 
     expect(currentTask.id).toBe("persisted");
     expect(materializePlannerMutations(deleting)[dates[0]!]).toEqual([]);
+  });
+
+  it("merges advanced task metadata without discarding a newer optimistic edit", () => {
+    let state = createPlannerMutationState(
+      [{ ...task("one", dates[0]!), recurrenceStatus: "paused" }],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "Editing" } }
+    });
+    state = mergePlannerTaskMetadata(state, "one", {
+      version: 3,
+      checklistProgress: { completed: 1, total: 2 },
+      labels: ["Deep work"],
+      labelIds: ["label-deep-work"]
+    });
+
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      title: "Editing",
+      version: 3,
+      checklistProgress: { completed: 1, total: 2 },
+      labels: ["Deep work"],
+      labelIds: ["label-deep-work"]
+    });
+    expect(state.pending).toHaveLength(1);
+
+    state = confirmPlannerMutation(state, 1, [
+      { ...task("one", dates[0]!, "Editing"), version: 4 }
+    ]);
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      version: 4,
+      checklistProgress: { completed: 1, total: 2 },
+      labels: ["Deep work"],
+      recurrenceStatus: "paused"
+    });
   });
 
   it("follows task ID aliases without looping on malformed cycles", () => {

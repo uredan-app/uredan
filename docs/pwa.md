@@ -2,7 +2,7 @@
 
 Status: MVP foundation
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## User outcome and frequency
 
@@ -11,7 +11,8 @@ chrome while controls remain clear of cutouts and home indicators. A user may
 install the authenticated planner once and then launch it like an app. Success
 means the normal online journey is unchanged, the installed launch opens the
 planner, and a device that has completed one online bootstrap can reopen and
-edit its saved planner without a connection.
+edit its saved planner without a connection. Browser reminders remain an
+explicit opt-in and use privacy-safe generic push copy.
 
 ## Existing journey and regression surface
 
@@ -30,7 +31,9 @@ The adjacent regression surface is:
 Task creation, editing, movement, focus restoration, billing, and account
 deletion retain their existing interactions and server authority. Offline task
 durability and synchronization follow
-[ADR 0010](./adr/0010-offline-first-task-sync.md).
+[ADR 0010](./adr/0010-offline-first-task-sync.md). Web Push adds only the
+explicit notification setting, permission states, generic delivery, and
+owner-scoped task opening described in ADR 0014.
 
 ## Current pattern evidence
 
@@ -69,6 +72,9 @@ repository’s Chromium/WebKit viewport suite; no external account was needed.
 4. A standalone app manifest, generic recovery page, and data-free planner
    shell were chosen as the privacy-safe packaging layer. The planner shell
    opens only a previously validated local replica.
+5. Push payloads containing task titles or notes were rejected. Generic
+   reminder copy plus an owner-scoped destination keeps task content out of
+   platform notification services.
 
 ## Recommended integration and before/after steps
 
@@ -82,6 +88,8 @@ If that navigation cannot reach the network, the worker opens a cached,
 data-free planner shell. The shell hydrates a known user's tasks and durable
 outbox from IndexedDB; a device without a completed online bootstrap receives
 an explicit recovery explanation.
+When the user explicitly enables browser reminders, Settings requests
+permission and registers that browser without changing the planner flow.
 
 ## State, responsive, accessibility, and data contract
 
@@ -100,6 +108,11 @@ an explicit recovery explanation.
   product partition and leaves a data-free cross-tab fence. Server responses
   remain authoritative, while offline mutations are marked as saved on this
   device until acknowledged.
+- Notification settings distinguish unsupported, permission denied,
+  notifications off, registering, enabled, and read-only states. Setting a
+  reminder never triggers a permission prompt.
+- Push payloads contain generic reminder copy and a privacy-minimal,
+  owner-scoped task destination; they never contain task titles or notes.
 
 ## Verification plan
 
@@ -109,6 +122,9 @@ an explicit recovery explanation.
   header, mobile navigation, website shell, and footer.
 - Re-run document-overflow coverage at 375, 768, 1280, and 1440 px in Chromium
   and WebKit.
+- Verify prior-online gating, account isolation, local status, reconnect
+  idempotency, sign-out warning, storage failure, and the mobile software
+  keyboard for offline Quick Add.
 - Build the app, website, and Storybook; run formatting, architecture, lint,
   type, unit, and relevant browser gates.
 - Inspect built app and website screenshots and check for console errors or
@@ -152,6 +168,10 @@ The service worker is deliberately narrow:
   billing records, and webhook data are never written to Cache Storage;
 - task mutations are queued transactionally in the browser replica, not by
   request interception or Background Sync;
+- push events display only generic reminder copy and use a bounded
+  delivery-key dedupe store;
+- notification clicks open the current owner-scoped task view, where the
+  server and local replica resolve the task's latest state;
 - the worker script itself is served with no-store headers so updates are
   checked promptly, and a successful planner navigation refreshes the cached
   shell for the current application build.
@@ -179,5 +199,10 @@ Before shipping a native package:
 7. Exercise sign-in, trial, purchase, restore, account deletion, offline,
    update, and notification behavior on physical devices.
 
-Push notifications, background task sync, native share targets, and generated
-store projects remain outside the MVP until explicitly scoped.
+Web Push reminder support is now an accepted, deployment-gated extension under
+ADR 0014. The service worker handles only privacy-safe generic reminder
+payloads, keeps a bounded delivery-key dedupe store, and opens an owner-scoped
+current-task view. The channel remains disabled until the scheduler,
+configuration, and physical background-delivery gate in `docs/deployment.md`
+passes. Background task sync, native share targets, and generated store
+projects remain outside the MVP until explicitly scoped.

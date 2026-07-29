@@ -24,9 +24,11 @@ import {
   createTaskRepository,
   TaskConflictError,
   TaskNotFoundError,
+  type ReminderTimezoneResolution,
   type Task
 } from "@uredan/db";
 
+import { resolveReminderLocalDateTime } from "./advanced-task-persistence";
 import { requestNow } from "./clock";
 import { requestedTimezone, PlannerAuthenticationError } from "./planner-server";
 import type { PlannerTask } from "./planner";
@@ -289,6 +291,27 @@ function applicationTaskOrNull(task: Task | null): ApplicationTaskRecord | null 
   return task ? applicationTask(task) : null;
 }
 
+function resolvePreferenceReminderTimezone(input: {
+  localDate: string;
+  localTime: string;
+  timezone: string;
+}): ReminderTimezoneResolution {
+  const resolution = resolveReminderLocalDateTime(input);
+  if (resolution.kind === "exact") {
+    return { instant: new Date(resolution.instant), resolution: "exact" };
+  }
+  if (resolution.kind === "gap") {
+    return {
+      instant: new Date(resolution.firstValidInstant),
+      resolution: "first_valid_after_gap"
+    };
+  }
+  return {
+    instant: new Date(resolution.earlierInstant),
+    resolution: "earlier_ambiguous"
+  };
+}
+
 function createAccountPort(requestHeaders: Headers, requestDate: Date): ApplicationAccountPort {
   const profiles = createProfileRepository();
   const subscriptions = createSubscriptionRepository();
@@ -342,7 +365,25 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
           now: requestDate
         });
       }
-      const profile = await profiles.updatePreferences(ownerId, input);
+      let profile =
+        input.timezone === undefined
+          ? await profiles.updatePreferences(ownerId, input)
+          : (
+              await profiles.updateTimezoneAndSchedules(
+                ownerId,
+                input.timezone,
+                resolvePreferenceReminderTimezone
+              )
+            ).profile;
+      if (
+        input.timezone !== undefined &&
+        (input.colorMode !== undefined || input.visualTheme !== undefined)
+      ) {
+        profile = await profiles.updatePreferences(ownerId, {
+          ...(input.colorMode === undefined ? {} : { colorMode: input.colorMode }),
+          ...(input.visualTheme === undefined ? {} : { visualTheme: input.visualTheme })
+        });
+      }
       return {
         timezone: profile.timezone,
         colorMode: profile.colorMode,
@@ -431,6 +472,7 @@ export function applicationRouteError(error: unknown): Response | null {
           }
         }
       );
+    case "UNAVAILABLE":
     case "INTERNAL":
       return null;
   }

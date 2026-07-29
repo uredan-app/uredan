@@ -7,16 +7,18 @@ an unscheduled Braindump, automatic rollover, Google sign-in, a cardless
 
 The repository is a pnpm/Turborepo monorepo:
 
-| Workspace          | Purpose                                                   | Local URL               |
-| ------------------ | --------------------------------------------------------- | ----------------------- |
-| `apps/app`         | Authenticated planner and server routes                   | `http://localhost:3000` |
-| `apps/web`         | Landing, pricing, FAQ, and legal pages                    | `http://localhost:3001` |
-| `apps/storybook`   | Shared component workshop                                 | `http://localhost:6006` |
-| `packages/brand`   | Time-adaptive logo, assets, and tokens                    | —                       |
-| `packages/ui`      | shadcn preset `bKZTObBI` components built on Base UI      | —                       |
-| `packages/auth`    | UI-free Neon Auth boundary                                | —                       |
-| `packages/db`      | Drizzle schema, migrations, and owner-scoped repositories | —                       |
-| `packages/billing` | Stripe plans, Checkout, webhooks, and entitlements        | —                       |
+| Workspace              | Purpose                                                   | Local URL               |
+| ---------------------- | --------------------------------------------------------- | ----------------------- |
+| `apps/app`             | Authenticated planner and server routes                   | `http://localhost:3000` |
+| `apps/web`             | Landing, pricing, FAQ, and legal pages                    | `http://localhost:3001` |
+| `apps/storybook`       | Shared component workshop                                 | `http://localhost:6006` |
+| `packages/brand`       | Time-adaptive logo, assets, and tokens                    | —                       |
+| `packages/ui`          | shadcn preset `bKZTObBI` components built on Base UI      | —                       |
+| `packages/application` | Server-only capability registry and application boundary  | —                       |
+| `packages/mcp`         | Disabled-by-default, provider-neutral MCP transport       | —                       |
+| `packages/auth`        | UI-free Neon Auth boundary                                | —                       |
+| `packages/db`          | Drizzle schema, migrations, and owner-scoped repositories | —                       |
+| `packages/billing`     | Stripe plans, Checkout, webhooks, and entitlements        | —                       |
 
 ## Product decisions
 
@@ -36,6 +38,10 @@ Brand and interaction rules live in [`docs/design`](./docs/design), and
 architectural decisions live in [`docs/adr`](./docs/adr).
 The installable-app boundary, offline cache policy, and future mobile-store
 packaging checklist live in [`docs/pwa.md`](./docs/pwa.md).
+The provider-neutral task capability contract and MCP delivery status live in
+[`docs/mcp.md`](./docs/mcp.md). A stateless JSON `POST /mcp` transport is
+present but undiscoverable by default. It has no production principal verifier
+or application composition until the separate OAuth rollout lands.
 
 ## Local development
 
@@ -60,6 +66,12 @@ credentials.
   checkout, portal, and webhook endpoints without initializing Stripe;
 - `live` enables Stripe Checkout, portal, webhook, cancellation, and
   reconciliation behavior.
+
+`UREDAN_MCP_ENABLED` defaults to `false`. Do not enable it in Development,
+Preview, or Production until the accepted OAuth verifier and production task
+application are composed and interoperability, rate-limit, and rollout gates
+have passed. Even when set early, the incomplete production composition
+challenges `POST /mcp` instead of inventing a principal.
 
 Useful focused commands:
 
@@ -102,6 +114,7 @@ POST http://localhost:3000/api/billing/webhook
 ```sh
 pnpm format:check
 pnpm check:architecture
+pnpm mcp:check
 pnpm lint
 pnpm typecheck
 pnpm db:check
@@ -111,8 +124,9 @@ pnpm build
 pnpm test:e2e
 ```
 
-The architecture gate rejects Radix imports or dependencies and verifies that
-every public shared UI source has a colocated Storybook story.
+The architecture gates reject Radix imports or dependencies, verify every
+public shared UI source has a colocated Storybook story, and enforce registered
+browser/MCP capability mappings plus the server-only application boundary.
 
 The opt-in disposable-PostgreSQL route suite is documented in
 [`docs/testing.md`](./docs/testing.md). It stays skipped unless

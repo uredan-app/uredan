@@ -3,7 +3,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { positionKeyFromLegacySortKey } from "./position";
 import type * as schema from "./schema";
-import { taskChanges, tasks } from "./schema";
+import { taskChanges, taskTrash, tasks } from "./schema";
 
 export type TaskSyncDatabase<TQueryResult extends PgQueryResultHKT = PgQueryResultHKT> = PgDatabase<
   TQueryResult,
@@ -99,7 +99,17 @@ export async function reconcileOwnerTaskChanges<TQueryResult extends PgQueryResu
       updatedAt: tasks.updatedAt
     })
     .from(tasks)
-    .where(eq(tasks.ownerId, ownerId))
+    .where(
+      and(
+        eq(tasks.ownerId, ownerId),
+        sql`not exists (
+          select 1
+          from ${taskTrash}
+          where ${taskTrash.taskId} = ${tasks.id}
+            and ${taskTrash.ownerId} = ${ownerId}
+        )`
+      )
+    )
     .for("update");
   const latestChanges = await database
     .selectDistinctOn([taskChanges.taskId], {

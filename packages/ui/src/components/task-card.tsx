@@ -1,6 +1,16 @@
 "use client";
 
-import { Clock3Icon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
+import {
+  BellIcon,
+  CalendarClockIcon,
+  Clock3Icon,
+  GripVerticalIcon,
+  ListChecksIcon,
+  ListIcon,
+  Repeat2Icon,
+  RotateCcwIcon,
+  TagIcon
+} from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -21,6 +31,15 @@ export type TaskCardTask = {
   priority: TaskPriority;
   completed: boolean;
   rolloverCount: number;
+  listName?: string | null;
+  dueLabel?: string | null;
+  dueState?: "overdue" | "today" | "upcoming" | null;
+  checklistProgress?: { completed: number; total: number } | null;
+  labels?: string[];
+  recurrenceStatus?: "active" | "paused" | null;
+  reminderLabel?: string | null;
+  reminderStatus?: "scheduled" | "suspended" | null;
+  reminderTimeZone?: string | null;
 };
 
 export type TaskCardProps = {
@@ -58,6 +77,24 @@ function getTaskMetadata(task: TaskCardTask): string[] {
   if (task.rolloverCount > 0) {
     values.push(`Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`);
   }
+  if (task.listName) values.push(`List ${task.listName}`);
+  if (task.dueLabel) values.push(`Due ${task.dueLabel}`);
+  if (task.recurrenceStatus) {
+    values.push(task.recurrenceStatus === "paused" ? "Repeating paused" : "Repeating");
+  }
+  if (task.reminderLabel) {
+    values.push(
+      task.reminderStatus === "suspended"
+        ? `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}, notifications paused`
+        : `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}`
+    );
+  }
+  if (task.checklistProgress) {
+    values.push(
+      `${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items`
+    );
+  }
+  if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
   return values;
 }
 
@@ -74,6 +111,12 @@ function TaskCard({
 }: TaskCardProps) {
   const { className: dragHandleClassName, ...handleProps } = dragHandleProps ?? {};
   const hasDragHandle = dragHandleProps !== undefined;
+  const recurrenceLabel =
+    task.recurrenceStatus === "paused"
+      ? "Repeating task, paused"
+      : task.recurrenceStatus === "active"
+        ? "Repeating task"
+        : null;
 
   return (
     <article
@@ -89,7 +132,7 @@ function TaskCard({
       <button
         type="button"
         disabled={!onEdit}
-        aria-label={`View details for ${task.title}`}
+        aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
         aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
         className="min-h-11 w-full min-w-0 rounded-md px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
@@ -147,6 +190,75 @@ function TaskCard({
             >
               <RotateCcwIcon className="size-3" aria-hidden="true" />
               {task.rolloverCount}
+            </span>
+          ) : null}
+          {task.listName ? (
+            <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
+              <ListIcon className="size-3" aria-hidden="true" />
+              {task.listName}
+            </span>
+          ) : null}
+          {task.dueLabel ? (
+            <Badge
+              variant={task.dueState === "overdue" ? "destructive" : "outline"}
+              className="h-5 px-1.5 text-[0.625rem]"
+            >
+              <CalendarClockIcon aria-hidden="true" />
+              {task.dueState === "overdue" ? "Overdue " : "Due "}
+              {task.dueLabel}
+            </Badge>
+          ) : null}
+          {task.recurrenceStatus ? (
+            <span
+              role="img"
+              aria-label={recurrenceLabel ?? undefined}
+              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+            >
+              <Repeat2Icon className="size-3" aria-hidden="true" />
+              {task.recurrenceStatus === "paused" ? <span aria-hidden="true">Paused</span> : null}
+            </span>
+          ) : null}
+          {task.reminderLabel ? (
+            <span
+              role="img"
+              aria-label={
+                task.reminderStatus === "suspended"
+                  ? `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}. Notifications paused`
+                  : `Reminder ${task.reminderLabel}${task.reminderTimeZone ? ` ${task.reminderTimeZone}` : ""}`
+              }
+              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+            >
+              <BellIcon className="size-3" aria-hidden="true" />
+              <span aria-hidden="true">
+                {task.reminderLabel}
+                {task.reminderStatus === "suspended" ? " · Paused" : ""}
+              </span>
+            </span>
+          ) : null}
+          {task.checklistProgress ? (
+            <span
+              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+              aria-label={`${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items complete`}
+            >
+              <ListChecksIcon className="size-3" aria-hidden="true" />
+              {task.checklistProgress.completed}/{task.checklistProgress.total}
+            </span>
+          ) : null}
+          {task.labels?.slice(0, 2).map((label) => (
+            <span
+              key={label}
+              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+            >
+              <TagIcon className="size-3" aria-hidden="true" />
+              {label}
+            </span>
+          ))}
+          {(task.labels?.length ?? 0) > 2 ? (
+            <span
+              className="text-[0.6875rem] text-muted-foreground"
+              aria-label={`${task.labels!.length - 2} more labels`}
+            >
+              +{task.labels!.length - 2}
             </span>
           ) : null}
         </span>

@@ -78,20 +78,111 @@ trusted domains.
 
 `uredan-app`:
 
-| Variable                           | Production               | Preview/Development                   |
-| ---------------------------------- | ------------------------ | ------------------------------------- |
-| Neon connection variables          | production resource      | development resource or its branch    |
-| `NEON_AUTH_BASE_URL`               | production Auth          | branchable development Auth           |
-| `NEON_AUTH_COOKIE_SECRET`          | production-only secret   | separate nonproduction secret         |
-| `RATE_LIMIT_SECRET`                | production-only secret   | separate nonproduction secret         |
-| `CRON_SECRET`                      | production-only secret   | optional test secret                  |
-| `UREDAN_AUTH_MODE`                 | `live`                   | `live` for hosted previews            |
-| `UREDAN_BILLING_MODE`              | `disabled` until Stripe  | `disabled`                            |
-| `UREDAN_PREVIEW_DATABASE_ISOLATED` | omit                     | `true` only after branch verification |
-| Stripe variables                   | omit until billing setup | never use live values                 |
-| both `NEXT_PUBLIC_*_URL`s          | public canonical URLs    | public canonical URLs                 |
+| Variable                             | Production               | Preview/Development                   |
+| ------------------------------------ | ------------------------ | ------------------------------------- |
+| Neon connection variables            | production resource      | development resource or its branch    |
+| `NEON_AUTH_BASE_URL`                 | production Auth          | branchable development Auth           |
+| `NEON_AUTH_COOKIE_SECRET`            | production-only secret   | separate nonproduction secret         |
+| `RATE_LIMIT_SECRET`                  | production-only secret   | separate nonproduction secret         |
+| `CRON_SECRET`                        | production-only secret   | optional test secret                  |
+| `UREDAN_AUTH_MODE`                   | `live`                   | `live` for hosted previews            |
+| `UREDAN_BILLING_MODE`                | `disabled` until Stripe  | `disabled`                            |
+| `UREDAN_MCP_ENABLED`                 | `false`                  | `false`                               |
+| `UREDAN_WEB_PUSH_ENABLED`            | `false` until push gate  | `false`                               |
+| `UREDAN_REMINDER_DELIVERY_SCHEDULED` | `false` until push gate  | `false`                               |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`          | production push gate     | omit                                  |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`         | production-only secret   | omit                                  |
+| `WEB_PUSH_VAPID_SUBJECT`             | Uredan contact URI       | omit                                  |
+| `UREDAN_PREVIEW_DATABASE_ISOLATED`   | omit                     | `true` only after branch verification |
+| Stripe variables                     | omit until billing setup | never use live values                 |
+| both `NEXT_PUBLIC_*_URL`s            | public canonical URLs    | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
+
+`RATE_LIMIT_SECRET` also signs domain-separated, opaque offline Quick Add
+account-binding tokens. It never grants owner authority: the task route first
+validates the browser session, derives that session's owner, and then compares
+the supplied binding. Keep the secret environment-specific and stable. Do not
+rotate it while device-local captures may be pending without a reviewed
+dual-key migration and recovery plan; a replacement token cannot enumerate
+items bound by the prior key.
+
+Keep `UREDAN_MCP_ENABLED=false` in every environment until the accepted OAuth
+verifier and production task-application composition are present and the
+interoperability, rate-limit, and rollout gates in `docs/mcp.md` pass. The
+transport has no runtime test principal or browser-session fallback.
+
+### Reminder delivery rollout gate
+
+Reminder rules and delivery state may be deployed before Web Push, but the
+notification channel stays unavailable unless both
+`UREDAN_WEB_PUSH_ENABLED=true` and
+`UREDAN_REMINDER_DELIVERY_SCHEDULED=true` are present with `CRON_SECRET` and a
+separate `RATE_LIMIT_SECRET`, both at least 32 characters, and a valid matching
+VAPID key pair. Generate a dedicated pair locally with
+`pnpm push:keys`; never copy the private key into Preview or logs. Rotation is
+a delivery migration: turn both flags off, replace the pair, deploy, and let
+each browser explicitly enable notifications again. Subscriptions record the
+public key they were created with, so stale-key subscriptions never count as
+available delivery channels.
+
+The authorized endpoint is `GET /api/cron/deliver-reminders`. It must be
+invoked once per minute with `Authorization: Bearer $CRON_SECRET`; it claims at
+most ten due reminders per invocation and retries failed browser handoffs only
+within one hour. The authenticated scheduler rate limit allows three times the
+nominal cadence so provider retries or overlapping invocations do not block the
+next minute. The repository's currently permitted Vercel Hobby scope does
+not support a one-minute Cron Job, so `apps/app/vercel.json` deliberately does
+not register this schedule. Activating delivery requires an accepted move to a
+Vercel plan that supports the cadence or a separately operated HTTPS scheduler,
+followed by setting the scheduling flag. A daily Hobby cron is not an
+acceptable substitute for a reminder channel.
+
+The current batch of ten and oldest-first global claim are implementation
+limits, not production capacity evidence. Before either rollout flag is
+enabled, load-test the expected top-of-hour burst, establish an owner-fair
+claim quota or durable queue, and add a reviewed global due-scan index through
+the migration policy. The existing owner-first schedule index does not cover
+the scheduler's global claim query. Keep both flags false until those capacity,
+fairness, and query-plan gates are complete.
+
+Subscription endpoints are restricted to the browser push-service hosts
+documented by
+[Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers),
+[Firebase](https://firebase.google.com/docs/cloud-messaging/web/get-started),
+[Mozilla](https://blog.mozilla.org/services/2016/04/04/using-vapid-with-webpush/),
+and
+[Microsoft](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/push-notifications/push-quickstart).
+Redirects and unknown, private, link-local, localhost, and IP destinations fail
+closed. The payload contains only a task identifier, an opaque delivery key,
+and generic copy.
+
+Do not call the channel production-ready until background delivery, permission
+denial/recovery, click-through current state, duplicate suppression, VAPID
+rotation, subscription expiry, and service-worker updates pass on the supported
+desktop browsers and installed mobile PWAs over production HTTPS. Push-service,
+browser, and operating-system acceptance can still delay or suppress a
+notification; the UI states this explicitly.
+
+### Import staging cleanup
+
+`GET /api/cron/purge-import-previews` is a direct internal operation protected
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+once per day for the current Hobby deployment. Each invocation removes a
+bounded, deterministic oldest-first set of expired `preview_ready` staging
+rows and returns content-free counts only. Repeated and overlapping
+invocations are safe; committing, committed, cancelled, and unexpired batches
+are not purged.
+
+Commit eligibility still ends at each batch's stored expiry. Physical staging
+deletion is asynchronous: owner-scoped import preview/status access also
+performs opportunistic cleanup, while the scheduled sweep normally observes
+the rest on its next successful daily invocation. Vercel documents that Hobby
+daily jobs may run at any point within the scheduled hour, and an unsuccessful
+run or bounded backlog can delay cleanup further, so this is deliberately not
+described as exact 24-hour deletion. Do not log the route request, staged row
+payloads, source identifiers, filenames, titles, notes, labels, or checklist
+content from application code.
 
 ## Migrations
 

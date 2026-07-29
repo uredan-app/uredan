@@ -54,6 +54,7 @@ jobs:
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       UREDAN_AUTH_MODE: mock
       UREDAN_BILLING_MODE: mock
+      UREDAN_MCP_ENABLED: "false"
       UREDAN_RUN_DB_INTEGRATION: "1"
       UREDAN_RUN_MIGRATION_INTEGRATION: "1"
       MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
@@ -121,8 +122,27 @@ jobs:
       - name: Prove migration idempotence
         run: pnpm --filter @uredan/db db:migrate
 
-      - name: Run unit and integration tests
+      - name: Run unit tests
         run: pnpm test
+
+      - name: Run application PostgreSQL integration tests
+        env:
+          UREDAN_RUN_DB_INTEGRATION: "1"
+        run: >-
+          pnpm --filter @uredan/app exec vitest run
+          src/app/api/tasks/live-postgres.integration.test.ts
+          src/app/api/sync/live-postgres.integration.test.ts
+          src/lib/advanced-task-persistence-import-large.integration.test.ts
+          --no-file-parallelism
+
+      - name: Run database capability integration tests
+        env:
+          UREDAN_RUN_DB_INTEGRATION: "1"
+        run: >-
+          pnpm --filter @uredan/db exec vitest run
+          tests/task-foundation.integration.test.ts
+          tests/advanced-task-foundation.integration.test.ts
+          --no-file-parallelism
 
       - name: Build Storybook
         run: pnpm storybook:build

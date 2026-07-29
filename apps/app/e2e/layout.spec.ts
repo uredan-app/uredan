@@ -83,7 +83,7 @@ test("task date and details surfaces stay within every supported viewport", asyn
   expect(inspectorBox!.y).toBeGreaterThanOrEqual(-1);
   expect(inspectorBox!.x + inspectorBox!.width).toBeLessThanOrEqual(viewport!.width + 1);
   expect(inspectorBox!.y + inspectorBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
-  const deleteBox = await inspector.getByRole("button", { name: "Delete task" }).boundingBox();
+  const deleteBox = await inspector.getByRole("button", { name: "Move to Trash" }).boundingBox();
   expect(deleteBox).not.toBeNull();
   expect(deleteBox!.y + deleteBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
   await expectNoDocumentOverflow(page);
@@ -451,7 +451,7 @@ test("keeps long titles, dense days, and empty days usable without page overflow
     await expect(capture).toHaveValue("");
   }
 
-  await expect(page.getByText(longTitle)).toBeVisible();
+  await expect(dayTasks.filter({ hasText: longTitle })).toBeVisible();
   await expect(dayTasks).toHaveCount(initialTaskCount + titles.length);
   await expectNoDocumentOverflow(page);
 

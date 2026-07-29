@@ -92,32 +92,74 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
 
     async assertMigrationsApplied() {
       const [tables] = await queryRows<{
+        advancedMutationReceipts: string | null;
         mcpAuditEvents: string | null;
         mcpOAuthGrants: string | null;
+        mutationReceipts: string | null;
         profiles: string | null;
+        pushSubscriptions: string | null;
         rateLimits: string | null;
+        reminderPushDeliveries: string | null;
         syncMutationReceipts: string | null;
+        taskChecklistItems: string | null;
         taskChanges: string | null;
+        taskDue: string | null;
+        taskImportBatches: string | null;
+        taskLabels: string | null;
+        taskLists: string | null;
+        taskOrganization: string | null;
+        taskRecurrenceSeries: string | null;
+        taskReminders: string | null;
+        taskSavedViews: string | null;
+        taskTrash: string | null;
         tasks: string | null;
       }>(
         `select
            to_regclass('public.profiles')::text as "profiles",
-           to_regclass('public.tasks')::text as "tasks",
            to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
            to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
-           to_regclass('public.rate_limits')::text as "rateLimits",
+           to_regclass('public.push_subscriptions')::text as "pushSubscriptions",
+           to_regclass('public.reminder_push_deliveries')::text as "reminderPushDeliveries",
+           to_regclass('public.tasks')::text as "tasks",
            to_regclass('public.sync_mutation_receipts')::text as "syncMutationReceipts",
-           to_regclass('public.task_changes')::text as "taskChanges"`
+           to_regclass('public.task_changes')::text as "taskChanges",
+           to_regclass('public.task_lists')::text as "taskLists",
+           to_regclass('public.task_organization')::text as "taskOrganization",
+           to_regclass('public.task_due')::text as "taskDue",
+           to_regclass('public.task_trash')::text as "taskTrash",
+           to_regclass('public.mutation_receipts')::text as "mutationReceipts",
+           to_regclass('public.advanced_mutation_receipts')::text as "advancedMutationReceipts",
+           to_regclass('public.task_recurrence_series')::text as "taskRecurrenceSeries",
+           to_regclass('public.task_reminders')::text as "taskReminders",
+           to_regclass('public.task_checklist_items')::text as "taskChecklistItems",
+           to_regclass('public.task_labels')::text as "taskLabels",
+           to_regclass('public.task_saved_views')::text as "taskSavedViews",
+           to_regclass('public.task_import_batches')::text as "taskImportBatches",
+           to_regclass('public.rate_limits')::text as "rateLimits"`
       );
 
       if (
         !tables?.profiles ||
-        !tables.tasks ||
         !tables.mcpOAuthGrants ||
         !tables.mcpAuditEvents ||
-        !tables.rateLimits ||
+        !tables.pushSubscriptions ||
+        !tables.reminderPushDeliveries ||
+        !tables.tasks ||
         !tables.syncMutationReceipts ||
-        !tables.taskChanges
+        !tables.taskChanges ||
+        !tables.taskLists ||
+        !tables.taskOrganization ||
+        !tables.taskDue ||
+        !tables.taskTrash ||
+        !tables.mutationReceipts ||
+        !tables.advancedMutationReceipts ||
+        !tables.taskRecurrenceSeries ||
+        !tables.taskReminders ||
+        !tables.taskChecklistItems ||
+        !tables.taskLabels ||
+        !tables.taskSavedViews ||
+        !tables.taskImportBatches ||
+        !tables.rateLimits
       ) {
         throw new Error("The complete Uredan migration chain has not been applied.");
       }
@@ -153,7 +195,33 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
 
     async reset() {
       await pool.query(
-        "truncate table mcp_audit_events, mcp_oauth_grants, sync_mutation_receipts, task_changes, rate_limits, billing_events, subscriptions, tasks, profiles restart identity cascade"
+        `truncate table
+           advanced_mutation_receipts,
+           mcp_audit_events,
+           mcp_oauth_grants,
+           reminder_push_deliveries,
+           push_subscriptions,
+           sync_mutation_receipts,
+           task_changes,
+           task_import_batches,
+           task_saved_views,
+           task_label_assignments,
+           task_labels,
+           task_checklist_items,
+           task_reminders,
+           task_recurrence_occurrences,
+           task_recurrence_series,
+           mutation_receipts,
+           task_trash,
+           task_due,
+           task_organization,
+           task_lists,
+           rate_limits,
+           billing_events,
+           subscriptions,
+           tasks,
+           profiles
+         restart identity cascade`
       );
       await pool.query('delete from neon_auth."user"');
     },

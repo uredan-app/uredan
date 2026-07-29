@@ -1,0 +1,233 @@
+# Recurring tasks UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-07-29
+
+Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
+
+## User outcome and frequency
+
+The user can define a routine once, complete or skip each occurrence without
+losing history, and change future behavior without filling the planner with
+copies. Creating or editing a schedule is occasional; completing a recurring
+occurrence is a frequent one-action task flow.
+
+Recurrence enters through a labelled **Repeat** field in the task inspector or
+mobile details view. Success means one active occurrence appears in the same
+Planner, Braindump or List, and smart-view projections as a normal task; the
+next occurrence is created exactly once when the current one completes or is
+skipped.
+
+## Existing journey and regression surface
+
+Uredan currently stores independent List/Braindump organization, day or weekly
+Backlog execution placement, due date/time, and completion. Completing a task
+is one direct action. Reopening, moving, rollover, Trash, and projection focus
+operate on one canonical task.
+
+There is no series, recurrence rule, occurrence identity, skip action, or
+current-versus-future edit scope. Simply resetting one completed row would
+erase completion history; eagerly creating future rows would inflate Today,
+Upcoming, counts, reminders, and pagination.
+
+The standard one-action completion and two-action task capture or placement
+flows must not change. Adjacent regressions include rollover, completed
+collapse, due/overdue grouping, reminders, checklist reset, labels, List
+assignment, Trash, optimistic concurrency, timezone changes, duplicate
+projections, import, read-only entitlement, and MCP parity.
+
+The current Uredan baseline was inspected through task, planner, date, inspector,
+and completion guidance and tests. There is no implemented recurrence UI to
+run; implementation verification therefore requires new stories, deterministic
+clock tests, and end-to-end series journeys.
+
+The Undo safety extension revalidates the same one-active-occurrence pattern.
+Undoing a skip may discard the untouched occurrence that the server created
+only as the skip's reversible counterpart. Once that generated occurrence has
+been edited, it is user data: the server must preserve it, leave the series and
+previous skipped occurrence unchanged, and return a conflict. This does not add
+a standard-flow step or modal. A reminder delivery claim or retry is also an
+authoritative change even when it does not bump the reminder version: claimed
+time/token, delivery attempts, or a scheduled retry make the generated
+occurrence ineligible for deletion.
+
+The Stop reminder extension was revalidated on 2026-07-29 against the accepted
+reminder lifecycle. Stop makes the current occurrence standalone and
+transactionally cancels its pending reminder. Undo Stop may restore that exact
+reminder only when it is still in the future and its latest cancellation reason
+is `series_stopped`; delivered reminders, expired reminders, and cancellations
+for another user or task lifecycle action remain authoritative. The
+reattachment and eligible reminder restoration share one owner transaction.
+
+## Current pattern evidence
+
+[Todoist's recurring-date guide](https://www.todoist.com/help/articles/introduction-to-recurring-dates-YUYVJJAV)
+was reviewed on 2026-07-29. It distinguishes fixed schedules from
+completion-relative schedules, supports a bounded scheduler, changes only the
+next occurrence when postponing, and moves an overdue completion to a future
+date rather than creating every missed copy.
+
+[Things' repeating to-do guide](https://culturedcode.com/things/support/articles/2803564/)
+was reviewed on 2026-07-29. It uses a separate repeating template, generates
+task copies, resets checklist state, and lets users pause, resume, change, or
+stop future generation. That makes current occurrence versus future template
+semantics explicit.
+
+[Microsoft To Do's due-date and reminder guide](https://support.microsoft.com/en-us/todo/add-due-dates-and-reminders-in-microsoft-to-do)
+was reviewed on 2026-07-29. It keeps Repeat in task details and offers daily,
+weekday, weekly, monthly, yearly, and custom choices without adding a new
+primary destination.
+
+Uredan combines the useful boundaries: a server-owned series template, one real
+active occurrence, fixed or after-completion rules, and progressive task
+details. It does not copy natural-language parsing, nested recurring projects,
+calendar integration, or speculative future rows.
+
+## Options and rejected alternatives
+
+1. **Reset the same task after completion.** Rejected because completion
+   history, checklist state, reminders, and occurrence-specific edits would be
+   overwritten.
+2. **Materialize every future occurrence.** Rejected because long-running
+   series would flood Planner, Upcoming, search, pagination, and storage.
+3. **Treat recurrence as automatic rollover.** Rejected because rollover
+   repairs unfinished planned work; recurrence creates a distinct piece of
+   work on a rule.
+4. **Store a series and materialize one active occurrence.** Selected. It keeps
+   history, bounds visible work, supports idempotent generation, and leaves
+   normal task projections intact.
+5. **Always delete the generated occurrence when undoing a skip.** Rejected
+   because an edited occurrence contains user-authored state and cannot be
+   treated as an internal rollback artifact.
+6. **Require destructive confirmation or `tasks:delete` for every skip Undo.**
+   Rejected because the safe case removes only the untouched server-generated
+   counterpart, while adding a recurring destructive step would make a
+   reversible workflow interruptive.
+7. **Allow Undo only while the generated occurrence is untouched.** Selected.
+   The server applies the restore and internal cleanup atomically; otherwise it
+   returns a structured conflict and preserves both tasks and the current
+   series state.
+
+## Recommended integration and before/after steps
+
+The inspector adds **Repeat** below planned and due fields. Its anchored picker
+offers Daily, Weekdays, Weekly, Monthly, Yearly, After completion, and Custom.
+Custom progressively exposes interval, weekdays or calendar anchor, an
+optional end date, and an optional occurrence count. Count one includes only
+the current occurrence; when both bounds are set, the first one reached stops
+generation. The user must select whether planned date or due date is the rule
+anchor; weekly Backlog cannot anchor recurrence.
+
+The task row shows one quiet repeat icon with an accessible rule summary.
+Opening the row still opens details. Completing it remains one action. The
+authoritative response completes that occurrence and returns the next active
+occurrence when one exists, updating all visible projections without moving
+focus to a duplicate.
+
+Occurrence actions are **Skip this occurrence**, **Edit repeat**, **Pause**,
+**Resume**, and **Stop repeating**. Ordinary title, notes, placement, due,
+priority, duration, label, and checklist changes default to **This task**.
+Choosing to update series defaults uses an inline scope control labelled
+**This task** / **Future tasks** / **All tasks**, not a confirmation modal.
+**Future tasks** updates only the series template. **All tasks** updates that
+template and the current active occurrence atomically. It never rewrites
+completed, skipped, trashed, or detached history. Stopping leaves the current
+occurrence as a normal task.
+
+Step counts:
+
+| Journey                                  | Before | After | Delta |
+| ---------------------------------------- | -----: | ----: | ----: |
+| Complete a visible task                  |      1 |     1 |     0 |
+| Capture a non-recurring task             |      2 |     2 |     0 |
+| Move one occurrence                      |      2 |     2 |     0 |
+| Add a common rule from an open inspector |    N/A |     2 |   new |
+| Add a custom rule from an open inspector |    N/A |     4 |   new |
+| Skip from the task actions menu          |    N/A |     2 |   new |
+| Stop repeating from an open inspector    |    N/A |     2 |   new |
+| Change future occurrence defaults        |    N/A |     3 |   new |
+| Change current and future defaults       |    N/A |     3 |   new |
+
+Escape closes the innermost rule picker and returns focus to Repeat. Successful
+save stays in the inspector. A failed schedule change keeps the attempted rule
+and inline retry without altering the active occurrence.
+
+Skip Undo remains one direct action. If the generated occurrence changed after
+the skip, the inline recurrence error explains that Undo is no longer
+available and refreshes authoritative series state. The edited occurrence
+remains current; no confirmation dialog, focus move, or destructive fallback
+is introduced. Browser and MCP adapters expose the same conflict through the
+shared `recurrence.apply` capability.
+
+Stop Undo also remains one direct action. It reattaches the standalone
+occurrence and restores only an eligible future reminder that Stop itself
+cancelled. A past, delivered, expired, removed, rescheduled, completed,
+trashed, or skip-cancelled reminder stays unchanged. Failure rolls back both
+reattachment and reminder restoration.
+
+## State, responsive, accessibility, and data contract
+
+| Concern            | Required behavior                                                                                                                                                                                                                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Preserve task details; use a stable text skeleton only for the Repeat field. Completion pending does not show two occurrences.                                                                                                                                                                             |
+| Empty              | Unset reads `Add repeat`; no rule is inferred from a planned or due date.                                                                                                                                                                                                                                  |
+| Error              | Keep the active occurrence and last server rule. Preserve attempted input for retry and announce generation or save failure. A rejected skip Undo preserves the edited generated occurrence and refreshes authoritative series state.                                                                      |
+| Disabled/read-only | Render the rule and series status, but disable completion, skip, pause, resume, stop, and edits with one entitlement explanation.                                                                                                                                                                          |
+| Rollback           | Failed completion restores the occurrence and checklist state; failed next-generation removes only that optimistic appearance. Failed Stop or Undo Stop preserves both the prior series attachment and authoritative reminder state.                                                                       |
+| Destructive        | Skip, pause, and stop are reversible workflow changes with Undo. Skip Undo may hard-delete only its untouched server-generated counterpart; any changed occurrence causes a conflict and is preserved. Trash follows ADR 0013; permanent deletion of user data remains the only named destructive confirm. |
+| Desktop            | Use the existing inspector and anchored picker; no planner sidebar, new column, or route.                                                                                                                                                                                                                  |
+| Mobile/touch       | Use the dedicated details view, 44 px targets, labelled scope control, and a compact vertically scrolling custom-rule form.                                                                                                                                                                                |
+| Keyboard/focus     | Logical field order, native radio semantics for scope, arrow-key day selection, Escape return, and projection-aware fallback after completion.                                                                                                                                                             |
+| Reduced motion     | Occurrence replacement is immediate; no celebratory or repeating animation.                                                                                                                                                                                                                                |
+| Offline            | Series controls are read-only offline. Offline Quick Add cannot create a recurring rule.                                                                                                                                                                                                                   |
+
+The owner-scoped series stores a versioned rule, anchor kind, timezone, task
+defaults, paused/stopped state, and next-generation key. Each occurrence stores
+`series_id`, occurrence anchor date, sequence, and status. A unique owner,
+series, and sequence constraint plus the completion/skip idempotency key makes
+generation safe to retry.
+
+Dates are calculated in the saved IANA timezone. Date-only occurrences do not
+shift through UTC or DST. A monthly rule whose day does not exist uses that
+month's last valid day. Fixed completion creates the first rule date strictly
+after the authoritative local Today; after-completion uses the local completion
+date. The server, not a client clock or background tab, owns the result.
+
+Checklist titles/order and reminder rules belong to series defaults; occurrence
+completion state and delivered reminder state do not. Current-only edits never
+rewrite the template. Future-only edits never rewrite the current occurrence.
+All-scope edits update only the current active occurrence plus the template;
+historical occurrences remain immutable. Series and current-task edits use
+compare-and-set versioning so a late response cannot replace a newer occurrence
+or rule.
+
+Provider-neutral capabilities cover create/update/pause/resume/stop series,
+complete/skip occurrences, and list series state. Browser and MCP adapters run
+the same transition and date contract. `recurrence.apply` remains a
+`tasks:write`, non-destructive capability because Undo cannot hard-delete a
+changed occurrence; the persistence guard, not the caller, proves that the
+generated task is still the original rollback artifact.
+
+## Verification plan
+
+- Unit-test every frequency, interval, weekday set, monthly end-of-month,
+  yearly leap day, fixed versus after-completion, overdue completion, end date,
+  occurrence count and combined-bound precedence, pause/resume/stop,
+  current/future/all scope, immutable history, and checklist reset.
+- Integration-test owner isolation, unique occurrence generation, concurrent
+  completion, retry after timeout, Trash versus Stop, reminder cancellation,
+  eligible future-reminder restoration on Undo Stop, preservation of
+  delivered/expired/other-reason reminders, entitlement rejection,
+  series-version conflicts, successful Undo for an untouched generated
+  occurrence, claimed/retrying reminder conflicts, and atomic conflict
+  preservation after any generated-occurrence edit.
+- Add Storybook interaction and accessibility coverage for unset, common and
+  custom rules, scope selection, paused/stopped, pending, error, read-only,
+  narrow viewport, keyboard, touch, and reduced motion.
+- End-to-end test desktop and 375 px create, complete, skip, edit current,
+  edit future, pause/resume/stop, completed history, planner/List/Braindump
+  projections, browser focus, DST/timezone, offline/read-only, and rollback.
+- Re-run non-recurring capture, completion, reopening, rollover, placement,
+  due views, checklist, reminder, Trash, search, pagination, and import paths
+  with unchanged standard-flow steps.

@@ -1,10 +1,17 @@
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { getDb } from "../client";
 import { calendarDayDistance } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
-import { profiles, tasks, type Profile } from "../schema";
+import {
+  profiles,
+  taskRecurrenceSeries,
+  taskReminders,
+  taskTrash,
+  tasks,
+  type Profile
+} from "../schema";
 import {
   allocateOwnerTaskRevision,
   reconcileOwnerTaskChanges,
@@ -12,6 +19,7 @@ import {
 } from "../task-sync";
 import { ianaTimezoneSchema } from "../timezone";
 import { createTrialWindow } from "../trial";
+import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 
 export interface EnsureProfileInput {
   userId: string;
@@ -26,6 +34,17 @@ export interface ProfilePreferences {
   colorMode?: string;
   visualTheme?: string;
 }
+
+export type ReminderTimezoneResolution = {
+  instant: Date;
+  resolution: "exact" | "first_valid_after_gap" | "earlier_ambiguous";
+};
+
+export type ReminderTimezoneResolver = (input: {
+  localDate: string;
+  localTime: string;
+  timezone: string;
+}) => ReminderTimezoneResolution;
 
 export function createProfileRepository(database: Database = getDb()) {
   return {
@@ -123,6 +142,118 @@ export function createProfileRepository(database: Database = getDb()) {
       return profile;
     },
 
+    async updateTimezoneAndSchedules(
+      userId: string,
+      timezoneValue: string,
+      resolveReminder: ReminderTimezoneResolver
+    ): Promise<{
+      profile: Profile;
+      updatedReminders: number;
+      updatedRecurrenceSeries: number;
+    }> {
+      const timezone = ianaTimezoneSchema.parse(timezoneValue);
+      return database.transaction(
+        async (transaction) => {
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${userId}::text, 0))`
+          );
+          const [currentProfile] = await transaction
+            .select()
+            .from(profiles)
+            .where(eq(profiles.userId, userId))
+            .for("update")
+            .limit(1);
+          if (!currentProfile) throw new Error(`Profile ${userId} was not found.`);
+          if (currentProfile.timezone === timezone) {
+            return {
+              profile: currentProfile,
+              updatedReminders: 0,
+              updatedRecurrenceSeries: 0
+            };
+          }
+          const reminders = await transaction
+            .select()
+            .from(taskReminders)
+            .where(
+              and(
+                eq(taskReminders.ownerId, userId),
+                inArray(taskReminders.status, ["scheduled", "suspended"])
+              )
+            )
+            .for("update");
+
+          let updatedReminders = 0;
+          for (const reminder of reminders) {
+            const resolved = resolveReminder({
+              localDate: reminder.localDate,
+              localTime: reminder.localTime.slice(0, 5),
+              timezone
+            });
+            const nextVersion = reminder.version + 1;
+            const [updated] = await transaction
+              .update(taskReminders)
+              .set({
+                timezone,
+                resolvedAt: resolved.instant,
+                resolution: resolved.resolution,
+                version: nextVersion,
+                scheduleVersion: nextVersion,
+                deliveryKey: `${reminder.id}:v${nextVersion}`,
+                deliveryClaimedAt: null,
+                deliveryClaimToken: null,
+                deliveryAttempts: 0,
+                nextDeliveryAttemptAt: null,
+                updatedAt: new Date()
+              })
+              .where(
+                and(
+                  eq(taskReminders.ownerId, userId),
+                  eq(taskReminders.id, reminder.id),
+                  eq(taskReminders.version, reminder.version)
+                )
+              )
+              .returning({ id: taskReminders.id });
+            if (!updated) throw new Error("A reminder changed during the timezone update.");
+            await bumpOwnedTaskVersion(transaction, userId, reminder.taskId, undefined, {
+              activeOnly: false
+            });
+            updatedReminders += 1;
+          }
+
+          const updatedSeries = await transaction
+            .update(taskRecurrenceSeries)
+            .set({
+              timezone,
+              version: sql`${taskRecurrenceSeries.version} + 1`,
+              updatedAt: new Date()
+            })
+            .where(
+              and(
+                eq(taskRecurrenceSeries.ownerId, userId),
+                inArray(taskRecurrenceSeries.status, ["active", "paused"])
+              )
+            )
+            .returning({ id: taskRecurrenceSeries.id });
+
+          const [profile] = await transaction
+            .update(profiles)
+            .set({ timezone, updatedAt: new Date() })
+            .where(eq(profiles.userId, userId))
+            .returning();
+          if (!profile) throw new Error(`Profile ${userId} was not found.`);
+          return {
+            profile,
+            updatedReminders,
+            updatedRecurrenceSeries: updatedSeries.length
+          };
+        },
+        {
+          isolationLevel: "serializable",
+          accessMode: "read write"
+        }
+      );
+    },
+
     /**
      * Atomically claims the owner's local date and rolls every overdue,
      * incomplete task forward. Concurrent requests can only claim a date once.
@@ -132,64 +263,83 @@ export function createProfileRepository(database: Database = getDb()) {
       today: string,
       now = new Date()
     ): Promise<number> {
-      return database.transaction(async (transaction) => {
-        await reconcileOwnerTaskChanges(transaction, userId, now);
-        const [claimedProfile] = await transaction
-          .update(profiles)
-          .set({
-            rolloverCheckpoint: today,
-            updatedAt: now
-          })
-          .where(
-            and(
-              eq(profiles.userId, userId),
-              or(isNull(profiles.rolloverCheckpoint), lt(profiles.rolloverCheckpoint, today))
-            )
-          )
-          .returning({ userId: profiles.userId });
-        if (!claimedProfile) return 0;
-
-        const overdueTasks = await transaction
-          .select()
-          .from(tasks)
-          .where(
-            and(eq(tasks.ownerId, userId), isNull(tasks.completedAt), lt(tasks.plannedDate, today))
-          )
-          .for("update");
-        if (overdueTasks.length === 0) return 0;
-
-        const revision = await allocateOwnerTaskRevision(transaction, userId);
-        const updatedTasks: { id: string; updatedAt: Date }[] = [];
-        for (const task of overdueTasks) {
-          if (task.plannedDate === null) continue;
-          const [updated] = await transaction
-            .update(tasks)
+      return database.transaction(
+        async (transaction) => {
+          await reconcileOwnerTaskChanges(transaction, userId, now);
+          const [claimedProfile] = await transaction
+            .update(profiles)
             .set({
-              rolloverCount: task.rolloverCount + calendarDayDistance(task.plannedDate, today),
-              plannedDate: today,
-              positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
-              revision,
+              rolloverCheckpoint: today,
               updatedAt: now
             })
-            .where(and(eq(tasks.ownerId, userId), eq(tasks.id, task.id)))
-            .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
-          if (!updated) throw new Error("A task disappeared during rollover.");
-          updatedTasks.push(updated);
-        }
+            .where(
+              and(
+                eq(profiles.userId, userId),
+                or(isNull(profiles.rolloverCheckpoint), lt(profiles.rolloverCheckpoint, today))
+              )
+            )
+            .returning({ userId: profiles.userId });
+          if (!claimedProfile) return 0;
 
-        await recordOwnerTaskChanges(
-          transaction,
-          userId,
-          revision,
-          updatedTasks.map((task) => ({
-            taskId: task.id,
-            changeKind: "upsert",
-            changedAt: task.updatedAt
-          })),
-          now
-        );
-        return updatedTasks.length;
-      });
+          const overdueTasks = await transaction
+            .select()
+            .from(tasks)
+            .where(
+              and(
+                eq(tasks.ownerId, userId),
+                isNull(tasks.completedAt),
+                lt(tasks.plannedDate, today),
+                sql`not exists (
+                  select 1
+                  from ${taskTrash}
+                  where ${taskTrash.taskId} = ${tasks.id}
+                    and ${taskTrash.ownerId} = ${userId}
+                )`
+              )
+            )
+            .for("update");
+          if (overdueTasks.length === 0) return 0;
+
+          const revision = await allocateOwnerTaskRevision(transaction, userId);
+          const updatedTasks: { id: string; updatedAt: Date }[] = [];
+          for (const task of overdueTasks) {
+            if (task.plannedDate === null) continue;
+            const [updated] = await transaction
+              .update(tasks)
+              .set({
+                rolloverCount: task.rolloverCount + calendarDayDistance(task.plannedDate, today),
+                plannedDate: today,
+                positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+                revision,
+                ...(task.version === undefined
+                  ? {}
+                  : { version: sql`coalesce(${tasks.version}, 0) + 1` }),
+                updatedAt: now
+              })
+              .where(and(eq(tasks.ownerId, userId), eq(tasks.id, task.id)))
+              .returning({ id: tasks.id, updatedAt: tasks.updatedAt });
+            if (!updated) throw new Error("A task disappeared during rollover.");
+            updatedTasks.push(updated);
+          }
+
+          await recordOwnerTaskChanges(
+            transaction,
+            userId,
+            revision,
+            updatedTasks.map((task) => ({
+              taskId: task.id,
+              changeKind: "upsert",
+              changedAt: task.updatedAt
+            })),
+            now
+          );
+          return updatedTasks.length;
+        },
+        {
+          isolationLevel: "read committed",
+          accessMode: "read write"
+        }
+      );
     }
   };
 }

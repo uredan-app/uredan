@@ -19,6 +19,8 @@ import {
   runsInteractionChecks
 } from "./helpers";
 
+test.use({ serviceWorkers: "block" });
+
 async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void> {
   const start = { x: 240, y: 320 };
   await locator.dispatchEvent("pointerdown", {
@@ -42,10 +44,14 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   context
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  const deviceTimezone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
+  const savedTimezone = deviceTimezone === "Europe/Zagreb" ? "America/New_York" : "Europe/Zagreb";
   await context.addCookies([
     {
       name: "uredan_timezone",
-      value: "Europe/Zagreb",
+      value: savedTimezone,
       domain: "localhost",
       path: "/"
     }
@@ -62,12 +68,12 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   );
   await page.getByRole("button", { name: "Use device time zone" }).click();
   await expect((await preferenceResponse).status()).toBe(200);
-  await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
   await expect(mismatch).toBeHidden();
 
   await page.reload();
   await expect(mismatch).toHaveCount(0);
-  await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
 test("keeps the planner on calendar weeks and supports reviewing earlier days", async ({
@@ -186,7 +192,7 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
   await expect(capturedTask).toBeVisible();
 });
 
-test("keeps an offline task durable through reconnect and reload", async ({
+test("keeps planner and global Quick Add captures durable through reconnect and reload", async ({
   page,
   context
 }, testInfo) => {
@@ -204,7 +210,7 @@ test("keeps an offline task durable through reconnect and reload", async ({
   await capture.press("Enter");
 
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Draft the train agenda",
       exact: true
     })
@@ -213,17 +219,71 @@ test("keeps an offline task durable through reconnect and reload", async ({
     page.getByText("Offline · Your saved tasks are available on this device.")
   ).toBeVisible();
 
+  await capture.press("Tab");
+  await page.keyboard.press("q");
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
+  await expect(quickTitle).toBeFocused();
+  await quickTitle.fill("Captured offline from anywhere");
+  await quickAdd.getByRole("button", { name: "Add task" }).click();
+  await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  await expect(
+    page.getByRole("complementary", { name: "Braindump" }).getByRole("button", {
+      name: "View details for Captured offline from anywhere",
+      exact: true
+    })
+  ).toBeVisible();
+
   await context.setOffline(false);
   await expect(
     page.getByText("Offline · Your saved tasks are available on this device.")
   ).toBeHidden();
   await page.reload();
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Draft the train agenda",
       exact: true
     })
   ).toBeVisible();
+  await expect(
+    page.getByRole("complementary", { name: "Braindump" }).getByRole("button", {
+      name: "View details for Captured offline from anywhere",
+      exact: true
+    })
+  ).toBeVisible();
+});
+
+test("opens global Quick Add with Q without stealing editable keystrokes", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await page.keyboard.press("q");
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(quickAdd).toBeVisible();
+  const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
+  await expect(quickTitle).toBeFocused();
+  await quickTitle.fill("Captured from anywhere");
+  await quickAdd.getByRole("button", { name: "Add task" }).click();
+  await expect(quickTitle).toHaveValue("");
+  await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+
+  await openBraindumpOnCompactLayout(page);
+  await expect(
+    page.getByRole("button", {
+      name: "View details for Captured from anywhere",
+      exact: true
+    })
+  ).toBeVisible();
+
+  const contextualTitle = plannerComposer(page, "braindump").getByRole("textbox", {
+    name: "Add task to Braindump"
+  });
+  await contextualTitle.fill("");
+  await contextualTitle.press("q");
+  await expect(contextualTitle).toHaveValue("q");
+  await expect(quickAdd).toBeHidden();
 });
 
 test("focuses contextual capture and opens created task details without a modal", async ({
@@ -236,9 +296,7 @@ test("focuses contextual capture and opens created task details without a modal"
   const title = composer.getByRole("textbox", {
     name: "Add task to Monday, July 27, 2026"
   });
-  await page
-    .getByRole("button", { name: isCompactLayout(page) ? "Create a task" : "New task" })
-    .click();
+  await title.click();
   await expect(title).toBeFocused();
   await expect(
     composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
@@ -266,12 +324,11 @@ test("focuses contextual capture and opens created task details without a modal"
     composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", {
+    page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
       name: "View details for Capture from the task-card action",
       exact: true
     })
   ).toBeVisible();
-
   await title.fill("Outline the launch brief");
   await title.press("Control+Enter");
 
@@ -422,6 +479,16 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(title).toHaveValue("Shape the launch plan");
   await expect(page.getByRole("dialog", { name: "Edit task" })).toHaveCount(0);
 
+  await inspector.getByRole("button", { name: "Set due date" }).click();
+  await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Set due date: Tomorrow", exact: true })
+  ).toBeVisible();
+  const dueTime = inspector.getByLabel("Due time");
+  await dueTime.fill("09:30");
+  await dueTime.press("Tab");
+  await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
+
   await close.click();
   await expect(inspector).toBeHidden();
   const renamedTask = plannerTaskDetails(page, "demo-focus", "Shape the launch plan");
@@ -497,6 +564,61 @@ test("browser Back closes task details before leaving the planner", async ({ pag
 
   await page.evaluate(() => window.history.back());
   await expect(page).toHaveURL(`${APP_URL}/offline`);
+});
+
+test("manages checklist, labels, recurrence, and reminder from task details", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+
+  await inspector.getByRole("button", { name: "Add item", exact: true }).click();
+  await inspector
+    .getByRole("textbox", { name: "New checklist items" })
+    .fill("Draft outline\nShare outline");
+  await inspector.getByRole("button", { name: "Add 2 items" }).click();
+  await expect(inspector.getByText("0 of 2 complete")).toBeVisible();
+
+  await inspector.getByRole("checkbox", { name: "Complete: Draft outline" }).click();
+  await expect(inspector.getByText("1 of 2 complete")).toBeVisible();
+  const firstItem = inspector.getByRole("textbox", { name: "Checklist item 1" });
+  await firstItem.fill("Draft the outline");
+  await firstItem.press("Enter");
+  await expect(firstItem).toHaveValue("Draft the outline");
+
+  await inspector.getByRole("button", { name: "Delete Share outline" }).click();
+  await expect(inspector.getByText("Deleted “Share outline”.")).toBeVisible();
+  await inspector.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inspector.getByRole("textbox", { name: "Checklist item 2" })).toHaveValue(
+    "Share outline"
+  );
+
+  await inspector.getByRole("button", { name: "Create", exact: true }).click();
+  await inspector.getByRole("textbox", { name: "Label name" }).fill("Deep work");
+  await inspector.getByRole("button", { name: "Create and apply" }).click();
+  await expect(inspector.getByText("1 label applied")).toBeVisible();
+  await expect(inspector.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
+
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
+  await inspector.getByRole("combobox", { name: "Repeat pattern", exact: true }).click();
+  await page.getByRole("option", { name: "Selected weekdays" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await expect(inspector.getByText("Every week", { exact: true })).toBeVisible();
+  await inspector.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(inspector.getByText("Every week · Paused")).toBeVisible();
+  await inspector.getByRole("button", { name: "Resume", exact: true }).click();
+
+  await inspector.getByLabel("Reminder date").fill("2026-07-28");
+  await inspector.getByLabel("Reminder time").fill("10:30");
+  await inspector.getByRole("button", { name: "Set reminder" }).click();
+  await expect(inspector.getByText(/2026-07-28 at 10:30/)).toBeVisible();
+  await inspector.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(inspector.getByText("Reminder removed.")).toBeVisible();
+  await inspector.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inspector.getByText(/2026-07-28 at 10:30/)).toBeVisible();
 });
 
 test("restores focus inside the visible range after navigating with details open", async ({
@@ -636,10 +758,12 @@ test("moves a task from its date popover and restores its exact position with Un
 
   await plannerTaskDate(page, "demo-focus", title, "2026-07-27").click();
   dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: /Braindump/ }).click();
+  await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
   await expect(dayPicker).toBeHidden();
-  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
-  await expect(plannerTask(page, "demo-focus", "braindump")).toHaveCount(1);
+  await expect(plannerTask(page, "demo-focus")).toHaveCount(0);
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toContainText(
+    "No planned day"
+  );
   if (isCompactLayout(page)) {
     await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
@@ -691,7 +815,7 @@ test("does not publish a late planner failure after navigation", async ({ page }
   const mutationSettled = new Promise<void>((resolve) => {
     markMutationSettled = resolve;
   });
-  await page.route("**/api/tasks/demo-focus", async (route) => {
+  await page.route("**/api/task-system/tasks/demo-focus", async (route) => {
     if (route.request().method() !== "PATCH") {
       await route.continue();
       return;
@@ -803,7 +927,7 @@ test("rolls back a failed completion and reports it as one notification", async 
   await expect(notification).toBeHidden();
 });
 
-test("guards deletion with a named confirmation dialog", async ({ page }, testInfo) => {
+test("moves a task to Trash directly and offers Undo", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
@@ -814,21 +938,14 @@ test("guards deletion with a named confirmation dialog", async ({ page }, testIn
 
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
-  const deleteAction = inspector.getByRole("button", { name: "Delete task" });
+  const deleteAction = inspector.getByRole("button", { name: "Move to Trash" });
   await deleteAction.focus();
   await deleteAction.press("Enter");
 
-  const confirmation = page.getByRole("dialog", { name: "Delete this task?" });
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  await expect(inspector).toBeVisible();
-  await expect(confirmation).toContainText("“Review launch notes” will be removed");
-  const confirmDelete = confirmation.getByRole("button", { name: "Delete task" });
-  await confirmDelete.focus();
-  await confirmDelete.press("Enter");
-
-  await expect(confirmation).toBeHidden();
   await expect(inspector).toBeHidden();
   await expect(taskCard).toHaveCount(0);
+  const trashNotification = appNotification(page, /Moved Review launch notes to Trash/);
+  await expect(trashNotification).toBeVisible();
   await expect(plannerTask(page, "demo-focus").locator(":focus")).toHaveCount(1);
   await expect
     .poll(() =>
@@ -858,11 +975,14 @@ test("guards deletion with a named confirmation dialog", async ({ page }, testIn
     )
     .toBeNull();
   await expect(taskCard).toHaveCount(0);
+
+  await trashNotification.getByRole("button", { name: "Undo" }).click();
+  await expect(trashNotification).toBeHidden();
+  await expect(taskCard).toHaveCount(1);
+  await expect(plannerTask(page, "demo-review").locator(":focus")).toHaveCount(1);
 });
 
-test("restores a failed deletion and explains the failure inside the confirmation", async ({
-  page
-}, testInfo) => {
+test("restores a failed move to Trash without losing newer work", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page, { failMutations: true });
 
@@ -871,25 +991,15 @@ test("restores a failed deletion and explains the failure inside the confirmatio
   );
   await plannerTaskDetails(page, "demo-review", "Review launch notes", "2026-07-27").click();
   const inspector = plannerTaskInspector(page);
-  const deleteAction = inspector.getByRole("button", { name: "Delete task" });
+  const deleteAction = inspector.getByRole("button", { name: "Move to Trash" });
   await deleteAction.click();
 
-  const confirmation = page.getByRole("dialog", { name: "Delete this task?" });
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  await expect(inspector).toBeVisible();
-  await confirmation.getByRole("button", { name: "Delete task" }).click();
-
-  await expect(confirmation).toBeVisible();
-  await expect(confirmation.getByRole("alert")).toContainText("The task could not be deleted");
+  await expect(inspector.getByRole("alert")).toContainText("was not moved to Trash");
   await expect(todayTasks).toHaveCount(2);
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
   await expect(appNotification(page)).toHaveCount(0);
-
-  await confirmation.getByRole("button", { name: "Keep task" }).click();
-  await expect(confirmation).toBeHidden();
   await expect(inspector).toBeVisible();
-  await expect(deleteAction).toBeFocused();
 });
 
 test("disables every planner mutation in the read-only fixture", async ({ page }, testInfo) => {
@@ -919,7 +1029,7 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toContainText(
-    "Task changes and deletion are unavailable while the planner is read-only."
+    "Task changes and moving to Trash are unavailable while the planner is read-only."
   );
   await expect(inspector.getByText("Read only", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
@@ -927,7 +1037,12 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByRole("spinbutton", { name: "Planned minutes" })).toBeDisabled();
   await expect(inspector.getByRole("combobox", { name: "Priority" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Change task date:/ })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Delete task" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Set due date" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Add repeat" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Set reminder" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 });
 
@@ -980,7 +1095,8 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   const failureGate = new Promise<void>((resolve) => {
     releaseFailure = resolve;
   });
-  await page.route("**/api/tasks/reorder", async (route) => {
+  await page.route("**/api/task-system/planning/reorder", async (route) => {
+    expect(route.request().method()).toBe("PUT");
     await failureGate;
     await route.fulfill({
       status: 500,

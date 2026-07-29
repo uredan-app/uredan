@@ -43,6 +43,13 @@
       "when": 1785315012346,
       "tag": "0005_mcp_security_records",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785324626229,
+      "tag": "0006_dry_weapon_omega",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,317 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { useState } from "react";
+
+import {
+  QuickAddPanel,
+  type QuickAddDraftOperation,
+  type QuickAddFollowUp,
+  type QuickAddPanelProps,
+  type QuickAddValue
+} from "./quick-add-panel";
+
+const planningOptions = [
+  { label: "Today", value: "2026-07-29" },
+  { label: "Tomorrow", value: "2026-07-30" },
+  { label: "This week’s backlog", value: "backlog:2026-07-27" },
+  { label: "Remove from plan", value: null }
+];
+
+const dueOptions = [
+  { label: "Today", value: "2026-07-29" },
+  { label: "Tomorrow", value: "2026-07-30" },
+  { label: "This weekend", value: "2026-08-02" },
+  { label: "No due date", value: null }
+];
+
+const labelOptions = [
+  { id: "label-focus", name: "Focus", version: 1 },
+  { id: "label-waiting", name: "Waiting", version: 2 }
+];
+
+const retryLabels = fn(() => Promise.resolve());
+
+function RemountingQuickAdd(props: QuickAddPanelProps) {
+  const [open, setOpen] = useState(true);
+  const [draft, setDraft] = useState<QuickAddValue>();
+  const [operation, setOperation] = useState<QuickAddDraftOperation | null>(null);
+  const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>([]);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((current) => !current)}>
+        {open ? "Close panel" : "Open panel"}
+      </button>
+      {open ? (
+        <QuickAddPanel
+          {...props}
+          initialDraft={draft}
+          onDraftChange={setDraft}
+          initialOperation={operation}
+          onOperationChange={setOperation}
+          initialFollowUps={followUps}
+          onFollowUpsChange={setFollowUps}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const meta = {
+  title: "Product/QuickAddPanel",
+  component: QuickAddPanel,
+  parameters: { layout: "centered" },
+  decorators: [
+    (Story) => (
+      <div className="w-[min(35rem,calc(100vw-1rem))]">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    listOptions: [
+      { id: "work", name: "Work" },
+      { id: "home", name: "Home" }
+    ],
+    labelOptions,
+    planningOptions,
+    dueOptions,
+    onSubmit: fn()
+  }
+} satisfies Meta<typeof QuickAddPanel>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+
+    await userEvent.type(title, "Call the dentist");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      {
+        title: "Call the dentist",
+        listId: null,
+        plannedDestination: null,
+        dueDate: null,
+        dueTime: null,
+        priority: "none",
+        plannedMinutes: null,
+        labelIds: []
+      },
+      {
+        createMutationId: expect.any(String),
+        labelAssignmentIdempotencyKey: expect.any(String)
+      }
+    );
+    await expect(title).toHaveValue("");
+    await expect(title).toHaveFocus();
+  }
+};
+
+export const ProgressiveDetails: Story = {
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Add details" }));
+
+    await expect(canvas.getByText("List")).toBeVisible();
+    await expect(canvas.getByText("Planned")).toBeVisible();
+    await expect(canvas.getByText("Due")).toBeVisible();
+    await expect(canvas.getByText("Duration in minutes")).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Labels" })).toBeVisible();
+    await userEvent.type(canvas.getByRole("searchbox", { name: "Search labels" }), "Focus{enter}");
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+  }
+};
+
+export const RejectedSubmit: Story = {
+  args: {
+    onSubmit: fn(() => Promise.reject(new Error("Network unavailable")))
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+
+    await userEvent.type(title, "Keep this draft");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "This task could not be created. Your draft is still here."
+    );
+    await expect(title).toHaveValue("Keep this draft");
+  }
+};
+
+export const ClearDraft: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+
+    await userEvent.type(title, "Discard this local draft");
+    await userEvent.click(canvas.getByRole("button", { name: "Clear draft" }));
+
+    await expect(title).toHaveValue("");
+    await expect(title).toHaveFocus();
+    await expect(canvas.queryByRole("button", { name: "Clear draft" })).not.toBeInTheDocument();
+  }
+};
+
+export const RetainedDraft: Story = {
+  args: {
+    initialDraft: {
+      title: "Return to this thought",
+      listId: null,
+      plannedDestination: null,
+      dueDate: null,
+      dueTime: null,
+      priority: "none",
+      plannedMinutes: null,
+      labelIds: []
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).toHaveValue(
+      "Return to this thought"
+    );
+    await expect(canvas.getByRole("button", { name: "Clear draft" })).toBeVisible();
+  }
+};
+
+export const PendingSubmit: Story = {
+  args: {
+    onSubmit: fn(() => new Promise<void>(() => undefined))
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Saving task");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(canvas.getByRole("button", { name: "Adding…" })).toBeDisabled();
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).toHaveAttribute("readonly");
+  }
+};
+
+export const OfflineQueue: Story = {
+  args: { offline: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Details available online" })).toBeDisabled();
+    await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Capture offline");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      {
+        title: "Capture offline",
+        listId: null,
+        plannedDestination: null,
+        dueDate: null,
+        dueTime: null,
+        priority: "none",
+        plannedMinutes: null,
+        labelIds: []
+      },
+      {
+        createMutationId: expect.any(String),
+        labelAssignmentIdempotencyKey: expect.any(String)
+      }
+    );
+  }
+};
+
+export const CreatedWithLabelsPending: Story = {
+  args: {
+    onSubmit: fn(async () => ({
+      followUp: {
+        id: "created-task",
+        message: "Task created, but its labels still need to be applied.",
+        retry: retryLabels
+      }
+    }))
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.type(title, "First task");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(title).toHaveValue("");
+    await userEvent.type(title, "A different draft");
+    await userEvent.click(canvas.getByRole("button", { name: "Retry labels" }));
+
+    await expect(retryLabels).toHaveBeenCalledTimes(1);
+    await expect(args.onSubmit).toHaveBeenCalledTimes(1);
+    await expect(title).toHaveValue("A different draft");
+  }
+};
+
+export const ReorderedLabelRetry: Story = {
+  args: {
+    onSubmit: fn(() => Promise.reject(new Error("Create timed out")))
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Stable retry");
+    await userEvent.click(canvas.getByRole("button", { name: "Add details" }));
+    await userEvent.type(canvas.getByRole("searchbox", { name: "Search labels" }), "Waiting");
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Waiting" }));
+    await userEvent.clear(canvas.getByRole("searchbox", { name: "Search labels" }));
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Focus" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    const firstKeys = args.onSubmit.mock.calls[0]?.[1];
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Focus" }));
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Focus" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(args.onSubmit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
+      firstKeys
+    );
+    await expect(args.onSubmit).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
+      firstKeys
+    );
+  }
+};
+
+export const RemountedCreateRetry: Story = {
+  args: {
+    onSubmit: fn(() => Promise.reject(new Error("Create timed out")))
+  },
+  render: (args) => <RemountingQuickAdd {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Keep operation");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+    const firstKeys = args.onSubmit.mock.calls[0]?.[1];
+
+    await userEvent.click(canvas.getByRole("button", { name: "Close panel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Open panel" }));
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).toHaveValue("Keep operation");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(args.onSubmit).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ title: "Keep operation" }),
+      firstKeys
+    );
+  }
+};
+
+export const ReadOnly: Story = {
+  args: { readOnly: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Task title" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Add task" })).toBeDisabled();
+    await expect(canvas.getByText(/unavailable while your planner is read-only/)).toBeVisible();
+  }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } }
+};

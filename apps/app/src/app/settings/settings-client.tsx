@@ -1,12 +1,21 @@
 "use client";
 
 import type { BillingMode } from "@/lib/billing-mode";
+import {
+  RouteQuickAdd,
+  type RouteQuickAddOfflineQueueState,
+  type RouteQuickAddProps
+} from "@/components/route-quick-add";
 import { errorMessage } from "@/lib/error-message";
 import {
   activatePlannerReplicaSession,
   preparePlannerReplicaForSessionEnd,
   recoverPlannerReplicaSession
 } from "@/lib/planner-replica";
+import {
+  offlineCaptureSignOutWarning,
+  requiresOfflineCaptureSignOutWarning
+} from "@/lib/offline-sign-out";
 import { getAuthClient } from "@uredan/auth/client";
 import {
   colorModes,
@@ -48,9 +57,17 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from "react";
 
 import { ThemePreferenceSync, useThemeRuntime } from "@/components/theme-runtime";
+import { NotificationSettings } from "./notification-settings";
 
 import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
@@ -99,6 +116,7 @@ export type SettingsClientProps = {
   resumeMcp?: boolean;
   timezone: string;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
+  quickAdd: RouteQuickAddProps;
 };
 
 const colorModeOptions: {
@@ -183,7 +201,8 @@ export function SettingsClient({
   replicaSessionBinding,
   resumeMcp = false,
   timezone,
-  mcpAccess
+  mcpAccess,
+  quickAdd
 }: SettingsClientProps) {
   const router = useRouter();
   const themeRuntime = useThemeRuntime();
@@ -194,6 +213,18 @@ export function SettingsClient({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
+  const [signOutPending, setSignOutPending] = useState(false);
+  const [offlineCopyError, setOfflineCopyError] = useState<string | null>(null);
+  const [offlineQueueState, setOfflineQueueState] = useState<RouteQuickAddOfflineQueueState>(
+    () => ({
+      initialized: quickAdd.mode !== "live",
+      checkFailed: false,
+      captureCount: 0,
+      needsAttentionCount: 0,
+      copyAllTitles: async () => ""
+    })
+  );
   const [savedTimezone, setSavedTimezone] = useState(timezone);
   const [timezoneInput, setTimezoneInput] = useState(timezone);
   const [timezonePending, setTimezonePending] = useState(false);
@@ -224,6 +255,10 @@ export function SettingsClient({
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
   const preferencePending = appearancePending || timezonePending;
+  const signOutWarning = offlineCaptureSignOutWarning(offlineQueueState);
+  const handleOfflineQueueStateChange = useCallback((state: RouteQuickAddOfflineQueueState) => {
+    setOfflineQueueState(state);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -300,10 +335,13 @@ export function SettingsClient({
     }
   }
 
-  async function signOut() {
+  async function completeSignOut(discardPending = false) {
+    setOfflineCopyError(null);
     let localReplicaCleared = false;
+    setSignOutPending(true);
     try {
       const result = await preparePlannerReplicaForSessionEnd(user.id, {
+        discardPending,
         sessionBinding: replicaSessionBinding
       });
       if (result.status === "blocked") {
@@ -326,6 +364,29 @@ export function SettingsClient({
             : message,
         duration: localReplicaCleared ? Number.POSITIVE_INFINITY : undefined
       });
+      setSignOutPending(false);
+    }
+  }
+
+  function requestSignOut() {
+    if (requiresOfflineCaptureSignOutWarning(offlineQueueState)) {
+      setOfflineCopyError(null);
+      setSignOutWarningOpen(true);
+      return;
+    }
+    void completeSignOut();
+  }
+
+  async function copyOfflineTitles() {
+    setOfflineCopyError(null);
+    try {
+      const titles = await offlineQueueState.copyAllTitles();
+      if (!titles || !navigator.clipboard) throw new Error("Clipboard access is unavailable.");
+      await navigator.clipboard.writeText(titles);
+    } catch (copyError) {
+      setOfflineCopyError(
+        copyError instanceof Error ? copyError.message : "The local titles could not be copied."
+      );
     }
   }
 
@@ -508,13 +569,16 @@ export function SettingsClient({
     >
       <ThemePreferenceSync appearance={appearance} timeZone={timezone} />
       <div className="mx-auto max-w-5xl pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
-        <Link
-          href="/planner"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
-        >
-          <ArrowLeftIcon />
-          Back to planner
-        </Link>
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/planner"
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
+          >
+            <ArrowLeftIcon />
+            Back to planner
+          </Link>
+          <RouteQuickAdd {...quickAdd} onOfflineQueueStateChange={handleOfflineQueueStateChange} />
+        </div>
 
         <header className="mt-6">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
@@ -556,7 +620,9 @@ export function SettingsClient({
                 </label>
               </div>
               <p id="profile-timezone-description" className="mt-1 text-sm text-muted-foreground">
-                Controls planner dates, rollover, and the time-based logo. Use an IANA name such as
+                Controls planner dates, rollover, reminders, recurring schedules, and the time-based
+                logo. Changing it preserves saved wall-clock dates and times in the new zone, so
+                their absolute schedule and delivery instants can shift. Use an IANA name such as
                 Europe/Zagreb.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -650,7 +716,12 @@ export function SettingsClient({
             ) : null}
           </div>
           <div className="mt-5 border-t pt-5">
-            <Button type="button" variant="outline" onClick={() => void signOut()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={signOutPending}
+              onClick={requestSignOut}
+            >
               <LogOutIcon />
               Sign out
             </Button>
@@ -776,6 +847,64 @@ export function SettingsClient({
           >
             {appearancePending ? "Saving appearance…" : appearanceMessage}
           </p>
+        </section>
+
+        <Dialog
+          open={signOutWarningOpen}
+          onOpenChange={(open) => {
+            if (!signOutPending) {
+              setSignOutWarningOpen(open);
+              if (!open) setOfflineCopyError(null);
+            }
+          }}
+          dismissible={!signOutPending}
+        >
+          <DialogContent
+            role="alertdialog"
+            closeButtonDisabled={signOutPending}
+            className="max-w-md"
+          >
+            <DialogHeader>
+              <DialogTitle>{signOutWarning.title}</DialogTitle>
+              <DialogDescription>{signOutWarning.description}</DialogDescription>
+            </DialogHeader>
+            {offlineCopyError ? <InlineError>{offlineCopyError}</InlineError> : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={signOutPending}
+                onClick={() => setSignOutWarningOpen(false)}
+              >
+                Stay signed in
+              </Button>
+              {offlineQueueState.captureCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={signOutPending}
+                  onClick={() => void copyOfflineTitles()}
+                >
+                  Copy all titles
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={signOutPending}
+                onClick={() => {
+                  setSignOutWarningOpen(false);
+                  void completeSignOut(true);
+                }}
+              >
+                {signOutPending ? "Signing out…" : "Sign out anyway"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <section className="mt-6 rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <NotificationSettings readOnly={!quickAdd.canWrite} />
         </section>
 
         <section className="mt-6">

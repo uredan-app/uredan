@@ -1,8 +1,10 @@
 import type * as ApplicationServerModule from "@/lib/application-server";
+import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const preferenceMocks = vi.hoisted(() => ({
+  enforceRateLimit: vi.fn(),
   getBrowserApplicationRuntime: vi.fn(),
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn(),
@@ -15,6 +17,14 @@ vi.mock("@/lib/application-server", async (importOriginal) => {
   return {
     ...original,
     getBrowserApplicationRuntime: preferenceMocks.getBrowserApplicationRuntime
+  };
+});
+
+vi.mock("@/lib/rate-limit", async (importOriginal) => {
+  const original = await importOriginal<typeof RateLimitModule>();
+  return {
+    ...original,
+    enforceRateLimit: preferenceMocks.enforceRateLimit
   };
 });
 
@@ -83,6 +93,9 @@ describe("profile preferences route", () => {
       colorMode: "dark",
       visualTheme: "aurora"
     });
+    expect(preferenceMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: "owner-1" })
+    );
     expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith(preferenceMocks.principal, {
       timezone: "Europe/Zagreb"
     });
@@ -98,8 +111,40 @@ describe("profile preferences route", () => {
     const response = await PATCH(preferenceRequest({ visualTheme: "time" }));
 
     expect(response.status).toBe(200);
+    expect(preferenceMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: "owner-1" })
+    );
     expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith(preferenceMocks.principal, {
       visualTheme: "time"
+    });
+  });
+
+  it("keeps timezone rescheduling and simultaneous appearance updates in one application call", async () => {
+    preferenceMocks.updatePreferences.mockResolvedValue({
+      preferences: {
+        timezone: "Europe/Zagreb",
+        colorMode: "light",
+        visualTheme: "aurora"
+      }
+    });
+
+    const response = await PATCH(
+      preferenceRequest({ timezone: "Europe/Zagreb", colorMode: "light" })
+    );
+
+    expect(response.status).toBe(200);
+    expect(preferenceMocks.enforceRateLimit).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: "owner-1" })
+    );
+    expect(preferenceMocks.updatePreferences).toHaveBeenCalledTimes(1);
+    expect(preferenceMocks.updatePreferences).toHaveBeenCalledWith(preferenceMocks.principal, {
+      timezone: "Europe/Zagreb",
+      colorMode: "light"
+    });
+    await expect(response.json()).resolves.toEqual({
+      timezone: "Europe/Zagreb",
+      colorMode: "light",
+      visualTheme: "aurora"
     });
   });
 
@@ -117,6 +162,8 @@ describe("profile preferences route", () => {
     expect(invalidMode.status).toBe(400);
     expect(invalidTheme.status).toBe(400);
     expect(suppliedOwner.status).toBe(400);
+    expect(preferenceMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
     expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
 
@@ -127,6 +174,7 @@ describe("profile preferences route", () => {
 
     expect(response.status).toBe(403);
     expect(preferenceMocks.getViewerSession).not.toHaveBeenCalled();
+    expect(preferenceMocks.enforceRateLimit).not.toHaveBeenCalled();
     expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
     expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
@@ -137,6 +185,7 @@ describe("profile preferences route", () => {
     const response = await PATCH(preferenceRequest({ timezone: "Europe/Zagreb" }));
 
     expect(response.status).toBe(401);
+    expect(preferenceMocks.enforceRateLimit).not.toHaveBeenCalled();
     expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
     expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
@@ -189,6 +238,10 @@ describe("profile preferences route", () => {
     expect(response.headers.get("set-cookie")).toContain("uredan_timezone=America%2FNew_York");
     expect(response.headers.get("set-cookie")).toContain("uredan_color_mode=dark");
     expect(response.headers.get("set-cookie")).toContain("uredan_visual_theme=time");
+    expect(response.headers.get("set-cookie")).toContain("Secure");
+    expect(preferenceMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(preferenceMocks.getBrowserApplicationRuntime).not.toHaveBeenCalled();
+    expect(preferenceMocks.updatePreferences).not.toHaveBeenCalled();
   });
 
   it("falls back from null live appearance values", async () => {

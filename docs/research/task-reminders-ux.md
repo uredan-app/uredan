@@ -1,0 +1,226 @@
+# Task reminders UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-07-29
+
+Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
+
+## User outcome and frequency
+
+The user can ask Uredan for one timely nudge about an active task without turning
+its planned or due date into a notification rule. Setting a reminder is
+occasional; receiving and opening one must be predictable even when Uredan is
+not the active tab.
+
+Entry is a labelled **Reminder** field in task details and an explicit
+**Enable notifications** action in Account. Success means the server schedules
+one versioned reminder using the saved timezone, delivery state is visible,
+normal retries are deduplicated on a best-effort basis, and completing,
+trashing, or rescheduling the task updates the pending notification without
+relying on an open browser.
+
+## Existing journey and regression surface
+
+Uredan has independent planned dates and due date/time, a saved IANA timezone,
+read-only entitlement, an installable web app, and a service worker limited to
+the current offline shell. The accepted due design explicitly says a due time
+does not create a reminder. There is no notification permission request, Web
+Push subscription, reminder scheduler, delivery state, or stale-notification
+recovery.
+
+The standard title-only capture, task opening, placement, and due editing flows
+must remain unchanged. Adjacent regressions include timezone settings, DST,
+due/overdue views, recurring occurrence generation, completion, Trash,
+subscription state, service-worker updates, browser permission denial,
+multiple subscribed browsers, logs, and provider-neutral parity.
+
+The current Uredan repository and accepted date guidance supplied the baseline.
+Physical background-delivery and browser permission behavior were not
+available during research; implementation must validate supported browsers and
+clearly report platform limitations rather than claiming universal delivery.
+
+## Current pattern evidence
+
+[Todoist's reminder guide](https://www.todoist.com/help/articles/introduction-to-reminders-9PezfU)
+was reviewed on 2026-07-29. It distinguishes automatic, custom, recurring, and
+location reminders and exposes notification settings separately. Uredan borrows
+the visible reminder property and explicit notification channel, but limits
+scope to one time-based reminder and no location or automatic reminder.
+
+[Microsoft To Do's due-date and reminder guide](https://support.microsoft.com/en-us/todo/add-due-dates-and-reminders-in-microsoft-to-do)
+was reviewed on 2026-07-29. It treats due date and Remind me as separate task
+properties and offers relative shortcuts plus a date/time picker.
+
+[Things' reminder guide](https://culturedcode.com/things/support/articles/2803585/)
+and
+[notification troubleshooting](https://culturedcode.com/things/support/articles/1665164/)
+were reviewed on 2026-07-29. They frame a reminder as a brief notification,
+recommend using interruptions sparingly, and document that platform or
+background state can prevent or delay delivery. Uredan must likewise expose
+delivery limitations.
+
+[Todoist's fixed and floating time guide](https://www.todoist.com/help/articles/set-a-fixed-time-or-floating-time-for-a-task-YUYVp27q)
+was reviewed on 2026-07-29. It demonstrates that travel semantics must be
+explicit. Uredan chooses the floating wall-clock behavior already established
+for saved due times.
+
+## Options and rejected alternatives
+
+1. **Use the due time as an automatic reminder.** Rejected because a deadline
+   and an interruption are independent intentions and notification permission
+   may be unavailable.
+2. **Schedule with a browser timer.** Rejected because closed tabs, suspended
+   devices, clock changes, and duplicate tabs make delivery unreliable.
+3. **Request notification permission when the app first loads or when the
+   first reminder is set.** Rejected because permission prompts need user
+   intent and denial is difficult to reverse.
+4. **Store one reminder, schedule server-side, and subscribe browsers
+   explicitly.** Selected. It keeps authority centralized and limits UI and
+   interruption volume.
+
+## Recommended integration and before/after steps
+
+The inspector adds **Reminder** after Due. Its anchored picker keeps exact
+options for Later today, Tomorrow morning, One week from now, and Pick date and
+time. When both due date and due time exist it also offers At due time,
+15 minutes before, 1 hour before, and 1 day before. A relative choice remains
+linked to authoritative due changes; it never invents a due time. Setting an
+exact reminder does not add or change planned or due fields. The row shows a
+quiet bell only when a reminder is pending; its accessible label includes the
+full effective local date, time, timezone, and whether it follows the due time.
+
+Account contains notification state: Not enabled, Enabled on this browser,
+Permission denied, or Unsupported. **Enable notifications** is the only action
+that triggers the browser permission request. A reminder may be saved while
+notifications are off, but task details state that no browser is subscribed
+and link to Account.
+
+Opening a notification resolves the task's current canonical route. If the
+task is completed or in Trash, show its readable current state rather than
+reviving it. Delivery is a brief notification, not a persistent alarm. A
+delivered in-app reminder offers Dismiss plus bounded 10-minute, 1-hour, and
+tomorrow-morning Snooze choices. Dismiss records acknowledgement without a new
+schedule. Snooze creates a new exact, versioned schedule and delivery key.
+Location, email, SMS, automatic repeated nagging, and unbounded snooze are out
+of scope.
+
+Step counts:
+
+| Journey                             | Before | After | Delta |
+| ----------------------------------- | -----: | ----: | ----: |
+| Standard task capture               |      2 |     2 |     0 |
+| Set due date from an open inspector |      2 |     2 |     0 |
+| Add reminder from an open inspector |    N/A |     2 |   new |
+| Pick custom reminder date/time      |    N/A |     4 |   new |
+| Remove reminder from open inspector |    N/A |     2 |   new |
+| Set reminder relative to due time   |    N/A |     2 |   new |
+| Snooze or dismiss after delivery    |    N/A |     1 |   new |
+| Enable notifications from Account   |    N/A |     2 |   new |
+| Open delivered reminder             |    N/A |     1 |   new |
+
+Escape closes date/time selection and returns focus to Reminder. Save commits
+immediately. Failure retains attempted date/time with Retry and does not change
+due, planned date, or an existing server reminder.
+
+## State, responsive, accessibility, and data contract
+
+| Concern            | Required behavior                                                                                                                                                                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Keep task details stable; load reminder and browser-subscription state independently with a text skeleton.                                                                                                                                                 |
+| Empty              | Unset reads `Add reminder`; due-relative choices stay disabled with a concise due-time requirement; notification-off copy explains that saving alone cannot deliver push.                                                                                  |
+| Error              | Separate save, schedule, subscription, and delivery errors. Preserve the last server rule and attempted input for retry.                                                                                                                                   |
+| Permission denied  | Do not reprompt automatically. Explain how browser settings control permission and keep reminder data readable.                                                                                                                                            |
+| Unsupported        | Allow reminder data only with clear `Push unavailable on this browser`; never imply background delivery.                                                                                                                                                   |
+| Disabled/read-only | Display reminder and delivery state. Disable edits and suspend future delivery while entitlement is read-only.                                                                                                                                             |
+| Rollback           | Failed reminder, due-relative reschedule, snooze, or dismiss restores only reminder state. A due edit and its linked reminder reschedule commit atomically. Completion rollback reinstates a canceled schedule only through the authoritative task result. |
+| Destructive        | Removing a reminder is direct with Undo. Unsubscribing a browser does not delete reminder data.                                                                                                                                                            |
+| Desktop            | Use the existing inspector and anchored picker. Account owns permission controls; no new destination.                                                                                                                                                      |
+| Mobile/touch       | Use task details, shared date/time controls, 44 px targets, safe-area spacing, and concise permission status.                                                                                                                                              |
+| Keyboard/focus     | Full labels, logical field order, Calendar keyboard behavior, Escape return, and no focus move when a push arrives.                                                                                                                                        |
+| Reduced motion     | No ringing, pulse, countdown, or movement; use text and platform notification behavior.                                                                                                                                                                    |
+| Offline            | Existing reminders are readable. Creating or changing them is disabled; a browser cannot authoritatively schedule while offline.                                                                                                                           |
+
+Store local `reminder_date`, local `reminder_time`, saved-zone semantics,
+resolved UTC instant, exact or due-relative schedule kind, optional bounded
+minutes-before-due, rule version, task or occurrence ID, and delivery state.
+On a confirmed timezone change, keep the local values and recompute the
+instant. A spring-forward gap moves to the first valid instant after the gap;
+an ambiguous fall-back time uses the earlier occurrence. Tests use an IANA
+timezone implementation, never numeric-offset arithmetic.
+
+Changing the saved timezone remains an Account preference while entitlement is
+read-only because Today, due grouping, and readable reminder times must remain
+accurate. Recomputing reminder and recurrence instants is a transactional
+consistency side effect; it does not reactivate mutation entitlement or
+delivery. The server rate-limits changes and treats a request for the current
+canonical timezone as a no-op so repeated requests cannot churn rule versions.
+
+On the first authenticated request after write entitlement returns, an
+owner-locked idempotent reconciliation resumes read-only-suspended reminders
+that are still in the future and marks due or past reminders expired. Recovery
+never replays a missed reminder. Each request reconciles at most 25 reminders
+in deterministic due order and reports whether work remains; later
+authenticated requests continue the checkpoint instead of holding every
+suspended reminder in one request transaction.
+
+The server scheduler claims due rows with a lock, rechecks owner, task state,
+entitlement, rule version, and delivery status, then records per-subscription
+delivery receipts. A push-service topic and bounded service-worker receipt
+store suppress normal retry duplicates. A process failure after a push service
+accepts the request but before the receipt commits can still cause another
+handoff, and platforms do not guarantee exactly-once display; the rollout test
+must cover this residual failure window.
+
+Snooze and Dismiss operate only on the current accepted-delivery version.
+Dismiss stores a terminal acknowledged state and cannot be replayed as a
+pending schedule. Snooze advances the version, clears the prior accepted
+delivery timestamp from the active schedule, and uses the same claim, receipt,
+retry, privacy, and kill-switch path as an exact reminder. Neither action
+enables delivery when `UREDAN_WEB_PUSH_ENABLED` or
+`UREDAN_REMINDER_DELIVERY_SCHEDULED` is false.
+Completion, Trash, reminder edit, series skip, and series stop invalidate the
+old version transactionally. Past reminders are not replayed after entitlement
+or permission returns. Undo Stop restores a cancelled reminder only when its
+latest cancellation reason is `series_stopped` and its resolved instant is
+still in the future. Reattachment and restoration are atomic; delivered,
+expired, removed, rescheduled, completed, trashed, and skip-cancelled states
+are preserved.
+
+Notification payloads contain the minimum task reference and privacy-safe
+generic copy by default; titles require an explicit Account preference. Push
+endpoints and keys are secrets, never logs. Expired subscriptions are removed
+without deleting the task reminder.
+
+If delivery is disabled during an incident or VAPID rotation, Account still
+discovers an existing local browser subscription and offers removal. The kill
+switch blocks creation and delivery but never strands the user's unsubscribe
+control.
+
+Provider-neutral capabilities create, update, remove, and read reminder state.
+Push subscription and browser permission are presentation adapters; scheduling
+and timezone rules are shared application behavior.
+
+## Verification plan
+
+- Unit-test exact and due-relative validation, due changes and removal of
+  either due field,
+  snooze/dismiss state transitions, timezone changes, spring gaps, fall
+  ambiguity, rule versions, completion/Trash cancellation, recurring
+  occurrence copies, eligible Undo Stop restoration, preservation of
+  delivered/expired/other-reason reminders, entitlement suspension, and due
+  independence.
+- Integration-test owner isolation, scheduler locking, retry/deduplication,
+  multiple subscriptions, expired endpoints, permission-independent saves,
+  stale jobs, and privacy-safe payloads.
+- Add Storybook interaction and accessibility coverage for unset, scheduled,
+  notifications off, permission denied, unsupported, pending, error,
+  delivered, read-only, narrow viewport, keyboard, and reduced motion.
+- End-to-end test reminder add/change/remove, notification opt-in, denial,
+  deep-link current state, completion and Trash cancellation, recurring
+  occurrence, timezone travel, DST, offline/read-only, and focus preservation.
+- Run supported-browser background delivery on desktop and installed mobile
+  PWA where practical; record unsupported platforms rather than substituting
+  an open-tab timer.
+- Re-run capture, planned/due edits, Today/Upcoming/Overdue grouping, Account,
+  service-worker update, subscription, and task-projection journeys.

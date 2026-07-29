@@ -14,7 +14,7 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated July 28, 2026</p>
+        <p className="legal-updated">Last updated July 29, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -54,6 +54,11 @@ export default function PrivacyPage() {
             <strong>Technical information:</strong> security logs, device and browser information,
             IP address, and service errors needed to protect and operate Uredan.
           </li>
+          <li>
+            <strong>Notification information:</strong> if you enable browser reminders, we store
+            your browser&apos;s push-service endpoint, public encryption key, authentication secret,
+            and expiry information. Reminder messages contain generic copy rather than task content.
+          </li>
         </ul>
       </section>
 
@@ -63,6 +68,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Authenticate you and provide the planner.</li>
           <li>Save, synchronize, and roll forward your tasks.</li>
+          <li>Deliver browser reminders that you explicitly enable.</li>
           <li>Administer the trial, subscription, and customer support.</li>
           <li>Secure, debug, and improve service reliability.</li>
           <li>Meet legal, tax, accounting, and fraud-prevention obligations.</li>
@@ -80,8 +86,9 @@ export default function PrivacyPage() {
           Uredan uses carefully selected infrastructure and service providers. These currently
           include Neon for database and authentication, Vercel for application hosting, Google for
           sign-in, and Stripe Managed Payments for checkout, subscriptions, payment processing, tax,
-          and merchant-of-record services. They process information under their own terms or our
-          instructions, depending on their role.
+          and merchant-of-record services. If you enable browser reminders, your browser&apos;s push
+          service also processes the subscription endpoint and delivery request. They process
+          information under their own terms or our instructions, depending on their role.
         </p>
       </section>
 
@@ -111,8 +118,9 @@ export default function PrivacyPage() {
           Depending on where you live, you may have rights to access, correct, delete, restrict,
           object to, or receive a portable copy of personal information, and to complain to a
           data-protection authority. You can change planner information directly and delete your
-          account from account settings. Use the support option in your account for another privacy
-          request.
+          account from account settings. You can disable browser reminders in Uredan settings and in
+          your browser or operating system. Use the support option in your account for another
+          privacy request.
         </p>
       </section>
 

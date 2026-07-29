@@ -271,6 +271,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     const rows = await harness.queryRows<{
       receiptCount: number;
       taskCount: number;
+      trashCount: number;
       ownerHeadRevision: string;
       latestChangeRevision: string;
       deleteChangeCount: number;
@@ -278,6 +279,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       `select
          (select count(*)::int from sync_mutation_receipts where owner_id = $1) as "receiptCount",
          (select count(*)::int from tasks where owner_id = $1) as "taskCount",
+         (select count(*)::int from task_trash where owner_id = $1) as "trashCount",
          (select max(revision)::text from task_changes where owner_id = $1) as "ownerHeadRevision",
          (select max(revision)::text from task_changes where owner_id = $1) as "latestChangeRevision",
          (
@@ -289,7 +291,8 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
     );
     expect(rows[0]).toEqual({
       receiptCount: 5,
-      taskCount: 0,
+      taskCount: 1,
+      trashCount: 1,
       ownerHeadRevision: deleted.results[0]!.revision,
       latestChangeRevision: deleted.results[0]!.revision,
       deleteChangeCount: 1

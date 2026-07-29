@@ -1,5 +1,5 @@
 import type * as DbModule from "@uredan/db";
-import type { Profile, Subscription, Task } from "@uredan/db";
+import type { Profile, Subscription, TaskView } from "@uredan/db";
 import { TRIAL_DURATION_MS } from "@uredan/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,8 +7,13 @@ import type * as RuntimeModule from "./runtime";
 
 const repositoryMocks = vi.hoisted(() => ({
   ensureWithTrial: vi.fn(),
-  getPlannerRange: vi.fn(),
+  getPlannerRangePage: vi.fn(),
+  getChecklistProgress: vi.fn(),
+  getLabelsForTasks: vi.fn(),
+  getRecurrenceStatuses: vi.fn(),
+  getRemindersForTasks: vi.fn(),
   getSubscription: vi.fn(),
+  reconcileReadOnlyReminders: vi.fn(),
   rolloverIncompleteTasks: vi.fn()
 }));
 
@@ -30,7 +35,20 @@ vi.mock("@uredan/db", async (importOriginal) => {
       getForOwner: repositoryMocks.getSubscription
     }),
     createTaskRepository: () => ({
-      getPlannerRange: repositoryMocks.getPlannerRange
+      getPlannerRangePage: repositoryMocks.getPlannerRangePage
+    }),
+    createTaskChecklistRepository: () => ({
+      listProgressForTasks: repositoryMocks.getChecklistProgress
+    }),
+    createTaskLabelRepository: () => ({
+      listForTasks: repositoryMocks.getLabelsForTasks
+    }),
+    createTaskRecurrenceRepository: () => ({
+      getStatusesByTasks: repositoryMocks.getRecurrenceStatuses
+    }),
+    createTaskReminderRepository: () => ({
+      listForTasks: repositoryMocks.getRemindersForTasks,
+      reconcileReadOnly: repositoryMocks.reconcileReadOnlyReminders
     })
   };
 });
@@ -143,25 +161,42 @@ beforeEach(() => {
   );
   repositoryMocks.rolloverIncompleteTasks.mockResolvedValue(0);
   repositoryMocks.getSubscription.mockImplementation(async () => subscription);
-  repositoryMocks.getPlannerRange.mockResolvedValue([
-    {
-      id: taskId,
-      ownerId,
-      title: "Test task",
-      notes: null,
-      plannedMinutes: null,
-      priority: "none",
-      plannedDate: null,
-      backlogWeekStart: null,
-      sortKey: 1024,
-      positionKey: "0000000000000000000000001024000000000000",
-      revision: 0n,
-      completedAt: null,
-      rolloverCount: 0,
-      createdAt: trialStartedAt,
-      updatedAt: trialStartedAt
-    } satisfies Task
-  ]);
+  repositoryMocks.getChecklistProgress.mockResolvedValue([]);
+  repositoryMocks.getLabelsForTasks.mockResolvedValue([]);
+  repositoryMocks.getRecurrenceStatuses.mockResolvedValue([{ taskId, status: "active" }]);
+  repositoryMocks.getRemindersForTasks.mockResolvedValue([]);
+  repositoryMocks.reconcileReadOnlyReminders.mockResolvedValue({
+    resumed: 0,
+    expired: 0,
+    remaining: false
+  });
+  repositoryMocks.getPlannerRangePage.mockResolvedValue({
+    tasks: [
+      {
+        id: taskId,
+        ownerId,
+        title: "Test task",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: null,
+        sortKey: 1024,
+        positionKey: "0000000000000000000000001024000000000000",
+        revision: 0n,
+        completedAt: null,
+        rolloverCount: 0,
+        version: 0,
+        listId: null,
+        organizationSortKey: 1024,
+        dueDate: null,
+        dueTime: null,
+        createdAt: trialStartedAt,
+        updatedAt: trialStartedAt
+      } satisfies TaskView
+    ],
+    nextCursor: null
+  });
 });
 
 describe("planner entitlement clock", () => {
@@ -193,6 +228,17 @@ describe("planner entitlement clock", () => {
 
   it("keeps task reads available at and after expiry", async () => {
     setTrial(trialStartedAt, trialEndsAt);
+    repositoryMocks.rolloverIncompleteTasks.mockClear();
+    repositoryMocks.getChecklistProgress.mockResolvedValue([{ taskId, completed: 1, total: 2 }]);
+    repositoryMocks.getLabelsForTasks.mockResolvedValue([
+      {
+        taskId,
+        label: {
+          id: "01980000-0000-7000-8000-000000000401",
+          name: "Focus"
+        }
+      }
+    ]);
 
     await expect(getReadablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
       entitlement: { canRead: true, canWrite: false }
@@ -202,7 +248,35 @@ describe("planner entitlement clock", () => {
       "2026-07-30"
     );
     expect(payload.tasks).toHaveLength(1);
+    expect(payload.tasks[0]).toMatchObject({
+      id: taskId,
+      checklistProgress: { completed: 1, total: 2 },
+      labels: ["Focus"],
+      recurrenceStatus: "active"
+    });
+    expect(repositoryMocks.getChecklistProgress).toHaveBeenCalledWith(ownerId, [taskId]);
+    expect(repositoryMocks.getLabelsForTasks).toHaveBeenCalledWith(ownerId, [taskId]);
+    expect(repositoryMocks.getRecurrenceStatuses).toHaveBeenCalledWith(ownerId, [taskId]);
     expect(payload.entitlement).toMatchObject({ state: "expired", canWrite: false });
+    expect(repositoryMocks.rolloverIncompleteTasks).not.toHaveBeenCalled();
+  });
+
+  it("reconciles read-only reminder state only after entitlement becomes writable", async () => {
+    setTrial(trialStartedAt, trialEndsAt);
+    const writableNow = new Date(trialEndsAt.getTime() - 1);
+
+    await getReadablePlannerContext(requestHeaders(writableNow));
+
+    expect(repositoryMocks.reconcileReadOnlyReminders).toHaveBeenCalledWith(
+      ownerId,
+      writableNow,
+      expect.any(Function)
+    );
+    repositoryMocks.reconcileReadOnlyReminders.mockClear();
+
+    await getReadablePlannerContext(requestHeaders(trialEndsAt));
+
+    expect(repositoryMocks.reconcileReadOnlyReminders).not.toHaveBeenCalled();
   });
 
   it("bounds offline access by the current session and a 30-day maximum", async () => {
@@ -402,9 +476,10 @@ describe("planner local calendar dates", () => {
       today: "2026-07-26",
       timezone: "America/Los_Angeles"
     });
-    expect(repositoryMocks.getPlannerRange).toHaveBeenLastCalledWith(ownerId, {
+    expect(repositoryMocks.getPlannerRangePage).toHaveBeenLastCalledWith(ownerId, {
       startDate: "2026-08-17",
-      days: 7
+      days: 7,
+      limit: 100
     });
   });
 

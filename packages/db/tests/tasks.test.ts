@@ -6,8 +6,8 @@ import {
   type TaskRepositoryDatabase,
   TaskReorderConflictError
 } from "../src/repositories/tasks";
-import { taskChanges, tasks, type Task } from "../src/schema";
 import { positionKeyFromLegacySortKey } from "../src/position";
+import { taskChanges, tasks, type Task } from "../src/schema";
 
 const ownerId = "00000000-0000-4000-8000-000000000000";
 const firstTaskId = "11111111-1111-4111-8111-111111111111";
@@ -28,6 +28,7 @@ function task(id: string, plannedDate: string | null, sortKey: number): Task {
     revision: 0n,
     completedAt: null,
     rolloverCount: 0,
+    version: null,
     createdAt: new Date("2026-07-27T08:00:00.000Z"),
     updatedAt: new Date("2026-07-27T08:00:00.000Z")
   };
@@ -47,7 +48,6 @@ function queryChain(rows: unknown[]): object {
 
 function fakeDatabase(options: {
   createdTask?: Task;
-  deletedTaskId?: string;
   headRevision?: bigint;
   lastSortKey?: number;
   reconciliationChanges?: {
@@ -63,19 +63,24 @@ function fakeDatabase(options: {
   const insertedChanges: Record<string, unknown>[] = [];
   const insertedTaskValues: Record<string, unknown>[] = [];
   const updateSets: Record<string, unknown>[] = [];
-  let headRevision = options.headRevision;
+  const selectedTasks = options.selectedTasks.map((task) => ({ ...task }));
   const reconciliationTasks = options.reconciliationTasks ?? [];
-  const reconciliationUpdateIds = reconciliationTasks.map((task) => task.id);
-  const returningTasks = [...(options.returningTasks ?? options.selectedTasks)];
+  const reconciliationUpdateIds = reconciliationTasks.map(({ id }) => id);
+  const returningTaskIds = (options.returningTasks ?? options.selectedTasks).map(({ id }) => id);
+  let headRevision = options.headRevision;
   const ownerLock = vi.fn(async () => undefined);
+  function selectedTaskViews() {
+    return selectedTasks.map((task) => ({
+      ...task,
+      version: task.version ?? 0,
+      listId: null,
+      organizationSortKey: task.sortKey,
+      dueDate: null,
+      dueTime: null
+    }));
+  }
   const database: Record<string, unknown> = {
     execute: ownerLock,
-    delete: vi.fn(() => ({
-      where: () => ({
-        returning: async () =>
-          options.deletedTaskId === undefined ? [] : [{ id: options.deletedTaskId }]
-      })
-    })),
     insert: vi.fn((table: unknown) => ({
       values: (values: Record<string, unknown> | Record<string, unknown>[]) => {
         const records = Array.isArray(values) ? values : [values];
@@ -91,29 +96,46 @@ function fakeDatabase(options: {
           }
           return Promise.resolve();
         }
-        if (table !== tasks) throw new Error("Unexpected insert table.");
-        insertedTaskValues.push(...records);
-        return {
-          returning: async () =>
-            options.createdTask ? [{ ...options.createdTask, ...records[0] }] : []
-        };
+        if (table === tasks) {
+          insertedTaskValues.push(...records);
+          return {
+            returning: async () => {
+              if (!options.createdTask) return [];
+              const created = { ...options.createdTask, ...records[0] };
+              selectedTasks.push(created);
+              return [created];
+            }
+          };
+        }
+        return Promise.resolve();
       }
     })),
     selectDistinctOn: vi.fn(() => queryChain(options.reconciliationChanges ?? [])),
     select: vi.fn((selection?: Record<string, unknown>) => {
-      if (selection === undefined) return queryChain(options.selectedTasks);
-      if ("id" in selection && "updatedAt" in selection && "positionKey" in selection) {
-        return queryChain(reconciliationTasks);
-      }
-      if ("sortKey" in selection) {
-        return queryChain(
-          options.lastSortKey === undefined ? [] : [{ sortKey: options.lastSortKey }]
-        );
-      }
-      if ("revision" in selection) {
-        return queryChain(headRevision === undefined ? [] : [{ revision: headRevision }]);
-      }
-      return queryChain([]);
+      const isSortKeySelection =
+        selection !== undefined && Object.keys(selection).length === 1 && "sortKey" in selection;
+      const isRevisionSelection =
+        selection !== undefined && Object.keys(selection).length === 1 && "revision" in selection;
+      const isReconciliationSelection =
+        selection !== undefined &&
+        "positionKey" in selection &&
+        "revision" in selection &&
+        !("listId" in selection);
+      return queryChain(
+        selection === undefined
+          ? selectedTasks
+          : isSortKeySelection
+            ? options.lastSortKey === undefined
+              ? []
+              : [{ sortKey: options.lastSortKey }]
+            : isRevisionSelection
+              ? headRevision === undefined
+                ? []
+                : [{ revision: headRevision }]
+              : isReconciliationSelection
+                ? reconciliationTasks
+                : selectedTaskViews()
+      );
     }),
     update: vi.fn(() => ({
       set: (values: Record<string, unknown>) => {
@@ -124,13 +146,22 @@ function fakeDatabase(options: {
               if (!("updatedAt" in values)) {
                 const id = reconciliationUpdateIds.shift();
                 if (!id) return [];
-                for (const task of [...reconciliationTasks, ...options.selectedTasks]) {
-                  if (task.id === id) Object.assign(task, values);
+                for (const target of [...reconciliationTasks, ...selectedTasks]) {
+                  if (target.id === id) Object.assign(target, values);
                 }
                 return [{ id }];
               }
-              const returned = returningTasks.shift();
-              return returned ? [{ ...returned, ...values }] : [];
+              const returnedId = returningTaskIds.shift();
+              const returned = selectedTasks.find(({ id }) => id === returnedId);
+              if (!returned) return [];
+              const normalizedValues = {
+                ...values,
+                ...(typeof values.version === "object"
+                  ? { version: (returned.version ?? 0) + 1 }
+                  : {})
+              };
+              Object.assign(returned, normalizedValues);
+              return [{ ...returned }];
             }
           })
         };
@@ -195,7 +226,7 @@ describe("task repository reorder validation", () => {
     );
   });
 
-  it("uses the owner lock with read committed and re-keys every validated final list", async () => {
+  it("validates the complete affected union before writing and re-keys every final list", async () => {
     const first = task(firstTaskId, null, 1024);
     const second = task(secondTaskId, "2026-07-28", 1024);
     const fake = fakeDatabase({
@@ -239,15 +270,13 @@ describe("task repository reorder validation", () => {
         ownerId,
         revision: 8n,
         taskId: secondTaskId,
-        changeKind: "upsert",
-        changedAt: expect.any(Date)
+        changeKind: "upsert"
       }),
       expect.objectContaining({
         ownerId,
         revision: 8n,
         taskId: firstTaskId,
-        changeKind: "upsert",
-        changedAt: expect.any(Date)
+        changeKind: "upsert"
       })
     ]);
     expect(result.map(({ id, sortKey }) => ({ id, sortKey }))).toEqual([
@@ -355,6 +384,7 @@ describe("task repository reorder validation", () => {
     existing.positionKey = positionKeyFromLegacySortKey(1024);
     existing.revision = 12n;
     existing.updatedAt = new Date("2026-07-29T09:00:00.000Z");
+    const legacyUpdatedAt = existing.updatedAt;
     const now = new Date("2026-07-29T09:30:00.000Z");
     const fake = fakeDatabase({
       selectedTasks: [existing],
@@ -391,7 +421,7 @@ describe("task repository reorder validation", () => {
         revision: 13n,
         taskId: firstTaskId,
         changeKind: "upsert",
-        changedAt: existing.updatedAt
+        changedAt: legacyUpdatedAt
       },
       expect.objectContaining({
         ownerId,
@@ -403,7 +433,7 @@ describe("task repository reorder validation", () => {
     ]);
   });
 
-  it("dual-writes sync metadata and an exact upsert for legacy task creation", async () => {
+  it("dual-writes sync metadata and an exact upsert for task creation", async () => {
     const createdTask = task(firstTaskId, null, 1024);
     const fake = fakeDatabase({
       createdTask,
@@ -432,27 +462,6 @@ describe("task repository reorder validation", () => {
         taskId: firstTaskId,
         changeKind: "upsert",
         changedAt: created.updatedAt
-      })
-    ]);
-  });
-
-  it("records a deletion tombstone under the next owner revision", async () => {
-    const fake = fakeDatabase({
-      deletedTaskId: firstTaskId,
-      selectedTasks: [],
-      headRevision: 9n
-    });
-    const repository = createTaskRepository(fake.database);
-
-    await repository.delete(ownerId, firstTaskId);
-
-    expect(fake.insertedChanges).toEqual([
-      expect.objectContaining({
-        ownerId,
-        revision: 10n,
-        taskId: firstTaskId,
-        changeKind: "delete",
-        changedAt: expect.any(Date)
       })
     ]);
   });

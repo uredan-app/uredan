@@ -1,0 +1,541 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+
+import {
+  type RecurrenceTemplate,
+  createRecurrenceSeriesInputSchema,
+  persistRecurrenceTransitionInputSchema,
+  type CreateRecurrenceSeriesInput,
+  type PersistRecurrenceTransitionInput
+} from "../advanced-task-inputs";
+import { getDb } from "../client";
+import {
+  taskLabels,
+  taskLists,
+  taskRecurrenceOccurrences,
+  taskRecurrenceSeries,
+  type TaskRecurrenceOccurrence,
+  type TaskRecurrenceSeries
+} from "../schema";
+import {
+  AdvancedEntityConflictError,
+  AdvancedEntityNotFoundError,
+  AdvancedEntityVersionConflictError,
+  bumpOwnedTaskVersion,
+  requireOwnedTask
+} from "./advanced-task-helpers";
+import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
+
+export type TaskRecurrenceSeriesView = TaskRecurrenceSeries & {
+  currentOccurrence: TaskRecurrenceOccurrence | null;
+};
+
+export type TaskRecurrenceStatusByTask = {
+  taskId: string;
+  status: "active" | "paused";
+};
+
+async function currentOccurrence<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  seriesId: string,
+  lock = false
+): Promise<TaskRecurrenceOccurrence | null> {
+  let query = database
+    .select()
+    .from(taskRecurrenceOccurrences)
+    .where(
+      and(
+        eq(taskRecurrenceOccurrences.ownerId, ownerId),
+        eq(taskRecurrenceOccurrences.seriesId, seriesId),
+        eq(taskRecurrenceOccurrences.status, "active")
+      )
+    );
+  if (lock) query = query.for("update") as typeof query;
+  const [occurrence] = await query.limit(1);
+  return occurrence ?? null;
+}
+
+async function requireSeries<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  seriesId: string,
+  lock = false
+): Promise<TaskRecurrenceSeries> {
+  let query = database
+    .select()
+    .from(taskRecurrenceSeries)
+    .where(and(eq(taskRecurrenceSeries.ownerId, ownerId), eq(taskRecurrenceSeries.id, seriesId)));
+  if (lock) query = query.for("update") as typeof query;
+  const [series] = await query.limit(1);
+  if (!series) throw new AdvancedEntityNotFoundError("recurrence series");
+  return series;
+}
+
+async function assertOwnedTemplateReferences<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  template: RecurrenceTemplate,
+  previousTemplate?: RecurrenceTemplate
+): Promise<void> {
+  if (template.organization.kind === "list") {
+    const [list] = await database
+      .select({ archivedAt: taskLists.archivedAt, id: taskLists.id })
+      .from(taskLists)
+      .where(and(eq(taskLists.ownerId, ownerId), eq(taskLists.id, template.organization.listId)))
+      .limit(1);
+    const retainedArchivedList =
+      previousTemplate?.organization.kind === "list" &&
+      previousTemplate.organization.listId === template.organization.listId;
+    if (!list || (list.archivedAt !== null && !retainedArchivedList)) {
+      throw new AdvancedEntityConflictError("The recurrence template List is unavailable.");
+    }
+  }
+
+  if (template.labelIds.length > 0) {
+    const labels = await database
+      .select({ archivedAt: taskLabels.archivedAt, id: taskLabels.id })
+      .from(taskLabels)
+      .where(and(eq(taskLabels.ownerId, ownerId), inArray(taskLabels.id, template.labelIds)));
+    const retainedLabelIds = new Set(previousTemplate?.labelIds ?? []);
+    if (
+      labels.length !== template.labelIds.length ||
+      labels.some((label) => label.archivedAt !== null && !retainedLabelIds.has(label.id))
+    ) {
+      throw new AdvancedEntityConflictError("The recurrence template contains unavailable labels.");
+    }
+  }
+}
+
+export function createTaskRecurrenceRepository<
+  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
+>(
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+) {
+  async function view(
+    recurrenceDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    series: TaskRecurrenceSeries
+  ): Promise<TaskRecurrenceSeriesView> {
+    return {
+      ...series,
+      currentOccurrence: await currentOccurrence(recurrenceDatabase, ownerId, series.id)
+    };
+  }
+
+  return {
+    async list(
+      ownerId: string,
+      options: { status?: TaskRecurrenceSeries["status"] } = {}
+    ): Promise<TaskRecurrenceSeriesView[]> {
+      const series = await database
+        .select()
+        .from(taskRecurrenceSeries)
+        .where(
+          and(
+            eq(taskRecurrenceSeries.ownerId, ownerId),
+            options.status ? eq(taskRecurrenceSeries.status, options.status) : undefined
+          )
+        )
+        .orderBy(asc(taskRecurrenceSeries.createdAt), asc(taskRecurrenceSeries.id));
+      return Promise.all(series.map((record) => view(database, ownerId, record)));
+    },
+
+    async getById(ownerId: string, seriesId: string): Promise<TaskRecurrenceSeriesView | null> {
+      const [series] = await database
+        .select()
+        .from(taskRecurrenceSeries)
+        .where(
+          and(eq(taskRecurrenceSeries.ownerId, ownerId), eq(taskRecurrenceSeries.id, seriesId))
+        )
+        .limit(1);
+      return series ? view(database, ownerId, series) : null;
+    },
+
+    async getByTask(ownerId: string, taskId: string): Promise<TaskRecurrenceSeriesView | null> {
+      const [occurrence] = await database
+        .select({ seriesId: taskRecurrenceOccurrences.seriesId })
+        .from(taskRecurrenceOccurrences)
+        .where(
+          and(
+            eq(taskRecurrenceOccurrences.ownerId, ownerId),
+            eq(taskRecurrenceOccurrences.taskId, taskId)
+          )
+        )
+        .limit(1);
+      if (!occurrence) return null;
+      const series = await requireSeries(database, ownerId, occurrence.seriesId);
+      return view(database, ownerId, series);
+    },
+
+    async getOccurrenceByTask(
+      ownerId: string,
+      taskId: string
+    ): Promise<TaskRecurrenceOccurrence | null> {
+      const [occurrence] = await database
+        .select()
+        .from(taskRecurrenceOccurrences)
+        .where(
+          and(
+            eq(taskRecurrenceOccurrences.ownerId, ownerId),
+            eq(taskRecurrenceOccurrences.taskId, taskId)
+          )
+        )
+        .limit(1);
+      return occurrence ?? null;
+    },
+
+    async getOccurrencesByTasks(
+      ownerId: string,
+      taskIds: readonly string[]
+    ): Promise<TaskRecurrenceOccurrence[]> {
+      const uniqueTaskIds = [...new Set(taskIds)];
+      if (uniqueTaskIds.length === 0) return [];
+      return database
+        .select()
+        .from(taskRecurrenceOccurrences)
+        .where(
+          and(
+            eq(taskRecurrenceOccurrences.ownerId, ownerId),
+            inArray(taskRecurrenceOccurrences.taskId, uniqueTaskIds)
+          )
+        );
+    },
+
+    async getStatusesByTasks(
+      ownerId: string,
+      taskIds: readonly string[]
+    ): Promise<TaskRecurrenceStatusByTask[]> {
+      const uniqueTaskIds = [...new Set(taskIds)];
+      if (uniqueTaskIds.length === 0) return [];
+      const rows = await database
+        .select({
+          taskId: taskRecurrenceOccurrences.taskId,
+          status: taskRecurrenceSeries.status
+        })
+        .from(taskRecurrenceOccurrences)
+        .innerJoin(
+          taskRecurrenceSeries,
+          and(
+            eq(taskRecurrenceSeries.ownerId, taskRecurrenceOccurrences.ownerId),
+            eq(taskRecurrenceSeries.id, taskRecurrenceOccurrences.seriesId)
+          )
+        )
+        .where(
+          and(
+            eq(taskRecurrenceOccurrences.ownerId, ownerId),
+            eq(taskRecurrenceSeries.ownerId, ownerId),
+            inArray(taskRecurrenceOccurrences.taskId, uniqueTaskIds),
+            inArray(taskRecurrenceSeries.status, ["active", "paused"])
+          )
+        );
+
+      return rows.flatMap((row) =>
+        row.status === "active" || row.status === "paused"
+          ? [{ taskId: row.taskId, status: row.status }]
+          : []
+      );
+    },
+
+    async create(
+      ownerId: string,
+      inputValue: CreateRecurrenceSeriesInput,
+      materialize?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>
+    ): Promise<TaskRecurrenceSeriesView> {
+      const input = createRecurrenceSeriesInputSchema.parse(inputValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        await assertOwnedTemplateReferences(transaction, ownerId, input.template);
+        if (materialize) await materialize(transaction);
+        await requireOwnedTask(transaction, ownerId, input.occurrence.taskId, {
+          activeOnly: true,
+          forUpdate: true
+        });
+        const [series] = await transaction
+          .insert(taskRecurrenceSeries)
+          .values({
+            id: input.id,
+            ownerId,
+            status: input.status,
+            timezone: input.timezone,
+            anchorKind: input.anchorKind,
+            rule: input.rule,
+            template: input.template,
+            version: 1
+          })
+          .returning();
+        if (!series) {
+          throw new AdvancedEntityConflictError("The recurrence series could not be created.");
+        }
+        await transaction.insert(taskRecurrenceOccurrences).values({
+          taskId: input.occurrence.taskId,
+          ownerId,
+          seriesId: input.id,
+          sequence: input.occurrence.sequence,
+          anchorDate: input.occurrence.anchorDate,
+          status: "active",
+          version: 1
+        });
+        await bumpOwnedTaskVersion(transaction, ownerId, input.occurrence.taskId);
+        return view(transaction, ownerId, series);
+      });
+    },
+
+    async persistTransition(
+      ownerId: string,
+      seriesId: string,
+      inputValue: PersistRecurrenceTransitionInput,
+      applyEffects?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>
+    ): Promise<TaskRecurrenceSeriesView> {
+      const input = persistRecurrenceTransitionInputSchema.parse(inputValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const series = await requireSeries(transaction, ownerId, seriesId, true);
+        if (series.version !== input.expectedVersion) {
+          throw new AdvancedEntityVersionConflictError(
+            "recurrence series",
+            input.expectedVersion,
+            series.version
+          );
+        }
+        await assertOwnedTemplateReferences(transaction, ownerId, input.template, series.template);
+        const current = await currentOccurrence(transaction, ownerId, seriesId, true);
+        const now = new Date();
+        const metadataTaskId =
+          input.occurrence.kind === "preserve"
+            ? series.status === input.status
+              ? null
+              : current?.taskId
+            : input.occurrence.kind === "close" || input.occurrence.kind === "detach"
+              ? current?.taskId
+              : input.occurrence.kind === "reattach"
+                ? input.occurrence.occurrence.taskId
+                : input.occurrence.previous.taskId;
+
+        if (input.occurrence.kind === "preserve") {
+          if (input.status !== "stopped" && !current) {
+            throw new AdvancedEntityConflictError(
+              "An active or paused series requires a current occurrence."
+            );
+          }
+          if (input.status === "stopped" && current) {
+            throw new AdvancedEntityConflictError(
+              "Stopping recurrence requires detaching the current occurrence."
+            );
+          }
+        } else if (input.occurrence.kind === "close") {
+          if (!current || current.taskId !== input.occurrence.taskId) {
+            throw new AdvancedEntityConflictError(
+              "The recurrence occurrence is no longer current."
+            );
+          }
+          if (
+            (input.occurrence.next === null && input.status !== "stopped") ||
+            (input.occurrence.next !== null && input.status !== "active")
+          ) {
+            throw new AdvancedEntityConflictError(
+              "The recurrence status does not match its next occurrence."
+            );
+          }
+          await transaction
+            .update(taskRecurrenceOccurrences)
+            .set({
+              status: input.occurrence.status,
+              version: sql`${taskRecurrenceOccurrences.version} + 1`,
+              closedAt: now,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                eq(taskRecurrenceOccurrences.taskId, current.taskId),
+                eq(taskRecurrenceOccurrences.status, "active"),
+                eq(taskRecurrenceOccurrences.version, current.version)
+              )
+            );
+        } else if (input.occurrence.kind === "detach") {
+          if (!current || current.taskId !== input.occurrence.taskId) {
+            throw new AdvancedEntityConflictError(
+              "The recurrence occurrence is no longer current."
+            );
+          }
+          if (input.status !== "stopped") {
+            throw new AdvancedEntityConflictError(
+              "Detaching the current occurrence must stop the recurrence series."
+            );
+          }
+          await transaction
+            .update(taskRecurrenceOccurrences)
+            .set({
+              status: "detached",
+              version: sql`${taskRecurrenceOccurrences.version} + 1`,
+              closedAt: now,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                eq(taskRecurrenceOccurrences.taskId, current.taskId),
+                eq(taskRecurrenceOccurrences.status, "active"),
+                eq(taskRecurrenceOccurrences.version, current.version)
+              )
+            );
+        } else {
+          const previous =
+            input.occurrence.kind === "reattach"
+              ? input.occurrence.occurrence
+              : input.occurrence.previous;
+          if (
+            input.status !== "active" ||
+            (input.occurrence.kind === "reattach" && current) ||
+            (input.occurrence.kind === "undo_close" &&
+              ((input.occurrence.generatedTaskId === null && current) ||
+                (input.occurrence.generatedTaskId !== null &&
+                  current?.taskId !== input.occurrence.generatedTaskId)))
+          ) {
+            throw new AdvancedEntityConflictError(
+              "The recurrence occurrence cannot be restored from its current state."
+            );
+          }
+          const expectedPreviousStatus =
+            input.occurrence.kind === "reattach" ? "detached" : "skipped";
+          const [previousRow] = await transaction
+            .select()
+            .from(taskRecurrenceOccurrences)
+            .where(
+              and(
+                eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                eq(taskRecurrenceOccurrences.taskId, previous.taskId),
+                eq(taskRecurrenceOccurrences.sequence, previous.sequence),
+                eq(taskRecurrenceOccurrences.anchorDate, previous.anchorDate),
+                eq(taskRecurrenceOccurrences.status, expectedPreviousStatus)
+              )
+            )
+            .for("update")
+            .limit(1);
+          if (!previousRow) {
+            throw new AdvancedEntityConflictError(
+              "The previous recurrence occurrence is no longer restorable."
+            );
+          }
+          if (
+            input.occurrence.kind === "undo_close" &&
+            input.occurrence.generatedTaskId !== null &&
+            current
+          ) {
+            await transaction
+              .update(taskRecurrenceOccurrences)
+              .set({
+                status: "detached",
+                version: sql`${taskRecurrenceOccurrences.version} + 1`,
+                closedAt: now,
+                updatedAt: now
+              })
+              .where(
+                and(
+                  eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                  eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                  eq(taskRecurrenceOccurrences.taskId, current.taskId),
+                  eq(taskRecurrenceOccurrences.status, "active"),
+                  eq(taskRecurrenceOccurrences.version, current.version)
+                )
+              );
+          }
+        }
+
+        if (applyEffects) await applyEffects(transaction);
+
+        if (input.occurrence.kind === "close" && input.occurrence.next) {
+          if (input.occurrence.next.sequence !== current!.sequence + 1) {
+            throw new AdvancedEntityConflictError(
+              "The next recurrence sequence was not contiguous."
+            );
+          }
+          await requireOwnedTask(transaction, ownerId, input.occurrence.next.taskId, {
+            activeOnly: true,
+            forUpdate: true
+          });
+          await transaction.insert(taskRecurrenceOccurrences).values({
+            taskId: input.occurrence.next.taskId,
+            ownerId,
+            seriesId,
+            sequence: input.occurrence.next.sequence,
+            anchorDate: input.occurrence.next.anchorDate,
+            status: "active",
+            version: 1
+          });
+        } else if (input.occurrence.kind === "reattach" || input.occurrence.kind === "undo_close") {
+          const previous =
+            input.occurrence.kind === "reattach"
+              ? input.occurrence.occurrence
+              : input.occurrence.previous;
+          await requireOwnedTask(transaction, ownerId, previous.taskId, {
+            activeOnly: true,
+            forUpdate: true
+          });
+          const [restored] = await transaction
+            .update(taskRecurrenceOccurrences)
+            .set({
+              status: "active",
+              version: sql`${taskRecurrenceOccurrences.version} + 1`,
+              closedAt: null,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskRecurrenceOccurrences.ownerId, ownerId),
+                eq(taskRecurrenceOccurrences.seriesId, seriesId),
+                eq(taskRecurrenceOccurrences.taskId, previous.taskId),
+                eq(taskRecurrenceOccurrences.sequence, previous.sequence),
+                eq(taskRecurrenceOccurrences.anchorDate, previous.anchorDate),
+                eq(
+                  taskRecurrenceOccurrences.status,
+                  input.occurrence.kind === "reattach" ? "detached" : "skipped"
+                )
+              )
+            )
+            .returning({ taskId: taskRecurrenceOccurrences.taskId });
+          if (!restored) {
+            throw new AdvancedEntityConflictError(
+              "The previous recurrence occurrence changed during restoration."
+            );
+          }
+        }
+
+        const [updated] = await transaction
+          .update(taskRecurrenceSeries)
+          .set({
+            status: input.status,
+            timezone: input.timezone,
+            anchorKind: input.anchorKind,
+            rule: input.rule,
+            template: input.template,
+            version: sql`${taskRecurrenceSeries.version} + 1`,
+            updatedAt: now
+          })
+          .where(
+            and(
+              eq(taskRecurrenceSeries.ownerId, ownerId),
+              eq(taskRecurrenceSeries.id, seriesId),
+              eq(taskRecurrenceSeries.version, input.expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) {
+          throw new AdvancedEntityConflictError("The recurrence series changed during transition.");
+        }
+        if (metadataTaskId) {
+          await bumpOwnedTaskVersion(transaction, ownerId, metadataTaskId, undefined, {
+            activeOnly: false
+          });
+        }
+        return view(transaction, ownerId, updated);
+      });
+    }
+  };
+}
+
+export type TaskRecurrenceRepository = ReturnType<typeof createTaskRecurrenceRepository>;

@@ -49,6 +49,7 @@ function validatePlacement(
 
 export const createTaskInputSchema = z
   .object({
+    id: z.uuid().optional(),
     title: taskFields.title,
     notes: taskFields.notes.optional().default(null),
     plannedMinutes: taskFields.plannedMinutes.optional().default(null),

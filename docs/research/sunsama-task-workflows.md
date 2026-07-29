@@ -1,8 +1,8 @@
 # Sunsama task workflow study
 
-Status: implemented MVP reference
+Status: implemented planning reference
 
-Reviewed: 2026-07-27
+Reviewed: 2026-07-29
 
 ## Why this exists
 
@@ -46,36 +46,42 @@ but are not necessary to test Uredan’s core promise.
 
 ## Uredan translation
 
-| Sunsama behavior                    | Uredan MVP decision                                            |
-| ----------------------------------- | -------------------------------------------------------------- |
-| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels   |
-| Backlog panel                       | Separate **Braindump** capture and week-scoped planner backlog |
-| Drag between backlog and days       | Drag among weekly Backlog, Braindump, and visible days         |
-| Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Braindump  |
-| Mobile backlog navigation           | Planner, Braindump, and Settings bottom navigation             |
-| Planned-time workload               | Each day header sums remaining planned minutes                 |
-| Unfinished-task review              | Incomplete past tasks roll to the local current day            |
-| Rollover awareness                  | Task rows show a neutral rollover count                        |
-| Task ordering                       | Pointer, touch-hold, and keyboard reordering                   |
-| Overload reduction                  | Weekly Backlog holds rough intent; Braindump removes intent    |
-| Guided daily ritual                 | Deferred; the open planner itself is the MVP planning surface  |
-| Calendar and tool imports           | Deferred                                                       |
-| Channels, contexts, objectives      | Deferred                                                       |
-| Timers, actual time, and timeboxing | Deferred                                                       |
-| AI/voice Braindump                  | Deferred                                                       |
+| Sunsama behavior                    | Uredan decision                                                        |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels           |
+| Backlog panel                       | Week-scoped execution Backlog plus independent Braindump organization  |
+| Drag between backlog and days       | Drag among weekly Backlog, visible days, and no execution placement    |
+| Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Remove from plan   |
+| Mobile backlog navigation           | Backlog stays in the planner strip; it is not a primary destination    |
+| Planned-time workload               | Each day header sums remaining planned minutes                         |
+| Unfinished-task review              | Incomplete past tasks roll to the local current day                    |
+| Rollover awareness                  | Task rows show a neutral rollover count                                |
+| Task ordering                       | Pointer, touch-hold, and keyboard reordering                           |
+| Overload reduction                  | Weekly Backlog holds rough intent; no placement removes intent         |
+| Projects or channels                | One-level Lists live in Tasks and do not compete with daily planning   |
+| Global task capture                 | App-global Quick Add defaults to Braindump; inline capture stays local |
+| Guided daily ritual                 | Deferred; the open planner itself is the planning surface              |
+| Calendar and live tool integrations | Deferred                                                               |
+| Uredan/Todoist file import          | Previewed secondary Tasks flow under ADR 0014                          |
+| Timers, actual time, and timeboxing | Deferred                                                               |
+| AI/voice Braindump                  | Deferred                                                               |
 
 ## Interaction rules carried into implementation
 
 - The day is the primary unit. Projects and taxonomies do not compete with the
-  daily plan in the MVP.
+  daily plan.
 - Weekly Backlog records intent for the visible week without inventing a day;
-  Braindump remains genuinely unplanned capture.
+  no execution placement removes that intent.
+- Organization is independent: an unlisted task remains in Braindump whether
+  it has no plan, a weekly Backlog placement, or a planned day. A List task can
+  use those same execution placements.
 - Braindump is visible beside the week on desktop and immediately reachable on
   mobile.
 - A task can move without opening its details, but opening details remains
   easy.
-- Contextual capture stays inline; the global and mobile add controls focus the
-  selected list's composer.
+- Contextual capture stays inline. The global and mobile add controls open one
+  non-modal Quick Add surface that defaults to Braindump from any authenticated
+  route.
 - Routine properties use direct controls or anchored popovers. Richer details
   use a non-modal inspector.
 - Dragging has an explicit handle, touch activation delay, keyboard operation,
@@ -85,6 +91,19 @@ but are not necessary to test Uredan’s core promise.
 - Rollover is automatic and nonjudgmental.
 - Duration totals describe planned commitment; they are not productivity
   scores.
+- Planner, Braindump, Lists, and smart views are projections of one task.
+  Mutations update all visible appearances while focus remains in the
+  initiating view instance.
+
+Lists, smart views, search, due dates, Trash, and global Quick Add are governed
+by [ADR 0013](../adr/0013-personal-task-system-and-navigation.md) and their
+focused UX impact briefs. They extend Uredan's personal task system without
+turning Sunsama's larger workspace taxonomy into planner chrome.
+
+The bounded recurrence, reminder, checklist, label, saved-view, file-import,
+and offline Quick Add additions are governed by
+[ADR 0014](../adr/0014-advanced-personal-task-workflows.md). Calendar and live
+tool integrations remain deferred.
 
 ## Primary references
 
