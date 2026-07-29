@@ -2,6 +2,9 @@ import { expect, test, type Locator } from "@playwright/test";
 
 import {
   APP_URL,
+  appNotification,
+  expectNoAxeViolations,
+  expectNoDocumentOverflow,
   gotoPlanner,
   isCompactLayout,
   openBraindumpOnCompactLayout,
@@ -317,6 +320,68 @@ test("supports the account menu by keyboard and discloses the read-only contract
   await expect(pricing).toContainText("your tasks stay safe if access becomes read-only");
 });
 
+test("keeps checkout failure visible above the open pricing dialog", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the dialog notification layer."
+  );
+  await page.route("**/api/billing/checkout", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Billing service unavailable." })
+    });
+  });
+  await gotoPlanner(page);
+
+  await page.getByRole("button", { name: "Choose a plan" }).click();
+  const pricing = page.getByRole("dialog", { name: "Keep planning with Nunc" });
+  const weeklyPlan = pricing.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Weekly", exact: true })
+  });
+  const choosePlan = weeklyPlan.getByRole("button", { name: "Choose plan" });
+  const headerBefore = await pricing.locator('[data-slot="dialog-header"]').boundingBox();
+  await choosePlan.click();
+
+  const notification = appNotification(page, /Checkout could not be opened/);
+  await expect(pricing).toBeVisible();
+  await expect(notification).toBeVisible();
+  await expect(pricing.locator("[data-sonner-toast]")).toContainText(
+    "Checkout could not be opened"
+  );
+  const headerAfter = await pricing.locator('[data-slot="dialog-header"]').boundingBox();
+  expect(headerBefore).not.toBeNull();
+  expect(headerAfter).not.toBeNull();
+  expect(Math.abs(headerAfter!.y - headerBefore!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(headerAfter!.height - headerBefore!.height)).toBeLessThanOrEqual(1);
+  expect(
+    await notification.evaluate((element) => element.closest('[aria-hidden="true"]') === null)
+  ).toBe(true);
+  await expect(choosePlan).toBeFocused();
+  const layers = await page.evaluate(() => ({
+    notification: Number.parseInt(
+      getComputedStyle(document.querySelector<HTMLElement>("[data-sonner-toaster]")!).zIndex,
+      10
+    ),
+    dialog: Number.parseInt(
+      getComputedStyle(document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!).zIndex,
+      10
+    )
+  }));
+  expect(layers.notification).toBeGreaterThan(layers.dialog);
+  await expectNoAxeViolations(page);
+
+  await page.keyboard.press("Alt+T");
+  await expect(pricing.locator("[data-sonner-toaster]")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(notification).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(notification.getByRole("button", { name: "Dismiss notification" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notification).toBeHidden();
+  await expect(choosePlan).toBeFocused();
+});
+
 test("edits task details inline by keyboard and restores focus on close", async ({
   page
 }, testInfo) => {
@@ -471,7 +536,12 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await expect(dayPicker).toBeHidden();
   await expect(taskCard).toHaveCount(0);
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
+  await expect(
+    appNotification(page, /Moved Shape the day before it shapes you/).getByRole("button", {
+      name: "Undo"
+    })
+  ).toBeVisible();
 
   async function openDestinationRange() {
     for (let offset = 0; offset < 3; offset += 1) {
@@ -549,10 +619,14 @@ test("moves a task from its date popover and restores its exact position with Un
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
+  await expect(moveNotification).toBeVisible();
+  await expect(moveNotification).toContainText("Tuesday, July 28, 2026");
+  const undo = moveNotification.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
 
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+  await undo.click();
+  await expect(moveNotification).toBeHidden();
 
   const todayTasks = page.locator(
     '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
@@ -569,6 +643,92 @@ test("moves a task from its date popover and restores its exact position with Un
   if (isCompactLayout(page)) {
     await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
+});
+
+test("dismisses planner Undo when navigation leaves its task context", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers planner notification lifetime."
+  );
+  await gotoPlanner(page);
+
+  await plannerTaskDate(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).click();
+  await plannerTaskDayPicker(page)
+    .getByRole("button", { name: /Tomorrow/ })
+    .click();
+  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
+  await expect(moveNotification).toBeVisible();
+
+  await page.getByRole("button", { name: /Open account menu/ }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(moveNotification).toBeHidden();
+});
+
+test("does not publish a late planner failure after navigation", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers in-flight planner notification cleanup."
+  );
+
+  let releaseFailure: () => void = () => {};
+  let markMutationStarted: () => void = () => {};
+  let markMutationSettled: () => void = () => {};
+  const failureGate = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  const mutationStarted = new Promise<void>((resolve) => {
+    markMutationStarted = resolve;
+  });
+  const mutationSettled = new Promise<void>((resolve) => {
+    markMutationSettled = resolve;
+  });
+  await page.route("**/api/tasks/demo-focus", async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    markMutationStarted();
+    await failureGate;
+    try {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Task mutation failed." })
+      });
+    } catch {
+      // Client navigation may cancel the intercepted request before Playwright
+      // can deliver its controlled failure.
+    } finally {
+      markMutationSettled();
+    }
+  });
+  await gotoPlanner(page, { failMutations: true });
+
+  await plannerTask(page, "demo-focus").getByRole("checkbox").click();
+  await mutationStarted;
+  await page.getByRole("button", { name: /Open account menu/ }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+  releaseFailure();
+  await mutationSettled;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+  await expect(appNotification(page)).toHaveCount(0);
 });
 
 test("rolls back a failed date change and explains it inside the open popover", async ({
@@ -593,10 +753,54 @@ test("rolls back a failed date change and explains it inside the open popover", 
   await expect(
     page.locator('[data-task-group="2026-07-28"] [data-task-id="demo-focus"]')
   ).toHaveCount(0);
+  await expect(appNotification(page)).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await expect(dayPicker).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("rolls back a failed completion and reports it as one notification", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+
+  await gotoPlanner(page, { failMutations: true });
+
+  const completion = plannerTask(page, "demo-focus").getByRole("checkbox");
+  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
+  await completion.focus();
+  await completion.click();
+
+  const notification = appNotification(page, /Task wasn’t changed/);
+  await expect(notification).toHaveCount(1);
+  await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
+  await expect(completion).not.toBeChecked();
+  await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
+  await expect(completion).toBeFocused();
+  await expectNoDocumentOverflow(page);
+
+  if (isCompactLayout(page)) {
+    const selectedDay = page.getByRole("button", {
+      name: "Monday, July 27, 2026",
+      exact: true
+    });
+    const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect
+      .poll(async () => {
+        const notificationBox = await notification.boundingBox();
+        const navigationBox = await mobileNavigation.boundingBox();
+        if (!notificationBox || !navigationBox) return Number.NEGATIVE_INFINITY;
+        return navigationBox.y - (notificationBox.y + notificationBox.height);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await swipe(notification, -80);
+    await expect(selectedDay).toHaveAttribute("aria-current", "date");
+    await expect(notification).toBeVisible();
+  }
+
+  await notification.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(notification).toBeHidden();
 });
 
 test("guards deletion with a named confirmation dialog", async ({ page }, testInfo) => {
@@ -680,6 +884,7 @@ test("restores a failed deletion and explains the failure inside the confirmatio
   await expect(todayTasks).toHaveCount(2);
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(appNotification(page)).toHaveCount(0);
 
   await confirmation.getByRole("button", { name: "Keep task" }).click();
   await expect(confirmation).toBeHidden();
@@ -764,6 +969,49 @@ test("reorders a day with the keyboard and announces the final position", async 
   await expect(plannerActionStatus(page)).toHaveText(/Moved Shape the day.*Monday, July 27, 2026/);
 });
 
+test("rolls back a failed reorder and reports it as one notification", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers failed reorder feedback and rollback."
+  );
+  let releaseFailure: () => void = () => {};
+  const failureGate = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  await page.route("**/api/tasks/reorder", async (route) => {
+    await failureGate;
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Task reorder failed." })
+    });
+  });
+  await gotoPlanner(page, { failMutations: true });
+
+  const handle = page.getByRole("button", {
+    name: /^Move Shape the day before it shapes you\. Current list:/
+  });
+  await handle.focus();
+  await handle.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+
+  const todayTasks = page.locator(
+    '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+  releaseFailure();
+
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+  const notification = appNotification(page, /Task wasn’t moved/);
+  await expect(notification).toHaveCount(1);
+  await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
+});
+
 test("moves a task across days with a pointer drag", async ({ page }, testInfo) => {
   test.skip(
     !testInfo.project.name.endsWith("desktop-1280"),
@@ -795,7 +1043,7 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   );
   await page.mouse.up();
 
-  await expect(plannerActionStatus(page)).toHaveText(/Moved Shape the day.*Tuesday, July 28, 2026/);
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
 });
 

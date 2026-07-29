@@ -84,6 +84,11 @@ export function plannerActionStatus(page: Page): Locator {
   return page.locator('p[role="status"][aria-live="polite"]');
 }
 
+export function appNotification(page: Page, text?: string | RegExp): Locator {
+  const notifications = page.locator("[data-sonner-toast]");
+  return text ? notifications.filter({ hasText: text }) : notifications;
+}
+
 export async function gotoPlanner(
   page: Page,
   options: { failMutations?: boolean; readOnly?: boolean } = {}

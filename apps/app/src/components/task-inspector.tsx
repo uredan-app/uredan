@@ -225,10 +225,6 @@ function TaskInspector({
           ? { ...current, placementGroup: previousDestination }
           : current
       );
-      setSaveError({
-        field: "placementGroup",
-        message: errorMessage(moveFailure, "The task date could not be changed. Try again.")
-      });
       throw moveFailure;
     } finally {
       finishSave();

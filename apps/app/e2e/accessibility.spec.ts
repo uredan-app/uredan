@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   APP_URL,
+  appNotification,
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
@@ -40,8 +41,12 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
   await expect(dayPicker).toHaveCSS("opacity", "1");
   await expectNoAxeViolations(page, '[data-slot="popover-content"]');
-  await page.keyboard.press("Escape");
-  await expect(planningTrigger).toBeFocused();
+  await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
+  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
+  await expect(moveNotification).toBeVisible();
+  await expectNoAxeViolations(page, 'section[aria-label^="Notifications"]');
+  await moveNotification.getByRole("button", { name: "Undo" }).click();
+  await expect(moveNotification).toBeHidden();
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);

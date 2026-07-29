@@ -29,6 +29,7 @@ import {
   InlineError,
   Input,
   PricingCard,
+  notifications,
   type PricingPlan,
   type PricingPlanKey,
   buttonVariants,
@@ -76,6 +77,13 @@ const plans: PricingPlan[] = [
     features: ["Full planner access", "Braindump and rollover", "Best annual value"]
   }
 ];
+
+function restoreFocusAfterPendingAction(element: Element | null) {
+  if (!(element instanceof HTMLElement)) return;
+  window.requestAnimationFrame(() => {
+    if (element.isConnected) element.focus();
+  });
+}
 
 export type SettingsClientProps = {
   appearance: AppearancePreferences;
@@ -185,7 +193,7 @@ export function SettingsClient({
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [savedTimezone, setSavedTimezone] = useState(timezone);
   const [timezoneInput, setTimezoneInput] = useState(timezone);
   const [timezonePending, setTimezonePending] = useState(false);
@@ -227,7 +235,7 @@ export function SettingsClient({
       },
       isCancelled: () => cancelled,
       onActivationError: () => {
-        setError("This planner session could not be activated. Reload and try again.");
+        setSessionError("This planner session could not be activated. Reload and try again.");
       },
       relay: () => {
         if (mcpResumeStartedRef.current) return;
@@ -263,29 +271,36 @@ export function SettingsClient({
   }
 
   async function startCheckout(plan: PricingPlanKey) {
-    setError(null);
+    const trigger = document.activeElement;
     setCheckoutPlan(plan);
     try {
       await openEndpoint("/api/billing/checkout", { plan });
     } catch (checkoutError) {
-      setError(checkoutError instanceof Error ? checkoutError.message : "Checkout failed.");
+      notifications.error("Checkout could not be opened", {
+        id: "settings-checkout",
+        description: checkoutError instanceof Error ? checkoutError.message : "Please try again."
+      });
       setCheckoutPlan(null);
+      restoreFocusAfterPendingAction(trigger);
     }
   }
 
   async function openPortal() {
-    setError(null);
+    const trigger = document.activeElement;
     setPortalPending(true);
     try {
       await openEndpoint("/api/billing/portal");
     } catch (portalError) {
-      setError(portalError instanceof Error ? portalError.message : "Billing portal failed.");
+      notifications.error("Billing portal could not be opened", {
+        id: "settings-billing-portal",
+        description: portalError instanceof Error ? portalError.message : "Please try again."
+      });
       setPortalPending(false);
+      restoreFocusAfterPendingAction(trigger);
     }
   }
 
   async function signOut() {
-    setError(null);
     let localReplicaCleared = false;
     try {
       const result = await preparePlannerReplicaForSessionEnd(user.id, {
@@ -302,13 +317,15 @@ export function SettingsClient({
     } catch (signOutError) {
       const message = signOutError instanceof Error ? signOutError.message : "Sign out failed.";
       const recovered = localReplicaCleared && (await recoverCurrentReplicaSession());
-      setError(
-        recovered
+      notifications.error("Sign out could not be completed", {
+        id: "settings-sign-out",
+        description: recovered
           ? `${message} This device’s saved planner was cleared; reload the planner online to restore server data.`
           : localReplicaCleared
             ? `${message} Sign-out could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try again.`
-            : message
-      );
+            : message,
+        duration: localReplicaCleared ? Number.POSITIVE_INFINITY : undefined
+      });
     }
   }
 
@@ -509,12 +526,12 @@ export function SettingsClient({
           </p>
         </header>
 
-        {error ? (
+        {sessionError ? (
           <div
             role="alert"
             className="mt-6 rounded-lg border border-error-border bg-error-surface px-4 py-3 text-sm text-error-foreground"
           >
-            {error}
+            {sessionError}
           </div>
         ) : null}
 

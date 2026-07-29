@@ -9,6 +9,7 @@ export * from "./components/dropdown-menu";
 export * from "./components/empty-state";
 export * from "./components/input";
 export * from "./components/inline-error";
+export * from "./components/notification-toaster";
 export * from "./components/popover";
 export * from "./components/pricing-card";
 export * from "./components/select";

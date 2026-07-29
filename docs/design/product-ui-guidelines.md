@@ -387,6 +387,41 @@ Every async surface defines:
 
 Do not replace application content with a spinner after initial load.
 
+### Action notifications
+
+Use the shared notification layer for asynchronous action feedback that is not
+tied to a field, open confirmation, failed list, or persistent system state.
+Examples include a failed completion or reorder, checkout or billing-portal
+launch failure, and the optional Undo for a successful cross-list move.
+
+- Keep routine task success quiet when the changed interface already confirms
+  it.
+- Show passive action failures for eight seconds and deduplicate repeated
+  failures by operation.
+- Keep a notification with Undo or another unique recovery action present until
+  the user acts or dismisses it. Expose at most one action.
+- Do not move focus when a notification appears. Use the notification's polite
+  live region as the only announcement for that message.
+- Keep validation, retained-draft, popover, destructive-confirmation, and
+  auto-save errors beside their recovery control. Never duplicate the same
+  failure inline and in a notification.
+- Keep failed list/page loads and offline, delayed, rejected, conflict,
+  entitlement, and unsafe-storage states in their persistent contextual
+  surfaces.
+- Route notifications from an open modal through a scoped instance of the same
+  toaster mounted inside that modal. This keeps the message in the modal
+  accessibility tree and focus boundary; do not leave visually overlaid
+  feedback hidden outside it.
+- Dismiss route-owned notifications on navigation and prevent unresolved
+  actions from publishing new notifications after their originating route
+  unmounts.
+- Use semantic surface, foreground, border, status, and focus tokens. Position
+  compact notifications away from mobile navigation and safe-area edges, and
+  preserve reduced-motion behavior.
+
+The complete decision and verification contract is recorded in
+`docs/research/action-notifications-ux.md`.
+
 ### Offline and synchronization
 
 The planner is automatically available offline after its first authenticated
