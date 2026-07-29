@@ -15,7 +15,7 @@ const authRouteMocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("@nunc/auth/server", () => ({
+vi.mock("@uredan/auth/server", () => ({
   getNeonAuth: () => ({
     handler: () => authRouteMocks.handlers
   })
@@ -46,7 +46,7 @@ describe("auth route rate limiting", () => {
   it("maps an exhausted sign-in mutation without invoking Neon Auth", async () => {
     authRouteMocks.enforceRateLimit.mockRejectedValue(new RateLimitExceededError(23));
     const response = await POST(
-      new Request("https://app.nunc.example/api/auth/sign-in/social", {
+      new Request("https://app.uredan.example/api/auth/sign-in/social", {
         method: "POST"
       }),
       { params: Promise.resolve({ path: ["sign-in", "social"] }) }
@@ -58,7 +58,7 @@ describe("auth route rate limiting", () => {
   });
 
   it("does not rate-limit the read-only session lookup", async () => {
-    const response = await GET(new Request("https://app.nunc.example/api/auth/get-session"), {
+    const response = await GET(new Request("https://app.uredan.example/api/auth/get-session"), {
       params: Promise.resolve({ path: ["get-session"] })
     });
 

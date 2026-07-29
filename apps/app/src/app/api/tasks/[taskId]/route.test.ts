@@ -84,11 +84,11 @@ describe("task PATCH compatibility", () => {
   });
 
   it("keeps combined content and placement changes in one application transaction", async () => {
-    const request = new Request(`https://app.nunc.example/api/tasks/${taskId}`, {
+    const request = new Request(`https://app.uredan.example/api/tasks/${taskId}`, {
       method: "PATCH",
       headers: {
         "content-type": "application/json",
-        origin: "https://app.nunc.example"
+        origin: "https://app.uredan.example"
       },
       body: JSON.stringify({
         action: "update",

@@ -11,7 +11,7 @@ import {
   DialogTitle,
   InlineError,
   buttonVariants
-} from "@nunc/ui";
+} from "@uredan/ui";
 import {
   CheckIcon,
   ClipboardCopyIcon,
@@ -223,8 +223,8 @@ export function McpAccessSection({
             AI access
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Connect an AI client to Nunc through your account. OAuth keeps your password and access
-            tokens out of Settings.
+            Connect an AI client to Uredan through your account. OAuth keeps your password and
+            access tokens out of Settings.
           </p>
         </div>
       </div>
@@ -233,7 +233,7 @@ export function McpAccessSection({
         <div className="mt-5 rounded-lg border bg-muted/55 p-4 text-sm">
           <p className="font-medium">AI access is unavailable right now</p>
           <p className="mt-1 leading-6 text-muted-foreground">
-            Nunc could not safely start or manage a connection. Try again later.
+            Uredan could not safely start or manage a connection. Try again later.
           </p>
         </div>
       ) : (
@@ -241,13 +241,13 @@ export function McpAccessSection({
           <div className="mt-5">
             <p className="text-sm font-medium">MCP endpoint</p>
             <p id="mcp-endpoint-description" className="mt-1 text-sm text-muted-foreground">
-              Add this Streamable HTTP address in your client. Authorization opens Nunc sign-in.
+              Add this Streamable HTTP address in your client. Authorization opens Uredan sign-in.
             </p>
             <div className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
               <code
                 ref={endpointRef}
                 tabIndex={0}
-                aria-label="Canonical Nunc MCP endpoint"
+                aria-label="Canonical Uredan MCP endpoint"
                 aria-describedby="mcp-endpoint-description"
                 className="min-h-11 min-w-0 flex-1 select-all break-all rounded-md border bg-muted/70 px-3 py-2.5 font-mono text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
@@ -316,13 +316,13 @@ export function McpAccessSection({
             {readOnly ? (
               <p className="mt-3 rounded-lg border bg-muted/55 p-3 text-sm leading-6">
                 Your planner is currently read-only. Clients can still read tasks and read or change
-                your time zone and appearance, but Nunc rejects task changes until planner access is
-                restored.
+                your time zone and appearance, but Uredan rejects task changes until planner access
+                is restored.
               </p>
             ) : (
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                If your trial or subscription expires, clients can still read your planner, but Nunc
-                rejects task changes.
+                If your trial or subscription expires, clients can still read your planner, but
+                Uredan rejects task changes.
               </p>
             )}
           </div>
@@ -357,7 +357,7 @@ export function McpAccessSection({
                   Connected clients
                 </h3>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                  Disconnecting revokes this client’s Nunc access immediately.
+                  Disconnecting revokes this client’s Uredan access immediately.
                 </p>
               </div>
               {connectionsStatus === "loading" ? (
@@ -474,7 +474,7 @@ export function McpAccessSection({
               Disconnect {disconnectTarget?.clientLabel ?? "this client"}?
             </DialogTitle>
             <DialogDescription>
-              Its Nunc access will stop immediately. This does not delete tasks, disconnect other
+              Its Uredan access will stop immediately. This does not delete tasks, disconnect other
               clients, or sign you out.
             </DialogDescription>
           </DialogHeader>

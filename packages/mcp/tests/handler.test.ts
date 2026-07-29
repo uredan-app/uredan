@@ -17,14 +17,14 @@ function sseResponse(events: readonly unknown[]): Response {
 
 describe("JSON-only MCP response boundary", () => {
   it("normalizes the pinned SDK's real default Streamable HTTP framing", async () => {
-    const server = new McpServer({ name: "nunc-test", version: "1.0.0" });
+    const server = new McpServer({ name: "uredan-test", version: "1.0.0" });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined
     });
     await server.connect(transport);
     try {
       const framed = await transport.handleRequest(
-        new Request("https://app.nunc.test/mcp", {
+        new Request("https://app.uredan.test/mcp", {
           method: "POST",
           headers: {
             Accept: "application/json, text/event-stream",
@@ -50,7 +50,7 @@ describe("JSON-only MCP response boundary", () => {
         jsonrpc: "2.0",
         id: 1,
         result: {
-          serverInfo: { name: "nunc-test", version: "1.0.0" }
+          serverInfo: { name: "uredan-test", version: "1.0.0" }
         }
       });
     } finally {

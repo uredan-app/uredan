@@ -6,9 +6,9 @@ import {
   type ColorMode,
   type LogoPhase,
   type VisualTheme
-} from "@nunc/brand";
-import "@nunc/brand/tokens.css";
-import "@nunc/ui/styles.css";
+} from "@uredan/brand";
+import "@uredan/brand/tokens.css";
+import "@uredan/ui/styles.css";
 import "@fontsource-variable/figtree";
 import { createElement } from "react";
 
@@ -34,7 +34,7 @@ const preview: Preview = {
       }
     },
     visualTheme: {
-      description: "Ambient Nunc theme used by the story canvas",
+      description: "Ambient Uredan theme used by the story canvas",
       toolbar: {
         icon: "paintbrush",
         items: visualThemes.map((value) => ({
@@ -73,7 +73,7 @@ const preview: Preview = {
 
         body.dataset.colorMode = resolvedColorMode;
         body.dataset.logoPhase = logoPhase;
-        body.dataset.nuncThemeScope = "";
+        body.dataset.uredanThemeScope = "";
         body.dataset.visualTheme = visualTheme;
       }
 

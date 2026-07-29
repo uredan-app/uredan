@@ -219,6 +219,9 @@ export type PlannerReplicaSessionActivationOptions = PlannerReplicaBootstrapOpti
   fetch?: typeof globalThis.fetch;
 };
 
+// These persisted and cross-tab coordination identifiers intentionally retain
+// their original values so an in-place rebrand cannot orphan offline work or
+// weaken session fencing across tabs running adjacent app versions.
 const DEFAULT_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
 const ACTIVE_REPLICA_META_KEY = "__nunc_active_owner__";
 const SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";

@@ -2,15 +2,15 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 
 import type { EnabledMcpConfig } from "./config";
-import type { NuncMcpToolDependencies } from "./tools";
-import { registerNuncMcpTools } from "./tools";
+import type { UredanMcpToolDependencies } from "./tools";
+import { registerUredanMcpTools } from "./tools";
 
 // A 100-task page can legitimately include historical 10,000-character notes.
 // Tool results contain both structured output and a JSON text fallback, and
 // control-character escaping can expand both copies beyond their stored length.
 const MAX_MCP_RESPONSE_BYTES = 16 * 1_024 * 1_024;
 
-export interface NuncMcpHandlerDependencies extends NuncMcpToolDependencies {
+export interface UredanMcpHandlerDependencies extends UredanMcpToolDependencies {
   readonly config: EnabledMcpConfig;
   readonly verifyToken: (request: Request, bearerToken?: string) => Promise<AuthInfo | undefined>;
 }
@@ -100,7 +100,7 @@ function sseJsonMessages(body: string): Record<string, unknown>[] {
 
 /**
  * `mcp-handler` disables its legacy SSE endpoint but currently leaves the
- * Streamable HTTP POST transport in SSE response mode. Nunc deliberately
+ * Streamable HTTP POST transport in SSE response mode. Uredan deliberately
  * exposes request/response-only JSON, so normalize the bounded, trusted
  * response stream before it crosses the public route boundary.
  */
@@ -122,18 +122,18 @@ export async function jsonOnlyMcpResponse(response: Response): Promise<Response>
   });
 }
 
-export function createNuncMcpPostHandler(
-  dependencies: NuncMcpHandlerDependencies
+export function createUredanMcpPostHandler(
+  dependencies: UredanMcpHandlerDependencies
 ): (request: Request) => Promise<Response> {
   const protocolHandler = createMcpHandler(
-    (server) => registerNuncMcpTools(server, dependencies),
+    (server) => registerUredanMcpTools(server, dependencies),
     {
       serverInfo: {
-        name: "nunc",
+        name: "uredan",
         version: "1.0.0"
       },
       instructions:
-        "Nunc is a single-user daily planner. Use explicit YYYY-MM-DD dates in the user's saved timezone. Braindump is unscheduled; Weekly Backlog is scoped to a Monday week and is not Braindump. Reads may roll incomplete historical tasks to saved-local Today. Expired access remains readable, while task writes are server-rejected. The tasks_delete tool is permanent."
+        "Uredan is a single-user daily planner. Use explicit YYYY-MM-DD dates in the user's saved timezone. Braindump is unscheduled; Weekly Backlog is scoped to a Monday week and is not Braindump. Reads may roll incomplete historical tasks to saved-local Today. Expired access remains readable, while task writes are server-rejected. The tasks_delete tool is permanent."
     },
     {
       basePath: "",

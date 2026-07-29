@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Refund policy",
-  description: "How refund requests for Nunc subscriptions are handled.",
+  description: "How refund requests for Uredan subscriptions are handled.",
   alternates: {
     canonical: "/refunds"
   }
@@ -21,7 +21,7 @@ export default function RefundsPage() {
       <div className="legal-summary">
         <strong>Start with the cardless trial</strong>
         <p>
-          Use the free three-day trial to decide whether Nunc works for you. Once purchased,
+          Use the free three-day trial to decide whether Uredan works for you. Once purchased,
           subscriptions provide access for the period shown at checkout.
         </p>
       </div>
@@ -40,7 +40,7 @@ export default function RefundsPage() {
         <h2>2. Billing mistakes and service problems</h2>
         <p>
           Please request help if you were charged more than once for the same period, charged after
-          a timely cancellation, unable to use the paid service because of a verified Nunc outage,
+          a timely cancellation, unable to use the paid service because of a verified Uredan outage,
           or believe a charge was unauthorized. We will review the circumstances with the merchant
           of record.
         </p>
@@ -58,8 +58,8 @@ export default function RefundsPage() {
       <section>
         <h2>4. How to request a refund</h2>
         <p>
-          Start from the support or billing link in your Nunc account, or use the contact link shown
-          on your payment receipt. Include the receipt or transaction identifier and a short
+          Start from the support or billing link in your Uredan account, or use the contact link
+          shown on your payment receipt. Include the receipt or transaction identifier and a short
           explanation. Do not send full card numbers or other sensitive payment credentials.
         </p>
       </section>

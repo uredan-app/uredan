@@ -1,22 +1,22 @@
-# Nunc architecture
+# Uredan architecture
 
 ## System overview
 
-Nunc is a pnpm/Turborepo monorepo deployed as two Vercel projects. The public
+Uredan is a pnpm/Turborepo monorepo deployed as two Vercel projects. The public
 website is intentionally separated from the authenticated product and its
 secrets.
 
 ```text
 Browser
-  |-- nunc website (apps/web) ------> @nunc/ui + @nunc/brand
-  `-- nunc app (apps/app)
+  |-- uredan website (apps/web) ------> @uredan/ui + @uredan/brand
+  `-- uredan app (apps/app)
           |-- Neon Auth (Google only)
           |-- browser routes --------\
-          |                            > @nunc/application --> @nunc/db
+          |                            > @uredan/application --> @uredan/db
           |-- /mcp + WorkOS OAuth ----/                         |
-          `-- billing routes/jobs ----> @nunc/billing --> Stripe
+          `-- billing routes/jobs ----> @uredan/billing --> Stripe
 
-Storybook (apps/storybook) ----------> @nunc/ui + @nunc/brand
+Storybook (apps/storybook) ----------> @uredan/ui + @uredan/brand
 ```
 
 ## Workspace responsibilities
@@ -68,7 +68,7 @@ rolls incomplete historical tasks to today in one idempotent transaction.
 
 ## Authentication and ownership
 
-Neon Managed Auth is wrapped by `@nunc/auth` so its beta API does not leak
+Neon Managed Auth is wrapped by `@uredan/auth` so its beta API does not leak
 across the application. Google is the only enabled provider.
 
 Production and nonproduction use separate Neon projects:
@@ -86,7 +86,7 @@ trusted.
 
 The provider-neutral MCP server is a stateless Streamable HTTP endpoint at
 `POST /mcp`. It exposes generated tool registrations from the capability
-registry and calls only `@nunc/application`. It has no SSE transport,
+registry and calls only `@uredan/application`. It has no SSE transport,
 resources, prompts, or experimental protocol tasks in v1. Weekly Backlog,
 offline revision/tombstone visibility, saved timezone, and appearance
 preferences are part of the canonical capability contract.
@@ -96,7 +96,7 @@ login authority. Tokens are bound to the exact environment-specific `/mcp`
 resource and are accepted only after signature, issuer, audience, expiry,
 client, scope, provider-active, owner-claim, and local-grant checks. Production
 and nonproduction WorkOS resources and secrets are isolated. The server and
-Settings onboarding share `NUNC_MCP_ENABLED` and fail closed on partial
+Settings onboarding share `UREDAN_MCP_ENABLED` and fail closed on partial
 configuration.
 
 MCP writes use the same owner lock, transactions, revision/change records, and

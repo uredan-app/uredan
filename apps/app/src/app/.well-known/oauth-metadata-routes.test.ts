@@ -28,29 +28,29 @@ describe("OAuth discovery route wrappers", () => {
     vi.clearAllMocks();
     metadataRouteMocks.authorization.mockResolvedValue(Response.json({ issuer: "provider" }));
     metadataRouteMocks.protectedResource.mockResolvedValue(
-      Response.json({ resource: "https://app.nunc.test/mcp" })
+      Response.json({ resource: "https://app.uredan.test/mcp" })
     );
   });
 
   it.each([
     [
       getProtectedRoot,
-      "https://app.nunc.test/.well-known/oauth-protected-resource",
+      "https://app.uredan.test/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource"
     ],
     [
       optionsProtectedRoot,
-      "https://app.nunc.test/.well-known/oauth-protected-resource",
+      "https://app.uredan.test/.well-known/oauth-protected-resource",
       "/.well-known/oauth-protected-resource"
     ],
     [
       getProtectedMcp,
-      "https://app.nunc.test/.well-known/oauth-protected-resource/mcp",
+      "https://app.uredan.test/.well-known/oauth-protected-resource/mcp",
       "/.well-known/oauth-protected-resource/mcp"
     ],
     [
       optionsProtectedMcp,
-      "https://app.nunc.test/.well-known/oauth-protected-resource/mcp",
+      "https://app.uredan.test/.well-known/oauth-protected-resource/mcp",
       "/.well-known/oauth-protected-resource/mcp"
     ]
   ])("passes the exact protected-resource path", async (handler, url, path) => {
@@ -62,7 +62,7 @@ describe("OAuth discovery route wrappers", () => {
   it.each([getAuthorization, optionsAuthorization])(
     "delegates authorization metadata without local interpretation",
     async (handler) => {
-      const request = new Request("https://app.nunc.test/.well-known/oauth-authorization-server");
+      const request = new Request("https://app.uredan.test/.well-known/oauth-authorization-server");
       await handler(request);
       expect(metadataRouteMocks.authorization).toHaveBeenCalledWith(request);
     }

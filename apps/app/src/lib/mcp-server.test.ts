@@ -15,7 +15,7 @@ const mcpServerMocks = vi.hoisted(() => ({
   verifyWorkosToken: vi.fn()
 }));
 
-vi.mock("@nunc/db", () => ({
+vi.mock("@uredan/db", () => ({
   createMcpAuditEventRepository: () => ({
     finish: mcpServerMocks.auditFinish,
     start: mcpServerMocks.auditStart
@@ -25,10 +25,10 @@ vi.mock("@nunc/db", () => ({
   })
 }));
 
-vi.mock("@nunc/mcp/server", async () => {
+vi.mock("@uredan/mcp/server", async () => {
   const { z } = await import("zod");
   return {
-    createNuncMcpPostHandler: mcpServerMocks.createHandler,
+    createUredanMcpPostHandler: mcpServerMocks.createHandler,
     externalAuthIdSchema: z
       .string()
       .trim()
@@ -72,21 +72,21 @@ import { rateLimitPolicies } from "./rate-limit";
 
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const config = {
-  appOrigin: "https://app.nunc.test",
+  appOrigin: "https://app.uredan.test",
   authMode: "mock" as const,
   enabled: true as const,
   grantHashSecret: "g".repeat(32),
-  resourceUrl: "https://app.nunc.test/mcp"
+  resourceUrl: "https://app.uredan.test/mcp"
 };
 const workosConfig = {
   ...config,
   apiKey: "sk_test",
-  authKitDomain: "https://auth.nunc.test",
+  authKitDomain: "https://auth.uredan.test",
   authMode: "workos" as const,
   introspectionClientId: "client_introspection",
   introspectionClientSecret: "s".repeat(32),
-  issuer: "https://auth.nunc.test",
-  jwksUrl: "https://auth.nunc.test/oauth2/jwks"
+  issuer: "https://auth.uredan.test",
+  jwksUrl: "https://auth.uredan.test/oauth2/jwks"
 };
 
 function mcpRequest(url = config.resourceUrl, headers: Record<string, string> = {}): Request {
@@ -329,7 +329,7 @@ describe("MCP metadata adapter", () => {
 
   it("serves public no-store protected-resource metadata with CORS", async () => {
     const response = await handleProtectedResourceMetadata(
-      new Request("https://app.nunc.test/.well-known/oauth-protected-resource/mcp", {
+      new Request("https://app.uredan.test/.well-known/oauth-protected-resource/mcp", {
         headers: { origin: "https://connector.example" }
       }),
       "/.well-known/oauth-protected-resource/mcp"
@@ -345,7 +345,7 @@ describe("MCP metadata adapter", () => {
   });
 
   it("proxies provider metadata without exposing provider failures", async () => {
-    const request = new Request("https://app.nunc.test/.well-known/oauth-authorization-server");
+    const request = new Request("https://app.uredan.test/.well-known/oauth-authorization-server");
     const response = await handleAuthorizationServerMetadata(request);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({

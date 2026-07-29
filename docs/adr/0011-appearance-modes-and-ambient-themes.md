@@ -6,7 +6,7 @@
 
 ## Context
 
-Nunc began with a light-only product surface so its foundational neutral system
+Uredan began with a light-only product surface so its foundational neutral system
 could stabilize before visual variants multiplied. Users now need standard
 light, dark, and device-following appearance behavior plus a small curated set
 of colored themes. The themes must keep the planner calm, preserve semantic

@@ -54,7 +54,7 @@ import {
 } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
-import { Logo } from "@nunc/brand";
+import { Logo } from "@uredan/brand";
 import {
   BraindumpPanel,
   Button,
@@ -74,7 +74,7 @@ import {
   notifications,
   type PricingPlanKey,
   type TaskDayOption
-} from "@nunc/ui";
+} from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
@@ -590,10 +590,10 @@ export function PlannerClient({
   const backlogLoaded = usesReplica ? storageReady : mode !== "live" || loadedDates.has(startDate);
   const selectedPlannerGroup = showWeeklyBacklog ? backlogGroup : selectedDate;
   const selectedPlannerGroupLoaded = showWeeklyBacklog ? backlogLoaded : selectedDateLoaded;
-  const instructionsId = "nunc-planner-drag-instructions";
-  const localStorageKey = `nunc:planner:v${LOCAL_STORAGE_VERSION}:${
-    persistenceKey ?? user.id ?? user.email
-  }`;
+  const instructionsId = "uredan-planner-drag-instructions";
+  const persistenceIdentity = persistenceKey ?? user.id ?? user.email;
+  const localStorageKey = `uredan:planner:v${LOCAL_STORAGE_VERSION}:${persistenceIdentity}`;
+  const legacyLocalStorageKey = `nunc:planner:v${LOCAL_STORAGE_VERSION}:${persistenceIdentity}`;
   const replicaOwnerId = user.id ?? persistenceKey ?? user.email;
   const replicaBootstrap = useMemo(
     () => ({
@@ -913,7 +913,9 @@ export function PlannerClient({
     let restoreFailed = false;
 
     try {
-      const stored = window.localStorage.getItem(localStorageKey);
+      const stored =
+        window.localStorage.getItem(localStorageKey) ??
+        window.localStorage.getItem(legacyLocalStorageKey);
       if (stored) {
         const parsed: unknown = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.every(isStoredTask)) {
@@ -948,7 +950,7 @@ export function PlannerClient({
     return () => {
       cancelled = true;
     };
-  }, [dates, localStorageKey, setMutationState, usesLocalPersistence]);
+  }, [dates, legacyLocalStorageKey, localStorageKey, setMutationState, usesLocalPersistence]);
 
   useEffect(() => {
     if (!storageReady || !usesLocalPersistence) return;
@@ -2098,8 +2100,8 @@ export function PlannerClient({
       onDragEnd={handleDragEnd}
     >
       <div
-        className="nunc-app-canvas min-h-dvh text-foreground"
-        data-nunc-theme-scope
+        className="uredan-app-canvas min-h-dvh text-foreground"
+        data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
         data-visual-theme={plannerAppearance.visualTheme}
         data-logo-phase={appearancePhase}
@@ -2122,9 +2124,9 @@ export function PlannerClient({
         <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span className="flex items-center gap-2">
-              <Logo appearance={appearancePhase} size={30} title="Nunc" />
+              <Logo appearance={appearancePhase} size={30} title="Uredan" />
               <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
-                nunc
+                uredan
               </span>
             </span>
 

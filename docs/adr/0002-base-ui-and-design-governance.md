@@ -14,7 +14,7 @@ Complete brand assets, tokens, and interface guidance before feature UI. Use
 shadcn preset `bKZTObBI`, Base UI, Figtree, Lucide, and the Stone token family.
 Radix is prohibited.
 
-Promote a component to `@nunc/ui` when it gains a second production consumer.
+Promote a component to `@uredan/ui` when it gains a second production consumer.
 Every public UI export has a colocated Storybook story with relevant states,
 interaction tests, responsive coverage, and accessibility checks.
 

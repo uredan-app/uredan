@@ -1,7 +1,7 @@
 "use client";
 
-import { getAuthClient } from "@nunc/auth/client";
-import { Button } from "@nunc/ui";
+import { getAuthClient } from "@uredan/auth/client";
+import { Button } from "@uredan/ui";
 import { useState } from "react";
 
 function GoogleMark() {
@@ -38,7 +38,7 @@ export function SignInClient({ returnTo, mock }: { returnTo: string; mock: boole
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (timezone) {
         const secure = window.location.protocol === "https:" ? "; Secure" : "";
-        document.cookie = `nunc_timezone=${encodeURIComponent(timezone)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+        document.cookie = `uredan_timezone=${encodeURIComponent(timezone)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
       }
       await getAuthClient().signInWithGoogle({
         callbackURL: returnTo,

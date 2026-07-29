@@ -112,9 +112,9 @@ export async function completeStandaloneConnect(
         },
         user_consent_options: [
           {
-            claim: "urn:nunc:owner_id",
+            claim: "urn:uredan:owner_id",
             type: "enum",
-            label: "Nunc account",
+            label: "Uredan account",
             choices: [{ value: ownerId, label: email }]
           }
         ]

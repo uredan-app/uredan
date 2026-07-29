@@ -44,7 +44,7 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await context.addCookies([
     {
-      name: "nunc_timezone",
+      name: "uredan_timezone",
       value: "Europe/Zagreb",
       domain: "localhost",
       path: "/"
@@ -313,7 +313,7 @@ test("supports the account menu by keyboard and discloses the read-only contract
 
   await trigger.press("Enter");
   await plansItem.press("Enter");
-  const pricing = page.getByRole("dialog", { name: "Keep planning with Nunc" });
+  const pricing = page.getByRole("dialog", { name: "Keep planning with Uredan" });
   await expect(pricing).toContainText("€9.99");
   await expect(pricing).toContainText("€7.99/week");
   await expect(pricing).toContainText("€407.49 billed once yearly");
@@ -335,7 +335,7 @@ test("keeps checkout failure visible above the open pricing dialog", async ({ pa
   await gotoPlanner(page);
 
   await page.getByRole("button", { name: "Choose a plan" }).click();
-  const pricing = page.getByRole("dialog", { name: "Keep planning with Nunc" });
+  const pricing = page.getByRole("dialog", { name: "Keep planning with Uredan" });
   const weeklyPlan = pricing.getByRole("article").filter({
     has: page.getByRole("heading", { name: "Weekly", exact: true })
   });
@@ -457,7 +457,7 @@ test("browser Back closes task details before leaving the planner", async ({ pag
   expect({ historyAfterOpen, historyBeforeOpen }).toMatchObject({
     historyAfterOpen: {
       length: historyBeforeOpen.length + 1,
-      state: { __nuncTaskInspector: { taskId: "demo-focus" } }
+      state: { __uredanTaskInspector: { taskId: "demo-focus" } }
     }
   });
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
@@ -488,9 +488,9 @@ test("browser Back closes task details before leaving the planner", async ({ pag
         () =>
           (
             window.history.state as {
-              __nuncTaskInspector?: unknown;
+              __uredanTaskInspector?: unknown;
             } | null
-          )?.__nuncTaskInspector ?? null
+          )?.__uredanTaskInspector ?? null
       )
     )
     .toBeNull();
@@ -836,9 +836,9 @@ test("guards deletion with a named confirmation dialog", async ({ page }, testIn
         () =>
           (
             window.history.state as {
-              __nuncTaskInspector?: unknown;
+              __uredanTaskInspector?: unknown;
             } | null
-          )?.__nuncTaskInspector ?? null
+          )?.__uredanTaskInspector ?? null
       )
     )
     .toBeNull();
@@ -851,9 +851,9 @@ test("guards deletion with a named confirmation dialog", async ({ page }, testIn
         () =>
           (
             window.history.state as {
-              __nuncTaskInspector?: unknown;
+              __uredanTaskInspector?: unknown;
             } | null
-          )?.__nuncTaskInspector ?? null
+          )?.__uredanTaskInspector ?? null
       )
     )
     .toBeNull();

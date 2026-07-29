@@ -24,7 +24,7 @@ describe("/mcp route", () => {
   });
 
   it("delegates POST to the stateless MCP adapter", async () => {
-    const request = new Request("https://app.nunc.test/mcp", {
+    const request = new Request("https://app.uredan.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })

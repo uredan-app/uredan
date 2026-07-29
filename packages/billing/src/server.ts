@@ -49,13 +49,13 @@ export async function createCheckoutSession(
     billing_address_collection: "auto",
     tax_id_collection: { enabled: true },
     metadata: {
-      nunc_user_id: parsed.ownerId,
-      nunc_plan: parsed.plan
+      uredan_user_id: parsed.ownerId,
+      uredan_plan: parsed.plan
     },
     subscription_data: {
       metadata: {
-        nunc_user_id: parsed.ownerId,
-        nunc_plan: parsed.plan
+        uredan_user_id: parsed.ownerId,
+        uredan_plan: parsed.plan
       }
     }
   };

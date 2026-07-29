@@ -1,5 +1,5 @@
 {
-  "name": "@nunc/mcp",
+  "name": "@uredan/mcp",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
-    "@nunc/application": "workspace:*",
+    "@uredan/application": "workspace:*",
     "jose": "6.2.4",
     "mcp-handler": "1.1.0",
     "zod": "catalog:"

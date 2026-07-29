@@ -13,10 +13,10 @@ import {
   type ApplicationTaskPort,
   type ApplicationTaskRecord,
   type ExactTaskList,
-  type NuncApplicationService,
+  type UredanApplicationService,
   type TaskPlacement
-} from "@nunc/application";
-import { evaluateEntitlement } from "@nunc/billing";
+} from "@uredan/application";
+import { evaluateEntitlement } from "@uredan/billing";
 import {
   addCalendarDays,
   createProfileRepository,
@@ -25,7 +25,7 @@ import {
   TaskConflictError,
   TaskNotFoundError,
   type Task
-} from "@nunc/db";
+} from "@uredan/db";
 
 import { requestNow } from "./clock";
 import { requestedTimezone, PlannerAuthenticationError } from "./planner-server";
@@ -105,7 +105,7 @@ function cursorSecret(): string {
 }
 
 function cursorDigest(secret: string, purpose: string, ...values: string[]): string {
-  const hash = createHmac("sha256", secret).update("nunc-task-list-v1").update("\0");
+  const hash = createHmac("sha256", secret).update("uredan-task-list-v1").update("\0");
   hash.update(purpose);
   for (const value of values) hash.update("\0").update(value);
   return hash.digest("base64url");
@@ -353,7 +353,7 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
 }
 
 export interface ApplicationServerRuntime {
-  readonly application: NuncApplicationService;
+  readonly application: UredanApplicationService;
   readonly ports: ApplicationPorts;
   readonly repository: ReturnType<typeof createTaskRepository>;
 }
@@ -452,7 +452,7 @@ function placementIdentity(placement: TaskPlacement): string {
 }
 
 async function readWholePlacement(
-  application: NuncApplicationService,
+  application: UredanApplicationService,
   principal: ApplicationPrincipal,
   placement: TaskPlacement
 ): Promise<string[]> {
@@ -471,7 +471,7 @@ async function readWholePlacement(
 }
 
 export async function applyBrowserExactReorder(
-  application: NuncApplicationService,
+  application: UredanApplicationService,
   principal: ApplicationPrincipal,
   requested: readonly ExactTaskList[]
 ): Promise<void> {

@@ -82,13 +82,13 @@ describe("MCP Settings endpoint validation", () => {
   });
 
   it("accepts a public canonical MCP URL without embedded credentials or parameters", () => {
-    expect(safeCanonicalMcpEndpoint("https://app.nunc.example/mcp")).toBe(
-      "https://app.nunc.example/mcp"
+    expect(safeCanonicalMcpEndpoint("https://app.uredan.example/mcp")).toBe(
+      "https://app.uredan.example/mcp"
     );
     expect(safeCanonicalMcpEndpoint("http://localhost:3000/mcp")).toBe("http://localhost:3000/mcp");
-    expect(safeCanonicalMcpEndpoint("http://app.nunc.example/mcp")).toBeNull();
-    expect(safeCanonicalMcpEndpoint("https://user:secret@app.nunc.example/mcp")).toBeNull();
-    expect(safeCanonicalMcpEndpoint("https://app.nunc.example/mcp?token=secret")).toBeNull();
-    expect(safeCanonicalMcpEndpoint("https://app.nunc.example/settings")).toBeNull();
+    expect(safeCanonicalMcpEndpoint("http://app.uredan.example/mcp")).toBeNull();
+    expect(safeCanonicalMcpEndpoint("https://user:secret@app.uredan.example/mcp")).toBeNull();
+    expect(safeCanonicalMcpEndpoint("https://app.uredan.example/mcp?token=secret")).toBeNull();
+    expect(safeCanonicalMcpEndpoint("https://app.uredan.example/settings")).toBeNull();
   });
 });

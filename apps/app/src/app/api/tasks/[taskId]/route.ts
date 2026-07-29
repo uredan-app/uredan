@@ -4,7 +4,7 @@ import {
   taskPrioritySchema,
   type TaskAtomicUpdateInput,
   type TaskPlacement
-} from "@nunc/application";
+} from "@uredan/application";
 import { z } from "zod";
 
 import {

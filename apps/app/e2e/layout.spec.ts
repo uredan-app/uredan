@@ -15,8 +15,8 @@ import {
   runsQualityReferenceChecks
 } from "./helpers";
 
-const MOCK_USER_ID = "nunc-local-user";
-const MOCK_USER_EMAIL = "hello@nunc.local";
+const MOCK_USER_ID = "uredan-local-user";
+const MOCK_USER_EMAIL = "hello@uredan.local";
 const OFFLINE_CREATED_TASK_TITLE = "Survives a cold offline reload";
 
 function logoPhaseForTimeZone(timeZone: string, at = new Date()) {
@@ -251,7 +251,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
   expect(workerResponse.ok()).toBe(true);
   expect(workerResponse.headers()["cache-control"]).toBe("no-cache, no-store, must-revalidate");
   expect(workerResponse.headers()["service-worker-allowed"]).toBe("/");
-  expect(await workerResponse.text()).toContain("nunc-offline-v3");
+  expect(await workerResponse.text()).toContain("uredan-offline-v3");
 
   await expect
     .poll(
@@ -305,9 +305,9 @@ test("app exposes an installable manifest and a private offline planner shell", 
     ].find((timeZone) => logoPhaseForTimeZone(timeZone, appearanceChangedAt) !== cachedUtcPhase) ??
     "Pacific/Honolulu";
   await context.addCookies([
-    { name: "nunc_color_mode", value: "dark", url: APP_URL },
-    { name: "nunc_visual_theme", value: "time", url: APP_URL },
-    { name: "nunc_timezone", value: mirrorTimeZone, url: APP_URL }
+    { name: "uredan_color_mode", value: "dark", url: APP_URL },
+    { name: "uredan_visual_theme", value: "time", url: APP_URL },
+    { name: "uredan_timezone", value: mirrorTimeZone, url: APP_URL }
   ]);
 
   await context.setOffline(true);
@@ -334,7 +334,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
     await expect(offlineRoot).toHaveAttribute("data-logo-phase", mirrorPhase);
     await expect(offlineRoot).toHaveCSS("color-scheme", "dark");
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(28, 25, 23)");
-    const offlinePlannerCanvas = page.locator("[data-nunc-theme-scope]").first();
+    const offlinePlannerCanvas = page.locator("[data-uredan-theme-scope]").first();
     await expect(offlinePlannerCanvas).toHaveAttribute("data-color-mode", "dark");
     await expect(offlinePlannerCanvas).toHaveAttribute("data-visual-theme", "time");
     await expect(offlinePlannerCanvas).toHaveAttribute("data-logo-phase", mirrorPhase);

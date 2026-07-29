@@ -1,4 +1,4 @@
-# Nunc competitor landscape
+# Uredan competitor landscape
 
 Status: reviewed for comparison-page publication
 
@@ -7,7 +7,7 @@ Last verified: 2026-07-28
 ## Scope and method
 
 This landscape covers products that compete for the same personal-planning
-decision as Nunc: where to capture work, how to decide what belongs today, and
+decision as Uredan: where to capture work, how to decide what belongs today, and
 how to react when the plan changes.
 
 Classification describes workflow overlap, not company size or feature count:

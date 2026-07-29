@@ -6,8 +6,8 @@ import {
   mcpCapabilityRegistrations,
   normalizeApplicationError,
   type CapabilityId,
-  type NuncApplicationService
-} from "@nunc/application";
+  type UredanApplicationService
+} from "@uredan/application";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -40,19 +40,19 @@ export interface McpToolAuditSink {
   }): Promise<void>;
 }
 
-export interface NuncMcpToolDependencies {
-  readonly application: NuncApplicationService;
+export interface UredanMcpToolDependencies {
+  readonly application: UredanApplicationService;
   readonly audit: McpToolAuditSink;
   readonly rateLimiter: McpToolRateLimiter;
 }
 
 const toolDescriptions = {
   "tasks.list":
-    "List owned Nunc tasks in canonical order. The default is saved-local Today through six days ahead plus Braindump; reads may perform automatic rollover. Results are capped at 100 and use an opaque cursor.",
+    "List owned Uredan tasks in canonical order. The default is saved-local Today through six days ahead plus Braindump; reads may perform automatic rollover. Results are capped at 100 and use an opaque cursor.",
   "tasks.get":
-    "Get one owned Nunc task. Missing and foreign task IDs both return NOT_FOUND. Reads may perform saved-timezone automatic rollover.",
+    "Get one owned Uredan task. Missing and foreign task IDs both return NOT_FOUND. Reads may perform saved-timezone automatic rollover.",
   "tasks.create":
-    "Create an owned Nunc task in Braindump, on an explicit YYYY-MM-DD date, or in a Monday-scoped Weekly Backlog. The task is appended unless semantic anchors are supplied by a later move.",
+    "Create an owned Uredan task in Braindump, on an explicit YYYY-MM-DD date, or in a Monday-scoped Weekly Backlog. The task is appended unless semantic anchors are supplied by a later move.",
   "tasks.update":
     "Update only title, notes, planned minutes, or priority on an owned task. This never changes placement or toggles completion.",
   "tasks.set_completion":
@@ -109,9 +109,9 @@ async function consumeRateLimit(
   }
 }
 
-export function registerNuncMcpTools(
+export function registerUredanMcpTools(
   server: McpServer,
-  dependencies: NuncMcpToolDependencies
+  dependencies: UredanMcpToolDependencies
 ): void {
   for (const registration of mcpCapabilityRegistrations) {
     const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {

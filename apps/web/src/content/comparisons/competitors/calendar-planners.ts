@@ -10,9 +10,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://akiflow.com/",
     sourceLabel: "Akiflow product overview",
     seoDescription:
-      "Compare Nunc and Akiflow for daily planning, universal task capture, calendar time blocking, integrations, AI assistance, rituals, and manual control.",
+      "Compare Uredan and Akiflow for daily planning, universal task capture, calendar time blocking, integrations, AI assistance, rituals, and manual control.",
     summary:
-      "Akiflow gathers tasks from other tools into one inbox and turns them into calendar time blocks with planning rituals and AI assistance. Nunc asks for less setup and keeps planned work on dates rather than the clock.",
+      "Akiflow gathers tasks from other tools into one inbox and turns them into calendar time blocks with planning rituals and AI assistance. Uredan asks for less setup and keeps planned work on dates rather than the clock.",
     productFocus: "An integration-heavy task and calendar command center for time blocking.",
     bestFor:
       "People whose work arrives from many tools and who want to consolidate it before protecting calendar time.",
@@ -23,7 +23,7 @@ export const calendarPlannerCompetitors = [
       "Calendar time blocking that puts actionable work beside meetings.",
       "Daily planning rituals, shortcuts, integrations, and AI-assisted scheduling."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "No external tool or calendar connection is required before the planner is useful.",
       "Date assignment and ordering remain flexible when exact time blocks would move repeatedly.",
       "Braindump is a simple unscheduled list rather than an integration inbox."
@@ -31,33 +31,33 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Inputs",
-        nunc: "Tasks are created directly in Nunc.",
+        uredan: "Tasks are created directly in Uredan.",
         competitor: "A universal inbox consolidates tasks from many connected sources."
       },
       {
         topic: "Schedule",
-        nunc: "Tasks belong to a day and have an optional estimate.",
+        uredan: "Tasks belong to a day and have an optional estimate.",
         competitor: "Tasks can be placed into specific calendar time blocks."
       },
       {
         topic: "Automation",
-        nunc: "Manual planning only in the MVP.",
+        uredan: "Manual planning only in the MVP.",
         competitor: "AI and planning assistance can help shape the schedule."
       },
       {
         topic: "Setup",
-        nunc: "Google sign-in, then capture and plan.",
+        uredan: "Google sign-in, then capture and plan.",
         competitor:
           "Calendars, integrations, inbox rules, and rituals unlock the intended workflow."
       }
     ],
     switchSteps: [
       "List the integrations that currently feed Akiflow and choose one authoritative source for each.",
-      "Move only personal executable tasks into Braindump or a Nunc day.",
+      "Move only personal executable tasks into Braindump or a Uredan day.",
       "Convert time blocks to planned-minute estimates unless the exact appointment still belongs on a calendar."
     ],
     bottomLine:
-      "Choose Akiflow when consolidating incoming work and blocking it on the calendar saves real coordination time. Choose Nunc when you want to plan manually without building an integration hub.",
+      "Choose Akiflow when consolidating incoming work and blocking it on the calendar saves real coordination time. Choose Uredan when you want to plan manually without building an integration hub.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -69,9 +69,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://routine.co/features/planner",
     sourceLabel: "Routine planner",
     seoDescription:
-      "Compare Nunc and Routine for daily planning, calendars, tasks, notes, time blocking, projects, recurring work, meeting capture, and a simpler personal workflow.",
+      "Compare Uredan and Routine for daily planning, calendars, tasks, notes, time blocking, projects, recurring work, meeting capture, and a simpler personal workflow.",
     summary:
-      "Routine combines calendar, tasks, notes, projects, and meeting workflows in one work environment. Nunc is not an all-in-one workspace; it is a focused personal layer for choosing and moving daily tasks.",
+      "Routine combines calendar, tasks, notes, projects, and meeting workflows in one work environment. Uredan is not an all-in-one workspace; it is a focused personal layer for choosing and moving daily tasks.",
     productFocus: "An integrated work planner for tasks, calendars, notes, and meetings.",
     bestFor:
       "Professionals who want planning, calendar operations, notes, projects, and meeting context in one application.",
@@ -82,7 +82,7 @@ export const calendarPlannerCompetitors = [
       "Notes, projects, labels, priorities, recurrence, and calendar accounts share one system.",
       "Meeting and work context can remain connected instead of spread across separate tools."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "The interface is built for one job rather than acting as a work operating system.",
       "Braindump captures an obligation without asking where its note, project, or event belongs.",
       "Day-based movement stays lightweight when meetings and documentation already live elsewhere."
@@ -90,32 +90,32 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Scope",
-        nunc: "Personal tasks and daily planning.",
+        uredan: "Personal tasks and daily planning.",
         competitor: "Tasks, calendars, notes, projects, and meeting workflows."
       },
       {
         topic: "Calendar",
-        nunc: "No calendar operations in the MVP.",
+        uredan: "No calendar operations in the MVP.",
         competitor: "Multiple calendars and bidirectional event management are central."
       },
       {
         topic: "Organization",
-        nunc: "Braindump and days.",
+        uredan: "Braindump and days.",
         competitor: "Projects, labels, priorities, notes, and recurring tasks."
       },
       {
         topic: "Audience",
-        nunc: "A single person planning the day.",
+        uredan: "A single person planning the day.",
         competitor: "Professionals and teams coordinating a wider body of work."
       }
     ],
     switchSteps: [
       "Keep calendar events, meeting notes, and project reference material in their authoritative systems.",
-      "Move only the next personal actions into Nunc.",
+      "Move only the next personal actions into Uredan.",
       "Use Braindump for undecided work and day columns for commitments you are ready to make."
     ],
     bottomLine:
-      "Choose Routine when calendar, notes, meetings, and tasks should be managed as one work environment. Choose Nunc when those systems already exist and only the personal daily decision needs a home.",
+      "Choose Routine when calendar, notes, meetings, and tasks should be managed as one work environment. Choose Uredan when those systems already exist and only the personal daily decision needs a home.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -127,9 +127,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://www.morgen.so/",
     sourceLabel: "Morgen product overview",
     seoDescription:
-      "Compare Nunc and Morgen for daily planning, combined calendars, external tasks, AI plan recommendations, time blocking, cross-platform access, and control.",
+      "Compare Uredan and Morgen for daily planning, combined calendars, external tasks, AI plan recommendations, time blocking, cross-platform access, and control.",
     summary:
-      "Morgen combines calendars and external task sources, then offers AI-generated time-blocked plans that you can approve or adjust. Nunc keeps the plan separate from the calendar and leaves every placement decision to you.",
+      "Morgen combines calendars and external task sources, then offers AI-generated time-blocked plans that you can approve or adjust. Uredan keeps the plan separate from the calendar and leaves every placement decision to you.",
     productFocus: "AI-assisted daily and weekly planning across calendars and task systems.",
     bestFor:
       "People with multiple calendars and external task tools who want recommended time blocks without surrendering final approval.",
@@ -140,7 +140,7 @@ export const calendarPlannerCompetitors = [
       "Schedules tasks imported from project, to-do, and knowledge tools.",
       "AI Planner proposes adaptable plans that remain reviewable before they are confirmed."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "A calendar-independent plan can be useful for personal work outside meeting-heavy days.",
       "Manual order makes the reasoning behind the plan immediately visible.",
       "There is no AI recommendation layer between capture and commitment."
@@ -148,32 +148,32 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Plan creation",
-        nunc: "The user chooses the day and order for every task.",
+        uredan: "The user chooses the day and order for every task.",
         competitor: "AI can recommend a daily or weekly time-blocked plan for approval."
       },
       {
         topic: "Calendar",
-        nunc: "Calendar integrations are outside the MVP.",
+        uredan: "Calendar integrations are outside the MVP.",
         competitor: "Multiple calendars are consolidated and managed together."
       },
       {
         topic: "Task sources",
-        nunc: "Nunc owns its task list.",
+        uredan: "Uredan owns its task list.",
         competitor: "Tasks can come from connected project, to-do, and knowledge tools."
       },
       {
         topic: "Conflict response",
-        nunc: "The user moves tasks when the day changes.",
+        uredan: "The user moves tasks when the day changes.",
         competitor: "Recommendations can adapt when priorities or calendar conflicts change."
       }
     ],
     switchSteps: [
       "Identify which connected tool remains the source of truth for project work.",
-      "Bring only the personal tasks you actively plan to execute into Nunc.",
+      "Bring only the personal tasks you actively plan to execute into Uredan.",
       "Translate accepted time blocks into day assignments and planned-minute estimates."
     ],
     bottomLine:
-      "Choose Morgen when calendars and external tasks need one AI-assisted scheduling layer. Choose Nunc when manual day selection is enough and keeping the calendar separate feels calmer.",
+      "Choose Morgen when calendars and external tasks need one AI-assisted scheduling layer. Choose Uredan when manual day selection is enough and keeping the calendar separate feels calmer.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -185,9 +185,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://www.usemotion.com/",
     sourceLabel: "Motion product overview",
     seoDescription:
-      "Compare Nunc and Motion for manual daily planning versus AI task prioritization, automatic calendar scheduling, dynamic replanning, projects, meetings, and teams.",
+      "Compare Uredan and Motion for manual daily planning versus AI task prioritization, automatic calendar scheduling, dynamic replanning, projects, meetings, and teams.",
     summary:
-      "Motion automatically prioritizes and time-blocks tasks, then rebuilds the calendar as work changes. It also extends into projects, meetings, documents, and team workflows. Nunc is deliberately manual, personal, and date-based.",
+      "Motion automatically prioritizes and time-blocks tasks, then rebuilds the calendar as work changes. It also extends into projects, meetings, documents, and team workflows. Uredan is deliberately manual, personal, and date-based.",
     productFocus: "An AI work platform centered on automatic task scheduling and replanning.",
     bestFor:
       "Busy professionals or teams who want deadlines, priorities, availability, and projects turned into an active calendar schedule.",
@@ -198,7 +198,7 @@ export const calendarPlannerCompetitors = [
       "Dynamically replans when meetings, deadlines, or unfinished work change.",
       "Connects scheduling with projects, meetings, documents, and team workflows."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "The plan stays legible because every task position is directly chosen.",
       "A task can belong today without consuming a precise calendar block.",
       "The single-user MVP avoids organizational workflows, AI agents, and project administration."
@@ -206,32 +206,32 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Control",
-        nunc: "Manual selection, ordering, movement, and rollover.",
+        uredan: "Manual selection, ordering, movement, and rollover.",
         competitor: "AI prioritizes, schedules, and repeatedly recalculates work."
       },
       {
         topic: "Time model",
-        nunc: "Date-only tasks with planned-minute estimates.",
+        uredan: "Date-only tasks with planned-minute estimates.",
         competitor: "Tasks occupy calendar blocks around fixed events and constraints."
       },
       {
         topic: "Scope",
-        nunc: "Personal daily planner.",
+        uredan: "Personal daily planner.",
         competitor: "AI work platform spanning tasks, projects, meetings, documents, and teams."
       },
       {
         topic: "Plan changes",
-        nunc: "The user decides what moves and where.",
+        uredan: "The user decides what moves and where.",
         competitor: "The system can automatically rebuild the schedule."
       }
     ],
     switchSteps: [
       "Export or review assigned personal tasks separately from project and team records.",
-      "Move active unscheduled work to Braindump and near-term work to Nunc days.",
+      "Move active unscheduled work to Braindump and near-term work to Uredan days.",
       "Replace automatic calendar blocks with estimates, then manually choose the sequence."
     ],
     bottomLine:
-      "Choose Motion when automatic rescheduling across a busy calendar and project system is the main value. Choose Nunc when you prefer to make the tradeoffs yourself on a much smaller surface.",
+      "Choose Motion when automatic rescheduling across a busy calendar and project system is the main value. Choose Uredan when you prefer to make the tradeoffs yourself on a much smaller surface.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -243,9 +243,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://help.reclaim.ai/en/articles/6210740-features-in-reclaim",
     sourceLabel: "Reclaim feature guide",
     seoDescription:
-      "Compare Nunc and Reclaim for manual day planning versus AI calendar optimization for tasks, habits, focus time, meetings, buffers, and schedule changes.",
+      "Compare Uredan and Reclaim for manual day planning versus AI calendar optimization for tasks, habits, focus time, meetings, buffers, and schedule changes.",
     summary:
-      "Reclaim uses AI to fit tasks, habits, focus time, buffers, and meetings around existing calendars. Nunc does not optimize calendar availability; it helps one person form and revise an ordered daily task list.",
+      "Reclaim uses AI to fit tasks, habits, focus time, buffers, and meetings around existing calendars. Uredan does not optimize calendar availability; it helps one person form and revise an ordered daily task list.",
     productFocus: "AI calendar optimization for flexible work, habits, focus time, and meetings.",
     bestFor:
       "People and organizations that want flexible commitments automatically defended and moved around Google or Outlook calendars.",
@@ -256,7 +256,7 @@ export const calendarPlannerCompetitors = [
       "Protects habits, buffers, and no-meeting preferences while adapting to change.",
       "Calendar sync and scheduling features help coordinate availability across calendars."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "No calendar permission or scheduling policy is required.",
       "The user sees a finite ordered day rather than a calendar managed in the background.",
       "Unscheduled obligations remain visible in Braindump without competing for a time slot."
@@ -264,22 +264,22 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Primary object",
-        nunc: "A task assigned to a date or left in Braindump.",
+        uredan: "A task assigned to a date or left in Braindump.",
         competitor: "A flexible calendar commitment governed by availability and rules."
       },
       {
         topic: "Automation",
-        nunc: "Manual planning and rollover.",
+        uredan: "Manual planning and rollover.",
         competitor: "AI finds and defends time, then moves flexible blocks as needed."
       },
       {
         topic: "Calendar access",
-        nunc: "Not used in the MVP.",
+        uredan: "Not used in the MVP.",
         competitor: "Google or Outlook calendar data is fundamental to scheduling."
       },
       {
         topic: "Use case",
-        nunc: "Personal task decisions.",
+        uredan: "Personal task decisions.",
         competitor:
           "Individual and organizational focus, availability, habits, and meeting coordination."
       }
@@ -287,10 +287,10 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "Keep fixed events and shared scheduling policies on the calendar.",
       "Extract the personal actions behind Reclaim task or focus blocks.",
-      "Put flexible actions into Braindump or a Nunc day and order them manually."
+      "Put flexible actions into Braindump or a Uredan day and order them manually."
     ],
     bottomLine:
-      "Choose Reclaim when your calendar is the source of truth and flexible time must be protected automatically. Choose Nunc when a date and an ordered list are enough structure.",
+      "Choose Reclaim when your calendar is the source of truth and flexible time must be protected automatically. Choose Uredan when a date and an ordered list are enough structure.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -302,9 +302,9 @@ export const calendarPlannerCompetitors = [
     sourceUrl: "https://www.skedpal.com/",
     sourceLabel: "SkedPal product overview",
     seoDescription:
-      "Compare Nunc and SkedPal for manual rolling-day planning versus adaptive AI time blocking based on priorities, durations, deadlines, availability, and calendars.",
+      "Compare Uredan and SkedPal for manual rolling-day planning versus adaptive AI time blocking based on priorities, durations, deadlines, availability, and calendars.",
     summary:
-      "SkedPal turns a to-do list, durations, deadlines, and availability rules into an adaptive time-blocked schedule. Nunc replaces that constraint model with direct movement across day columns.",
+      "SkedPal turns a to-do list, durations, deadlines, and availability rules into an adaptive time-blocked schedule. Uredan replaces that constraint model with direct movement across day columns.",
     productFocus: "Adaptive AI scheduling that turns tasks and preferences into calendar blocks.",
     bestFor:
       "People with many deadline-driven tasks who are willing to define durations and scheduling boundaries so a system can find the time.",
@@ -315,7 +315,7 @@ export const calendarPlannerCompetitors = [
       "Adapts the plan when work or calendar availability changes.",
       "Uses scheduling preferences and calendar sync to respect when work can happen."
     ],
-    nuncStrengths: [
+    uredanStrengths: [
       "A new task needs only a title; dates and estimates remain optional decisions.",
       "Dragging or moving a task makes every scheduling tradeoff explicit.",
       "The plan can stay intentionally loose when duration or availability is uncertain."
@@ -323,33 +323,33 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Planning input",
-        nunc: "Title, optional note, date, estimate, and priority.",
+        uredan: "Title, optional note, date, estimate, and priority.",
         competitor:
           "Tasks plus durations, deadlines, priorities, calendars, and scheduling constraints."
       },
       {
         topic: "Output",
-        nunc: "An ordered list for each day.",
+        uredan: "An ordered list for each day.",
         competitor: "An adaptive calendar schedule with specific time blocks."
       },
       {
         topic: "Change handling",
-        nunc: "Manual movement and transactional rollover.",
+        uredan: "Manual movement and transactional rollover.",
         competitor: "The schedule recalculates from its rules and current availability."
       },
       {
         topic: "Commitment level",
-        nunc: "Choose the day without promising the hour.",
+        uredan: "Choose the day without promising the hour.",
         competitor: "Reserve an intended time window for each scheduled task."
       }
     ],
     switchSteps: [
       "Preserve fixed appointments on the calendar and list only movable personal tasks.",
-      "Use SkedPal durations as Nunc planned-minute estimates where they remain credible.",
+      "Use SkedPal durations as Uredan planned-minute estimates where they remain credible.",
       "Assign a day manually and let order—not a time block—express the intended sequence."
     ],
     bottomLine:
-      "Choose SkedPal when constraints and deadlines are complex enough to justify adaptive scheduling. Choose Nunc when entering those rules would cost more attention than moving the task yourself.",
+      "Choose SkedPal when constraints and deadlines are complex enough to justify adaptive scheduling. Choose Uredan when entering those rules would cost more attention than moving the task yourself.",
     reviewedAt: COMPARISON_REVIEWED_AT
   }
 ] as const satisfies readonly CompetitorComparison[];

@@ -49,7 +49,7 @@ import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
 import { POST } from "./route";
 
-const routeUrl = "https://app.nunc.example/api/sync";
+const routeUrl = "https://app.uredan.example/api/sync";
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
 const now = new Date("2026-07-28T10:00:00.000Z");
@@ -57,7 +57,7 @@ const scopeSecret = "planner-sync-route-test-secret-at-least-32-characters";
 const sessionId = "session-1";
 const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, scopeSecret);
 
-function syncRequest(body: unknown, origin: string | null = "https://app.nunc.example"): Request {
+function syncRequest(body: unknown, origin: string | null = "https://app.uredan.example"): Request {
   const headers = new Headers({ "content-type": "application/json" });
   if (origin !== null) headers.set("origin", origin);
   return new Request(routeUrl, {
@@ -252,7 +252,7 @@ describe("planner sync route", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://app.nunc.example"
+          origin: "https://app.uredan.example"
         },
         body: "{not-json"
       })

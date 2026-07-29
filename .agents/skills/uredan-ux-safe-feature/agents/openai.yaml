@@ -1,0 +1,4 @@
+interface:
+  display_name: "Uredan UX-Safe Feature"
+  short_description: "Research features without UX regressions"
+  default_prompt: "Use $uredan-ux-safe-feature to research and plan how this user-facing feature should fit into Uredan before implementation."

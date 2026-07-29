@@ -9,7 +9,7 @@ import {
   PricingCard,
   type PricingPlan,
   type PricingPlanKey
-} from "@nunc/ui";
+} from "@uredan/ui";
 
 import { AppNotificationToaster } from "./app-notification-toaster";
 
@@ -72,7 +72,7 @@ export function PricingDialog({
         <div className="grid max-h-[min(85vh,48rem)] gap-5 overflow-y-auto p-6">
           <DialogHeader className="pr-8">
             <DialogTitle>
-              {billingAvailable ? "Keep planning with Nunc" : "Subscriptions are coming soon"}
+              {billingAvailable ? "Keep planning with Uredan" : "Subscriptions are coming soon"}
             </DialogTitle>
             <DialogDescription>
               {billingAvailable

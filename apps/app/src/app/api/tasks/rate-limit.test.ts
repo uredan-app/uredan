@@ -55,11 +55,11 @@ describe("task mutation rate limiting", () => {
   it("maps exhaustion before loading mutable planner state or reading the body", async () => {
     routeMocks.enforceRateLimit.mockRejectedValue(new RateLimitExceededError(19));
     const response = await POST(
-      new Request("https://app.nunc.example/api/tasks", {
+      new Request("https://app.uredan.example/api/tasks", {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          origin: "https://app.nunc.example"
+          origin: "https://app.uredan.example"
         },
         body: "{not-json"
       })

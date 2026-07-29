@@ -86,25 +86,25 @@ importers:
       '@fontsource-variable/figtree':
         specifier: ^5.2.8
         version: 5.3.0
-      '@nunc/application':
+      '@uredan/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@nunc/auth':
+      '@uredan/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@nunc/billing':
+      '@uredan/billing':
         specifier: workspace:*
         version: link:../../packages/billing
-      '@nunc/brand':
+      '@uredan/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@nunc/db':
+      '@uredan/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@nunc/mcp':
+      '@uredan/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
-      '@nunc/ui':
+      '@uredan/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       class-variance-authority:
@@ -186,10 +186,10 @@ importers:
 
   apps/storybook:
     dependencies:
-      '@nunc/brand':
+      '@uredan/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@nunc/ui':
+      '@uredan/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       react:
@@ -250,10 +250,10 @@ importers:
       '@fontsource-variable/figtree':
         specifier: ^5.2.8
         version: 5.3.0
-      '@nunc/brand':
+      '@uredan/brand':
         specifier: workspace:*
         version: link:../../packages/brand
-      '@nunc/ui':
+      '@uredan/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       lucide-react:
@@ -393,7 +393,7 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.4.3)
-      '@nunc/application':
+      '@uredan/application':
         specifier: workspace:*
         version: link:../application
       jose:

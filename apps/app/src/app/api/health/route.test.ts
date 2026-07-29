@@ -1,11 +1,11 @@
-import type * as DbModule from "@nunc/db";
+import type * as DbModule from "@uredan/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const healthMocks = vi.hoisted(() => ({
   checkDatabaseHealth: vi.fn()
 }));
 
-vi.mock("@nunc/db", async (importOriginal) => {
+vi.mock("@uredan/db", async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>();
   return {
     ...original,

@@ -1,6 +1,6 @@
-import { deleteCurrentAuthUser } from "@nunc/auth/server";
-import { cancelSubscriptionImmediately } from "@nunc/billing/server";
-import { McpProviderError } from "@nunc/mcp";
+import { deleteCurrentAuthUser } from "@uredan/auth/server";
+import { cancelSubscriptionImmediately } from "@uredan/billing/server";
+import { McpProviderError } from "@uredan/mcp";
 import { z } from "zod";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";

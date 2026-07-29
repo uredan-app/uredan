@@ -14,8 +14,8 @@
   "rtl": false,
   "aliases": {
     "components": "@/components",
-    "utils": "@nunc/ui/lib/utils",
-    "ui": "@nunc/ui/components",
+    "utils": "@uredan/ui/lib/utils",
+    "ui": "@uredan/ui/components",
     "lib": "@/lib",
     "hooks": "@/hooks"
   },

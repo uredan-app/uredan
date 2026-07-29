@@ -114,7 +114,7 @@ export interface CapabilityOutputMap {
   "preferences.update": PreferencesOutput;
 }
 
-export interface NuncApplicationService {
+export interface UredanApplicationService {
   listTasks(principal: ApplicationPrincipal, input: TasksListInput): Promise<TasksListOutput>;
   getTask(principal: ApplicationPrincipal, input: TaskGetInput): Promise<TaskGetOutput>;
   createTask(principal: ApplicationPrincipal, input: TaskCreateInput): Promise<TaskMutationOutput>;
@@ -297,7 +297,7 @@ function insertAtAnchors(
 export function createApplicationService(
   ports: ApplicationPorts,
   options: ApplicationServiceOptions = {}
-): NuncApplicationService {
+): UredanApplicationService {
   const now = options.now ?? (() => new Date());
 
   async function prepareTaskContext(
@@ -416,7 +416,7 @@ export function createApplicationService(
     return parseOutput(taskMutationOutputSchema, { task: serializeTask(task) });
   }
 
-  const service: NuncApplicationService = {
+  const service: UredanApplicationService = {
     async listTasks(principal, input) {
       const parsed = parseInput(tasksListInputSchema, input);
       const context = await prepareTaskContext(principal, "tasks:read", false);

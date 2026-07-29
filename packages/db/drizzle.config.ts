@@ -8,7 +8,7 @@ export default defineConfig({
     url:
       process.env.DATABASE_URL_UNPOOLED ??
       process.env.DATABASE_URL ??
-      "postgresql://nunc:local@localhost:5432/nunc"
+      "postgresql://uredan:local@localhost:5432/uredan"
   },
   strict: true,
   verbose: true

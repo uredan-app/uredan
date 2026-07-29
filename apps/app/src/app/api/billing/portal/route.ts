@@ -1,4 +1,4 @@
-import { createPortalSession } from "@nunc/billing/server";
+import { createPortalSession } from "@uredan/billing/server";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
 import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/planner-server";

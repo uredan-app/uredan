@@ -7,7 +7,7 @@ export default defineConfig({
     // reset it between cases. Keep files parallel for normal unit runs, but
     // serialize the guarded integration run so one harness cannot truncate
     // another harness's active fixture.
-    fileParallelism: process.env.NUNC_RUN_DB_INTEGRATION !== "1",
+    fileParallelism: process.env.UREDAN_RUN_DB_INTEGRATION !== "1",
     hookTimeout: 30_000,
     testTimeout: 30_000
   },

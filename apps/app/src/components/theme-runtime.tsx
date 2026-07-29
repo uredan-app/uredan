@@ -7,7 +7,7 @@ import {
   resolveColorMode,
   type AppearancePreferences,
   type LogoPhase
-} from "@nunc/brand";
+} from "@uredan/brand";
 import {
   createContext,
   type ReactNode,
@@ -132,9 +132,9 @@ export function ThemeRuntime({
       schedulePhaseRefresh();
 
       if (persist) {
-        writeMirrorCookie("nunc_color_mode", normalized.colorMode);
-        writeMirrorCookie("nunc_visual_theme", normalized.visualTheme);
-        writeMirrorCookie("nunc_timezone", resolvedTimeZone);
+        writeMirrorCookie("uredan_color_mode", normalized.colorMode);
+        writeMirrorCookie("uredan_visual_theme", normalized.visualTheme);
+        writeMirrorCookie("uredan_timezone", resolvedTimeZone);
       }
     },
     [schedulePhaseRefresh]

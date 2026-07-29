@@ -1,14 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { createMockAuthSession, type AuthSession } from "@nunc/auth";
-import { getAuthSession } from "@nunc/auth/server";
+import { createMockAuthSession, type AuthSession } from "@uredan/auth";
+import { getAuthSession } from "@uredan/auth/server";
 import { z } from "zod";
 
 import { resolveBillingMode, type BillingMode } from "./billing-mode";
 import { requestNow } from "./clock";
 
-export const TEST_SESSION_HEADER = "x-nunc-test-session";
-export const TEST_SESSION_SIGNATURE_HEADER = "x-nunc-test-session-signature";
+export const TEST_SESSION_HEADER = "x-uredan-test-session";
+export const TEST_SESSION_SIGNATURE_HEADER = "x-uredan-test-session-signature";
 
 const testSessionPayloadSchema = z
   .object({
@@ -23,21 +23,21 @@ const testSessionPayloadSchema = z
   .strict();
 
 function isTestAuthMode(): boolean {
-  if (process.env.NUNC_AUTH_MODE !== "test") {
+  if (process.env.UREDAN_AUTH_MODE !== "test") {
     return false;
   }
 
   if (process.env.NODE_ENV !== "test" || process.env.VERCEL_ENV) {
-    throw new Error("NUNC_AUTH_MODE=test is only allowed in a test process.");
+    throw new Error("UREDAN_AUTH_MODE=test is only allowed in a test process.");
   }
 
   return true;
 }
 
 function testAuthSecret(): string {
-  const secret = process.env.NUNC_TEST_AUTH_SECRET?.trim();
+  const secret = process.env.UREDAN_TEST_AUTH_SECRET?.trim();
   if (!secret || secret.length < 32) {
-    throw new Error("NUNC_TEST_AUTH_SECRET must contain at least 32 characters.");
+    throw new Error("UREDAN_TEST_AUTH_SECRET must contain at least 32 characters.");
   }
 
   return secret;
@@ -95,13 +95,13 @@ export function isMockAuthMode(): boolean {
     return false;
   }
 
-  if (process.env.VERCEL_ENV === "production" && process.env.NUNC_AUTH_MODE === "mock") {
-    throw new Error("NUNC_AUTH_MODE=mock is not allowed in production.");
+  if (process.env.VERCEL_ENV === "production" && process.env.UREDAN_AUTH_MODE === "mock") {
+    throw new Error("UREDAN_AUTH_MODE=mock is not allowed in production.");
   }
 
   return (
-    process.env.NUNC_AUTH_MODE === "mock" ||
-    (!process.env.NUNC_AUTH_MODE && process.env.NODE_ENV !== "production")
+    process.env.UREDAN_AUTH_MODE === "mock" ||
+    (!process.env.UREDAN_AUTH_MODE && process.env.NODE_ENV !== "production")
   );
 }
 
@@ -124,9 +124,9 @@ export async function getViewerSession(requestHeaders: Headers): Promise<AuthSes
 
   if (isMockAuthMode()) {
     return createMockAuthSession({
-      id: "nunc-local-user",
-      email: "hello@nunc.local",
-      name: "Nunc Explorer"
+      id: "uredan-local-user",
+      email: "hello@uredan.local",
+      name: "Uredan Explorer"
     });
   }
 

@@ -9,8 +9,8 @@ describe("app manifest", () => {
   it("defines a stable, packaging-ready standalone planner", () => {
     expect(manifest()).toMatchObject({
       id: "/",
-      name: "Nunc daily planner",
-      short_name: "Nunc",
+      name: "Uredan daily planner",
+      short_name: "Uredan",
       start_url: "/planner",
       scope: "/",
       display: "standalone",

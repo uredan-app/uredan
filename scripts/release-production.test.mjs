@@ -35,7 +35,7 @@ function jsonResponse(value, status = 200, headers = {}) {
 
 function ledgerPayload(overrides = {}) {
   return {
-    appHost: "https://nunc-app.vercel.app",
+    appHost: "https://uredan-app.vercel.app",
     appProjectId: "prj_app",
     controller: "nunc-production-v1",
     previousAppDeploymentId: "dpl_previousapp",
@@ -44,7 +44,7 @@ function ledgerPayload(overrides = {}) {
     schemaVersion: 1,
     stagedAppDeploymentId: "dpl_stagedapp",
     stagedWebDeploymentId: "dpl_stagedweb",
-    webHost: "https://nunc-web.vercel.app",
+    webHost: "https://uredan.com",
     webProjectId: "prj_web",
     workflowRunAttempt: "1",
     workflowRunId: "123",
@@ -74,8 +74,8 @@ function releaseEnvironment(overrides = {}) {
     GITHUB_RUN_ATTEMPT: "1",
     GITHUB_RUN_ID: "123",
     GITHUB_TOKEN: "test-token",
-    NUNC_APP_PRODUCTION_HOST: "nunc-app.vercel.app",
-    NUNC_WEB_PRODUCTION_HOST: "nunc-web.vercel.app",
+    UREDAN_APP_PRODUCTION_HOST: "uredan-app.vercel.app",
+    UREDAN_WEB_PRODUCTION_HOST: "uredan.com",
     RELEASE_PROVENANCE_BOOTSTRAP_SHA: bootstrapSha,
     RELEASE_SHA: releaseSha,
     VERCEL_APP_PROJECT_ID: "prj_app",
@@ -108,10 +108,10 @@ function recoveryProject({ current, label }) {
       if (canonical.id !== deploymentId) throw new ReleaseError("canonical drift");
     }),
     assertRestorableDeployment: vi.fn(async () => {}),
-    canonicalHost: label === "Nunc app" ? "nunc-app.vercel.app" : "nunc-web.vercel.app",
+    canonicalHost: label === "Uredan app" ? "uredan-app.vercel.app" : "uredan.com",
     current: vi.fn(async () => ({ ...canonical })),
     label,
-    projectId: label === "Nunc app" ? "prj_app" : "prj_web",
+    projectId: label === "Uredan app" ? "prj_app" : "prj_web",
     rollback: vi.fn(async (deployment) => {
       canonical = { gitSha: previousSha, id: deployment.id };
     }),
@@ -162,9 +162,9 @@ describe("production release safeguards", () => {
   });
 
   it("extracts only a Vercel deployment URL from CLI output", () => {
-    expect(parseDeploymentUrl("Build logs stay on stderr\nhttps://nunc-app-abc.vercel.app\n")).toBe(
-      "https://nunc-app-abc.vercel.app"
-    );
+    expect(
+      parseDeploymentUrl("Build logs stay on stderr\nhttps://uredan-app-abc.vercel.app\n")
+    ).toBe("https://uredan-app-abc.vercel.app");
     expect(() => parseDeploymentUrl("no deployment")).toThrow(ReleaseError);
   });
 
@@ -180,7 +180,7 @@ describe("production release safeguards", () => {
         {
           expectedProjectId: "prj_app",
           expectedSha: "a".repeat(40),
-          label: "Nunc app"
+          label: "Uredan app"
         }
       )
     ).not.toThrow();
@@ -196,7 +196,7 @@ describe("production release safeguards", () => {
         {
           expectedProjectId: "prj_app",
           expectedSha: "a".repeat(40),
-          label: "Nunc app"
+          label: "Uredan app"
         }
       )
     ).toThrow("does not match release");
@@ -388,11 +388,11 @@ describe("production release safeguards", () => {
     });
     const app = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await expect(
@@ -507,11 +507,11 @@ describe("production release safeguards", () => {
     });
     const app = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await reconcileInterruptedProductionRelease(
@@ -538,11 +538,11 @@ describe("production release safeguards", () => {
     });
     const app = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: previousSha, id: "dpl_previousweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await reconcileInterruptedProductionRelease(
@@ -567,11 +567,11 @@ describe("production release safeguards", () => {
     const request = mutableLedgerRequest([deployment]);
     const app = recoveryProject({
       current: { gitSha: null, id: "dpl_previousapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: null, id: "dpl_previousweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await reconcileInterruptedProductionRelease(
@@ -599,11 +599,11 @@ describe("production release safeguards", () => {
     });
     const app = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await reconcileInterruptedProductionRelease(
@@ -630,11 +630,11 @@ describe("production release safeguards", () => {
     });
     const app = recoveryProject({
       current: { gitSha: releaseSha, id: "dpl_stagedapp" },
-      label: "Nunc app"
+      label: "Uredan app"
     });
     const web = recoveryProject({
       current: { gitSha: previousSha, id: "dpl_previousweb" },
-      label: "Nunc website"
+      label: "Uredan website"
     });
 
     await expect(
@@ -654,12 +654,12 @@ describe("production release safeguards", () => {
 
   it("rejects active or drifted Vercel project configuration", () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "nunc-app.vercel.app",
-      label: "Nunc app",
-      organizationId: "team_nunc",
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
       projectId: "prj_app",
       rootDirectory: "apps/app",
-      scope: "nunc",
+      scope: "uredan",
       token: "test-token"
     });
     const state = {
@@ -708,12 +708,12 @@ describe("production release safeguards", () => {
 
   it("enriches project state with the authoritative disabled rolling release configuration", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "nunc-app.vercel.app",
-      label: "Nunc app",
-      organizationId: "team_nunc",
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
       projectId: "prj_app",
       rootDirectory: "apps/app",
-      scope: "nunc",
+      scope: "uredan",
       token: "test-token"
     });
     const state = {
@@ -750,12 +750,12 @@ describe("production release safeguards", () => {
 
   it("fails when another Vercel transition replaces the requested promotion", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "nunc-app.vercel.app",
-      label: "Nunc app",
-      organizationId: "team_nunc",
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
       projectId: "prj_app",
       rootDirectory: "apps/app",
-      scope: "nunc",
+      scope: "uredan",
       token: "test-token"
     });
     vercelProject.projectState = vi.fn(async () => ({
@@ -778,12 +778,12 @@ describe("production release safeguards", () => {
 
   it("accepts a skipped Vercel transition only when the expected deployment is canonical", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "nunc-app.vercel.app",
-      label: "Nunc app",
-      organizationId: "team_nunc",
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
       projectId: "prj_app",
       rootDirectory: "apps/app",
-      scope: "nunc",
+      scope: "uredan",
       token: "test-token"
     });
     const state = {
@@ -814,12 +814,12 @@ describe("production release safeguards", () => {
 
   it("does not request a rollback when the previous deployment is already canonical", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "nunc-app.vercel.app",
-      label: "Nunc app",
-      organizationId: "team_nunc",
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
       projectId: "prj_app",
       rootDirectory: "apps/app",
-      scope: "nunc",
+      scope: "uredan",
       token: "test-token"
     });
     vercelProject.isStableAt = vi.fn(async () => true);

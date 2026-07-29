@@ -10,7 +10,7 @@ export function createMockAuthSession(input: MockAuthUserInput): AuthSession {
     user: {
       id: input.id,
       email: input.email,
-      name: input.name ?? "Nunc Developer",
+      name: input.name ?? "Uredan Developer",
       image: input.image ?? null,
       emailVerified: input.emailVerified ?? true
     },
@@ -36,7 +36,7 @@ export function createDevelopmentAuthProvider(
     return null;
   }
 
-  const id = environment.NUNC_DEV_AUTH_USER_ID?.trim();
+  const id = environment.UREDAN_DEV_AUTH_USER_ID?.trim();
   if (!id) {
     return null;
   }
@@ -44,8 +44,8 @@ export function createDevelopmentAuthProvider(
   return createMockAuthProvider(
     createMockAuthSession({
       id,
-      email: environment.NUNC_DEV_AUTH_EMAIL?.trim() || "dev@nunc.local",
-      name: environment.NUNC_DEV_AUTH_NAME?.trim() || "Nunc Developer"
+      email: environment.UREDAN_DEV_AUTH_EMAIL?.trim() || "dev@uredan.local",
+      name: environment.UREDAN_DEV_AUTH_NAME?.trim() || "Uredan Developer"
     })
   );
 }

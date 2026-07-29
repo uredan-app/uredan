@@ -7,7 +7,7 @@ export interface ProtectedResourceMetadata {
   readonly scopes_supported: readonly string[];
 }
 
-export const nuncMcpScopes = [
+export const uredanMcpScopes = [
   "tasks:read",
   "tasks:write",
   "tasks:delete",
@@ -20,7 +20,7 @@ export function protectedResourceMetadata(config: WorkosMcpConfig): ProtectedRes
     authorization_servers: [config.authKitDomain],
     bearer_methods_supported: ["header"],
     resource: config.resourceUrl,
-    scopes_supported: [...nuncMcpScopes]
+    scopes_supported: [...uredanMcpScopes]
   };
 }
 

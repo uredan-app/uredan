@@ -5,12 +5,12 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
-import { nuncMcpScopes } from "./metadata";
+import { uredanMcpScopes } from "./metadata";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const providerIdSchema = z.string().trim().min(1).max(500);
 const ownerClaimSchema = z.uuid();
-const scopeSchema = z.enum(nuncMcpScopes);
+const scopeSchema = z.enum(uredanMcpScopes);
 const introspectionSchema = z.discriminatedUnion("active", [
   z.object({ active: z.literal(false) }).passthrough(),
   z
@@ -65,7 +65,7 @@ export class McpAuthenticationError extends Error {
 
 function opaqueDigest(value: string, secret: string, purpose: string): string {
   return createHmac("sha256", secret)
-    .update("nunc-mcp-v1")
+    .update("uredan-mcp-v1")
     .update("\0")
     .update(purpose)
     .update("\0")
@@ -144,7 +144,7 @@ export async function verifyWorkosMcpToken(
     const payload = await (dependencies.verifyJwt ?? defaultVerifyJwt)(token, config);
     const sub = providerIdSchema.parse(payload.sub);
     const sid = providerIdSchema.parse(payload.sid);
-    const ownerId = ownerClaimSchema.parse(payload["urn:nunc:owner_id"]);
+    const ownerId = ownerClaimSchema.parse(payload["urn:uredan:owner_id"]);
     const scopes = parseScopes(payload);
     if (scopes.length === 0) throw new McpAuthenticationError();
 
