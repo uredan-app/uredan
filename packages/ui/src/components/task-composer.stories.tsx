@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskComposer } from "./task-composer";
 
@@ -72,9 +72,11 @@ export const PointerSubmitRestoresFocus: Story = {
     });
     await expect(input).toHaveAttribute("readonly");
     resolvePointerSubmit?.();
-    await expect(input).toHaveValue("");
-    await expect(input).toHaveFocus();
-    await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
+    await waitFor(() => expect(input).toHaveValue(""));
+    await waitFor(() => expect(input).toHaveFocus());
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull()
+    );
   }
 };
 
@@ -99,7 +101,7 @@ export const PointerSubmitDoesNotStealFocus: Story = {
     await userEvent.click(outsideAction);
     resolveOutsideFocusSubmit?.();
 
-    await expect(input).toHaveValue("");
+    await waitFor(() => expect(input).toHaveValue(""));
     await expect(outsideAction).toHaveFocus();
   }
 };
