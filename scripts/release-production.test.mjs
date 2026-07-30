@@ -451,7 +451,7 @@ describe("production release safeguards", () => {
     expect(options.headers.Authorization).toBe("Bearer test-token");
   });
 
-  it("requires successful exact-head PR CI for a tree-identical merge", async () => {
+  it("accepts successful exact-head PR CI when GitHub omits PR associations", async () => {
     const headSha = "d".repeat(40);
     const treeSha = "e".repeat(40);
     const mergedPullRequest = {
@@ -470,13 +470,7 @@ describe("production release safeguards", () => {
       event: "pull_request",
       head_sha: headSha,
       id: 30490401734,
-      pull_requests: [
-        {
-          base: { ref: "main" },
-          head: { sha: headSha },
-          number: mergedPullRequest.number
-        }
-      ],
+      pull_requests: [],
       repository: { full_name: repository },
       status: "completed"
     };

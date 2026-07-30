@@ -897,6 +897,9 @@ async function successfulPullRequestCiRun({
       throw new ReleaseError("GitHub CI lookup returned invalid data.");
     }
 
+    // The workflow endpoint plus the exact head SHA, event, and repository are
+    // authoritative here. GitHub may omit pull_requests from valid workflow-run
+    // payloads, while the merged PR and identical release tree are proven above.
     const matchingRun = response.workflow_runs.find(
       (workflowRun) =>
         Number.isSafeInteger(workflowRun?.id) &&
@@ -904,14 +907,7 @@ async function successfulPullRequestCiRun({
         workflowRun.conclusion === "success" &&
         workflowRun.event === "pull_request" &&
         workflowRun.head_sha === headSha &&
-        workflowRun.repository?.full_name === repository &&
-        Array.isArray(workflowRun.pull_requests) &&
-        workflowRun.pull_requests.some(
-          (pullRequest) =>
-            pullRequest?.number === pullRequestNumber &&
-            pullRequest.head?.sha === headSha &&
-            pullRequest.base?.ref === "main"
-        )
+        workflowRun.repository?.full_name === repository
     );
     if (matchingRun) return matchingRun;
     if (response.workflow_runs.length < GITHUB_PAGE_SIZE) break;
