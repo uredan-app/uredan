@@ -15,6 +15,7 @@ import {
 } from "../src/server";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   resetNeonAuthForTests();
@@ -93,7 +94,7 @@ describe("auth provider boundary", () => {
           headers: {
             "content-type": "application/json",
             "set-cookie":
-              "__Secure-neon-auth.session_challenge=challenge; Domain=example.neonauth.dev; Path=/; Secure; HttpOnly; SameSite=None"
+              "__Secure-neon-auth.session_challange=challenge; Domain=example.neonauth.dev; Path=/api/auth; Secure; HttpOnly; SameSite=None; Partitioned"
           }
         });
       })
@@ -111,7 +112,138 @@ describe("auth provider boundary", () => {
     const cookie = response.headers.get("set-cookie");
 
     expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toMatch(/(?:^|;\s*)Path=\/(?:;|$)/);
     expect(cookie).not.toContain("Domain=");
+    expect(cookie).not.toContain("Partitioned");
+  });
+
+  it("exchanges an OAuth verifier and admits the clean planner request", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const upstreamUrl = new URL(input instanceof Request ? input.url : input.toString());
+      const forwardedHeaders = new Headers(init?.headers);
+
+      if (upstreamUrl.searchParams.has("neon_auth_session_verifier")) {
+        expect(upstreamUrl.pathname).toBe("/auth/get-session");
+        expect(upstreamUrl.searchParams.get("neon_auth_session_verifier")).toBe("verifier_123");
+        expect(upstreamUrl.searchParams.get("start")).toBe("2026-07-28");
+        expect(forwardedHeaders.get("cookie")).toBe(
+          "__Secure-neon-auth.session_challange=challenge_123"
+        );
+
+        const responseHeaders = new Headers({ "content-type": "application/json" });
+        responseHeaders.append(
+          "set-cookie",
+          "__Secure-neon-auth.session_token=session_123; Domain=example.neonauth.dev; Path=/auth; Secure; HttpOnly; SameSite=None; Partitioned"
+        );
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: "user_123",
+              email: "planner@example.com",
+              emailVerified: true
+            },
+            session: { id: "session_123" }
+          }),
+          { headers: responseHeaders }
+        );
+      }
+
+      expect(forwardedHeaders.get("cookie")).toBe("__Secure-neon-auth.session_token=session_123");
+      return Response.json({
+        user: {
+          id: "user_123",
+          email: "planner@example.com",
+          emailVerified: true
+        },
+        session: { id: "session_123" }
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const middleware = getNeonAuth().middleware({ loginUrl: "/sign-in" });
+    const callbackResponse = await middleware(
+      new Request(
+        "https://app.uredan.com/planner?neon_auth_session_verifier=verifier_123&start=2026-07-28",
+        {
+          headers: {
+            cookie: "__Secure-neon-auth.session_challange=challenge_123"
+          }
+        }
+      )
+    );
+
+    expect(callbackResponse?.status).toBe(302);
+    expect(callbackResponse?.headers.get("location")).toBe(
+      "https://app.uredan.com/planner?start=2026-07-28"
+    );
+    const sessionCookie = callbackResponse?.headers.get("set-cookie");
+    expect(sessionCookie).toContain("__Secure-neon-auth.session_token=session_123");
+    expect(sessionCookie).toContain("SameSite=Lax");
+    expect(sessionCookie).toMatch(/(?:^|;\s*)Path=\/(?:;|$)/);
+    expect(sessionCookie).not.toContain("Domain=");
+    expect(sessionCookie).not.toContain("Partitioned");
+
+    const sessionCookiePair = sessionCookie?.split(";")[0];
+    expect(sessionCookiePair).toBe("__Secure-neon-auth.session_token=session_123");
+    await expect(
+      middleware(
+        new Request("https://app.uredan.com/planner?start=2026-07-28", {
+          headers: { cookie: sessionCookiePair ?? "" }
+        })
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not retain a verifier in the sign-in return URL when the challenge is missing", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 }))
+    );
+
+    const response = await getNeonAuth().middleware({ loginUrl: "/sign-in" })(
+      new Request(
+        "https://app.uredan.com/planner?start=2026-07-28&neon_auth_session_verifier=verifier_123"
+      )
+    );
+    const location = new URL(response?.headers.get("location") ?? "https://invalid.example");
+
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("returnTo")).toBe("/planner?start=2026-07-28");
+    expect(location.toString()).not.toContain("verifier_123");
+    expect(console.warn).toHaveBeenCalledWith("[auth] OAuth callback exchange skipped", {
+      reason: "missing_challenge"
+    });
+  });
+
+  it("stays signed out without retaining a rejected OAuth verifier", async () => {
+    vi.stubEnv("NEON_AUTH_BASE_URL", "https://example.neonauth.dev/auth");
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", "x".repeat(32));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 401 }))
+    );
+
+    const response = await getNeonAuth().middleware({ loginUrl: "/sign-in" })(
+      new Request("https://app.uredan.com/planner?neon_auth_session_verifier=rejected_verifier", {
+        headers: {
+          cookie: "__Secure-neon-auth.session_challange=challenge_123"
+        }
+      })
+    );
+    const location = new URL(response?.headers.get("location") ?? "https://invalid.example");
+
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("returnTo")).toBe("/planner");
+    expect(location.toString()).not.toContain("rejected_verifier");
+    expect(console.warn).toHaveBeenCalledWith("[auth] OAuth callback exchange failed", {
+      status: 401
+    });
   });
 
   it("derives the application origin for server-side session checks", async () => {

@@ -9,6 +9,9 @@ import {
 } from "./types";
 
 const AUTH_ROUTE_PREFIX = "/api/auth/";
+const NEON_AUTH_COOKIE_PREFIX = "__Secure-neon-auth";
+const NEON_AUTH_SESSION_CHALLENGE_COOKIE_NAME = `${NEON_AUTH_COOKIE_PREFIX}.session_challange`;
+const NEON_AUTH_SESSION_VERIFIER_PARAM_NAME = "neon_auth_session_verifier";
 const FORWARDED_HEADERS = ["authorization", "content-type", "referer", "user-agent"] as const;
 
 type RouteContext = {
@@ -26,8 +29,19 @@ function extractNeonCookies(headers: Headers): string {
   return cookie
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.startsWith("__Secure-neon-auth"))
+    .filter((part) => part.startsWith(NEON_AUTH_COOKIE_PREFIX))
     .join("; ");
+}
+
+function hasCookie(headers: Headers, name: string): boolean {
+  const cookie = headers.get("cookie");
+  if (!cookie) return false;
+
+  const prefix = `${name}=`;
+  return cookie
+    .split(";")
+    .map((part) => part.trim())
+    .some((part) => part.startsWith(prefix));
 }
 
 function requestOrigin(request: Request): string {
@@ -98,7 +112,11 @@ function setCookieHeaders(headers: Headers): string[] {
 
 function rewriteCookieForApplication(cookie: string): string {
   const withoutUpstreamDomain = cookie.replace(/;\s*domain=[^;]+/gi, "");
-  const withSameSite = withoutUpstreamDomain.replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax");
+  const withoutPartitioning = withoutUpstreamDomain.replace(/;\s*partitioned\b/gi, "");
+  const withApplicationPath = /;\s*path=/i.test(withoutPartitioning)
+    ? withoutPartitioning.replace(/;\s*path=[^;]+/gi, "; Path=/")
+    : `${withoutPartitioning}; Path=/`;
+  const withSameSite = withApplicationPath.replace(/;\s*samesite=[^;]+/gi, "; SameSite=Lax");
 
   return /;\s*samesite=/i.test(withSameSite) ? withSameSite : `${withSameSite}; SameSite=Lax`;
 }
@@ -158,6 +176,42 @@ async function proxyAuthRequest(request: Request, context?: RouteContext): Promi
   });
 
   return proxyResponse(upstream);
+}
+
+async function exchangeOAuthSession(request: Request): Promise<Response | undefined> {
+  const applicationUrl = new URL(request.url);
+  const verifier = applicationUrl.searchParams.get(NEON_AUTH_SESSION_VERIFIER_PARAM_NAME);
+  if (!verifier) return undefined;
+
+  if (!hasCookie(request.headers, NEON_AUTH_SESSION_CHALLENGE_COOKIE_NAME)) {
+    console.warn("[auth] OAuth callback exchange skipped", { reason: "missing_challenge" });
+    return undefined;
+  }
+
+  const upstream = await proxyAuthRequest(request, {
+    params: { path: ["get-session"] }
+  });
+  if (!upstream.ok) {
+    console.warn("[auth] OAuth callback exchange failed", { status: upstream.status });
+    return undefined;
+  }
+
+  applicationUrl.searchParams.delete(NEON_AUTH_SESSION_VERIFIER_PARAM_NAME);
+  const headers = new Headers({ location: applicationUrl.toString() });
+  for (const cookie of setCookieHeaders(upstream.headers)) {
+    headers.append("set-cookie", cookie);
+  }
+
+  return new Response(null, {
+    status: 302,
+    headers
+  });
+}
+
+function signInReturnTo(request: Request): string {
+  const applicationUrl = new URL(request.url);
+  applicationUrl.searchParams.delete(NEON_AUTH_SESSION_VERIFIER_PARAM_NAME);
+  return `${applicationUrl.pathname}${applicationUrl.search}`;
 }
 
 function toDate(value: unknown): Date | null {
@@ -292,14 +346,14 @@ export function getNeonAuth(): NeonAuthServer {
 
     middleware(options = {}) {
       return async (request: Request) => {
+        const oauthResponse = await exchangeOAuthSession(request);
+        if (oauthResponse) return oauthResponse;
+
         const session = await this.getSession(request.headers);
         if (session) return undefined;
 
         const loginUrl = new URL(options.loginUrl ?? "/sign-in", request.url);
-        loginUrl.searchParams.set(
-          "returnTo",
-          `${new URL(request.url).pathname}${new URL(request.url).search}`
-        );
+        loginUrl.searchParams.set("returnTo", signInReturnTo(request));
         return Response.redirect(loginUrl);
       };
     }
