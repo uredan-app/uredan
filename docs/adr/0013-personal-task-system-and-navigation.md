@@ -4,7 +4,8 @@
 - Date: 2026-07-29
 - Partially superseded by:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
-  and [ADR 0016](./0016-continuous-desktop-planner.md)
+  [ADR 0016](./0016-continuous-desktop-planner.md),
+  and [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md)
 
 ## Context
 

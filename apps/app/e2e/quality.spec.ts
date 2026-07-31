@@ -7,8 +7,8 @@ import {
   expectReducedTransition,
   gotoPlanner,
   gotoWebsite,
+  openPlannerTaskPlanning,
   plannerTask,
-  plannerTaskDate,
   plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
@@ -37,7 +37,7 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await page.keyboard.press("Escape");
 
   const task = plannerTask(page, "demo-focus");
-  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
   await page.keyboard.press("Escape");
 
@@ -129,7 +129,7 @@ test("matches the approved planner, date picker, task details, and website visua
   await page.evaluate(async () => document.fonts.ready);
   await expect(page).toHaveScreenshot("planner.png");
 
-  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await dayPicker.getByRole("group", { name: "Choose a date" }).scrollIntoViewIfNeeded();

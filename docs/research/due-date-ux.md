@@ -106,17 +106,20 @@ the inspector open. An optional **Time** control appears only after a due date
 exists. It uses a validated local wall-clock value and does not schedule a
 notification.
 
-Task rows show compact, textual due metadata only when set:
+Task rows expose one compact due-date control:
 
-- future dates use a short unambiguous date;
-- due today uses `Due today`;
-- dates before Today use `Overdue` plus the date;
+- when unset, show only the calendar icon;
+- when set, add a short unambiguous date without a badge or chip;
+- due-today and overdue dates use restrained semantic text color without a
+  visible `Due` or `Overdue` prefix;
+- the accessible name always includes the complete due state;
 - an optional time follows the date without replacing its accessible label.
 
-The due label may use restrained red only for overdue work and must also say
-`Overdue`; color is never the sole signal. The existing calendar action
-continues to mean execution placement. In a narrow row, due metadata wraps
-with the metadata line or moves into overflow before truncating the title.
+The inspector and applicable task-library group headings retain visible due
+state wording. The compact row's calendar means deadline; desktop execution
+placement uses drag and its keyboard equivalent, while mobile placement lives
+under ellipsis. In a narrow row, the date stays in the action row or yields to
+icon-only presentation before truncating the title.
 
 Today includes overdue, due-today, and planned-today tasks once, using the ADR
 group precedence. Rollover changes a past incomplete planned date but never a

@@ -350,6 +350,36 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
+  it("keeps an unlisted task in Braindump when a planning reorder moves it to a day", () => {
+    const capture = {
+      ...task("capture", null),
+      organizationSortKey: 1024
+    };
+    const laterCapture = {
+      ...task("later-capture", null),
+      organizationSortKey: 2048,
+      sortKey: 2048
+    };
+    let state = createPlannerMutationState([capture, laterCapture], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerListKey(null), plannerListKey(dates[0]!)],
+      change: {
+        kind: "reorder",
+        lists: [
+          { plannedDate: null, backlogWeekStart: null, taskIds: ["later-capture"] },
+          { plannedDate: dates[0]!, backlogWeekStart: null, taskIds: ["capture"] }
+        ]
+      }
+    });
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]).toEqual([
+      expect.objectContaining({ id: "capture", plannedDate: dates[0] })
+    ]);
+    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["capture", "later-capture"]);
+  });
+
   it("reconciles a temporary create ID with the authoritative ID", () => {
     let state = createPlannerMutationState([], dates);
     state = beginPlannerMutation(state, {

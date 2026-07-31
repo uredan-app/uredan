@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDaysIcon, ChevronDownIcon, LoaderCircleIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { Matcher } from "react-day-picker";
 
 import { cn } from "../lib/utils";
@@ -31,6 +31,8 @@ export type TaskDayPickerProps = {
   onSelect: (value: TaskDayValue) => void | Promise<void>;
   trigger?: "icon" | "field";
   triggerLabel?: string;
+  triggerIcon?: ReactNode;
+  triggerText?: string | null;
   title?: string;
   description?: string;
   customDateLabel?: string;
@@ -70,6 +72,8 @@ function TaskDayPicker({
   onSelect,
   trigger = "field",
   triggerLabel = "Change task date",
+  triggerIcon,
+  triggerText,
   title = "Move task",
   description,
   customDateLabel = "Choose a date",
@@ -135,18 +139,20 @@ function TaskDayPicker({
         className={cn(
           buttonVariants({
             variant: trigger === "icon" ? "ghost" : "outline",
-            size: trigger === "icon" ? "icon-sm" : "sm"
+            size: trigger === "icon" && !triggerText ? "icon-sm" : "sm"
           }),
           trigger === "field" && "w-full justify-start px-2.5",
           className
         )}
       >
-        <CalendarDaysIcon aria-hidden="true" />
+        {triggerIcon ?? <CalendarDaysIcon aria-hidden="true" />}
         {trigger === "field" ? (
           <>
             <span className="min-w-0 flex-1 truncate text-left">{fieldLabel}</span>
             <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
           </>
+        ) : triggerText ? (
+          <span className="text-[0.6875rem] tabular-nums">{triggerText}</span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent

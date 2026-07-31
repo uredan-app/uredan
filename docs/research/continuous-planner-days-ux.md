@@ -106,3 +106,84 @@ seven-day jump controls, and one-day mobile selection remain intact.
   reduced-motion states.
 - Run formatting, architecture, MCP parity, lint, typecheck, relevant unit and
   Storybook tests, Storybook build, application build, and planner E2E checks.
+
+## Narrow follow-up: Braindump-to-planner dragging
+
+### User outcome and frequency
+
+A user can pull an unplanned task from the desktop Braindump directly into a
+visible day or weekly Backlog and choose its relative position in one drag.
+This is a frequent planning action and uses the existing task handle. Success
+means the task gains the dropped execution placement while remaining in
+Braindump as the same canonical, unlisted task.
+
+### Existing journey and regression surface
+
+The accepted product model and current UI already offer the same move through
+the task date popover, and day-to-day dragging already persists exact planning
+order. The rendered drag adapter separates Braindump organization sorting from
+planning sorting so strictly that a Braindump source is rejected by day and
+Backlog targets. The repair adds no standard-flow step. Adjacent risks are
+Braindump-only reordering, day-to-day reordering, duplicate projections,
+optimistic rollback, read-only controls, and mobile touch or keyboard input.
+
+The production screenshot supplied on July 31, 2026 confirms that the desktop
+Braindump and day columns are simultaneously visible. Repository code, the
+existing pointer and keyboard E2E cases, Storybook states, ADR 0013's
+independent organization and execution axes, and this brief's accepted
+insertion-gap behavior were revalidated for the follow-up.
+
+### Current pattern evidence
+
+The exact interaction is already accepted in
+[Sunsama task workflow study](./sunsama-task-workflows.md): tasks move among
+Braindump, weekly Backlog, and visible days, while the date picker remains the
+non-drag alternative. ADR 0013 requires an unlisted planned task to remain in
+both Braindump and its execution placement. Additional competitor research
+would not change this narrow parity repair.
+
+### Options and rejected alternatives
+
+1. Keep date-picker moves only. Rejected because it leaves the visible drag
+   handle unable to complete the primary Braindump planning action.
+2. Treat Braindump as another planning list. Rejected because it would remove
+   planned unlisted tasks from their organization home and violate ADR 0013.
+3. Let the drag operation adopt the destination's planning dimension when it
+   crosses from Braindump. Chosen because it reuses the existing placement
+   mutation, relative ordering, rollback, and accessibility contract without
+   adding UI.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry and completion:** pointer, touch-hold, or keyboard pickup starts on
+  the existing Braindump handle. A day or Backlog drop persists placement and
+  exact destination order only on drop.
+- **Cancellation and focus:** Escape cancels without mutation. The drag handle
+  and live region keep the existing focus and pickup/destination/drop
+  announcements.
+- **Responsive:** desktop supports the simultaneous Braindump-to-column path.
+  Mobile retains its separate Planner and Braindump views, date picker, and
+  current touch behavior; no hidden cross-view drag target is introduced.
+- **Hover and motion:** the source stays the moving object and the planning
+  destination opens only a quiet insertion gap. Reduced-motion behavior is
+  unchanged.
+- **Loading, disabled, and read-only:** unloaded or incomplete ranges keep the
+  existing placement guard. Read-only and pending task handles remain disabled.
+- **Error and rollback:** the existing server-authoritative planning reorder
+  is reused. A failed drop removes only its optimistic layer, leaves the task
+  in Braindump, and reports the existing non-blocking error.
+- **Empty and destructive:** an empty day is a valid drop target. No deletion,
+  overwrite, permission, billing, or destructive state is added.
+- **Data and parity:** `planned_date` or `backlog_week_start` changes; `list_id`,
+  due fields, organization order, ownership, entitlement, and the existing
+  browser/MCP placement contract do not.
+
+### Verification plan
+
+- Unit-test that planning reorder materialization preserves the Braindump
+  projection and organization order for an unlisted task.
+- Exercise pointer dragging from Braindump to a visible day and keyboard
+  dragging from Braindump into a planning column, including destination
+  announcement and persisted placement.
+- Re-run Braindump-only, day-to-day, failed reorder, read-only, mobile touch,
+  accessibility, layout, and build coverage.

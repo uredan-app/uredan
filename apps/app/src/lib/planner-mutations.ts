@@ -156,18 +156,8 @@ function removeTask(groups: PlannerTaskGroups, taskId: string): PlannerTaskGroup
 }
 
 function reorderLists(groups: PlannerTaskGroups, lists: PlannerReorderList[]): PlannerTaskGroups {
-  const taskById = new Map(
-    Object.values(groups)
-      .flat()
-      .map((task) => [task.id, task])
-  );
+  const taskById = new Map(flattenTaskGroups(groups).map((task) => [task.id, task]));
   const listedIds = new Set(lists.flatMap((list) => list.taskIds));
-  const next = Object.fromEntries(
-    Object.entries(groups).map(([group, tasks]) => [
-      group,
-      tasks.filter((task) => !listedIds.has(task.id))
-    ])
-  ) as PlannerTaskGroups;
 
   for (const list of lists) {
     const group = groupForPlacement(list.plannedDate, list.backlogWeekStart);
@@ -175,7 +165,9 @@ function reorderLists(groups: PlannerTaskGroups, lists: PlannerReorderList[]): P
       const task = taskById.get(taskId);
       return task ? [task] : [];
     });
-    const unlisted = (next[group] ?? []).filter((task) => !listedIds.has(task.id));
+    const unlisted = (groups[group] ?? []).filter(
+      (task) => taskGroup(task) === group && !listedIds.has(task.id)
+    );
 
     // An older failed deletion can make an item reappear while a newer reorder
     // is still pending. Keep that item at its prior index instead of dropping it.
@@ -184,10 +176,26 @@ function reorderLists(groups: PlannerTaskGroups, lists: PlannerReorderList[]): P
       ordered.splice(Math.max(0, Math.min(priorIndex, ordered.length)), 0, task);
     }
 
-    next[group] = ordered;
+    const placement = placementForGroup(group);
+    for (const [index, task] of ordered.entries()) {
+      taskById.set(task.id, {
+        ...task,
+        ...placement,
+        sortKey: (index + 1) * 1024
+      });
+    }
   }
 
-  return normalizeGroups(next);
+  const dates = Object.keys(groups).filter(
+    (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+  );
+  const projected = normalizeGroups(groupTasks([...taskById.values()], dates));
+
+  for (const group of Object.keys(groups)) {
+    projected[group] ??= [];
+  }
+
+  return projected;
 }
 
 function reorderOrganization(

@@ -15,8 +15,8 @@ import {
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
-import { Badge } from "./badge";
 import { Button } from "./button";
+import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card p-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
@@ -46,6 +46,9 @@ export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask) => void | Promise<void>;
   onEdit?: (task: TaskCardTask) => void;
+  durationControl?: React.ReactNode;
+  priorityControl?: React.ReactNode;
+  dueControl?: React.ReactNode;
   planningControl?: React.ReactNode;
   dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   dragHandleRef?: React.Ref<HTMLButtonElement>;
@@ -58,12 +61,6 @@ const priorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
   low: "Low",
   medium: "Medium",
   high: "High"
-};
-
-const priorityClasses: Record<Exclude<TaskPriority, "none">, string> = {
-  low: "border-info-border bg-info-surface text-info-foreground",
-  medium: "border-warning-border bg-warning-surface text-warning-foreground",
-  high: "border-error-border bg-error-surface text-error-foreground"
 };
 
 function getTaskMetadata(task: TaskCardTask): string[] {
@@ -102,6 +99,9 @@ function TaskCard({
   task,
   onToggle,
   onEdit,
+  durationControl,
+  priorityControl,
+  dueControl,
   planningControl,
   dragHandleProps,
   dragHandleRef,
@@ -152,7 +152,7 @@ function TaskCard({
         ) : null}
       </button>
 
-      <div className="flex min-h-11 w-full min-w-0 items-center gap-1 sm:min-h-9">
+      <div className="flex min-h-11 w-full min-w-0 items-center gap-0.5 sm:min-h-9">
         <Button
           type="button"
           variant="ghost"
@@ -160,7 +160,7 @@ function TaskCard({
           disabled={readOnly || !onToggle}
           data-task-completion
           aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-          className="px-2 text-muted-foreground"
+          className="gap-1 px-1 text-xs text-muted-foreground"
           onClick={
             onToggle
               ? () => {
@@ -173,21 +173,15 @@ function TaskCard({
           {task.completed ? "Reopen" : "Complete"}
         </Button>
 
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-1">
-          {task.plannedMinutes ? (
-            <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
-              <Clock3Icon className="size-3" aria-hidden="true" />
-              {task.plannedMinutes}m
-            </span>
-          ) : null}
-          {task.priority !== "none" ? (
-            <Badge
-              variant="outline"
-              className={cn("h-5 px-1.5 text-[0.625rem]", priorityClasses[task.priority])}
-            >
-              {priorityLabels[task.priority]}
-            </Badge>
-          ) : null}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-0">
+          {durationControl ??
+            (task.plannedMinutes ? (
+              <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
+                <Clock3Icon className="size-3" aria-hidden="true" />
+                {task.plannedMinutes}m
+              </span>
+            ) : null)}
+          {priorityControl ?? <TaskPriorityIndicator priority={task.priority} />}
           {task.rolloverCount > 0 ? (
             <span
               className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
@@ -203,16 +197,24 @@ function TaskCard({
               {task.listName}
             </span>
           ) : null}
-          {task.dueLabel ? (
-            <Badge
-              variant={task.dueState === "overdue" ? "destructive" : "outline"}
-              className="h-5 px-1.5 text-[0.625rem]"
-            >
-              <CalendarClockIcon aria-hidden="true" />
-              {task.dueState === "overdue" ? "Overdue " : "Due "}
-              {task.dueLabel}
-            </Badge>
-          ) : null}
+          {dueControl ??
+            (task.dueLabel ? (
+              <span
+                role="img"
+                aria-label={`${task.dueState === "overdue" ? "Overdue" : task.dueState === "today" ? "Due today" : "Due"}: ${task.dueLabel}`}
+                className={cn(
+                  "inline-flex items-center gap-1 text-[0.6875rem]",
+                  task.dueState === "overdue"
+                    ? "text-error-foreground"
+                    : task.dueState === "today"
+                      ? "text-warning-foreground"
+                      : "text-muted-foreground"
+                )}
+              >
+                <CalendarClockIcon className="size-3" aria-hidden="true" />
+                <span aria-hidden="true">{task.dueLabel}</span>
+              </span>
+            ) : null)}
           {task.recurrenceStatus ? (
             <span
               role="img"

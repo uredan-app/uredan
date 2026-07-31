@@ -8,6 +8,7 @@ import {
   gotoPlanner,
   isCompactLayout,
   openBraindumpOnCompactLayout,
+  openPlannerTaskPlanning,
   plannerActionStatus,
   plannerComposer,
   plannerDragStatus,
@@ -675,7 +676,7 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await gotoPlanner(page);
 
   const taskCard = plannerTask(page, "demo-focus");
-  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
@@ -722,7 +723,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
   await gotoPlanner(page);
 
   const title = "Shape the day before it shapes you";
-  await plannerTaskDate(page, "demo-focus", title, "2026-07-27").click();
+  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
   const dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: "This week’s backlog" }).click();
 
@@ -761,8 +762,7 @@ test("moves a task from its date popover and restores its exact position with Un
   await gotoPlanner(page);
 
   const title = "Shape the day before it shapes you";
-  const planTask = plannerTaskDate(page, "demo-focus", title, "2026-07-27");
-  await planTask.click();
+  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
   let dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
   await expect(dayPicker).toBeHidden();
@@ -783,7 +783,7 @@ test("moves a task from its date popover and restores its exact position with Un
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
 
-  await plannerTaskDate(page, "demo-focus", title, "2026-07-27").click();
+  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
   dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
   await expect(dayPicker).toBeHidden();
@@ -805,12 +805,12 @@ test("dismisses planner Undo when navigation leaves its task context", async ({
   );
   await gotoPlanner(page);
 
-  await plannerTaskDate(
+  await openPlannerTaskPlanning(
     page,
     "demo-focus",
     "Shape the day before it shapes you",
     "2026-07-27"
-  ).click();
+  );
   await plannerTaskDayPicker(page)
     .getByRole("button", { name: /Tomorrow/ })
     .click();
@@ -885,8 +885,8 @@ test("rolls back a failed date change and explains it inside the open popover", 
   await gotoPlanner(page, { failMutations: true });
 
   const title = "Shape the day before it shapes you";
+  await openPlannerTaskPlanning(page, "demo-focus", title);
   const trigger = plannerTaskDate(page, "demo-focus", title);
-  await trigger.click();
   const dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
 
@@ -905,6 +905,108 @@ test("rolls back a failed date change and explains it inside the open popover", 
   await page.keyboard.press("Escape");
   await expect(dayPicker).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("edits compact task properties without badges or task details", async ({ page }, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One browser engine covers compact property controls at both reference widths."
+  );
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  await expect(task.locator('[data-slot="badge"]')).toHaveCount(0);
+
+  const duration = task.getByRole("button", {
+    name: `Planned time for ${title}: 45 minutes`
+  });
+  await duration.click();
+  await page
+    .getByRole("dialog", { name: "Planned time" })
+    .getByRole("button", { name: "30m" })
+    .click();
+  await expect(
+    task.getByRole("button", { name: `Planned time for ${title}: 30 minutes` })
+  ).toBeVisible();
+
+  await task.getByRole("button", { name: `Priority for ${title}: High priority` }).click();
+  await page
+    .getByRole("dialog", { name: "Priority" })
+    .getByRole("button", { name: "Low priority" })
+    .click();
+  await expect(
+    task.getByRole("button", { name: `Priority for ${title}: Low priority` })
+  ).toBeVisible();
+
+  await task.getByRole("button", { name: `Due date for ${title}: Not set` }).click();
+  await page
+    .getByRole("dialog", { name: "Due date" })
+    .getByRole("button", { name: "Tomorrow" })
+    .click();
+  const due = task.getByRole("button", {
+    name: `Due date for ${title}: Due, Tuesday, July 28, 2026`
+  });
+  await expect(due).toHaveText("Jul 28");
+
+  const mobilePlanning = task.getByRole("button", {
+    name: `More actions for ${title}. Change planned date`
+  });
+  if (isCompactLayout(page)) {
+    await expect(mobilePlanning).toBeVisible();
+  } else {
+    await expect(mobilePlanning).toHaveCount(0);
+  }
+});
+
+test("keeps a failed compact property edit open and rolls back its value", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers property-specific rollback."
+  );
+  await gotoPlanner(page, { failMutations: true });
+
+  const title = "Shape the day before it shapes you";
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const duration = task.getByRole("button", {
+    name: `Planned time for ${title}: 45 minutes`
+  });
+  await duration.click();
+  const editor = page.getByRole("dialog", { name: "Planned time" });
+  await editor.getByRole("button", { name: "30m" }).click();
+
+  await expect(editor.getByRole("alert")).toHaveText(
+    "Planned time could not be changed. Try again."
+  );
+  await expect(editor).toBeVisible();
+  await expect(duration).toHaveAccessibleName(`Planned time for ${title}: 45 minutes`);
+});
+
+test("shows completed planner tasks by default and still allows local collapse", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the completed disclosure default."
+  );
+  await gotoPlanner(page);
+
+  const completedTask = plannerTask(page, "demo-walk", "2026-07-28");
+  await completedTask.getByRole("button", { name: "Complete: Take a screen-free walk" }).click();
+
+  const disclosure = page
+    .locator('[data-task-group="2026-07-28"]')
+    .getByRole("button", { name: "Completed, 1" });
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    completedTask.getByRole("button", { name: "Reopen: Take a screen-free walk" })
+  ).toBeVisible();
+
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(completedTask).toHaveCount(0);
 });
 
 test("rolls back a failed completion and reports it as one notification", async ({
@@ -1044,10 +1146,11 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   ).toBeDisabled();
   await expect(
     taskCard.getByRole("button", {
-      name: "Change date for Shape the day before it shapes you",
+      name: "More actions for Shape the day before it shapes you. Change planned date",
       exact: true
     })
-  ).toBeDisabled();
+  ).toHaveCount(0);
+  await expect(taskCard.getByRole("img", { name: "High priority" })).toBeVisible();
   await expect(
     taskCard.getByRole("button", { name: /Current list: Monday, July 27, 2026/ })
   ).toBeDisabled();
@@ -1187,6 +1290,91 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
 
   await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+});
+
+test("plans a Braindump task into a day with a pointer drag", async ({ page }, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Braindump and day columns are simultaneously visible on desktop."
+  );
+  await gotoPlanner(page);
+
+  const braindumpTasks = page.locator(
+    '[data-task-group="braindump"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(braindumpTasks).toHaveCount(2);
+  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
+  await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
+
+  const source = plannerTask(page, "demo-book", "braindump").getByRole("button", {
+    name: /^Move Book the dentist appointment\. Current list: Braindump$/
+  });
+  const destination = page.locator('[data-task-group="2026-07-28"]');
+  const sourceBox = await source.boundingBox();
+  const destinationBox = await destination.boundingBox();
+  expect(sourceBox).not.toBeNull();
+  expect(destinationBox).not.toBeNull();
+
+  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2 + 12, sourceBox!.y + 8, {
+    steps: 3
+  });
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width * 0.2,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 16 }
+  );
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^Book the dentist appointment, Tuesday, July 28, 2026, position [12] of 2\.$/
+  );
+  await page.mouse.up();
+
+  await expect(appNotification(page, /Moved Book the dentist appointment/)).toBeVisible();
+  await expect(plannerTask(page, "demo-book", "2026-07-28")).toBeVisible();
+  await expect(braindumpTasks).toHaveCount(2);
+  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
+  await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
+});
+
+test("plans a Braindump task into a day with the keyboard", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the cross-list keyboard drag contract."
+  );
+  await gotoPlanner(page);
+
+  const handle = plannerTask(page, "demo-book", "braindump").getByRole("button", {
+    name: /^Move Book the dentist appointment\. Current list: Braindump$/
+  });
+  await handle.focus();
+  await handle.press("Space");
+
+  const dragStatus = plannerDragStatus(page);
+  let reachedTuesday = false;
+  for (let step = 0; step < 8; step += 1) {
+    const previousStatus = await dragStatus.textContent();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => dragStatus.textContent()).not.toBe(previousStatus);
+    if ((await dragStatus.textContent())?.includes("Tuesday, July 28, 2026")) {
+      reachedTuesday = true;
+      break;
+    }
+  }
+  expect(reachedTuesday).toBe(true);
+  await expect(dragStatus).toHaveText(
+    /^Book the dentist appointment, Tuesday, July 28, 2026, position [12] of 2\.$/
+  );
+  await page.keyboard.press("Space");
+
+  await expect(appNotification(page, /Moved Book the dentist appointment/)).toBeVisible();
+  await expect(plannerTask(page, "demo-book", "2026-07-28")).toBeVisible();
+  const braindumpTasks = page.locator(
+    '[data-task-group="braindump"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(braindumpTasks).toHaveCount(2);
+  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
+  await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
 });
 
 test("activates touch dragging only after the handle hold delay", async ({ page }, testInfo) => {
