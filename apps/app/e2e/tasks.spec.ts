@@ -19,6 +19,14 @@ async function selectTaskView(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Task views" }).getByRole("button", { name }).click();
 }
 
+async function openTaskFilters(page: Page) {
+  const disclosure = page.getByRole("button", { name: /^Filters/ });
+  if ((await disclosure.getAttribute("aria-expanded")) !== "true") {
+    await disclosure.click();
+  }
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+}
+
 async function selectTask(page: Page, name: string) {
   const checkbox = page.getByRole("checkbox", { name: `Select ${name}` });
   const positioned = await checkbox.evaluate((element) => {
@@ -67,6 +75,7 @@ test("navigates URL-addressable task views and searches titles and notes", async
   await expect(
     page.getByRole("button", { name: "View details for Review launch notes" })
   ).toBeVisible();
+  await openTaskFilters(page);
   const search = page.getByRole("searchbox", { name: "Search tasks" });
   await search.fill("launch");
   await search.press("Enter");
@@ -111,16 +120,46 @@ test("keeps library filters URL-addressable across views and clears them togethe
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("searchbox", { name: "Search tasks" })).toHaveCount(0);
+  await openTaskFilters(page);
+
+  await expect(page.getByRole("combobox", { name: "Filter by priority" })).toContainText(
+    "Priority: Any"
+  );
+  await expect(page.getByRole("combobox", { name: "Filter by placement" })).toContainText(
+    "Placement: Any"
+  );
+  await expect(page.getByRole("combobox", { name: "Filter by due date" })).toContainText(
+    "Due: Any"
+  );
+  await expect(page.getByRole("combobox", { name: "Filter by label" })).toContainText("Label: Any");
+  await expect(page.getByRole("combobox", { name: "Sort tasks" })).toContainText("Sort: Default");
+
   await page.getByRole("combobox", { name: "Filter by priority" }).click();
   await page.getByRole("option", { name: "High priority" }).click();
 
   await expect(page).toHaveURL(/\/tasks\/today\?priority=high$/);
+  await expect(page.getByRole("combobox", { name: "Filter by priority" })).toContainText(
+    "Priority: High"
+  );
   await expect(
     page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "View details for Review launch notes" })
   ).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  );
+  await expect(page.getByRole("combobox", { name: "Filter by priority" })).toContainText(
+    "Priority: High"
+  );
 
   await selectTaskView(page, "All");
   await expect(page).toHaveURL(/\/tasks\/all\?priority=high$/);
@@ -139,6 +178,7 @@ test("keeps library filters URL-addressable across views and clears them togethe
 test("groups Today, sorts by title, and links to import", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
+  await openTaskFilters(page);
 
   await expect(page.getByRole("heading", { name: /Planned today/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Import tasks" })).toHaveAttribute(
@@ -350,6 +390,7 @@ test("saves a structured view and restores it through navigation and browser his
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
+  await openTaskFilters(page);
 
   await page.getByRole("combobox", { name: "Filter by priority" }).click();
   await page.getByRole("option", { name: "High priority" }).click();

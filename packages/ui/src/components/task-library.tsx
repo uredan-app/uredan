@@ -1,7 +1,7 @@
 "use client";
 
-import { AlertCircleIcon, LoaderCircleIcon, SearchIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useRef } from "react";
+import { AlertCircleIcon, ListFilterIcon, LoaderCircleIcon, SearchIcon } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -41,6 +41,9 @@ export type TaskLibraryProps = {
   onSearchValueChange: (value: string) => void;
   onSearch?: (value: string) => void;
   filterControls?: ReactNode;
+  filtersOpen: boolean;
+  onFiltersOpenChange: (open: boolean) => void;
+  activeFilterCount?: number;
   actions?: ReactNode;
   resultCount?: number;
   resultUnit?: {
@@ -74,6 +77,9 @@ function TaskLibrary({
   onSearchValueChange,
   onSearch,
   filterControls,
+  filtersOpen,
+  onFiltersOpenChange,
+  activeFilterCount = 0,
   actions,
   resultCount,
   resultUnit = { singular: "task", plural: "tasks" },
@@ -90,7 +96,22 @@ function TaskLibrary({
   className
 }: TaskLibraryProps) {
   const searchId = useId();
+  const filtersId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const filtersTriggerRef = useRef<HTMLButtonElement>(null);
+  const previousFiltersOpenRef = useRef(filtersOpen);
+
+  useEffect(() => {
+    if (
+      previousFiltersOpenRef.current &&
+      !filtersOpen &&
+      filtersRef.current?.contains(document.activeElement)
+    ) {
+      filtersTriggerRef.current?.focus();
+    }
+    previousFiltersOpenRef.current = filtersOpen;
+  }, [filtersOpen]);
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -158,7 +179,41 @@ function TaskLibrary({
                 <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{description}</p>
               ) : null}
             </div>
-            {actions}
+            <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 lg:w-auto lg:shrink-0">
+              {actions}
+              <Button
+                ref={filtersTriggerRef}
+                type="button"
+                size="sm"
+                variant={filtersOpen ? "secondary" : "outline"}
+                className="max-sm:px-0"
+                aria-label={
+                  activeFilterCount > 0
+                    ? `Filters, ${activeFilterCount} active ${activeFilterCount === 1 ? "criterion" : "criteria"}`
+                    : "Filters"
+                }
+                aria-expanded={filtersOpen}
+                aria-controls={filtersId}
+                onClick={() => onFiltersOpenChange(!filtersOpen)}
+              >
+                <ListFilterIcon aria-hidden="true" />
+                <span className="max-sm:hidden">Filters</span>
+                {activeFilterCount > 0 ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="rounded-full bg-foreground/10 px-1.5 text-[0.6875rem] tabular-nums max-sm:hidden"
+                    >
+                      {activeFilterCount}
+                    </span>
+                    <span className="sr-only">
+                      , {activeFilterCount} active{" "}
+                      {activeFilterCount === 1 ? "criterion" : "criteria"}
+                    </span>
+                  </>
+                ) : null}
+              </Button>
+            </div>
           </div>
 
           <div className="mb-3 md:hidden">
@@ -190,44 +245,50 @@ function TaskLibrary({
             </label>
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <form onSubmit={submitSearch} className="relative min-w-0 flex-1">
-              <label htmlFor={searchId} className="sr-only">
-                Search tasks
-              </label>
-              <SearchIcon
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                ref={searchRef}
-                id={searchId}
-                type="search"
-                value={searchValue}
-                autoComplete="off"
-                placeholder="Search tasks, Lists, labels, and checklists"
-                className="pl-9"
-                onChange={(event) => onSearchValueChange(event.currentTarget.value)}
-              />
-              <button type="submit" className="sr-only">
-                Search
-              </button>
-            </form>
-            {filterControls ? (
-              <div className="flex shrink-0 flex-wrap items-center gap-2">{filterControls}</div>
-            ) : null}
-          </div>
+          {filtersOpen ? (
+            <div ref={filtersRef} id={filtersId}>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <form onSubmit={submitSearch} className="relative min-w-0 flex-1">
+                  <label htmlFor={searchId} className="sr-only">
+                    Search tasks
+                  </label>
+                  <SearchIcon
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    ref={searchRef}
+                    id={searchId}
+                    type="search"
+                    value={searchValue}
+                    autoComplete="off"
+                    placeholder="Search tasks, Lists, labels, and checklists"
+                    className="pl-9"
+                    onChange={(event) => onSearchValueChange(event.currentTarget.value)}
+                  />
+                  <button type="submit" className="sr-only">
+                    Search
+                  </button>
+                </form>
+                {filterControls ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">{filterControls}</div>
+                ) : null}
+              </div>
 
-          <div className="mt-2 flex min-h-5 items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span role="status" aria-live="polite">
-              {searchValue.trim() ? `Results for “${searchValue.trim()}”` : "All matching tasks"}
-            </span>
-            {resultCount !== undefined ? (
-              <span className="tabular-nums">
-                {resultCount} {resultCount === 1 ? resultUnit.singular : resultUnit.plural}
-              </span>
-            ) : null}
-          </div>
+              <div className="mt-2 flex min-h-5 items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span role="status" aria-live="polite">
+                  {searchValue.trim()
+                    ? `Results for “${searchValue.trim()}”`
+                    : "All matching tasks"}
+                </span>
+                {resultCount !== undefined ? (
+                  <span className="tabular-nums">
+                    {resultCount} {resultCount === 1 ? resultUnit.singular : resultUnit.plural}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="mx-auto w-full max-w-4xl p-3 pb-24 md:p-6">

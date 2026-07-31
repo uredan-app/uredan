@@ -125,6 +125,45 @@ type TaskLibraryDateCriterion = {
   through?: string;
 };
 
+const PRIORITY_FILTER_VALUE_LABELS: Record<TaskLibraryPriorityFilter, string> = {
+  any: "Any",
+  none: "No priority",
+  low: "Low",
+  medium: "Medium",
+  high: "High"
+};
+
+const PLACEMENT_FILTER_VALUE_LABELS: Record<TaskLibraryPlacementFilter, string> = {
+  any: "Any",
+  unscheduled: "Unscheduled",
+  planned: "Planned",
+  backlog: "Weekly backlog"
+};
+
+const DUE_FILTER_VALUE_LABELS: Record<TaskLibraryDueFilter, string> = {
+  any: "Any",
+  none: "No due date",
+  overdue: "Overdue",
+  today: "Today",
+  upcoming: "Later"
+};
+
+const SORT_VALUE_LABELS: Record<TaskLibrarySort, string> = {
+  default: "Default",
+  title_asc: "Title A–Z",
+  planned_asc: "Planned date",
+  due_asc: "Due date",
+  priority_desc: "Priority",
+  completed_desc: "Completion",
+  created_desc: "Newest created"
+};
+
+const COMPLETION_FILTER_VALUE_LABELS: Record<TaskLibraryCompletionFilter, string> = {
+  any: "Any",
+  active: "Active",
+  completed: "Completed"
+};
+
 type TaskLoadRequest = {
   key: string;
   controller: AbortController;
@@ -1074,6 +1113,18 @@ export function TasksClient({
   const [metadataLoading, setMetadataLoading] = useState(mode === "live");
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(
+    initialQuery.trim().length > 0 ||
+      initialPriorities.length > 0 ||
+      initialListIds.length > 0 ||
+      initialPlacement !== "any" ||
+      initialDue !== "any" ||
+      initialPlannedDate !== null ||
+      initialDueDate !== null ||
+      initialCompletion !== "any" ||
+      initialLabelIds.length > 0 ||
+      initialSort !== "default"
+  );
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
     initialListIds.length > 0 ||
       initialPriorities.length > 1 ||
@@ -1200,6 +1251,19 @@ export function TasksClient({
     completionFilter !== "any" ||
     labelIds.length > 0 ||
     sort !== "default";
+  const activeFilterCount = [
+    query.trim().length > 0,
+    priorityFilters.length > 0,
+    listFilterIds.length > 0,
+    placementFilter !== "any",
+    dueFilter !== "any",
+    plannedDateFilter !== null,
+    dueDateFilter !== null,
+    completionFilter !== "any",
+    labelIds.length > 0,
+    sort !== "default"
+  ].filter(Boolean).length;
+
   const activeLists = useMemo(
     () =>
       lists.filter((list) => !list.archivedAt).sort((left, right) => left.sortKey - right.sortKey),
@@ -1818,6 +1882,7 @@ export function TasksClient({
       setLabelIds(resolved.state.labelIds);
       setLabelMatch(resolved.state.labelMatch);
       setSort(resolved.state.sort);
+      setFiltersOpen(true);
       setAdvancedFiltersOpen(
         resolved.state.listIds.length > 0 ||
           resolved.state.priorities.length > 1 ||
@@ -1962,6 +2027,21 @@ export function TasksClient({
           ? (rawView as TaskLibraryView)
           : "today";
       const parameters = new URLSearchParams(window.location.search);
+      setFiltersOpen(
+        [
+          "query",
+          "priority",
+          "list",
+          "placement",
+          "due",
+          "plannedDate",
+          "dueDate",
+          "completion",
+          "label",
+          "sort",
+          "saved"
+        ].some((parameter) => parameters.has(parameter))
+      );
       const nextPriorities = parameters
         .getAll("priority")
         .filter((priority): priority is TaskLibraryPriority =>
@@ -2170,6 +2250,7 @@ export function TasksClient({
       setSelectedView("all");
       setLabelIds([label.id]);
       setLabelMatch("any");
+      setFiltersOpen(true);
       setActiveSavedViewId(null);
       resetTaskPageWindow();
       setListRenameOpen(false);
@@ -2212,6 +2293,7 @@ export function TasksClient({
       setLabelIds(resolved.state.labelIds);
       setLabelMatch(resolved.state.labelMatch);
       setSort(resolved.state.sort);
+      setFiltersOpen(true);
       hydratedSavedViewIdRef.current = savedView.id;
       setActiveSavedViewId(savedView.id);
       resetTaskPageWindow();
@@ -2969,6 +3051,7 @@ export function TasksClient({
       setSelectedView("all");
       setLabelIds([label.id]);
       setLabelMatch("any");
+      setFiltersOpen(true);
       setActiveSavedViewId(null);
       setError(null);
       pushLibraryUrl(
@@ -4060,7 +4143,7 @@ export function TasksClient({
     </div>
   ) : null;
   const taskLibraryActions = (
-    <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1 lg:w-auto lg:shrink-0">
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
         <UploadIcon />
         Import tasks
@@ -4879,6 +4962,12 @@ export function TasksClient({
           searchValue={queryDraft}
           onSearchValueChange={setQueryDraft}
           onSearch={submitSearch}
+          filtersOpen={filtersOpen}
+          onFiltersOpenChange={(open) => {
+            if (!open) setQueryDraft(query);
+            setFiltersOpen(open);
+          }}
+          activeFilterCount={activeFilterCount}
           filterControls={
             selectedView === "archived" ? null : (
               <>
@@ -4897,7 +4986,12 @@ export function TasksClient({
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Filter by priority" className="min-w-28">
-                    <SelectValue />
+                    <SelectValue>
+                      Priority:{" "}
+                      {priorityFilters.length > 1
+                        ? `${priorityFilters.length} selected`
+                        : PRIORITY_FILTER_VALUE_LABELS[priorityFilters[0] ?? "any"]}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
                     <SelectItem value="any">Any priority</SelectItem>
@@ -4919,7 +5013,9 @@ export function TasksClient({
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Filter by placement" className="min-w-28">
-                    <SelectValue />
+                    <SelectValue>
+                      Placement: {PLACEMENT_FILTER_VALUE_LABELS[placementFilter]}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
                     <SelectItem value="any">Any placement</SelectItem>
@@ -4935,7 +5031,7 @@ export function TasksClient({
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Filter by due date" className="min-w-28">
-                    <SelectValue />
+                    <SelectValue>Due: {DUE_FILTER_VALUE_LABELS[dueFilter]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
                     <SelectItem value="any">Any due date</SelectItem>
@@ -4965,7 +5061,12 @@ export function TasksClient({
                     disabled={metadataLoading}
                   >
                     <SelectValue>
-                      {labelIds.length > 1 ? `${labelIds.length} labels` : undefined}
+                      Label:{" "}
+                      {labelIds.length === 0
+                        ? "Any"
+                        : labelIds.length > 1
+                          ? `${labelIds.length} selected`
+                          : (labels.find(({ id }) => id === labelIds[0])?.name ?? "Unavailable")}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -4994,7 +5095,7 @@ export function TasksClient({
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Sort tasks" className="min-w-28">
-                    <SelectValue />
+                    <SelectValue>Sort: {SORT_VALUE_LABELS[sort]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
                     <SelectItem value="default">Default order</SelectItem>
@@ -5117,7 +5218,9 @@ export function TasksClient({
                           }}
                         >
                           <SelectTrigger size="sm" aria-label="Filter by completion">
-                            <SelectValue />
+                            <SelectValue>
+                              Completion: {COMPLETION_FILTER_VALUE_LABELS[completionFilter]}
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent align="start">
                             <SelectItem value="any">Any completion state</SelectItem>

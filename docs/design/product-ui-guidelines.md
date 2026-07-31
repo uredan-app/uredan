@@ -93,6 +93,12 @@ Authenticated navigation and Tasks:
   destinations.
 - Keep selected task view, search, filters, sort, and pagination in the URL
   where applicable so browser Back restores context.
+- Keep Tasks search, filter, and sort controls collapsed by default behind one
+  **Filters** disclosure beside the local add/actions cluster. Automatically
+  reveal the surface whenever a search, filter, or non-default sort is active;
+  closing it returns focus to the disclosure. Compact select triggers use
+  sentence case and pair the criterion with its current value, for example
+  **Priority: Any** and **Sort: Default**.
 - Today shows each active task at most once, grouped in this order: Overdue,
   Due today, Planned today. Upcoming uses the next future due or planned date;
   Important means incomplete high-priority work; Completed is recent-first.
