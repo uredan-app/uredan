@@ -207,10 +207,10 @@ Do not:
 - Let an ambient theme recolor semantic text, focus, warning, error, success,
   destructive, priority, or selection meaning.
 - Let Time of day override an explicit Light or Dark appearance choice.
-- Give AI access or connected-client controls a separate visual identity,
-  vendor color, glowing treatment, or decorative gradient. They use the same
-  quiet Settings hierarchy, semantic tokens, and Uredan identity as every other
-  account control.
+- Give AI access, public AI education, or connected-client controls a separate
+  visual identity, vendor color, glowing treatment, or decorative gradient.
+  They use the same quiet hierarchy, semantic tokens, and Uredan identity as
+  every other product or account surface.
 
 ## Source of truth
 
