@@ -6,7 +6,7 @@ import {
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
-  plannerTaskDate,
+  openPlannerTaskPlanning,
   plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
@@ -36,8 +36,7 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   ).toBeVisible();
   await expectNoAxeViolations(page, '[data-slot="task-composer"]');
 
-  const planningTrigger = plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you");
-  await planningTrigger.click();
+  await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");

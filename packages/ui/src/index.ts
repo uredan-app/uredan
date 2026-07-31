@@ -19,6 +19,12 @@ export * from "./components/select";
 export * from "./components/separator";
 export * from "./components/sheet";
 export * from "./components/task-card";
+export {
+  TaskDurationPicker,
+  TaskPriorityPicker,
+  type TaskDurationPickerProps,
+  type TaskPriorityPickerProps
+} from "./components/task-property-controls";
 export * from "./components/task-checklist";
 export * from "./components/task-composer";
 export * from "./components/task-day-picker";

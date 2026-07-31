@@ -63,6 +63,8 @@ import {
   SelectValue,
   TaskCard,
   TaskDayPicker,
+  TaskDurationPicker,
+  TaskPriorityPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_TOKENS,
   buttonVariants,
@@ -85,6 +87,7 @@ import {
   ArrowUpIcon,
   BookmarkPlusIcon,
   CheckIcon,
+  EllipsisIcon,
   FolderInputIcon,
   PencilIcon,
   ListPlusIcon,
@@ -1176,7 +1179,7 @@ export function TasksClient({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [batchSaving, setBatchSaving] = useState(false);
-  const [completedGroupExpanded, setCompletedGroupExpanded] = useState(false);
+  const [completedGroupExpanded, setCompletedGroupExpanded] = useState(true);
   const [offlineDeleteUndo, setOfflineDeleteUndo] = useState<{
     id: string;
     title: string;
@@ -2053,7 +2056,7 @@ export function TasksClient({
       setRetainArchivedLabelsHeading(false);
       setSelectionMode(false);
       setSelectedTaskIds(new Set());
-      setCompletedGroupExpanded(false);
+      setCompletedGroupExpanded(true);
       if (!taskInspectorHistoryTaskId(window.history.state)) setInspectedTask(null);
       setSelectedView(nextView);
       setQueryDraft(parameters.get("query") ?? "");
@@ -2233,7 +2236,7 @@ export function TasksClient({
     setRetainArchivedLabelsHeading(false);
     setSelectionMode(false);
     setSelectedTaskIds(new Set());
-    setCompletedGroupExpanded(false);
+    setCompletedGroupExpanded(true);
     setInspectedTask(null);
     if (nextId.startsWith("label:")) {
       const labelId = nextId.slice("label:".length);
@@ -5568,6 +5571,11 @@ export function TasksClient({
                           const list = lists.find((candidate) => candidate.id === task.listId);
                           const selected = selectedTaskIds.has(task.id);
                           const taskPending = pendingTaskId === task.id;
+                          const taskCardReadOnly =
+                            taskViewReadOnly ||
+                            selectedView === "trash" ||
+                            taskSelectionMode ||
+                            taskPending;
                           return (
                             <div
                               key={task.id}
@@ -5599,11 +5607,77 @@ export function TasksClient({
                                   reminderTimeZone: task.reminder?.timezone ?? null
                                 }}
                                 selected={selected || activeInspectedTask?.id === task.id}
-                                readOnly={
-                                  taskViewReadOnly ||
-                                  selectedView === "trash" ||
-                                  taskSelectionMode ||
-                                  taskPending
+                                readOnly={taskCardReadOnly}
+                                durationControl={
+                                  taskCardReadOnly ? undefined : (
+                                    <TaskDurationPicker
+                                      value={task.plannedMinutes ?? null}
+                                      taskTitle={task.title}
+                                      onSelect={(plannedMinutes) =>
+                                        updateInspectedTask(task, { plannedMinutes })
+                                      }
+                                    />
+                                  )
+                                }
+                                priorityControl={
+                                  taskCardReadOnly ? undefined : (
+                                    <TaskPriorityPicker
+                                      value={task.priority}
+                                      taskTitle={task.title}
+                                      onSelect={(priority) =>
+                                        updateInspectedTask(task, { priority })
+                                      }
+                                    />
+                                  )
+                                }
+                                dueControl={
+                                  taskCardReadOnly ? undefined : (
+                                    <TaskDayPicker
+                                      value={task.dueDate ?? null}
+                                      options={dueOptions}
+                                      trigger="icon"
+                                      triggerText={due?.label ?? null}
+                                      triggerLabel={`Due date for ${task.title}: ${task.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(task.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
+                                      title="Due date"
+                                      customDateLabel="Choose a due date"
+                                      selectionErrorMessage="Due date could not be changed. Try again."
+                                      className={
+                                        due?.state === "overdue"
+                                          ? "gap-1 px-2 text-error-foreground"
+                                          : due?.state === "today"
+                                            ? "gap-1 px-2 text-warning-foreground"
+                                            : "gap-1 px-2 text-muted-foreground"
+                                      }
+                                      onSelect={(dueDate) =>
+                                        setInspectedTaskDue(
+                                          task,
+                                          dueDate,
+                                          dueDate ? (task.dueTime ?? null) : null
+                                        )
+                                      }
+                                    />
+                                  )
+                                }
+                                planningControl={
+                                  taskCardReadOnly ? undefined : (
+                                    <TaskDayPicker
+                                      value={
+                                        task.plannedDate ??
+                                        (task.backlogWeekStart
+                                          ? `backlog:${task.backlogWeekStart}`
+                                          : null)
+                                      }
+                                      options={planningOptions}
+                                      trigger="icon"
+                                      triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                                      triggerLabel={`More actions for ${task.title}. Change planned date`}
+                                      title="Plan task"
+                                      className="md:hidden"
+                                      onSelect={(destination) =>
+                                        moveInspectedTask(task, destination)
+                                      }
+                                    />
+                                  )
                                 }
                                 onEdit={
                                   taskSelectionMode ? undefined : () => openTaskInspector(task)

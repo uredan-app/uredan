@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { AlphaBanner } from "./alpha-banner";
 import { getBraindumpCountLabel } from "./braindump-panel";
-import { calculateRemainingMinutes } from "./day-column";
+import { calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
@@ -46,6 +46,19 @@ describe("shared product components", () => {
         { ...task, id: "task-3", plannedMinutes: null }
       ])
     ).toBe(45);
+  });
+
+  it("shows completed day tasks initially while preserving the disclosure", () => {
+    const html = renderToStaticMarkup(
+      <DayColumn
+        dateLabel="Today"
+        tasks={[task, { ...task, id: "task-2", title: "Finished review", completed: true }]}
+      />
+    );
+
+    expect(html).toContain("Finished review");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain("Completed, 1");
   });
 
   it("uses grammatical Braindump task counts", () => {
@@ -149,6 +162,25 @@ describe("shared product components", () => {
     expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
     expect(completed).toContain(">Reopen<");
     expect(active).not.toContain('role="checkbox"');
+  });
+
+  it("uses a priority circle and plain accessible due date instead of badges", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          priority: "none",
+          dueLabel: "Jul 26",
+          dueState: "overdue"
+        }}
+      />
+    );
+
+    expect(html).toContain('data-task-priority="none"');
+    expect(html).toContain('aria-label="No priority"');
+    expect(html).toContain('aria-label="Overdue: Jul 26"');
+    expect(html).toContain('aria-hidden="true">Jul 26</span>');
+    expect(html).not.toContain('data-slot="badge"');
   });
 
   it("renders recurrence as quiet accessible task metadata", () => {

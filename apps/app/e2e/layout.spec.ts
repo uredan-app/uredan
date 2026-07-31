@@ -7,7 +7,7 @@ import {
   gotoPlanner,
   gotoWebsite,
   isCompactLayout,
-  plannerTaskDate,
+  openPlannerTaskPlanning,
   plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
@@ -124,7 +124,7 @@ test("task date and details surfaces stay within every supported viewport", asyn
 }, testInfo) => {
   await gotoPlanner(page);
 
-  const taskDate = plannerTaskDate(
+  await openPlannerTaskPlanning(
     page,
     "demo-focus",
     "Shape the day before it shapes you",
@@ -135,7 +135,6 @@ test("task date and details surfaces stay within every supported viewport", asyn
       .locator("[data-planner-scroll-container]")
       .evaluate((element) => element.scrollTo({ left: 480 }));
   }
-  await taskDate.click();
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   const pickerBox = await dayPicker.boundingBox();

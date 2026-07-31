@@ -58,10 +58,25 @@ export function plannerTaskDate(
   title: string,
   group?: string
 ): Locator {
-  return plannerTask(page, taskId, group).getByRole("button", {
-    name: `Change date for ${title}`,
-    exact: true
-  });
+  return isCompactLayout(page)
+    ? plannerTask(page, taskId, group).getByRole("button", {
+        name: `More actions for ${title}. Change planned date`,
+        exact: true
+      })
+    : plannerTaskInspector(page).getByRole("button", { name: /^Change task date/ });
+}
+
+export async function openPlannerTaskPlanning(
+  page: Page,
+  taskId: string,
+  title: string,
+  group?: string
+): Promise<void> {
+  if (!isCompactLayout(page)) {
+    await plannerTaskDetails(page, taskId, title, group).click();
+    await expect(plannerTaskInspector(page)).toBeVisible();
+  }
+  await plannerTaskDate(page, taskId, title, group).click();
 }
 
 export function plannerComposer(page: Page, destinationId: string): Locator {
@@ -69,7 +84,7 @@ export function plannerComposer(page: Page, destinationId: string): Locator {
 }
 
 export function plannerTaskDayPicker(page: Page): Locator {
-  return page.getByRole("dialog", { name: "Move task" });
+  return page.getByRole("dialog", { name: /^(Move task|Plan task)$/ });
 }
 
 export function plannerTaskInspector(page: Page): Locator {

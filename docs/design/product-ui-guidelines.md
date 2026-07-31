@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-07-31
+Last updated: 2026-08-01
 
 ## Product principle
 
@@ -183,19 +183,27 @@ border, and darkening shadow without changing the sign-in journey.
 A compact task row contains:
 
 1. A flexible title as the first focusable and visual item.
-2. Optional notes and planned-minute, priority, or rollover metadata.
+2. Optional notes plus one quiet metadata and property-control region.
 3. A second action row with a labelled **Complete** action and checkmark first;
    completed tasks expose **Reopen** with a reversal icon.
-4. A calendar action for changing the planned day.
-5. A drag handle.
-6. Overflow actions when additional commands are needed.
+4. An always-available clock and priority-circle control on writable rows. A
+   set duration adds its compact minute value; no priority uses an outlined
+   circle. Visible picker options and accessible names state priority in text.
+5. A due-date control that shows only its calendar when unset and adds a short
+   date when set. It is visually plain text, never a badge or chip.
+6. A drag handle for execution placement and order on desktop.
+7. A mobile ellipsis control for execution placement and other overflow
+   actions when needed.
 
-Optional List, due, repeat, reminder, checklist progress, and label metadata
-share one quiet metadata region. Planner rows omit label chips and show only
-the most decision-relevant values. Task-library rows show at most two neutral
-label chips plus a count. Due today and overdue states use text, not color
-alone. Do not add a second ambiguous calendar icon to every compact row; the
-existing calendar action always means execution placement.
+Optional List, repeat, reminder, checklist progress, and label metadata share
+one quiet metadata region. Planner rows omit label chips and show only the most
+decision-relevant values. Task-library rows show at most two neutral label
+chips plus a count. A compact due control may communicate overdue or due-today
+state with restrained semantic text color while keeping the full state in its
+accessible name, inspector, and applicable task-library group heading; do not
+repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
+always means deadline. Execution placement uses drag on desktop and the mobile
+ellipsis or labelled inspector field as its non-pointer alternatives.
 
 The entire non-control body opens the non-modal task inspector. Controls remain
 independently focusable. A selected task has a quiet border and surface state
@@ -233,10 +241,10 @@ day, Backlog, and no placement never changes List membership or due fields.
 The same canonical task can appear in Planner, its List or Braindump, and one
 or more smart views.
 
-Within each planner column, completed tasks are collapsed by default behind a
-labelled disclosure with a visible count. Completed minutes are excluded from
-remaining totals. Expanding the disclosure preserves direct reopening and the
-same predictable focus fallback as active rows.
+Within each planner column and List section, completed tasks are expanded by
+default behind a labelled disclosure with a visible count. A user may collapse
+the group locally. Completed minutes are excluded from remaining totals, and
+direct reopening uses the same predictable focus fallback as active rows.
 
 ## Interaction
 
@@ -276,7 +284,8 @@ remains pending until server acknowledgement. Storage failure keeps the draft
 available for copy rather than claiming success.
 
 Every pointer drag action has a keyboard equivalent on the same dedicated
-handle. A task's date popover provides a compact non-drag destination list:
+handle. On mobile, the task ellipsis exposes a compact non-drag destination
+list; on every viewport the labelled inspector field remains available:
 
 - Move to Today or Tomorrow.
 - Move to one week from Today.
@@ -287,6 +296,12 @@ handle. A task's date popover provides a compact non-drag destination list:
 The placement control never changes List or Braindump organization. **Remove
 from plan** clears day or Backlog placement while preserving that independent
 membership.
+
+Dragging a Braindump task into a day or weekly Backlog is the direct-manipulation
+equivalent of that placement control. Crossing into a planning column changes
+execution placement while preserving the task's Braindump membership and
+organization order; dragging within Braindump changes only organization order.
+The same dedicated handle and keyboard drag contract cover both outcomes.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
 hold before touch dragging. Pointer and keyboard reordering use the same atomic
@@ -305,10 +320,11 @@ scrolling, and does not animate under reduced motion. A swipe left advances one
 day and a swipe right returns one day; week boundaries retain the same selected
 weekday context by loading the adjacent calendar week.
 
-Task planning dates and weekly backlog keys are date-only values. The task
-calendar action opens an anchored popover with a short single-line destination
-list, a divider, and the explicit shared shadcn Calendar. Do not duplicate the
-visible week's seven days as verbose action rows above the calendar.
+Task planning dates and weekly backlog keys are date-only values. The mobile
+ellipsis placement action and inspector placement field open an anchored
+popover with a short single-line destination list, a divider, and the explicit
+shared shadcn Calendar. Do not duplicate the visible week's seven days as
+verbose action rows above the calendar.
 User-facing date inputs must compose that Calendar rather than use a native
 `input[type="date"]`, so keyboard, touch, focus, and visual behavior stay
 consistent across browsers. Selecting a destination commits immediately,

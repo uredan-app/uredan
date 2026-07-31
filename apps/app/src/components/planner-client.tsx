@@ -111,6 +111,8 @@ import {
   QuickAddPanel,
   TaskCard,
   TaskDayPicker,
+  TaskDurationPicker,
+  TaskPriorityPicker,
   TrialBanner,
   buttonVariants,
   cn,
@@ -132,6 +134,7 @@ import {
   ChevronRightIcon,
   CircleUserRoundIcon,
   CreditCardIcon,
+  EllipsisIcon,
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
@@ -143,6 +146,7 @@ import {
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  Fragment,
   type ReactNode,
   type UIEvent,
   useCallback,
@@ -419,6 +423,12 @@ function taskDragType(dimension: TaskDragDimension): string {
   return `${dimension}-task`;
 }
 
+function acceptedTaskDragTypes(dimension: TaskDragDimension): string | string[] {
+  return dimension === "planning"
+    ? [taskDragType("planning"), taskDragType("organization")]
+    : taskDragType("organization");
+}
+
 function taskDragData(value: unknown): TaskDragData | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Partial<TaskDragData>;
@@ -433,11 +443,78 @@ function taskDragData(value: unknown): TaskDragData | null {
   return candidate as TaskDragData;
 }
 
+function taskDragDimensionForOperation(
+  event: DragOverEvent | DragEndEvent,
+  data: TaskDragData
+): TaskDragDimension {
+  const targetData = event.operation.target?.data;
+  const targetDimension =
+    targetData &&
+    typeof targetData === "object" &&
+    "dimension" in targetData &&
+    (targetData.dimension === "organization" || targetData.dimension === "planning")
+      ? targetData.dimension
+      : null;
+
+  return data.dimension === "organization" && targetDimension !== "planning"
+    ? "organization"
+    : "planning";
+}
+
+function planningDropTarget(
+  event: DragOverEvent | DragEndEvent
+): { group: string; insertionIndex?: number } | null {
+  const targetData = event.operation.target?.data;
+  if (
+    !targetData ||
+    typeof targetData !== "object" ||
+    !("dimension" in targetData) ||
+    targetData.dimension !== "planning" ||
+    !("group" in targetData) ||
+    typeof targetData.group !== "string"
+  ) {
+    return null;
+  }
+
+  const insertionIndex =
+    "insertionIndex" in targetData && typeof targetData.insertionIndex === "number"
+      ? targetData.insertionIndex
+      : undefined;
+  return { group: targetData.group, insertionIndex };
+}
+
 function moveTaskGroups(
   groups: TaskGroups,
   event: DragOverEvent | DragEndEvent,
   data: TaskDragData
 ): TaskGroups {
+  const crossDimensionTarget = data.dimension === "organization" ? planningDropTarget(event) : null;
+  if (crossDimensionTarget) {
+    const organizationTasks = groups[BRAINDUMP_GROUP] ?? [];
+    const organizationIndex = organizationTasks.findIndex((task) => task.id === data.taskId);
+    const task = organizationTasks[organizationIndex];
+    if (!task) return groups;
+
+    const requestedIndex =
+      crossDimensionTarget.insertionIndex ?? (groups[crossDimensionTarget.group] ?? []).length;
+    const moved = placeTaskInGroup(groups, task, crossDimensionTarget.group, requestedIndex);
+    const movedTask = (moved[crossDimensionTarget.group] ?? []).find(
+      (candidate) => candidate.id === data.taskId
+    );
+    if (!movedTask) return groups;
+
+    const nextOrganizationTasks = [...(moved[BRAINDUMP_GROUP] ?? [])];
+    nextOrganizationTasks.splice(
+      Math.max(0, Math.min(organizationIndex, nextOrganizationTasks.length)),
+      0,
+      movedTask
+    );
+    return {
+      ...moved,
+      [BRAINDUMP_GROUP]: nextOrganizationTasks
+    };
+  }
+
   const sourceViewId = String(event.operation.source?.id ?? taskViewId(data.group, data.taskId));
   const taskByViewId = new Map<string, PlannerTask>();
   const viewGroups = Object.fromEntries(
@@ -751,6 +828,12 @@ type DropZoneProps = {
   children: ReactNode;
 };
 
+type PlanningInsertionSlotProps = {
+  group: string;
+  index: number;
+  disabled?: boolean;
+};
+
 function DropZone({
   id,
   label,
@@ -764,9 +847,9 @@ function DropZone({
   const { ref, isDropTarget } = useDroppable({
     id,
     type: "task-group",
-    accept: taskDragType(dimension),
+    accept: acceptedTaskDragTypes(dimension),
     disabled,
-    data: { label, dimension }
+    data: { label, group: id, dimension }
   });
 
   return (
@@ -786,6 +869,26 @@ function DropZone({
   );
 }
 
+function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInsertionSlotProps) {
+  const { ref, isDropTarget } = useDroppable({
+    id: `planning-insertion:${group}:${index}`,
+    type: "task-group",
+    accept: taskDragType("organization"),
+    disabled,
+    data: { group, dimension: "planning", insertionIndex: index }
+  });
+
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      data-planning-insertion={`${group}:${index}`}
+      data-drop-target={isDropTarget || undefined}
+      className="-my-1.5 h-0 rounded-md transition-[height,background-color] data-[drop-target]:h-3 data-[drop-target]:bg-muted/50 motion-reduce:transition-none"
+    />
+  );
+}
+
 type SortableTaskProps = {
   task: PlannerTask;
   listName?: string | null;
@@ -796,9 +899,16 @@ type SortableTaskProps = {
   selected: boolean;
   placementPending: boolean;
   dayOptions: TaskDayOption[];
+  dueOptions: TaskDayOption[];
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
   onEdit: (task: PlannerTask) => void;
+  onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
+  onSetDue: (
+    task: PlannerTask,
+    dueDate: string | null,
+    dueTime: string | null
+  ) => void | Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
 };
 
@@ -812,12 +922,27 @@ function SortableTask({
   selected,
   placementPending,
   dayOptions,
+  dueOptions,
   instructionsId,
   onToggle,
   onEdit,
+  onUpdate,
+  onSetDue,
   onMove
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
+  const inlinePropertiesDisabled = readOnly || selected;
+  const dueLabel = task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null;
+  const dueState = task.dueDate
+    ? task.dueDate < today
+      ? "overdue"
+      : task.dueDate === today
+        ? "today"
+        : "upcoming"
+    : null;
+  const dueAccessibleValue = task.dueDate
+    ? `${dueState === "overdue" ? "Overdue" : dueState === "today" ? "Due today" : "Due"}, ${formatAccessibleDate(task.dueDate)}`
+    : "Not set";
   const { ref, handleRef, isDragging, isDropping } = useSortable({
     id: taskViewId(group, task.id),
     index,
@@ -850,15 +975,63 @@ function SortableTask({
         selected={selected}
         onToggle={() => onToggle(task)}
         onEdit={() => onEdit(task)}
+        durationControl={
+          inlinePropertiesDisabled ? undefined : (
+            <TaskDurationPicker
+              value={task.plannedMinutes ?? null}
+              taskTitle={task.title}
+              onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
+            />
+          )
+        }
+        priorityControl={
+          inlinePropertiesDisabled ? undefined : (
+            <TaskPriorityPicker
+              value={task.priority}
+              taskTitle={task.title}
+              onSelect={(priority) => onUpdate(task, { priority })}
+            />
+          )
+        }
+        dueControl={
+          inlinePropertiesDisabled ? undefined : (
+            <TaskDayPicker
+              value={task.dueDate ?? null}
+              options={dueOptions}
+              trigger="icon"
+              triggerText={dueLabel}
+              triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
+              title="Due date"
+              customDateLabel="Choose a due date"
+              selectionErrorMessage="Due date could not be changed. Try again."
+              className={cn(
+                "gap-1 px-2",
+                dueState === "overdue"
+                  ? "text-error-foreground"
+                  : dueState === "today"
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground"
+              )}
+              onSelect={(dueDate) =>
+                onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
+              }
+            />
+          )
+        }
         planningControl={
-          <TaskDayPicker
-            value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
-            options={dayOptions}
-            trigger="icon"
-            triggerLabel={`Change date for ${task.title}`}
-            disabled={readOnly || selected || placementPending}
-            onSelect={(destination) => onMove(task, destination)}
-          />
+          inlinePropertiesDisabled ? undefined : (
+            <TaskDayPicker
+              value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
+              options={dayOptions}
+              trigger="icon"
+              triggerIcon={<EllipsisIcon aria-hidden="true" />}
+              triggerLabel={`More actions for ${task.title}. Change planned date`}
+              title="Plan task"
+              disabled={placementPending}
+              className="md:hidden"
+              onSelect={(destination) => onMove(task, destination)}
+            />
+          )
         }
         dragHandleRef={handleRef}
         dragHandleProps={{
@@ -3033,16 +3206,17 @@ export function PlannerClient({
     }
     const data = taskDragData(event.operation.source?.data);
     if (!data) return;
+    const dimension = taskDragDimensionForOperation(event, data);
     const next = normalizeMovedGroups(
       moveTaskGroups(dragSnapshotRef.current ?? groupsRef.current, event, data),
-      data.dimension
+      dimension
     );
     const task = findTask(next, data.taskId);
     if (!task) return;
-    const group = findTaskGroup(next, data.taskId, data.dimension, data.group);
+    const group = findTaskGroup(next, data.taskId, dimension, data.group);
     const position = (next[group]?.findIndex((candidate) => candidate.id === task.id) ?? 0) + 1;
     setDragAnnouncement(
-      `${task.title}, ${taskGroupLabel(group, data.dimension)}, position ${position} of ${
+      `${task.title}, ${taskGroupLabel(group, dimension)}, position ${position} of ${
         next[group]?.length ?? 1
       }.`
     );
@@ -3072,13 +3246,16 @@ export function PlannerClient({
     }
 
     const sourceId = data.taskId;
+    const dimension = taskDragDimensionForOperation(event, data);
     const finalGroups = normalizeMovedGroups(
       addEmptyDateGroups(moveTaskGroups(previous, event, data), dates),
-      data.dimension
+      dimension
     );
-    const sourceGroup = data.group;
-    const destinationGroup = findTaskGroup(finalGroups, sourceId, data.dimension, sourceGroup);
-    const sourceTask = previous[sourceGroup]?.find((candidate) => candidate.id === sourceId);
+    const sourceProjection = previous[data.group]?.find((candidate) => candidate.id === sourceId);
+    const sourceGroup =
+      dimension === "planning" && sourceProjection ? taskGroup(sourceProjection) : data.group;
+    const destinationGroup = findTaskGroup(finalGroups, sourceId, dimension, sourceGroup);
+    const sourceTask = sourceProjection;
     const movedTask = finalGroups[destinationGroup]?.find((candidate) => candidate.id === sourceId);
     const sourceIndex = (previous[sourceGroup] ?? []).findIndex(
       (candidate) => candidate.id === sourceId
@@ -3086,7 +3263,7 @@ export function PlannerClient({
     setDragGroups(null);
     setDragAnnouncement("");
 
-    if (data.dimension === "organization") {
+    if (dimension === "organization") {
       const orderedTasks = finalGroups[BRAINDUMP_GROUP] ?? [];
       void persistOrganizationReorder(
         orderedTasks,
@@ -3100,7 +3277,7 @@ export function PlannerClient({
     void persistReorder(
       lists,
       movedTask
-        ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup, data.dimension)}.`
+        ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup, dimension)}.`
         : "Task moved.",
       "Your latest planner changes were kept. Try again.",
       {
@@ -4120,6 +4297,7 @@ export function PlannerClient({
                         selected={false}
                         placementPending={placementControlsDisabled}
                         dayOptions={taskDayOptions}
+                        dueOptions={quickAddDueOptions}
                         instructionsId={instructionsId}
                         onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
                         onEdit={(selectedTask) =>
@@ -4127,6 +4305,12 @@ export function PlannerClient({
                         }
                         onMove={(selectedTask, destination) =>
                           moveTaskToGroup(selectedTask as PlannerTask, destination)
+                        }
+                        onUpdate={(selectedTask, values) =>
+                          updateTask(selectedTask as PlannerTask, values)
+                        }
+                        onSetDue={(selectedTask, dueDate, dueTime) =>
+                          setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                         }
                       />
                     )}
@@ -4187,26 +4371,41 @@ export function PlannerClient({
                           : undefined
                       }
                       renderTask={(task, index) => (
-                        <SortableTask
-                          key={task.id}
-                          task={task as PlannerTask}
-                          listName={listNamesById.get((task as PlannerTask).listId ?? "")}
-                          today={today}
-                          index={index}
-                          group={backlogGroup}
-                          readOnly={readOnly || !backlogLoaded}
-                          selected={activeInspectedTask?.id === task.id}
-                          placementPending={placementControlsDisabled}
-                          dayOptions={taskDayOptions}
-                          instructionsId={instructionsId}
-                          onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
-                          onEdit={(selectedTask) =>
-                            openInspectTask(selectedTask as PlannerTask, backlogGroup)
-                          }
-                          onMove={(selectedTask, destination) =>
-                            moveTaskToGroup(selectedTask as PlannerTask, destination)
-                          }
-                        />
+                        <Fragment key={task.id}>
+                          <PlanningInsertionSlot
+                            group={backlogGroup}
+                            index={index}
+                            disabled={placementControlsDisabled || !backlogLoaded}
+                          />
+                          <SortableTask
+                            task={task as PlannerTask}
+                            listName={listNamesById.get((task as PlannerTask).listId ?? "")}
+                            today={today}
+                            index={index}
+                            group={backlogGroup}
+                            readOnly={readOnly || !backlogLoaded}
+                            selected={activeInspectedTask?.id === task.id}
+                            placementPending={placementControlsDisabled}
+                            dayOptions={taskDayOptions}
+                            dueOptions={quickAddDueOptions}
+                            instructionsId={instructionsId}
+                            onToggle={(selectedTask) =>
+                              void toggleTask(selectedTask as PlannerTask)
+                            }
+                            onEdit={(selectedTask) =>
+                              openInspectTask(selectedTask as PlannerTask, backlogGroup)
+                            }
+                            onMove={(selectedTask, destination) =>
+                              moveTaskToGroup(selectedTask as PlannerTask, destination)
+                            }
+                            onUpdate={(selectedTask, values) =>
+                              updateTask(selectedTask as PlannerTask, values)
+                            }
+                            onSetDue={(selectedTask, dueDate, dueTime) =>
+                              setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
+                            }
+                          />
+                        </Fragment>
                       )}
                       className="h-full min-h-[calc(100dvh-12rem)]"
                     >
@@ -4279,28 +4478,41 @@ export function PlannerClient({
                               : undefined
                           }
                           renderTask={(task, index) => (
-                            <SortableTask
-                              key={task.id}
-                              task={task as PlannerTask}
-                              listName={listNamesById.get((task as PlannerTask).listId ?? "")}
-                              today={today}
-                              index={index}
-                              group={date}
-                              readOnly={readOnly || !dateLoaded}
-                              selected={activeInspectedTask?.id === task.id}
-                              placementPending={placementControlsDisabled}
-                              dayOptions={taskDayOptions}
-                              instructionsId={instructionsId}
-                              onToggle={(selectedTask) =>
-                                void toggleTask(selectedTask as PlannerTask)
-                              }
-                              onEdit={(selectedTask) =>
-                                openInspectTask(selectedTask as PlannerTask, date)
-                              }
-                              onMove={(selectedTask, destination) =>
-                                moveTaskToGroup(selectedTask as PlannerTask, destination)
-                              }
-                            />
+                            <Fragment key={task.id}>
+                              <PlanningInsertionSlot
+                                group={date}
+                                index={index}
+                                disabled={placementControlsDisabled || !dateLoaded}
+                              />
+                              <SortableTask
+                                task={task as PlannerTask}
+                                listName={listNamesById.get((task as PlannerTask).listId ?? "")}
+                                today={today}
+                                index={index}
+                                group={date}
+                                readOnly={readOnly || !dateLoaded}
+                                selected={activeInspectedTask?.id === task.id}
+                                placementPending={placementControlsDisabled}
+                                dayOptions={taskDayOptions}
+                                dueOptions={quickAddDueOptions}
+                                instructionsId={instructionsId}
+                                onToggle={(selectedTask) =>
+                                  void toggleTask(selectedTask as PlannerTask)
+                                }
+                                onEdit={(selectedTask) =>
+                                  openInspectTask(selectedTask as PlannerTask, date)
+                                }
+                                onMove={(selectedTask, destination) =>
+                                  moveTaskToGroup(selectedTask as PlannerTask, destination)
+                                }
+                                onUpdate={(selectedTask, values) =>
+                                  updateTask(selectedTask as PlannerTask, values)
+                                }
+                                onSetDue={(selectedTask, dueDate, dueTime) =>
+                                  setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
+                                }
+                              />
+                            </Fragment>
                           )}
                           className="h-full min-h-[calc(100dvh-12rem)]"
                         >

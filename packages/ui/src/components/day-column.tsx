@@ -63,7 +63,7 @@ function DayColumn({
 }: DayColumnProps) {
   const swipeOriginRef = useRef<SwipeOrigin | null>(null);
   const swipeEnabled = Boolean(onSwipePrevious || onSwipeNext);
-  const [completedOpen, setCompletedOpen] = useState(false);
+  const [completedOpen, setCompletedOpen] = useState(true);
   const activeTasks = tasks
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => !task.completed);

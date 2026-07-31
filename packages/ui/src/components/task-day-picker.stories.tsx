@@ -105,6 +105,23 @@ export const CompactIcon: Story = {
   }
 };
 
+export const CompactDate: Story = {
+  args: {
+    trigger: "icon",
+    triggerText: "Jul 28",
+    triggerLabel: "Due date for Prepare weekly review: Due today, Tuesday, July 28, 2026",
+    title: "Due date"
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", {
+        name: "Due date for Prepare weekly review: Due today, Tuesday, July 28, 2026"
+      })
+    ).toHaveTextContent("Jul 28");
+  }
+};
+
 export const RejectedSelection: Story = {
   args: {
     onSelect: fn(() => Promise.reject(new Error("Offline")))

@@ -45,7 +45,10 @@ export const Empty: Story = {
       canvas.queryByRole("combobox", { name: "Repeat pattern" })
     ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Add repeat" }));
-    await userEvent.click(canvas.getByRole("combobox", { name: "Repeat pattern" }));
+    const repeatPattern = canvas.getByRole("combobox", { name: "Repeat pattern" });
+    await expect(repeatPattern).toBeVisible();
+    await userEvent.click(repeatPattern);
+    await expect(repeatPattern).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(screen.getByRole("option", { name: "Selected weekdays" }));
     await userEvent.click(canvas.getByRole("button", { name: "Add repeat" }));
     await expect(args.onSave).toHaveBeenCalledWith("planned_date", {

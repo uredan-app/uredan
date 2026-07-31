@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { CalendarDaysIcon } from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
-import { Button } from "./button";
 import { TaskCard } from "./task-card";
+import { TaskDayPicker } from "./task-day-picker";
+import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 
 const task = {
   id: "task-1",
@@ -16,6 +17,9 @@ const task = {
 };
 const startDrag = fn();
 const planTask = fn();
+const updateDuration = fn();
+const updatePriority = fn();
+const updateDue = fn();
 
 const meta = {
   title: "Product/TaskCard",
@@ -31,17 +35,6 @@ const meta = {
     task,
     onToggle: fn(),
     onEdit: fn(),
-    planningControl: (
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        aria-label={`Change date for ${task.title}`}
-        onClick={planTask}
-      >
-        <CalendarDaysIcon />
-      </Button>
-    ),
     dragHandleProps: { onPointerDown: startDrag }
   }
 } satisfies Meta<typeof TaskCard>;
@@ -57,8 +50,7 @@ export const Default: Story = {
     );
     await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
-    await userEvent.click(canvas.getByRole("button", { name: `Change date for ${task.title}` }));
-    await expect(planTask).toHaveBeenCalled();
+    await expect(canvas.getByRole("img", { name: "High priority" })).toBeVisible();
   }
 };
 
@@ -72,25 +64,11 @@ export const Completed: Story = {
 
 export const ReadOnly: Story = {
   args: {
-    readOnly: true,
-    planningControl: (
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        disabled
-        aria-label={`Change date for ${task.title}`}
-      >
-        <CalendarDaysIcon />
-      </Button>
-    )
+    readOnly: true
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: `Complete: ${task.title}` })).toBeDisabled();
-    await expect(
-      canvas.getByRole("button", { name: `Change date for ${task.title}` })
-    ).toBeDisabled();
     await expect(canvas.getByRole("button", { name: `Reorder ${task.title}` })).toBeDisabled();
   }
 };
@@ -136,7 +114,7 @@ export const PersonalTaskMetadata: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Home")).toBeVisible();
-    await expect(canvas.getByText(/Due Today, 16:30/)).toBeVisible();
+    await expect(canvas.getByRole("img", { name: "Due today: Today, 16:30" })).toBeVisible();
     await expect(canvas.getByLabelText("2 of 5 checklist items complete")).toBeVisible();
     await expect(canvas.getByText("Calls")).toBeVisible();
     await expect(canvas.getByRole("img", { name: "Repeating task" })).toBeVisible();
@@ -189,6 +167,55 @@ export const Overdue: Story = {
       dueLabel: "Yesterday",
       dueState: "overdue"
     }
+  }
+};
+
+export const InlineControls: Story = {
+  args: {
+    durationControl: (
+      <TaskDurationPicker
+        value={task.plannedMinutes}
+        taskTitle={task.title}
+        onSelect={updateDuration}
+      />
+    ),
+    priorityControl: (
+      <TaskPriorityPicker value={task.priority} taskTitle={task.title} onSelect={updatePriority} />
+    ),
+    dueControl: (
+      <TaskDayPicker
+        value="2026-08-01"
+        options={[
+          { value: "2026-08-01", label: "Today" },
+          { value: null, label: "No due date" }
+        ]}
+        trigger="icon"
+        triggerText="Aug 1"
+        triggerLabel={`Due date for ${task.title}: Due today, Saturday, August 1, 2026`}
+        title="Due date"
+        onSelect={updateDue}
+      />
+    )
+  }
+};
+
+export const MobilePlanningMenu: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    planningControl: (
+      <TaskDayPicker
+        value={null}
+        options={[
+          { value: "2026-08-01", label: "Today" },
+          { value: null, label: "No planned day" }
+        ]}
+        trigger="icon"
+        triggerIcon={<EllipsisIcon aria-hidden="true" />}
+        triggerLabel={`More actions for ${task.title}. Change planned date`}
+        title="Plan task"
+        onSelect={planTask}
+      />
+    )
   }
 };
 
