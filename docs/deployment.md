@@ -37,17 +37,16 @@ connecting the repository.
 The app and website use:
 
 ```text
-NEXT_PUBLIC_APP_URL=https://uredan-app.vercel.app
+NEXT_PUBLIC_APP_URL=https://app.uredan.com
 NEXT_PUBLIC_WEB_URL=https://uredan.com
 ```
 
-Replace those values when custom domains are attached.
-
-The production project aliases are `uredan-app.vercel.app` and
-`uredan-web.vercel.app`; `uredan.com` is attached to the website project as its
-canonical production domain. Pre-rebrand aliases may remain temporarily for
-inbound-link compatibility, but they are not canonical and must not be written
-into new configuration or content.
+The production project aliases remain `uredan-app.vercel.app` and
+`uredan-web.vercel.app`. `app.uredan.com` is attached to the app project and
+`uredan.com` is attached to the website project as their canonical production
+domains. Pre-rebrand aliases may remain temporarily for inbound-link
+compatibility, but Vercel aliases are implementation details and must not be
+written into new public configuration or content.
 
 `uredan.com` uses Cloudflare DNS. Until the registrar-side change is applied,
 Vercel reports the domain as invalid. Configure the apex record with Cloudflare
@@ -62,6 +61,12 @@ Proxy: Disabled
 
 Then refresh the domain in Vercel and require **Valid Configuration** before
 using the custom domain as production evidence.
+
+The `app` subdomain also uses Cloudflare DNS with proxying disabled. Point its
+CNAME to the target Vercel provides for the app project, publish Vercel's TXT
+ownership challenge when requested, and require the project domain to be
+verified with valid configuration before setting `NEXT_PUBLIC_APP_URL` to
+`https://app.uredan.com` or promoting against that host.
 
 ## Neon isolation
 

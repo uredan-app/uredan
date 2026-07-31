@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  APP_URL,
   appNotification,
   expectNoDocumentOverflow,
   expectReducedTransition,
@@ -95,6 +96,25 @@ test("keeps the public read-only promise discoverable and readable", async ({ pa
       "Alpha access stays active until subscriptions launch. After that, you can choose a plan, and your tasks stay visible and safe if you do not subscribe."
     )
   ).toBeVisible();
+});
+
+test("uses the configured app origin for every website-to-app link", async ({ page }, testInfo) => {
+  test.skip(
+    !runsQualityReferenceChecks(testInfo),
+    "Runs once per browser engine across mobile and desktop references."
+  );
+  await gotoWebsite(page);
+
+  const externalDestinations = await page
+    .locator("a[href]")
+    .evaluateAll((links) =>
+      links
+        .map((link) => link.getAttribute("href"))
+        .filter((href): href is string => href?.startsWith("http") === true)
+    );
+
+  expect(externalDestinations.length).toBeGreaterThan(0);
+  expect([...new Set(externalDestinations)]).toEqual([APP_URL]);
 });
 
 test("matches the approved planner, date picker, task details, and website visual baselines", async ({
