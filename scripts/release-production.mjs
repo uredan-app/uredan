@@ -1361,12 +1361,12 @@ export class VercelProject {
   async requestStatus(path, deployment) {
     const output = this.run(
       [
+        "--scope",
+        this.scope,
         "curl",
         path,
         "--deployment",
         normalizedUrl(deployment),
-        "--scope",
-        this.scope,
         "--",
         "--silent",
         "--show-error",

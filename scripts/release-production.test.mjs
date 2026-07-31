@@ -845,12 +845,12 @@ describe("production release safeguards", () => {
     ).resolves.toBe(200);
     expect(vercelProject.run).toHaveBeenCalledWith(
       [
+        "--scope",
+        "uredan",
         "curl",
         "/api/health",
         "--deployment",
         "https://app-deployment.example",
-        "--scope",
-        "uredan",
         "--",
         "--silent",
         "--show-error",
