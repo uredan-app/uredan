@@ -44,6 +44,20 @@ async function selectTask(page: Page, name: string) {
   await checkbox.click();
 }
 
+test("keeps icon-labelled primary navigation in the desktop task library", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared primary navigation treatment."
+  );
+  await gotoTasks(page);
+
+  const navigation = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
+  await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);
+});
+
 test("navigates URL-addressable task views and searches titles and notes", async ({
   page
 }, testInfo) => {

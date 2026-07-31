@@ -211,3 +211,120 @@ Entry, completion, and cancellation behavior:
 - Whole journey: rerun planner, layout, accessibility, reduced-motion,
   read-only, long-title, dense-day, and rollback coverage; inspect mobile and
   desktop screenshots for hierarchy and overflow.
+
+## Desktop planner density and layout UX impact
+
+Reviewed: 2026-07-31
+
+### User outcome and frequency
+
+The single Uredan user should see capture and planning in the order they use
+them: Braindump first on the left, then the visible week's planning columns.
+High-frequency scanning and capture should use less vertical space, the week
+control should remain visually stable at the center of the desktop viewport,
+and Planner and Tasks should keep the same icon-plus-label recognition used on
+mobile. Success means the desktop planner is denser and easier to scan without
+adding a step, destination, command, or task mutation.
+
+### Existing journey and regression surface
+
+The current authenticated production planner was inspected from the user-
+provided Microsoft Edge capture, then traced in `PlannerClient`, `DayColumn`,
+`BraindumpPanel`, `TaskComposer`, `TaskCard`, their Storybook stories, and the
+planner layout and screenshot end-to-end coverage. Before this refinement,
+Braindump is the second desktop grid column, the week columns own a nested
+horizontal scroller, the week selector is offset by unequal header content,
+desktop Planner and Tasks links omit their mobile icons, the idle composer
+reserves an empty 44 px action row, and its shared `Input` retains a visible
+input boundary.
+
+The standard journey remains: open Planner -> capture or select work -> plan,
+complete, inspect, or reorder it. The standard flow gains no step and no focus
+transition. Adjacent regression surfaces are the mobile one-day and Braindump
+views, desktop task inspector replacement, sticky rail height, page and nested
+overflow, keyboard focus visibility, read-only composers, failed and pending
+capture, long titles, completed disclosures, drag controls, and Tasks header
+navigation.
+
+### Current pattern evidence
+
+This is a narrow extension of the accepted flat planner pattern in this
+document and the current product UI guide. Those decisions already require a
+flat day surface, a first-surface inline composer, explicit desktop horizontal
+week scrolling, a pinned Braindump rail, icon-led mobile navigation, and no
+page-level overflow on mobile. The live capture confirms the requested issues
+are spacing and ownership defects inside that exact pattern, not a new
+workflow. Additional competitor research would not alter the integration
+choice.
+
+### Options and rejected alternatives
+
+1. **Keep Braindump on the right and only reduce spacing.** Rejected because it
+   does not establish capture-before-planning order or satisfy the explicit
+   product direction.
+2. **Move Braindump left but retain the week-only nested scrollbar.** Rejected
+   because the scrollbar remains confined to the smaller region beside the
+   rail and keeps horizontal navigation visually prominent.
+3. **Make the document itself overflow horizontally.** Rejected because the
+   sticky app header and contextual notices would move outside their own
+   viewport boundary, and it would weaken the established mobile containment
+   contract.
+4. **Use one full-width planner scroller with Braindump first and the week
+   columns second.** Chosen. The scroller spans the complete planner content
+   width, while the document and every mobile viewport remain contained.
+5. **Remove input focus indication with the visible border.** Rejected. The
+   input border is removed, but the shared 2 px focus treatment moves to the
+   complete composer surface.
+
+### Recommended integration and before/after steps
+
+- Desktop before: scan week columns -> use a confined week scrollbar -> reach
+  Braindump on the right.
+- Desktop after: start with Braindump on the left -> scan the week's columns ->
+  use one full-width planner scrollbar when more columns are needed.
+- Header before: infer Planner and Tasks from labels and follow an offset week
+  control. Header after: use the same Lucide icon-plus-label cues as mobile and
+  keep the week controls centered in the viewport.
+- Capture before: focus a visibly outlined input inside a card that reserves an
+  empty second row. Capture after: focus the compact borderless title field,
+  with focus visible around the card; the action row appears only with a draft,
+  pending save, or error.
+- Entry, completion, cancellation, inspector dismissal, drag, and focus return
+  behavior do not change.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and tablet:** at 768 px and wider, Braindump or the task inspector
+  occupies the first 320 px grid column. The week columns remain in logical
+  Monday-through-Sunday order after Backlog and use the outer planner scroller.
+- **Mobile and touch:** below 768 px, the existing one-day and toggleable
+  Braindump views, swipe navigation, bottom navigation, and document overflow
+  containment are unchanged.
+- **Keyboard and focus:** navigation links keep visible text and gain
+  decorative icons. The composer input retains its accessible label and moves
+  the shared focus ring to the outer surface. DOM order follows the visual left
+  rail then weekly planner order on desktop.
+- **Loading, empty, disabled, and read-only:** the same panels and messages
+  remain in place. An idle or read-only composer reserves no action row; pending
+  and failed drafts continue to expose the submit control and inline status.
+- **Error, rollback, and destructive behavior:** unchanged because this work
+  changes presentation only. Existing optimistic rollback, Undo, and Trash
+  confirmation paths remain authoritative.
+- **Reduced motion:** no motion is added. Header and layout changes are static.
+- **Data and MCP:** no task schema, owner scope, capability, transport, or
+  server-authority behavior changes; MCP parity is unaffected.
+
+### Verification plan
+
+- Storybook: rerun TaskComposer, TaskCard, DayColumn, and BraindumpPanel stories,
+  including idle, draft, pending, error, read-only, narrow, selected, completed,
+  and long-title states; verify the outer focus ring and compact dimensions.
+- End to end at 768, 1280, and 1440 px: assert the rail precedes the weekly
+  planner, the outer planner surface owns horizontal overflow, the nested week
+  region does not, the week control is viewport-centered, and desktop Planner
+  and Tasks links contain icons.
+- End to end at 375 px: retain document containment, one-day navigation,
+  Braindump switching, composer interaction, and fixed bottom navigation.
+- Whole journey: update and inspect planner and task-details screenshots; rerun
+  keyboard, accessibility, read-only, failed capture, task inspection, drag,
+  date planning, and completed-task coverage.

@@ -95,7 +95,7 @@ describe("shared product components", () => {
     expect(html).not.toContain("<h3");
   });
 
-  it("exposes a stable destination selector for inline task capture", () => {
+  it("exposes a stable destination selector with compact idle capture", () => {
     const html = renderToStaticMarkup(
       <TaskComposer
         destinationId="2026-07-28"
@@ -106,9 +106,9 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-composer="2026-07-28"');
     expect(html).toContain("Add task to Tuesday");
-    expect(html.indexOf('data-slot="input"')).toBeLessThan(
-      html.indexOf('data-slot="task-composer-actions"')
-    );
+    expect(html).toContain('data-slot="input"');
+    expect(html).not.toContain('data-slot="task-composer-actions"');
+    expect(html).not.toContain("data-actions-visible");
     expect(html).not.toContain("<button");
     expect(html).toContain('maxLength="240"');
   });
