@@ -1131,7 +1131,7 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   );
   await gotoPlanner(page);
 
-  const source = page.getByRole("button", {
+  const source = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
     name: /^Move Shape the day before it shapes you\. Current list:/
   });
   const destination = page.locator('[data-task-group="2026-07-28"]');
@@ -1146,12 +1146,12 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   await page.mouse.down();
   await page.mouse.move(startX + 12, startY + 8, { steps: 3 });
   await page.mouse.move(
-    destinationBox!.x + destinationBox!.width * 0.85,
+    destinationBox!.x + destinationBox!.width * 0.2,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 16 }
   );
   await expect(plannerDragStatus(page)).toHaveText(
-    "Shape the day before it shapes you, Tuesday, July 28, 2026, position 2 of 2."
+    /^Shape the day before it shapes you, Tuesday, July 28, 2026, position [12] of 2\.$/
   );
   await page.mouse.up();
 

@@ -59,9 +59,15 @@ export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const composer = input.closest("form");
 
+    await expect(composer).not.toBeNull();
+    await expect(composer?.querySelector('[data-slot="task-composer-actions"]')).toBeNull();
+    await expect(input).toHaveStyle({ borderTopWidth: "0px" });
+    await expect(composer?.getBoundingClientRect().height).toBeLessThan(80);
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
     await userEvent.type(input, "Call Ana");
+    await expect(getComputedStyle(composer!).boxShadow).not.toBe("none");
     await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeVisible();
     await userEvent.keyboard("{Enter}");
 

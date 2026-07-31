@@ -121,7 +121,10 @@ function TaskComposer({
         data-actions-visible={showActions || undefined}
         aria-busy={submitting || undefined}
         onSubmit={handleSubmit}
-        className={taskCardSurfaceClassName}
+        className={cn(
+          taskCardSurfaceClassName,
+          "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background"
+        )}
       >
         <label htmlFor={inputId} className="sr-only">
           Add task to {destinationLabel}
@@ -143,16 +146,16 @@ function TaskComposer({
           }}
           onKeyDown={handleKeyDown}
           className={cn(
-            "h-11 border-transparent bg-transparent px-1 py-1 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:bg-background",
+            "h-11 border-0 bg-transparent px-1 py-1 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
             inputClassName
           )}
         />
 
-        <div
-          data-slot="task-composer-actions"
-          className="flex min-h-11 w-full min-w-0 items-center justify-end"
-        >
-          {showActions ? (
+        {showActions ? (
+          <div
+            data-slot="task-composer-actions"
+            className="flex min-h-11 w-full min-w-0 items-center justify-end"
+          >
             <Button
               type="submit"
               size="icon-sm"
@@ -166,8 +169,8 @@ function TaskComposer({
                 <PlusIcon />
               )}
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </form>
       {error ? (
         <InlineError id={errorId} className="mt-2 px-2.5 py-1.5 text-xs">

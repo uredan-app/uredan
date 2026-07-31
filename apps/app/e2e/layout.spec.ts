@@ -34,7 +34,7 @@ function logoPhaseForTimeZone(timeZone: string, at = new Date()) {
   return "night";
 }
 
-test("planner contains page-level overflow at every supported viewport", async ({
+test("planner contains mobile overflow and uses full-page desktop scrolling", async ({
   page
 }, testInfo) => {
   await gotoPlanner(page);
@@ -48,7 +48,28 @@ test("planner contains page-level overflow at every supported viewport", async (
     await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
     await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
   } else {
-    await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+    const braindump = page.getByRole("complementary", { name: "Braindump" });
+    const weeklyPlanner = page.getByRole("region", { name: "Weekly planner" });
+    await expect(braindump).toBeVisible();
+    await expect(weeklyPlanner).toBeVisible();
+
+    const braindumpBox = await braindump.boundingBox();
+    const weeklyPlannerBox = await weeklyPlanner.boundingBox();
+    expect(braindumpBox).not.toBeNull();
+    expect(weeklyPlannerBox).not.toBeNull();
+    expect(braindumpBox!.x).toBeLessThan(weeklyPlannerBox!.x);
+
+    const plannerScroller = page.locator("[data-planner-scroll-container]");
+    const overflow = await plannerScroller.evaluate((element) => {
+      return {
+        viewportWidth: element.clientWidth,
+        contentWidth: element.scrollWidth
+      };
+    });
+    expect(overflow.contentWidth).toBeGreaterThan(overflow.viewportWidth);
+
+    const weeklyScroller = weeklyPlanner.locator(":scope > div");
+    await expect(weeklyScroller).toHaveCSS("overflow-x", "visible");
   }
   await expectNoDocumentOverflow(page);
 
@@ -58,12 +79,63 @@ test("planner contains page-level overflow at every supported viewport", async (
   });
 });
 
+test("centers desktop week navigation and keeps planner controls compact", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers stable header alignment and component density."
+  );
+  await gotoPlanner(page);
+
+  const weekControl = page.getByRole("button", { name: "This week", exact: true });
+  const weekControlBox = await weekControl.boundingBox();
+  const viewport = page.viewportSize();
+  expect(weekControlBox).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  expect(weekControlBox!.x + weekControlBox!.width / 2).toBeCloseTo(viewport!.width / 2, 0);
+
+  const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
+  await expect(primaryNavigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(
+    1
+  );
+  await expect(primaryNavigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(
+    1
+  );
+
+  const composer = page.locator('[data-task-composer="braindump"]');
+  const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });
+  await expect(composer.locator('[data-slot="task-composer-actions"]')).toHaveCount(0);
+  await expect(composerInput).toHaveCSS("border-top-width", "0px");
+  const composerHeight = await composer.evaluate(
+    (element) => element.getBoundingClientRect().height
+  );
+  expect(composerHeight).toBeLessThan(80);
+
+  const taskCard = page
+    .getByRole("complementary", { name: "Braindump" })
+    .getByRole("article")
+    .first();
+  await expect(taskCard).toHaveCSS("padding-top", "8px");
+});
+
 test("task date and details surfaces stay within every supported viewport", async ({
   page
 }, testInfo) => {
   await gotoPlanner(page);
 
-  await plannerTaskDate(page, "demo-focus", "Shape the day before it shapes you").click();
+  const taskDate = plannerTaskDate(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  );
+  if (!isCompactLayout(page)) {
+    await page
+      .locator("[data-planner-scroll-container]")
+      .evaluate((element) => element.scrollTo({ left: 480 }));
+  }
+  await taskDate.click();
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
   const pickerBox = await dayPicker.boundingBox();
@@ -77,7 +149,12 @@ test("task date and details surfaces stay within every supported viewport", asyn
   await expectNoDocumentOverflow(page);
 
   await page.keyboard.press("Escape");
-  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).click();
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
   const inspectorBox = await inspector.boundingBox();
@@ -443,7 +520,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
   }
 });
 
-test("keeps long titles, dense days, and empty days usable without page overflow", async ({
+test("keeps long titles, dense days, and empty days usable within the planner layout", async ({
   page
 }, testInfo) => {
   test.skip(

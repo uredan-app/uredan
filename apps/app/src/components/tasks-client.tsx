@@ -4193,6 +4193,7 @@ export function TasksClient({
           <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              <CalendarDaysIcon aria-hidden="true" />
               Planner
             </Link>
             <Link
@@ -4200,6 +4201,7 @@ export function TasksClient({
               aria-current="page"
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
+              <ListTodoIcon aria-hidden="true" />
               Tasks
             </Link>
           </nav>

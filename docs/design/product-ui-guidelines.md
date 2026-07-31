@@ -45,13 +45,17 @@ Desktop planner:
   enclosing borders.
 - Each visible desktop column keeps a compact date label because several days
   remain visible at once.
-- Braindump is a pinned 320 px rail on wide viewports and a toggleable sheet
-  when horizontal space is constrained.
-- Opening task details replaces the right rail with a non-modal inspector. The
+- Braindump is a pinned 320 px left rail on wide viewports and a toggleable
+  sheet when horizontal space is constrained.
+- Opening task details replaces the left rail with a non-modal inspector. The
   planner remains interactive, and closing the inspector restores Braindump.
-- The header remains visually light and shows previous/next week navigation,
-  a relative week label, one Tasks link, and account controls. Selecting the
-  week label returns to the current week and Today.
+- One full-width planner scroller owns desktop horizontal overflow across the
+  rail and weekly columns. Do not add a nested week-only scrollbar beside the
+  rail.
+- The header remains visually light and shows icon-labelled Planner and Tasks
+  links, previous/next week navigation centered in the viewport, a relative
+  week label, and account controls. Selecting the week label returns to the
+  current week and Today.
 
 Mobile planner:
 
@@ -146,6 +150,8 @@ a warning role, motion, or a badge without the explanatory sentence.
 - Task rows: an opaque semantic card surface with one restrained, low soft
   shadow and no strong default outline. Selection, focus, and drag states may
   add a border or ring.
+- Planner task rows use the compact 8 px card inset. Keep effective control
+  targets accessible while avoiding empty padding around the two-row anatomy.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -184,7 +190,9 @@ A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
 secondary submit control is absent from the focus and accessibility order until
 a draft exists; do not imitate completion, date, or reorder controls before the
-task is created. Braindump uses the same task and composer anatomy and may show
+task is created. When idle, the absent action row must not reserve height. The
+composer input has no independent visible border; focus is shown on the outer
+composer surface with the shared focus treatment. Braindump uses the same task and composer anatomy and may show
 planned or due metadata because organization is independent of those dates.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible

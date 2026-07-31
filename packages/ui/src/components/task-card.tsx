@@ -19,7 +19,7 @@ import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-20 flex-col rounded-lg border border-transparent bg-card p-3 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card p-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
