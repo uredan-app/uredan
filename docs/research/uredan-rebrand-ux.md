@@ -191,7 +191,8 @@ production migration ledger. They are not runtime or user-facing identifiers.
   former Vercel aliases still served rebranded content and declared the Uredan
   website canonical; alias removal is an external rollout step after inbound
   compatibility is no longer required.
-- `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_WEB_URL` now point to
+- At the initial rebrand release, `NEXT_PUBLIC_APP_URL` and
+  `NEXT_PUBLIC_WEB_URL` pointed to
   `https://uredan-app.vercel.app` and `https://uredan.com` in both projects.
   `UREDAN_PREVIEW_DATABASE_ISOLATED=true` was added for Preview only; historical
   variables remain temporarily so already-built deployments and old Preview
@@ -203,3 +204,80 @@ production migration ledger. They are not runtime or user-facing identifiers.
   Playwright Chromium and WebKit before a page is created, so Storybook browser
   tests, end-to-end assertions, and regenerated screenshot baselines remain a
   release follow-up on a browser-capable host.
+
+## Canonical app domain extension
+
+Reviewed: 2026-07-31
+
+### User outcome and frequency
+
+Every public website link into the authenticated product should use the
+recognizable first-party origin `https://app.uredan.com`. Users may follow
+these links on every visit; success means the destination serves the existing
+sign-in or planner journey without an extra step or redirect through a Vercel
+hostname.
+
+### Existing journey and regression surface
+
+This is a narrow destination correction within the accepted
+website → app → sign in → planner journey. It changes no control, copy, focus
+transition, task capability, or authenticated route. The regression surface is
+the website's shared `NEXT_PUBLIC_APP_URL`, application metadata and auth URL
+configuration, the production release alias/smoke target, and rollback ledger
+matching.
+
+### Current pattern evidence
+
+The existing website already resolves every header, pricing, comparison,
+footer, and call-to-action app link through the shared environment-backed URL
+helper. On 2026-07-31, production rendered those links with
+`https://uredan-app.vercel.app`. Vercel showed `app.uredan.com` attached to the
+`uredan-app` project with a correct CNAME and live TXT ownership record; the
+project-domain verification was completed before implementation. This is the
+same cross-origin navigation pattern accepted above, so additional competitor
+research would not affect the decision.
+
+### Options and rejected alternatives
+
+1. Hard-code the custom domain in each link. Rejected because it duplicates
+   configuration and would make Preview and local development inconsistent.
+2. Keep the Vercel hostname as the public destination. Rejected because the
+   verified first-party app domain is now available and is the intended
+   canonical origin.
+3. Update the shared public URL in both Vercel projects and make the protected
+   release verify and promote `app.uredan.com`. Selected because one
+   environment-authoritative value updates every existing link without adding
+   UI or journey steps.
+
+### Recommended integration and before/after steps
+
+Keep the standard-flow step count unchanged:
+
+- before: `uredan.com` → `uredan-app.vercel.app` → sign in → planner;
+- after: `uredan.com` → `app.uredan.com` → sign in → planner.
+
+The production release controller uses `app.uredan.com` as the app's canonical
+alias and smoke-test origin. The Vercel project alias remains an implementation
+alias, not a public link target.
+
+### State, responsive, accessibility, and data contract
+
+Desktop, 375 px mobile, keyboard, touch, focus, loading, empty, error,
+disabled, read-only, rollback, destructive, and reduced-motion behavior are
+unchanged because only an existing anchor destination changes. Existing link
+labels and accessible names remain unchanged. Authentication, ownership,
+entitlement, task data, cookies, and MCP capability contracts are unchanged;
+the environment remains authoritative for the origin.
+
+### Verification plan
+
+- Verify the custom domain remains assigned and verified in Vercel and serves
+  the production app over HTTPS.
+- Verify both Vercel projects expose `NEXT_PUBLIC_APP_URL=https://app.uredan.com`
+  without exposing unrelated environment values.
+- Run the focused release-controller tests and relevant root quality gates.
+- After promotion, inspect production website HTML to confirm all shared app
+  links use `https://app.uredan.com`, then verify the app sign-in surface, auth
+  guard, website, and service-worker release marker on their canonical domains.
+- Confirm the protected release ledger records the custom app host and that the
+  prior deployment remains a valid automatic rollback target.

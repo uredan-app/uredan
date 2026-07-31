@@ -37,7 +37,7 @@ function jsonResponse(value, status = 200, headers = {}) {
 
 function ledgerPayload(overrides = {}) {
   return {
-    appHost: "https://uredan-app.vercel.app",
+    appHost: "https://app.uredan.com",
     appProjectId: "prj_app",
     controller: "uredan-production-v1",
     previousAppDeploymentId: "dpl_previousapp",
@@ -76,7 +76,7 @@ function releaseEnvironment(overrides = {}) {
     GITHUB_RUN_ATTEMPT: "1",
     GITHUB_RUN_ID: "123",
     GITHUB_TOKEN: "test-token",
-    UREDAN_APP_PRODUCTION_HOST: "uredan-app.vercel.app",
+    UREDAN_APP_PRODUCTION_HOST: "app.uredan.com",
     UREDAN_WEB_PRODUCTION_HOST: "uredan.com",
     RELEASE_PROVENANCE_BOOTSTRAP_SHA: bootstrapSha,
     RELEASE_SHA: releaseSha,
@@ -110,7 +110,7 @@ function recoveryProject({ current, label }) {
       if (canonical.id !== deploymentId) throw new ReleaseError("canonical drift");
     }),
     assertRestorableDeployment: vi.fn(async () => {}),
-    canonicalHost: label === "Uredan app" ? "uredan-app.vercel.app" : "uredan.com",
+    canonicalHost: label === "Uredan app" ? "app.uredan.com" : "uredan.com",
     current: vi.fn(async () => ({ ...canonical })),
     label,
     projectId: label === "Uredan app" ? "prj_app" : "prj_web",
@@ -776,7 +776,7 @@ describe("production release safeguards", () => {
 
   it("rejects active or drifted Vercel project configuration", () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
@@ -830,7 +830,7 @@ describe("production release safeguards", () => {
 
   it("uses the full deployment URL without leaking Vercel flags to system curl", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
@@ -867,7 +867,7 @@ describe("production release safeguards", () => {
 
   it("enriches project state with the authoritative disabled rolling release configuration", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
@@ -909,7 +909,7 @@ describe("production release safeguards", () => {
 
   it("fails when another Vercel transition replaces the requested promotion", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
@@ -937,7 +937,7 @@ describe("production release safeguards", () => {
 
   it("accepts a skipped Vercel transition only when the expected deployment is canonical", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
@@ -973,7 +973,7 @@ describe("production release safeguards", () => {
 
   it("does not request a rollback when the previous deployment is already canonical", async () => {
     const vercelProject = new VercelProject({
-      canonicalHost: "uredan-app.vercel.app",
+      canonicalHost: "app.uredan.com",
       label: "Uredan app",
       organizationId: "team_uredan",
       projectId: "prj_app",
