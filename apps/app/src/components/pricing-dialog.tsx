@@ -77,7 +77,7 @@ export function PricingDialog({
             <DialogDescription>
               {billingAvailable
                 ? "Your first 3 days are free with no card required. Subscribe whenever you are ready; your tasks stay safe if access becomes read-only."
-                : "Billing is not available yet. Your tasks remain safe and readable while subscription checkout is being prepared."}
+                : "Uredan is in alpha. You have full access with no time limit until subscription checkout launches."}
             </DialogDescription>
           </DialogHeader>
 
@@ -96,7 +96,7 @@ export function PricingDialog({
           <p className="text-center text-xs leading-5 text-muted-foreground">
             {billingAvailable
               ? "Prices include applicable product access. Taxes are calculated during checkout. Subscriptions renew until cancelled."
-              : "No payment can be created while billing is unavailable."}
+              : "No payment can be created during alpha."}
           </p>
         </div>
       </DialogContent>

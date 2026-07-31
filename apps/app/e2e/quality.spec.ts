@@ -54,7 +54,7 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await expectReducedTransition(task.locator('[data-slot="task-card"]'));
 
   await gotoWebsite(page);
-  const primaryAction = page.getByRole("link", { name: /Start free for 3 days/ }).first();
+  const primaryAction = page.getByRole("link", { name: /Start free during alpha/ }).first();
   await expectReducedTransition(primaryAction);
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior))
@@ -87,11 +87,11 @@ test("keeps the public read-only promise discoverable and readable", async ({ pa
   );
   await gotoWebsite(page);
 
-  const disclosure = page.getByText("What happens when the trial ends?");
+  const disclosure = page.getByText("What happens when alpha ends?");
   await disclosure.click();
   await expect(
     page.getByText(
-      "Your tasks stay visible and safe. Uredan becomes read-only until you subscribe, so nothing is deleted or held hostage."
+      "Alpha access stays active until subscriptions launch. After that, you can choose a plan, and your tasks stay visible and safe if you do not subscribe."
     )
   ).toBeVisible();
 });

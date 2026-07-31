@@ -331,7 +331,10 @@ function entitlementView(
   return {
     state,
     canWrite: entitlement.canWrite,
-    trialEndsAt: profile.trialEndsAt?.toISOString(),
+    trialEndsAt:
+      entitlement.state === "trialing"
+        ? entitlement.expiresAt?.toISOString()
+        : profile.trialEndsAt?.toISOString(),
     currentPeriodEnd: subscription?.currentPeriodEnd?.toISOString()
   };
 }
@@ -353,10 +356,10 @@ async function getLiveContext(
   });
   const today = localDate(now, profile.timezone);
   const subscription = await subscriptionRepository.getForOwner(session.user.id);
-  const entitlementSubscription = getBillingMode() === "disabled" ? null : subscription;
   const entitlement = evaluateEntitlement({
     trialEndsAt: profile.trialEndsAt,
-    subscription: entitlementSubscription,
+    subscription,
+    unlimitedAlphaAccess: getBillingMode() === "disabled",
     now
   });
   if (rollover && entitlement.canWrite) {

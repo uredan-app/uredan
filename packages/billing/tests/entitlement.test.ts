@@ -17,6 +17,30 @@ describe("entitlement evaluation", () => {
     ).toMatchObject({ state: "read_only", canWrite: false });
   });
 
+  it("keeps alpha access writable without a time limit while billing is unavailable", () => {
+    expect(
+      evaluateEntitlement({
+        trialEndsAt: new Date(now.getTime() - 86_400_000),
+        subscription: {
+          plan: "weekly_eur",
+          providerStatus: "canceled",
+          cancelAtPeriodEnd: false,
+          currentPeriodEnd: null,
+          pastDueSince: null
+        },
+        unlimitedAlphaAccess: true,
+        now
+      })
+    ).toMatchObject({
+      state: "trialing",
+      canWrite: true,
+      plan: null,
+      reason: "trial",
+      expiresAt: null,
+      millisecondsRemaining: null
+    });
+  });
+
   it("keeps cancel-at-period-end subscriptions writable", () => {
     expect(
       evaluateEntitlement({

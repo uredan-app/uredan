@@ -8,6 +8,11 @@ Vercel Hobby scope may be used only during this phase. Transfer both projects
 to a Vercel Pro or Enterprise scope before accepting payments, inviting a
 public paid cohort, or otherwise launching commercially.
 
+Under [ADR 0015](./adr/0015-unlimited-alpha-access.md), disabled billing grants
+authenticated users full alpha access without a day limit. It still cannot
+initialize Stripe or create paid entitlements. The persisted 72-hour trial
+window becomes authoritative again only when billing switches to `live`.
+
 - Vercel Hobby plan: <https://vercel.com/docs/plans/hobby>
 - Vercel fair-use guidance: <https://vercel.com/docs/limits/fair-use-guidelines>
 
@@ -360,4 +365,6 @@ changing the workflow contract.
 
 Stripe is a separate rollout. Add production-only Managed Payments keys,
 prices, and webhook configuration, verify signed webhook entitlement changes,
-then switch `UREDAN_BILLING_MODE` from `disabled` to `live`.
+then switch `UREDAN_BILLING_MODE` from `disabled` to `live`. That release ends
+unlimited alpha access: remove the alpha disclaimer and explicitly verify the
+stored-trial transition for existing accounts before promotion.

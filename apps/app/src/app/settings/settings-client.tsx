@@ -26,6 +26,7 @@ import {
   type VisualTheme
 } from "@uredan/brand";
 import {
+  AlphaBanner,
   Button,
   Dialog,
   DialogClose,
@@ -580,6 +581,8 @@ export function SettingsClient({
           <RouteQuickAdd {...quickAdd} onOfflineQueueStateChange={handleOfflineQueueStateChange} />
         </div>
 
+        <AlphaBanner className="mt-6 rounded-lg border" />
+
         <header className="mt-6">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
             Account
@@ -914,7 +917,9 @@ export function SettingsClient({
               <p className="mt-1 text-sm text-muted-foreground">
                 {subscription.plan
                   ? `Current plan: ${subscription.plan === "annual_eur" ? "Annual" : "Weekly"}`
-                  : "Choose a plan after your no-card trial."}
+                  : billingUnavailable
+                    ? "Free alpha access stays active until subscriptions launch."
+                    : "Choose a plan after your no-card trial."}
               </p>
             </div>
             {subscription.hasBillingAccount ? (
@@ -952,7 +957,7 @@ export function SettingsClient({
             {billingMode === "mock"
               ? "Demo billing is enabled; no payment will be created."
               : billingUnavailable
-                ? "Subscriptions are not available yet. No payment can be created."
+                ? "Subscriptions are not available during alpha. No payment can be created."
                 : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
           </p>
         </section>

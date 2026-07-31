@@ -6,6 +6,7 @@ import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
 async function gotoTasks(page: Page) {
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(page.getByLabel("Alpha notice")).toContainText("Uredan is in alpha.");
   await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
 }
 

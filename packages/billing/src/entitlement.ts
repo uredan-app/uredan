@@ -15,6 +15,7 @@ export interface SubscriptionSnapshot {
 export interface EntitlementInput {
   trialEndsAt: Date | null;
   subscription: SubscriptionSnapshot | null;
+  unlimitedAlphaAccess?: boolean;
   now?: Date;
 }
 
@@ -36,6 +37,18 @@ function remaining(until: Date | null, now: Date): number | null {
 export function evaluateEntitlement(input: EntitlementInput): Entitlement {
   const now = input.now ?? new Date();
   const subscription = input.subscription;
+
+  if (input.unlimitedAlphaAccess) {
+    return {
+      state: "trialing",
+      canRead: true,
+      canWrite: true,
+      plan: null,
+      reason: "trial",
+      expiresAt: null,
+      millisecondsRemaining: null
+    };
+  }
 
   if (subscription && ["active", "trialing"].includes(subscription.providerStatus)) {
     const state = subscription.cancelAtPeriodEnd ? "canceling" : "active";

@@ -15,7 +15,7 @@ export default function TermsPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Terms of service</h1>
-        <p className="legal-updated">Last updated July 27, 2026</p>
+        <p className="legal-updated">Last updated July 31, 2026</p>
       </header>
 
       <div className="legal-summary">
@@ -56,11 +56,15 @@ export default function TermsPage() {
       </section>
 
       <section>
-        <h2>4. Trial and paid service</h2>
+        <h2>4. Alpha access and paid service</h2>
         <p>
-          A new eligible account receives a 72-hour trial without providing a payment method. The
-          trial does not convert automatically. After it ends, your existing tasks remain readable
-          but editing requires an active subscription.
+          During alpha, an eligible account receives free access without providing a payment method
+          and without a day limit. Alpha access remains active until subscription capability
+          launches. It does not convert automatically or create a charge.
+        </p>
+        <p>
+          When subscriptions launch, editing may require an active subscription after any available
+          trial. Your existing tasks remain readable if access becomes read-only.
         </p>
         <p>
           Paid subscriptions renew automatically until cancelled. Current prices, billing intervals,

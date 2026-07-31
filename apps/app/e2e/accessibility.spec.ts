@@ -67,6 +67,7 @@ test("appearance settings have no WCAG A/AA violations", async ({ page }, testIn
 
   await page.goto(`${APP_URL}/settings`);
   await page.getByRole("heading", { level: 2, name: "Appearance" }).waitFor();
+  await expect(page.getByLabel("Alpha notice")).toBeVisible();
   await expectNoAxeViolations(page);
 });
 
@@ -78,6 +79,6 @@ test("website home and expanded FAQ have no WCAG A/AA axe violations", async ({
     "Runs once per browser engine across mobile and desktop references."
   );
   await gotoWebsite(page);
-  await page.getByText("What happens when the trial ends?").click();
+  await page.getByText("What happens when alpha ends?").click();
   await expectNoAxeViolations(page);
 });

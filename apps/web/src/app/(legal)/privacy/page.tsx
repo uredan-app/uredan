@@ -69,7 +69,7 @@ export default function PrivacyPage() {
           <li>Authenticate you and provide the planner.</li>
           <li>Save, synchronize, and roll forward your tasks.</li>
           <li>Deliver browser reminders that you explicitly enable.</li>
-          <li>Administer the trial, subscription, and customer support.</li>
+          <li>Administer alpha access, future trials, subscriptions, and customer support.</li>
           <li>Secure, debug, and improve service reliability.</li>
           <li>Meet legal, tax, accounting, and fraud-prevention obligations.</li>
         </ul>

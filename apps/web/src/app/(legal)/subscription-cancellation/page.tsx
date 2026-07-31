@@ -15,28 +15,29 @@ export default function SubscriptionCancellationPage() {
       <header>
         <p className="section-kicker">Billing</p>
         <h1>Subscriptions and cancellation</h1>
-        <p className="legal-updated">Last updated July 27, 2026</p>
+        <p className="legal-updated">Last updated July 31, 2026</p>
       </header>
 
       <div className="legal-summary">
         <strong>The essentials</strong>
         <p>
-          The trial is free and cardless. Weekly billing is €9.99. Annual billing is €407.49
-          upfront, equivalent to €7.99 per week.
+          Alpha access is free, cardless, and has no day limit until subscriptions launch. Future
+          weekly billing is €9.99. Future annual billing is €407.49 upfront, equivalent to €7.99 per
+          week.
         </p>
       </div>
 
       <section>
-        <h2>1. Three-day free trial</h2>
+        <h2>1. Free alpha access</h2>
         <p>
-          Your trial starts when you first enter the authenticated Uredan app and lasts exactly 72
-          hours. It requires no payment method and does not convert automatically. You receive full
-          planner access during the trial.
+          Alpha access starts when you first enter the authenticated Uredan app. It requires no
+          payment method, has no day limit, and does not convert automatically. You receive full
+          planner access until subscriptions launch.
         </p>
         <p>
-          If you do not subscribe, the planner becomes read-only at trial expiry. Your tasks remain
-          visible and are not deleted. If you subscribe before expiry, billing starts immediately
-          and the remaining trial time ends.
+          When subscription capability launches, alpha access may end and editing may require an
+          active subscription after any available trial. Your tasks remain visible and are not
+          deleted if access becomes read-only.
         </p>
       </section>
 

@@ -86,6 +86,7 @@ import { useSortable } from "@dnd-kit/react/sortable";
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { Logo } from "@uredan/brand";
 import {
+  AlphaBanner,
   BraindumpPanel,
   Button,
   calculateRemainingMinutes,
@@ -3656,11 +3657,13 @@ export function PlannerClient({
           </div>
         </header>
 
+        <AlphaBanner className="border-t-0" />
+
         {quickAddOpen ? (
           <div
             role="dialog"
             aria-label="Quick Add"
-            className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-20 md:w-[28rem]"
+            className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]"
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();
@@ -3748,7 +3751,7 @@ export function PlannerClient({
             </div>
           ) : null}
 
-          {entitlement.state !== "active" ? (
+          {billingMode === "live" && entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
               trialEndsAt={entitlement.trialEndsAt}

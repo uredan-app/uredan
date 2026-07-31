@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-07-27
+- Superseded in part by:
+  [ADR 0015](./0015-unlimited-alpha-access.md)
 
 ## Context
 

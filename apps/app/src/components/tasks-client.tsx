@@ -42,6 +42,7 @@ import {
 } from "@/lib/task-library-views";
 import { Logo } from "@uredan/brand";
 import {
+  AlphaBanner,
   Button,
   Checkbox,
   Dialog,
@@ -4242,11 +4243,13 @@ export function TasksClient({
         </div>
       </header>
 
+      <AlphaBanner className="border-t-0" />
+
       {quickAddOpen ? (
         <div
           role="dialog"
           aria-label="Quick Add"
-          className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-20 md:w-[28rem]"
+          className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();

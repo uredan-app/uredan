@@ -125,6 +125,18 @@ as saved on this device until server acknowledgement. Browser-only operations
 such as notification permission and file selection remain unavailable
 offline, and server authority still governs entitlement and reconciliation.
 
+### Alpha access notice
+
+While the unlimited alpha access policy in
+[ADR 0015](../adr/0015-unlimited-alpha-access.md) is active, the website and
+authenticated product show one compact inline notice that names the alpha
+state and says access is free without a time limit until subscriptions launch.
+Use a quiet Stone surface, a visible `Alpha` label, and normal sentence case.
+The notice is not dismissible, interactive, urgent, or modal and adds no focus
+stop or standard-flow step. It wraps without horizontal scrolling at 375 px
+and remains inside safe-area content gutters. Do not use the identity gradient,
+a warning role, motion, or a badge without the explanatory sentence.
+
 ## Surface and elevation
 
 - Page canvas: Stone-50 in light mode and Stone-900 in dark mode, optionally

@@ -321,8 +321,9 @@ export function McpAccessSection({
               </p>
             ) : (
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                If your trial or subscription expires, clients can still read your planner, but
-                Uredan rejects task changes.
+                Alpha access stays writable until subscriptions launch. If later trial or
+                subscription access expires, clients can still read your planner, but Uredan rejects
+                task changes.
               </p>
             )}
           </div>

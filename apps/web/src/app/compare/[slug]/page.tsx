@@ -553,7 +553,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div className="comparison-inline-cta">
             <div>
               <h2>See whether the quieter model fits.</h2>
-              <p>Start a cardless 72-hour Uredan trial.</p>
+              <p>Start free alpha access with no time limit until subscriptions launch.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
               Try Uredan free
