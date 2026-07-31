@@ -828,7 +828,7 @@ describe("production release safeguards", () => {
     ).toThrow("mismatched: production target");
   });
 
-  it("uses the configured Vercel team scope for deployment smoke tests", async () => {
+  it("uses the full deployment URL without leaking Vercel flags to system curl", async () => {
     const vercelProject = new VercelProject({
       canonicalHost: "uredan-app.vercel.app",
       label: "Uredan app",
@@ -845,12 +845,8 @@ describe("production release safeguards", () => {
     ).resolves.toBe(200);
     expect(vercelProject.run).toHaveBeenCalledWith(
       [
-        "--scope",
-        "uredan",
         "curl",
-        "/api/health",
-        "--deployment",
-        "https://app-deployment.example",
+        "https://app-deployment.example/api/health",
         "--",
         "--silent",
         "--show-error",

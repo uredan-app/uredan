@@ -1359,14 +1359,14 @@ export class VercelProject {
   }
 
   async requestStatus(path, deployment) {
+    // `vercel curl` forwards unrecognized arguments to system curl. A complete
+    // deployment URL lets Vercel resolve the owning team for its bypass token
+    // without leaking a global `--scope` flag to curl.
+    const deploymentUrl = new URL(path, `${normalizedUrl(deployment)}/`).href;
     const output = this.run(
       [
-        "--scope",
-        this.scope,
         "curl",
-        path,
-        "--deployment",
-        normalizedUrl(deployment),
+        deploymentUrl,
         "--",
         "--silent",
         "--show-error",
