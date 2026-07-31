@@ -16,11 +16,9 @@ const INSPECT_TIMEOUT_MS = 3 * 60_000;
 const TRANSITION_POLL_MS = 2_000;
 const TRANSITION_TIMEOUT_MS = 15 * 60_000;
 const GITHUB_API_VERSION = "2022-11-28";
-// These values identify the immutable release ledger created before the
-// rebrand. Retaining them preserves provenance and interrupted-release recovery.
-const PRODUCTION_DEPLOYMENT_CONTROLLER = "nunc-production-v1";
-const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "nunc-production";
-const PRODUCTION_DEPLOYMENT_TASK = "nunc-production";
+const PRODUCTION_DEPLOYMENT_CONTROLLER = "uredan-production-v1";
+const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "uredan-production";
+const PRODUCTION_DEPLOYMENT_TASK = "uredan-production";
 const GITHUB_PAGE_SIZE = 100;
 
 export class ReleaseError extends Error {

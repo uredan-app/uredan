@@ -186,6 +186,30 @@ defined in `docs/research/offline-sync-ux.md`.
    column removal, or existing-table index requires its own accepted online
    transition.
 
+### Uredan namespace migration
+
+The completed product rename also moves the browser replica to Uredan-owned
+storage and coordination names. This is a data migration, not a blind key
+replacement:
+
+1. quarantine the former database's active-session marker in one transaction
+   and notify its session channel so an adjacent old tab stops writing;
+2. read the complete owner-partitioned task, outbox, conflict, and metadata
+   snapshot only after that quarantine commits;
+3. copy the snapshot into the Uredan database in one destination transaction,
+   translating only internal coordination-record keys;
+4. verify destination record counts before making the Uredan database
+   authoritative and requesting deletion of the former database;
+5. retain the source database when copy or verification fails, expose the
+   existing unsafe-storage recovery state, and retry on the next online open.
+
+BroadcastChannel and Web Lock names move with the database. The sync-token HMAC
+domain separator also moves to Uredan, so an already-open old tab fails closed
+and reloads to receive a current session binding. The data-free session fence
+and owner predicate remain authoritative throughout the cutover. Tests cover
+pending outbox work, conflicts, active owner/session metadata, interrupted
+copy, copy verification, and a blocked source-database deletion.
+
 Rollback uses the previous application against the additive schema. Production
 does not reverse the migration; defects ship as forward fixes.
 

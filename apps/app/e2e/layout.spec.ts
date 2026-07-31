@@ -308,10 +308,11 @@ test("app exposes an installable manifest and a private offline planner shell", 
       "Pacific/Auckland"
     ].find((timeZone) => logoPhaseForTimeZone(timeZone, appearanceChangedAt) !== cachedUtcPhase) ??
     "Pacific/Honolulu";
+  await context.clearCookies({ name: /^uredan_(color_mode|visual_theme|timezone)$/ });
   await context.addCookies([
-    { name: "uredan_color_mode", value: "dark", url: APP_URL },
-    { name: "uredan_visual_theme", value: "time", url: APP_URL },
-    { name: "uredan_timezone", value: mirrorTimeZone, url: APP_URL }
+    { name: "nunc_color_mode", value: "dark", url: APP_URL },
+    { name: "nunc_visual_theme", value: "time", url: APP_URL },
+    { name: "nunc_timezone", value: mirrorTimeZone, url: APP_URL }
   ]);
 
   await context.setOffline(true);
@@ -345,6 +346,19 @@ test("app exposes an installable manifest and a private offline planner shell", 
     expect(
       await offlinePlannerCanvas.evaluate((element) => getComputedStyle(element).backgroundImage)
     ).not.toBe("none");
+
+    const migratedCookies = await context.cookies(APP_URL);
+    const cookieValues = Object.fromEntries(
+      migratedCookies.map(({ name, value }) => [name, decodeURIComponent(value)])
+    );
+    expect(cookieValues).toMatchObject({
+      uredan_color_mode: "dark",
+      uredan_visual_theme: "time",
+      uredan_timezone: mirrorTimeZone
+    });
+    expect(cookieValues).not.toHaveProperty("nunc_color_mode");
+    expect(cookieValues).not.toHaveProperty("nunc_visual_theme");
+    expect(cookieValues).not.toHaveProperty("nunc_timezone");
 
     const capture = plannerComposer(page, "2026-07-27").getByRole("textbox", {
       name: "Add task to Monday"

@@ -45,9 +45,9 @@ Replace those values when custom domains are attached.
 
 The production project aliases are `uredan-app.vercel.app` and
 `uredan-web.vercel.app`; `uredan.com` is attached to the website project as its
-canonical production domain. The former `uredan-*.vercel.app` aliases may remain
-temporarily for inbound-link compatibility, but they are not canonical and
-must not be written into new configuration or content.
+canonical production domain. Pre-rebrand aliases may remain temporarily for
+inbound-link compatibility, but they are not canonical and must not be written
+into new configuration or content.
 
 `uredan.com` uses Cloudflare DNS. Until the registrar-side change is applied,
 Vercel reports the domain as invalid. Configure the apex record with Cloudflare
@@ -271,16 +271,15 @@ parses the URL, rejects known pooled endpoint shapes, pins the PostgreSQL
 the advisory lock, ledger checks, and DDL on one direct session.
 
 The release walks GitHub's associated pull requests from the exact CI-verified
-SHA back through every `base.sha` to the previous successful legacy
-`nunc-production` GitHub Deployment environment. That identifier is retained
-so the controller can verify the existing immutable provenance chain; it is
-not a user-facing product name. Any direct-push gap, ambiguous association, or
-wrong base repository fails before the database is used. The
-immutable `PRODUCTION_RELEASE_BASE_SHA` supplies the one-time trusted bootstrap
-until the controller has a prior successful record. A same-SHA replay skips
-that SHA's success record and uses the preceding successful release, so it
-still verifies the complete merge chain. Created, pending, failed, inactive,
-malformed, or wrong-environment records never advance provenance.
+SHA back through every `base.sha` to the previous successful
+`uredan-production` GitHub Deployment environment. Historical pre-rebrand
+records remain unchanged, while the first Uredan record proves the complete
+merge chain from the immutable `PRODUCTION_RELEASE_BASE_SHA`. Any direct-push
+gap, ambiguous association, or wrong base repository fails before the database
+is used. A same-SHA replay skips that SHA's success record and uses the
+preceding successful release, so it still verifies the complete merge chain.
+Created, pending, failed, inactive, malformed, or wrong-environment records
+never advance provenance.
 
 GitHub has no idempotency key for Deployment or status creation. The
 controller therefore reads the exact SHA, task, environment, schema version,

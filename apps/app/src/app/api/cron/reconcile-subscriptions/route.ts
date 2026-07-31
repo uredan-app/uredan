@@ -1,4 +1,8 @@
-import { billingPlanKeySchema, retrieveSubscription, type BillingPlanKey } from "@uredan/billing";
+import {
+  migrateSubscriptionMetadata,
+  retrieveSubscription,
+  subscriptionPlanFromMetadata
+} from "@uredan/billing";
 import { createSubscriptionRepository } from "@uredan/db";
 import type Stripe from "stripe";
 
@@ -36,10 +40,15 @@ export async function GET(request: Request): Promise<Response> {
           ? stripeSubscription.customer
           : stripeSubscription.customer.id;
       const periodEnd = subscriptionPeriodEnd(stripeSubscription);
-      const plan =
-        readPlan(
-          stripeSubscription.metadata.uredan_plan ?? stripeSubscription.metadata.nunc_plan
-        ) ?? record.plan;
+      const plan = subscriptionPlanFromMetadata(stripeSubscription.metadata) ?? record.plan;
+
+      if (plan) {
+        await migrateSubscriptionMetadata({
+          subscription: stripeSubscription,
+          ownerId: record.ownerId,
+          plan
+        });
+      }
 
       await repository.upsertForOwner(record.ownerId, {
         stripeCustomerId: customerId,
@@ -64,11 +73,6 @@ function isAuthorizedCron(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;
   return request.headers.get("authorization") === `Bearer ${secret}`;
-}
-
-function readPlan(value: string | undefined): BillingPlanKey | null {
-  const result = billingPlanKeySchema.safeParse(value);
-  return result.success ? result.data : null;
 }
 
 function subscriptionPeriodEnd(subscription: Stripe.Subscription): Date | null {

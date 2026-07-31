@@ -22,7 +22,7 @@ import {
 const releaseSha = "a".repeat(40);
 const previousSha = "b".repeat(40);
 const bootstrapSha = "c".repeat(40);
-const repository = "AleksandarDev/nunc";
+const repository = "uredan-app/uredan";
 
 function jsonResponse(value, status = 200, headers = {}) {
   return {
@@ -39,7 +39,7 @@ function ledgerPayload(overrides = {}) {
   return {
     appHost: "https://uredan-app.vercel.app",
     appProjectId: "prj_app",
-    controller: "nunc-production-v1",
+    controller: "uredan-production-v1",
     previousAppDeploymentId: "dpl_previousapp",
     previousWebDeploymentId: "dpl_previousweb",
     releaseSha,
@@ -56,17 +56,17 @@ function ledgerPayload(overrides = {}) {
 
 function ledgerDeployment({ id = 10, payload = ledgerPayload(), sha = releaseSha } = {}) {
   return {
-    environment: "nunc-production",
+    environment: "uredan-production",
     id,
     payload: { ...payload, releaseSha: sha },
     production_environment: true,
     sha,
-    task: "nunc-production",
+    task: "uredan-production",
     transient_environment: false
   };
 }
 
-function ledgerStatus({ environment = "nunc-production", id = 100, state = "success" } = {}) {
+function ledgerStatus({ environment = "uredan-production", id = 100, state = "success" } = {}) {
   return { environment, id, state };
 }
 
@@ -219,8 +219,8 @@ describe("production release safeguards", () => {
       productionProvenanceBaseline(releaseEnvironment(), request, async () => {})
     ).resolves.toBe(previousSha);
     const lookupUrl = request.mock.calls[0][0];
-    expect(lookupUrl).toContain("environment=nunc-production");
-    expect(lookupUrl).toContain("task=nunc-production");
+    expect(lookupUrl).toContain("environment=uredan-production");
+    expect(lookupUrl).toContain("task=uredan-production");
   });
 
   it("uses the immutable bootstrap only when no prior successful ledger exists", async () => {
@@ -314,11 +314,11 @@ describe("production release safeguards", () => {
     expect(statusPosts).toHaveLength(1);
     expect(JSON.parse(deploymentPosts[0][1].body)).toMatchObject({
       auto_merge: false,
-      environment: "nunc-production",
+      environment: "uredan-production",
       production_environment: true,
       ref: releaseSha,
       required_contexts: [],
-      task: "nunc-production",
+      task: "uredan-production",
       transient_environment: false
     });
   });

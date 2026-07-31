@@ -94,6 +94,19 @@ ledger, reconciles the versioned payload or latest status, and only retries
 after proving that the write is absent. A success status is written only after
 freshness, exact canonical aliases, and health have all been reverified.
 
+The completed product rename starts a Uredan-namespaced deployment ledger and
+concurrency group. Historical deployment records are not edited. When the
+Uredan ledger is empty, the controller uses the same immutable
+`PRODUCTION_RELEASE_BASE_SHA` and must prove every associated merge from the
+candidate back to that bootstrap before it may create the first Uredan record
+or access the database. A missing, drifted, ambiguous, or non-ancestor
+bootstrap therefore fails closed. Once the first Uredan release succeeds,
+ordinary controller-owned records advance the baseline exactly as before.
+
+This namespace transition does not authorize rewriting checked-in migration
+history. Migration SQL files, snapshots, and journal entries already present
+on the base branch remain byte-for-byte and path-for-path immutable.
+
 The current private-repository GitHub plan cannot enforce branch protection or
 Environment deployment-branch policies. The external provenance baseline
 prevents accidental direct history from releasing, but it cannot protect

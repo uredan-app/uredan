@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "uredan-offline";
-const LEGACY_CACHE_PREFIX = "nunc-offline";
+const TRANSITIONAL_CACHE_PREFIX = "nunc-offline";
 const CACHE_NAME = "uredan-offline-v3";
 const OFFLINE_URL = "/offline";
 const OFFLINE_PLANNER_URL = "/offline/planner";
@@ -123,7 +123,7 @@ self.addEventListener("activate", (event) => {
             .filter(
               (key) =>
                 (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) ||
-                key.startsWith(LEGACY_CACHE_PREFIX)
+                key.startsWith(TRANSITIONAL_CACHE_PREFIX)
             )
             .map((key) => caches.delete(key))
         )

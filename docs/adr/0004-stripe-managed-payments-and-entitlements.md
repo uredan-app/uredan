@@ -60,6 +60,17 @@ public billing endpoints, and grants no paid entitlement. `mock` remains
 prohibited in production. Moving from `disabled` to `live` requires the Stripe
 keys, price IDs, webhook, and cancellation path to be configured and verified.
 
+Subscription reconciliation also owns the provider-metadata namespace
+migration. After deriving the owner from the owner-scoped subscription record
+and resolving the plan through validated canonical metadata, transitional
+metadata, or the persisted plan, it writes `uredan_user_id` and `uredan_plan`
+to the Stripe subscription and deletes the former mutable metadata keys. The
+repository entitlement record is updated from the same retrieved subscription;
+metadata cleanup never grants access or changes plan choice. Webhook
+normalization retains a narrow transitional reader until reconciliation proves
+the provider records canonical, after which that reader is removed in a
+follow-up release.
+
 ## Consequences
 
 - Users experience the product before choosing a plan.

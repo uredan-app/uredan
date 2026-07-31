@@ -31,6 +31,7 @@ import { encodePlannerListCursor } from "./planner-list-cursor";
 import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
+import { readPreferenceCookieHeader } from "./preference-cookies";
 
 const MAX_OFFLINE_ACCESS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -91,18 +92,9 @@ function offlineAccessEndsAt(sessionExpiresAt: Date | null, now: Date): string {
 }
 
 function requestedTimezone(requestHeaders: Headers): string | undefined {
-  const cookie = requestHeaders.get("cookie");
-  const cookieParts = cookie?.split(";").map((part) => part.trim()) ?? [];
-  const encodedValue = ["uredan_timezone", "nunc_timezone"]
-    .map((name) => {
-      const prefix = `${name}=`;
-      return cookieParts.find((part) => part.startsWith(prefix))?.slice(prefix.length);
-    })
-    .find(Boolean);
-  if (!encodedValue) return undefined;
-
+  const value = readPreferenceCookieHeader(requestHeaders.get("cookie"), "timezone");
+  if (!value) return undefined;
   try {
-    const value = decodeURIComponent(encodedValue);
     new Intl.DateTimeFormat("en", { timeZone: value }).format();
     return value;
   } catch {
@@ -112,26 +104,9 @@ function requestedTimezone(requestHeaders: Headers): string | undefined {
 
 function requestedAppearance(requestHeaders: Headers): AppearancePreferences {
   const cookie = requestHeaders.get("cookie");
-  const cookieParts = cookie?.split(";").map((part) => part.trim()) ?? [];
-  const cookieValue = (...names: string[]) => {
-    const encodedValue = names
-      .map((name) => {
-        const prefix = `${name}=`;
-        return cookieParts.find((part) => part.startsWith(prefix))?.slice(prefix.length);
-      })
-      .find(Boolean);
-    if (!encodedValue) return undefined;
-
-    try {
-      return decodeURIComponent(encodedValue);
-    } catch {
-      return undefined;
-    }
-  };
-
   return normalizeAppearancePreferences({
-    colorMode: cookieValue("uredan_color_mode", "nunc_color_mode"),
-    visualTheme: cookieValue("uredan_visual_theme", "nunc_visual_theme")
+    colorMode: readPreferenceCookieHeader(cookie, "colorMode"),
+    visualTheme: readPreferenceCookieHeader(cookie, "visualTheme")
   });
 }
 
