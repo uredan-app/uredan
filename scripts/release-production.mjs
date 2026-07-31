@@ -1365,6 +1365,8 @@ export class VercelProject {
         path,
         "--deployment",
         normalizedUrl(deployment),
+        "--scope",
+        this.scope,
         "--",
         "--silent",
         "--show-error",

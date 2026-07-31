@@ -828,6 +828,47 @@ describe("production release safeguards", () => {
     ).toThrow("mismatched: production target");
   });
 
+  it("uses the configured Vercel team scope for deployment smoke tests", async () => {
+    const vercelProject = new VercelProject({
+      canonicalHost: "uredan-app.vercel.app",
+      label: "Uredan app",
+      organizationId: "team_uredan",
+      projectId: "prj_app",
+      rootDirectory: "apps/app",
+      scope: "uredan",
+      token: "test-token"
+    });
+    vercelProject.run = vi.fn(() => "200");
+
+    await expect(
+      vercelProject.requestStatus("/api/health", "app-deployment.example")
+    ).resolves.toBe(200);
+    expect(vercelProject.run).toHaveBeenCalledWith(
+      [
+        "curl",
+        "/api/health",
+        "--deployment",
+        "https://app-deployment.example",
+        "--scope",
+        "uredan",
+        "--",
+        "--silent",
+        "--show-error",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "45",
+        "--retry",
+        "2"
+      ],
+      expect.objectContaining({ capture: true })
+    );
+  });
+
   it("enriches project state with the authoritative disabled rolling release configuration", async () => {
     const vercelProject = new VercelProject({
       canonicalHost: "uredan-app.vercel.app",
