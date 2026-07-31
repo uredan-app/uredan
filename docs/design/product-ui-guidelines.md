@@ -161,6 +161,12 @@ inside another elevated container. Ambient gradients stay behind these
 surfaces; they never fill ordinary task rows, controls, dialogs, or semantic
 messages.
 
+The sign-in panel uses the raised neutral surface over the app canvas and the
+shared semantic overlay shadow. Do not derive elevation from foreground or text
+color: a light foreground becomes a glow in dark mode and makes the surrounding
+canvas appear inconsistent. The panel remains distinct through its surface,
+border, and darkening shadow without changing the sign-in journey.
+
 ## Task anatomy
 
 A compact task row contains:

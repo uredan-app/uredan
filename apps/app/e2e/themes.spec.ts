@@ -154,6 +154,42 @@ test("dark mode preserves the active mobile day summary contrast", async ({
   expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
 });
 
+test("sign-in elevation stays neutral in light and dark modes", async ({ page }, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "Mobile and desktop Chromium references cover the sign-in paint correction."
+  );
+
+  const canvas = page.locator("main[data-uredan-theme-scope]");
+  const panel = canvas.locator(":scope > section");
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`${APP_URL}/sign-in?returnTo=%2Fplanner`);
+  await expect(page.getByRole("heading", { level: 1, name: "Make space for now." })).toBeVisible();
+  await expect(canvas).toHaveCSS("background-color", "rgb(28, 25, 23)");
+  await expect(panel).toHaveCSS("background-color", "rgb(41, 37, 36)");
+  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
+    "rgba(0, 0, 0, 0.38)"
+  );
+  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
+    "content",
+    "#1c1917"
+  );
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page);
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(canvas).toHaveCSS("background-color", "rgb(250, 250, 249)");
+  await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
+    "rgba(28, 25, 23, 0.1)"
+  );
+  await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
+    "content",
+    "#fafaf9"
+  );
+});
+
 test("system is the default and explicit modes override the device preference", async ({
   page
 }, testInfo) => {

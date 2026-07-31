@@ -257,6 +257,78 @@ the same page with focus retained.
 - Re-run existing home, comparison, legal, safe-area, screenshot, and call-to-
   action coverage in light mode to protect the unchanged marketing journey.
 
+## Sign-in elevation correction
+
+Status: Accepted narrow correction
+
+Reviewed: 2026-07-31
+
+### User outcome and frequency
+
+A signed-out visitor should see one calm, internally consistent sign-in surface
+whenever authentication is required. Success means the raised panel remains
+clearly separated from the canvas in light and dark modes without a light halo
+that makes the canvas appear to change color around it.
+
+### Existing journey and regression surface
+
+The existing journey remains: arrive at `/sign-in`, review the alpha notice,
+activate Continue with Google, and return to the requested authenticated route.
+The correction adds no step, focus transition, route, control, or persistent
+state. Its regression surface is limited to the neutral sign-in canvas, panel,
+border, button, browser theme color, light/dark rendering, safe-area padding,
+and 375 px layout.
+
+The reported production dark-mode screenshot and the current component and
+token definitions were inspected. The canvas resolves to Stone-900 and the
+panel to the intended raised Stone-800 surface, but the panel's custom shadow
+mixes the light foreground into transparency. That creates a visible glow and
+makes the nearby canvas appear lighter than the rest of the page.
+
+### Current pattern evidence
+
+This is a narrow correction to the accepted Uredan theme contract above: app
+canvas, raised surface, border, and elevation already have semantic tokens for
+both color modes. Current external product research is not needed because no
+workflow or information hierarchy changes; the accepted evidence remains
+applicable and the defect is an inconsistent use of Uredan's own tokens.
+
+### Options and rejected alternatives
+
+1. Make the panel and canvas the same color. Rejected because it removes the
+   accepted raised-surface hierarchy and does not address the invalid glow.
+2. Add a dark-mode-only custom shadow. Rejected because it duplicates theme
+   logic in the sign-in route.
+3. Use the shared semantic overlay shadow. Chosen because it already darkens
+   elevation appropriately in both modes and avoids a new token or component.
+
+### Recommended integration and before/after steps
+
+Replace only the foreground-derived sign-in panel shadow with the shared
+semantic overlay shadow. Before and after flows are identical: land on sign-in,
+activate the Google action, and continue. The standard-flow delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, mobile, touch, keyboard, focus, and reduced motion are
+  unchanged because only paint changes.
+- Loading, error, disabled, and read-only behavior remain within the existing
+  panel; empty, rollback, destructive, and cancellation states do not apply.
+- The panel keeps its semantic raised background, text, and border contrast in
+  light, dark, and system modes. No gradient, animation, or color-only meaning
+  is introduced.
+- Authentication, return paths, cookies, ownership, billing, and MCP contracts
+  are unchanged.
+
+### Verification plan
+
+- Assert in Playwright that the dark sign-in canvas and panel retain their
+  intended distinct semantic backgrounds and that the shadow is darkening, not
+  a light foreground-derived glow.
+- Recheck the route at desktop and 375 px in light and dark modes, including
+  keyboard focus, disabled sign-in, error placement, no overflow, browser theme
+  color, and automated accessibility.
+
 ## MCP parity
 
 The repository does not yet contain the accepted MCP transport or application
