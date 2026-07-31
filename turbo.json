@@ -76,7 +76,12 @@
     },
     "test:e2e": {
       "cache": false,
-      "env": ["UREDAN_E2E_APP_PORT", "UREDAN_E2E_WEB_METADATA_URL", "UREDAN_E2E_WEB_PORT"]
+      "env": [
+        "UREDAN_E2E_APP_PORT",
+        "UREDAN_E2E_SERVER_MODE",
+        "UREDAN_E2E_WEB_METADATA_URL",
+        "UREDAN_E2E_WEB_PORT"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]

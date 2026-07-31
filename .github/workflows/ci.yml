@@ -11,52 +11,63 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+  TZ: UTC
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/uredan_test
+  DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_test
+  NEXT_PUBLIC_APP_URL: http://localhost:3000
+  NEXT_PUBLIC_WEB_URL: http://localhost:3001
+  NEON_AUTH_BASE_URL: https://auth.invalid
+  NEON_AUTH_COOKIE_SECRET: ci-only-cookie-secret-at-least-32-characters
+  STRIPE_SECRET_KEY: sk_test_ci_placeholder
+  STRIPE_WEBHOOK_SECRET: whsec_ci_placeholder
+  STRIPE_WEEKLY_PRICE_ID: price_ci_weekly
+  STRIPE_ANNUAL_PRICE_ID: price_ci_annual
+  CRON_SECRET: ci-only-cron-secret-at-least-32-characters
+  RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
+  UREDAN_AUTH_MODE: mock
+  UREDAN_BILLING_MODE: mock
+  UREDAN_MCP_ENABLED: "false"
+  MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+
 jobs:
-  validate:
-    name: Validate monorepo
+  changes:
+    name: Classify changed paths
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 3
+    outputs:
+      browser: ${{ steps.impact.outputs.browser }}
+      code: ${{ steps.impact.outputs.code }}
+      database: ${{ steps.impact.outputs.database }}
+      storybook: ${{ steps.impact.outputs.storybook }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
 
-    services:
-      postgres:
-        image: postgres:17-alpine
+      - name: Classify CI impact
+        id: impact
         env:
-          POSTGRES_DB: uredan_test
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d uredan_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            node scripts/ci-impact.mjs \
+              --base "$BASE_SHA" \
+              --head "$HEAD_SHA" \
+              --github-output "$GITHUB_OUTPUT"
+          else
+            node scripts/ci-impact.mjs --all --github-output "$GITHUB_OUTPUT"
+          fi
 
-    env:
-      CI: "true"
-      NEXT_TELEMETRY_DISABLED: "1"
-      TURBO_TELEMETRY_DISABLED: "1"
-      TZ: UTC
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/uredan_test
-      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_test
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
-      NEXT_PUBLIC_WEB_URL: http://localhost:3001
-      NEON_AUTH_BASE_URL: https://auth.invalid
-      NEON_AUTH_COOKIE_SECRET: ci-only-cookie-secret-at-least-32-characters
-      STRIPE_SECRET_KEY: sk_test_ci_placeholder
-      STRIPE_WEBHOOK_SECRET: whsec_ci_placeholder
-      STRIPE_WEEKLY_PRICE_ID: price_ci_weekly
-      STRIPE_ANNUAL_PRICE_ID: price_ci_annual
-      CRON_SECRET: ci-only-cron-secret-at-least-32-characters
-      RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
-      UREDAN_AUTH_MODE: mock
-      UREDAN_BILLING_MODE: mock
-      UREDAN_MCP_ENABLED: "false"
-      UREDAN_RUN_DB_INTEGRATION: "1"
-      UREDAN_RUN_MIGRATION_INTEGRATION: "1"
-      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
-      MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-
+  quality:
+    name: Static policies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -75,10 +86,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install browser engines
-        run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Check formatting
         run: pnpm format:check
@@ -92,11 +100,131 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Validate migrations
+        run: pnpm db:check
+
+  typecheck:
+    name: Typecheck
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Validate migrations
-        run: pnpm db:check
+  unit:
+    name: Unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Run parallel unit tests
+        run: pnpm test
+
+  build:
+    name: Production build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Build production applications
+        run: pnpm build:products
+
+  database:
+    name: PostgreSQL and migration integration
+    needs: changes
+    if: needs.changes.outputs.database == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: uredan_test
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d uredan_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Prepare managed Auth schema fixture
         run: >-
@@ -119,9 +247,6 @@ jobs:
       - name: Prove migration idempotence
         run: pnpm --filter @uredan/db db:migrate
 
-      - name: Run unit tests
-        run: pnpm test
-
       - name: Run application PostgreSQL integration tests
         env:
           UREDAN_RUN_DB_INTEGRATION: "1"
@@ -141,34 +266,129 @@ jobs:
           tests/advanced-task-foundation.integration.test.ts
           --no-file-parallelism
 
+      - name: Run migration-runner integration tests
+        env:
+          UREDAN_RUN_MIGRATION_INTEGRATION: "1"
+        run: >-
+          pnpm --filter @uredan/db exec vitest run
+          tests/migrations.integration.test.mjs
+          --no-file-parallelism
+
+  storybook:
+    name: Storybook interactions and accessibility
+    needs: changes
+    if: needs.changes.outputs.storybook == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Install Chromium
+        run: pnpm --filter @uredan/storybook exec playwright install --with-deps chromium
+
       - name: Build Storybook
         run: pnpm storybook:build
 
       - name: Test Storybook interactions and accessibility
         run: pnpm storybook:test
 
-      - name: Build applications and packages
-        run: pnpm build
-
-      - name: Run browser smoke tests
-        run: pnpm test:e2e
-
-      - name: Upload Playwright diagnostics
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: playwright-${{ github.run_id }}
-          path: |
-            apps/app/playwright-report
-            apps/app/test-results
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload Storybook
-        if: always()
+      - name: Upload Storybook diagnostics
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: storybook-${{ github.run_id }}
           path: apps/storybook/storybook-static
           if-no-files-found: ignore
           retention-days: 7
+
+  browser:
+    name: Chromium critical smoke
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      UREDAN_E2E_SERVER_MODE: development
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Install Chromium
+        run: pnpm --filter @uredan/app exec playwright install --with-deps chromium
+
+      - name: Run critical mobile and desktop browser smoke
+        run: pnpm test:e2e:smoke
+
+      - name: Upload Playwright diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-smoke-${{ github.run_id }}
+          path: |
+            apps/app/playwright-report
+            apps/app/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  validate:
+    name: Validate monorepo
+    needs: [changes, quality, typecheck, unit, build, database, storybook, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every applicable CI lane
+        env:
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DATABASE_RESULT: ${{ needs.database.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          STORYBOOK_RESULT: ${{ needs.storybook.result }}
+          TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+        run: |
+          for result in \
+            "$BROWSER_RESULT" \
+            "$BUILD_RESULT" \
+            "$CHANGES_RESULT" \
+            "$DATABASE_RESULT" \
+            "$QUALITY_RESULT" \
+            "$STORYBOOK_RESULT" \
+            "$TYPECHECK_RESULT" \
+            "$UNIT_RESULT"
+          do
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              echo "A required CI lane concluded with: $result"
+              exit 1
+            fi
+          done
