@@ -19,6 +19,31 @@ async function selectTaskView(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Task views" }).getByRole("button", { name }).click();
 }
 
+async function selectTask(page: Page, name: string) {
+  const checkbox = page.getByRole("checkbox", { name: `Select ${name}` });
+  const positioned = await checkbox.evaluate((element) => {
+    const library = element.closest('[data-slot="task-library"]');
+    const stickyControls = Array.from(library?.querySelectorAll("div") ?? []).find(
+      (candidate) =>
+        getComputedStyle(candidate).position === "sticky" &&
+        candidate.getBoundingClientRect().height > 0
+    );
+    const mobileNavigation = document.querySelector<HTMLElement>(
+      'nav[aria-label="Mobile navigation"]'
+    );
+    if (!stickyControls || !mobileNavigation) return false;
+
+    const controlBox = element.getBoundingClientRect();
+    const availableTop = stickyControls.getBoundingClientRect().bottom + 12;
+    const availableBottom = mobileNavigation.getBoundingClientRect().top - 12;
+    const targetTop = availableTop + (availableBottom - availableTop - controlBox.height) / 2;
+    window.scrollBy(0, controlBox.top - targetTop);
+    return true;
+  });
+  expect(positioned).toBe(true);
+  await checkbox.click();
+}
+
 test("navigates URL-addressable task views and searches titles and notes", async ({
   page
 }, testInfo) => {
@@ -129,8 +154,8 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
   await selectTaskView(page, "All");
 
   await page.getByRole("button", { name: "Select", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Select Review launch notes" }).click();
-  await page.getByRole("checkbox", { name: "Select Shape the day before it shapes you" }).click();
+  await selectTask(page, "Review launch notes");
+  await selectTask(page, "Shape the day before it shapes you");
   await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
   await page.getByRole("option", { name: "Work" }).click();
   await expect(page.getByText("2 selected")).toHaveCount(0);
