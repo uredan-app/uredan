@@ -104,12 +104,11 @@ Week and day labels:
 
 ## Browser chrome and installed surfaces
 
-The website and app opt into `viewport-fit=cover`. The public website uses its
-white canvas as browser theme color. The authenticated app resolves browser
-theme color to its current neutral light or dark canvas; browser metadata never
-uses a gradient. Page backgrounds extend to every device edge while interactive
-content, sticky headers, bottom navigation, and legal/footer content remain
-inside `env(safe-area-inset-*)`.
+The website and app opt into `viewport-fit=cover`. Both resolve browser theme
+color to their current neutral light or dark canvas; browser metadata never
+uses a gradient. Page backgrounds extend to every device edge while
+interactive content, sticky headers, bottom navigation, and legal/footer
+content remain inside `env(safe-area-inset-*)`.
 
 The public website remains a browser-first marketing surface. The
 authenticated planner may run in standalone display mode when installed. An
@@ -517,12 +516,15 @@ Semantic color must remain restrained:
 - Red is reserved for destructive actions and errors.
 - Amber may indicate high priority or trial urgency.
 - Green may confirm success, but completion should not depend on green alone.
-- Selected theme gradients color only the authenticated app's ambient canvas
-  and identity moments. They are not generic selection or button fills.
+- Selected theme gradients color only the authenticated app or public
+  website's ambient canvas and identity moments. They are not generic
+  selection or button fills.
 - Every theme supplies separate light and dark treatments. `system` resolves
   from the live device preference, while an explicit mode always wins.
-- `time` uses the saved timezone and the existing dawn/day/sunset/night phase
-  boundaries. Phase never overrides the selected lightness.
+- `time` uses the saved timezone in the authenticated app and the browser's
+  local IANA timezone on the public website, with the existing
+  dawn/day/sunset/night phase boundaries. Phase never overrides the selected
+  lightness.
 - Theme changes do not continuously animate. Use at most the 180 ms phase
   transition, and make the change immediate under reduced motion.
 

@@ -91,11 +91,12 @@ Product surfaces use paired Stone neutral scales. Light mode uses white,
 Stone-50/100 surfaces, Stone-200 borders, and Stone-500/900/950 text. Dark mode
 uses Stone-900/800 surfaces, quiet translucent borders, and Stone-400/50 text.
 Small secondary app text uses Stone-600 in light mode and Stone-400 in dark
-mode so it remains legible over every ambient gradient; the public website
-retains its existing Stone-500 secondary token. Semantic red, amber, and green
-tokens also have contrast-reviewed light and dark pairs.
+mode so it remains legible over every ambient gradient. Public website
+secondary text uses Stone-500 in light mode and Stone-400 in dark mode.
+Semantic red, amber, and green tokens also have contrast-reviewed light and
+dark pairs.
 
-The authenticated product offers these curated ambient themes:
+The authenticated product and public website offer these curated ambient themes:
 
 | Theme       | Kind       | Ambient direction                       |
 | ----------- | ---------- | --------------------------------------- |
@@ -107,18 +108,20 @@ The authenticated product offers these curated ambient themes:
 | Time of day | Dynamic    | Dawn, day, sunset, or night brand phase |
 
 Each theme has a light and dark treatment. The selected color mode controls
-surface lightness; Time of day changes hue placement only. Ambient stops use
-substantially less chroma and opacity than the identity mark and remain behind
-opaque or near-opaque product surfaces.
+surface lightness; Time of day changes hue placement only. The authenticated
+product uses the saved profile timezone, while the public website uses the
+browser's local IANA timezone and keeps its choice on that device. Ambient
+stops use substantially less chroma and opacity than the identity mark and
+remain behind opaque or near-opaque product surfaces.
 
 Browser chrome resolves to the current neutral canvas, never a gradient.
 Install splash surfaces and checked-in icons stay deterministic and use the
 static light/day treatment.
 
 Gradients are reserved for the logo, selected identity moments, small accents,
-and the authenticated app's curated ambient canvas. Do not use gradient body
-text, gradient-filled controls, gradients inside task cards or dialogs,
-arbitrary user-supplied colors, or continuously moving gradients.
+and the authenticated app or public website's curated ambient canvas. Do not
+use gradient body text, gradient-filled controls, gradients inside task cards
+or dialogs, arbitrary user-supplied colors, or continuously moving gradients.
 
 ## Typography
 

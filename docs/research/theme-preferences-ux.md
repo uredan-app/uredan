@@ -158,6 +158,105 @@ continue to use paired semantic tokens.
 - Re-run the unchanged planner task, navigation, read-only, billing, and
   destructive journeys in the existing Chromium/WebKit viewport matrix.
 
+## Public website extension
+
+Status: Accepted product extension
+
+Reviewed: 2026-07-31
+
+### User outcome and frequency
+
+A visitor can make every public Uredan page comfortable on the current device
+with the same System, Light, Dark, Neutral, Ocean, Violet, Aurora, Ember, and
+Time of day vocabulary as the planner. This remains an occasional presentation
+choice. Success means the choice applies immediately across home, comparison,
+and legal pages, survives navigation and reloads on that device, and never
+changes account data or marketing content.
+
+### Existing journey and regression surface
+
+The current public journey is header navigation or a call to action, page
+content, then the footer. It has no appearance control and is light-only. The
+extension adds two optional footer selects after the existing product and legal
+links. Reading, comparison, sign-in, and start-free flows gain zero recurring
+steps; changing one appearance value takes one footer interaction.
+
+The regression surface is the sticky header, hero, planner preview, tinted and
+raised sections, calls to action, comparison tables, legal content, footer,
+browser chrome, safe areas, first paint, and the 375/768/1280/1440 px matrix.
+The source experience was traced in the website layout, semantic CSS tokens,
+existing website Playwright coverage, and the theme runtime used by the
+authenticated app. The production build was then inspected at desktop and
+375 px: light Aurora and dark Neutral stayed readable, the footer controls
+stacked without overflow, and the page reported no console or framework
+errors.
+
+### Current pattern evidence
+
+The accepted 2026-07-28 evidence above was revalidated against the official
+Sunsama, Todoist, and Linear documentation on 2026-07-31. It still supports
+separating device-following brightness from a named palette, using labelled
+native controls, and keeping appearance outside the primary workflow. The
+website is a narrower presentation-only use of that exact interaction, so a
+new competitor workflow study would not change the option structure.
+
+### Options and rejected alternatives
+
+1. Reusing authenticated account preferences before sign-in was rejected
+   because website and app sessions may use different origins and public
+   presentation must not depend on authentication.
+2. A header control was rejected because it adds a permanent high-attention
+   action beside sign-in and start-free controls, and becomes crowded on mobile.
+3. A new settings page or modal was rejected because two reversible choices do
+   not justify navigation or focus trapping.
+4. Two native footer selects were chosen as the least disruptive, keyboard- and
+   touch-friendly extension of the accepted separate-control model.
+
+### Recommended integration and before/after steps
+
+The website defaults to `system` + `neutral`. A visitor may choose one color
+mode and one visual theme in the footer. Each selection previews immediately,
+updates neutral browser chrome, and is stored in validated local storage. Time
+of day uses the browser's local IANA timezone without location permission. The
+ambient gradient remains behind neutral semantic surfaces.
+
+The standard marketing flow is unchanged. The optional appearance flow changes
+from unavailable to: reach the footer, change one labelled select, continue on
+the same page with focus retained.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and tablet: Appearance shares the footer grid without altering
+  primary navigation; the footer becomes two columns before space becomes
+  constrained.
+- Mobile/touch: controls stack with at least 44 px targets and remain inside
+  safe-area gutters without horizontal overflow.
+- Keyboard/focus: native selects retain focus after a change. There is no trap,
+  automatic focus, or focus-return contract.
+- Loading/empty/disabled/read-only/destructive: not applicable because the
+  fixed local options are synchronously available, reversible, and do not
+  mutate user data or entitlements.
+- Error and rollback: malformed stored values fall back to `system` +
+  `neutral`. If storage is unavailable, the selection remains active for the
+  current visit and an alert explains that it was not saved; no useful
+  in-memory choice is rolled back.
+- Persistence: browser local storage is authoritative only for the public
+  website on that device. It never reads or writes owner, task, billing, auth,
+  cookie, or MCP state.
+- System and time changes: System reacts to live device-color changes. Time of
+  day refreshes at phase boundaries and when the page becomes visible.
+- Reduced motion: appearance transitions become immediate.
+
+### Verification plan
+
+- Unit-test storage parsing, strict fallback, serialization, and the pre-paint
+  bootstrap contract.
+- In Playwright, cover System on a dark device, explicit mode override, every
+  named ambient theme, reload persistence, local phase, keyboard focus, browser
+  chrome, reduced motion, WCAG A/AA, and no overflow across supported viewports.
+- Re-run existing home, comparison, legal, safe-area, screenshot, and call-to-
+  action coverage in light mode to protect the unchanged marketing journey.
+
 ## MCP parity
 
 The repository does not yet contain the accepted MCP transport or application

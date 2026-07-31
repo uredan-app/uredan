@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   APP_URL,
+  WEB_URL,
   appNotification,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
@@ -33,6 +34,68 @@ test("appearance settings remain usable at every supported viewport", async ({ p
   await expect(page.getByRole("radio", { name: /^Ember/ })).toBeVisible();
   await expect(page.getByRole("radio", { name: /^Time of day/ })).toBeVisible();
   await expectNoDocumentOverflow(page);
+});
+
+test("website appearance follows the device and persists every curated theme", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers website appearance persistence and ambient paint."
+  );
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(WEB_URL);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Make today fit. Keep everything else close." })
+  ).toBeVisible();
+
+  const root = page.locator("html");
+  const canvas = page.locator("body");
+  const colorMode = page.getByRole("combobox", { name: "Color mode" });
+  const visualTheme = page.getByRole("combobox", { name: "Theme", exact: true });
+
+  await expect(colorMode).toHaveValue("system");
+  await expect(visualTheme).toHaveValue("neutral");
+  await expect(root).toHaveAttribute("data-color-mode", "system");
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#1c1917");
+
+  await colorMode.focus();
+  await colorMode.selectOption("light");
+  await expect(colorMode).toBeFocused();
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "light");
+  await expect(page.getByRole("status").filter({ hasText: "Light mode selected." })).toBeVisible();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
+
+  const themedBackgrounds = new Set<string>();
+  for (const theme of ["ocean", "violet", "aurora", "ember"] as const) {
+    await visualTheme.selectOption(theme);
+    await expect(root).toHaveAttribute("data-visual-theme", theme);
+    const background = await canvas.evaluate(
+      (element) => getComputedStyle(element).backgroundImage
+    );
+    expect(background).not.toBe("none");
+    themedBackgrounds.add(background);
+  }
+  expect(themedBackgrounds.size).toBe(4);
+
+  await colorMode.selectOption("dark");
+  await visualTheme.selectOption("aurora");
+  await page.reload();
+  await expect(colorMode).toHaveValue("dark");
+  await expect(visualTheme).toHaveValue("aurora");
+  await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
+  await expect(root).toHaveAttribute("data-visual-theme", "aurora");
+
+  await visualTheme.selectOption("time");
+  await expect(root).toHaveAttribute("data-logo-phase", /^(dawn|day|sunset|night)$/);
+  const timeBackground = await canvas.evaluate(
+    (element) => getComputedStyle(element).backgroundImage
+  );
+  expect(timeBackground).not.toBe("none");
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page);
 });
 
 test("dark mode preserves the active mobile day summary contrast", async ({

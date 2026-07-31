@@ -44,10 +44,17 @@ accounts; validated non-sensitive cookies mirror the values for first paint and
 mock-mode testing. Invalid or absent stored values fall back to
 `system` + `neutral`.
 
-The public website remains independently governed and light-only in this
-change. Static manifest splash colors and install icons remain deterministic;
-runtime browser theme color resolves to the current neutral app canvas, never
-to a gradient.
+The public website offers the same color modes and curated visual themes. Its
+controls remain in the website footer so the standard marketing journey gains
+no recurring step, modal, or top-level destination. Website choices are
+device-local presentation preferences stored in validated browser storage;
+they do not read or overwrite account-owned app preferences. The website
+defaults to `system` + `neutral`, and its `time` theme uses the browser's local
+IANA timezone without requesting location access.
+
+Static manifest splash colors and install icons remain deterministic. Runtime
+browser theme color resolves to the current neutral website or app canvas,
+never to a gradient.
 
 The device-stored offline planner uses validated local appearance mirrors and
 its cached saved timezone. Appearance changes remain server-authoritative and
@@ -65,6 +72,10 @@ synchronization queue.
   the page resumes visibility.
 - Reduced motion makes appearance changes immediate. Other users may receive
   the existing 180 ms phase transition, but no gradient drifts or loops.
+- The website applies validated device-local appearance before first paint,
+  follows live system-color changes, and keeps a choice active for the current
+  visit when browser storage is unavailable while reporting that it was not
+  saved.
 - The profile migration is expand-only: nullable metadata columns are added,
   with application fallbacks rather than database defaults or constraints.
 - Theme additions or arbitrary custom colors require a new review of contrast,
