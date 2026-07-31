@@ -1,0 +1,99 @@
+import { appendFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+
+const GLOBAL_PATHS = [
+  /^\.github\/workflows\//,
+  /^package\.json$/,
+  /^pnpm-lock\.yaml$/,
+  /^pnpm-workspace\.yaml$/,
+  /^turbo\.json$/,
+  /^tsconfig(?:\.[^/]+)?\.json$/,
+  /^scripts\/ci-impact(?:\.test)?\.mjs$/
+];
+
+const DATABASE_PATHS = [
+  /^packages\/(?:application|auth|billing|db|mcp)\//,
+  /^apps\/app\/src\/app\/api\//,
+  /^apps\/app\/src\/lib\/.*(?:billing|mcp|persistence|rate-limit|reminder|server|sync|web-push)/,
+  /^scripts\/release-production(?:\.test)?\.mjs$/
+];
+
+const STORYBOOK_PATHS = [
+  /^apps\/storybook\//,
+  /^packages\/(?:brand|ui)\//,
+  /\.stories\.[cm]?[jt]sx?$/
+];
+
+const BROWSER_PATHS = [/^apps\/(?:app|web)\//, /^packages\/(?:brand|ui)\//];
+
+function matchesAny(path, patterns) {
+  return patterns.some((pattern) => pattern.test(path));
+}
+
+function isDocumentationOnly(path) {
+  return path.endsWith(".md") || path.startsWith("docs/");
+}
+
+export function classifyCiImpact(paths) {
+  const normalized = [...new Set(paths.map((path) => path.trim()).filter(Boolean))];
+  const runAll =
+    normalized.length === 0 || normalized.some((path) => matchesAny(path, GLOBAL_PATHS));
+
+  return {
+    browser: runAll || normalized.some((path) => matchesAny(path, BROWSER_PATHS)),
+    code: runAll || normalized.some((path) => !isDocumentationOnly(path)),
+    database: runAll || normalized.some((path) => matchesAny(path, DATABASE_PATHS)),
+    storybook: runAll || normalized.some((path) => matchesAny(path, STORYBOOK_PATHS))
+  };
+}
+
+function argument(name) {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? null : (process.argv[index + 1] ?? null);
+}
+
+function validatedSha(name, value) {
+  if (!value || !/^[0-9a-f]{40}$/i.test(value)) {
+    throw new Error(`${name} must be a complete Git commit SHA.`);
+  }
+  return value;
+}
+
+async function run() {
+  const githubOutput = argument("--github-output");
+  if (!githubOutput) throw new Error("--github-output is required.");
+
+  const impact = process.argv.includes("--all")
+    ? classifyCiImpact([])
+    : classifyCiImpact(
+        execFileSync(
+          "git",
+          [
+            "diff",
+            "--name-only",
+            `${validatedSha("--base", argument("--base"))}...${validatedSha(
+              "--head",
+              argument("--head")
+            )}`
+          ],
+          { encoding: "utf8" }
+        ).split("\n")
+      );
+
+  await appendFile(
+    githubOutput,
+    `${Object.entries(impact)
+      .map(([name, enabled]) => `${name}=${enabled}`)
+      .join("\n")}\n`
+  );
+}
+
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
+if (invokedPath === fileURLToPath(import.meta.url)) {
+  run().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

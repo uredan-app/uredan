@@ -6,6 +6,26 @@ The normal test command stays deterministic and does not contact PostgreSQL:
 pnpm test
 ```
 
+## Pull-request and scheduled CI
+
+Pull-request CI keeps one always-required `Validate monorepo` result while running its work in
+parallel lanes. Formatting, architecture, MCP parity, lint, migration policy, typechecking, unit
+tests, and production builds remain merge-blocking. Unit tests run without the opt-in PostgreSQL
+environment variables, so Vitest retains normal file parallelism.
+
+`scripts/ci-impact.mjs` classifies the pull-request diff. Application API, server persistence,
+provider-neutral capability, database, authentication, billing, MCP, release-controller, workflow,
+and root task-graph changes run the disposable PostgreSQL and migration-runner suites. Shared UI,
+brand, and Storybook changes run Storybook interactions and accessibility. App, website, brand, and
+shared UI changes run a focused Chromium smoke at the reviewed 375 px and 1280 px viewports.
+Classification fails open for an empty diff or changes to CI and root task configuration.
+
+The full Chromium and WebKit viewport matrix remains available through the `Full CI` manual
+workflow and runs nightly at 02:17 UTC. That workflow also repeats the complete PostgreSQL,
+migration-runner, Storybook, build, and root validation story against current `main`. Scheduled
+coverage is a regression backstop; relevant risk lanes still block the pull request that introduces
+the change.
+
 ## Live PostgreSQL route tests
 
 The task-route integration suite imports the real route handlers, validates a
