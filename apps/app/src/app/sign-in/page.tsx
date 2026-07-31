@@ -33,7 +33,7 @@ export default async function SignInPage({
       data-uredan-theme-scope
       data-visual-theme="neutral"
     >
-      <section className="w-full max-w-sm rounded-2xl border bg-card p-7 text-card-foreground shadow-[0_18px_60px_color-mix(in_oklab,var(--foreground)_8%,transparent)] sm:p-9">
+      <section className="w-full max-w-sm rounded-2xl border bg-card p-7 text-card-foreground shadow-[var(--uredan-shadow-overlay)] sm:p-9">
         <Link href="/" aria-label="Uredan home" className="inline-flex">
           <Logo appearance="day" size={36} variant="mark" title="Uredan" />
         </Link>
