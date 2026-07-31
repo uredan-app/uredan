@@ -8,6 +8,10 @@ import {
 import { applicationRouteError, getBrowserApplicationRuntime } from "@/lib/application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
 import { PlannerAuthenticationError } from "@/lib/planner-server";
+import {
+  appendPreferenceCookieCleanup,
+  readPreferenceCookieHeader
+} from "@/lib/preference-cookies";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
@@ -28,22 +32,6 @@ function invalidPreferencesResponse(): Response {
       headers: { "Cache-Control": "no-store" }
     }
   );
-}
-
-function cookieValue(request: Request, name: string): string | undefined {
-  const encodedValue = request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${name}=`))
-    ?.slice(name.length + 1);
-  if (!encodedValue) return undefined;
-
-  try {
-    return decodeURIComponent(encodedValue);
-  } catch {
-    return undefined;
-  }
 }
 
 function canonicalPreferences(input: {
@@ -74,16 +62,17 @@ function preferencesResponse(request: Request, preferences: Preferences): Respon
       `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`
     );
   }
+  appendPreferenceCookieCleanup(headers, request.url);
 
   return Response.json(preferences, { headers });
 }
 
 function mockPreferences(request: Request): CanonicalPreferences {
+  const cookieHeader = request.headers.get("cookie");
   return canonicalPreferences({
-    timezone: cookieValue(request, "uredan_timezone") ?? cookieValue(request, "nunc_timezone"),
-    colorMode: cookieValue(request, "uredan_color_mode") ?? cookieValue(request, "nunc_color_mode"),
-    visualTheme:
-      cookieValue(request, "uredan_visual_theme") ?? cookieValue(request, "nunc_visual_theme")
+    timezone: readPreferenceCookieHeader(cookieHeader, "timezone"),
+    colorMode: readPreferenceCookieHeader(cookieHeader, "colorMode"),
+    visualTheme: readPreferenceCookieHeader(cookieHeader, "visualTheme")
   });
 }
 

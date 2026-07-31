@@ -101,6 +101,7 @@ type ReplicaMetaRecord = {
   activationOwnerId?: string;
   activationSessionBinding?: string;
   activationState?: "pending" | "failed" | "cancelled";
+  namespaceMigrationCompleted?: boolean;
 };
 
 export type PlannerReplicaConflict = {
@@ -230,15 +231,30 @@ export type PlannerReplicaSessionActivationOptions = PlannerReplicaBootstrapOpti
   fetch?: typeof globalThis.fetch;
 };
 
-// These persisted and cross-tab coordination identifiers intentionally retain
-// their original values so an in-place rebrand cannot orphan offline work or
-// weaken session fencing across tabs running adjacent app versions.
-const DEFAULT_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
-const ACTIVE_REPLICA_META_KEY = "__nunc_active_owner__";
-const SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";
+const DEFAULT_REPLICA_DATABASE_NAME = "uredan-planner-replica-v1";
+const TRANSITIONAL_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
+const ACTIVE_REPLICA_META_KEY = "__uredan_active_owner__";
+const TRANSITIONAL_ACTIVE_REPLICA_META_KEY = "__nunc_active_owner__";
+const SESSION_ACTIVATION_META_KEY = "__uredan_session_activation__";
+const TRANSITIONAL_SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";
+const NAMESPACE_MIGRATION_META_KEY = "__uredan_namespace_migration__";
+const REPLICA_CHANNEL_PREFIX = "uredan-planner";
+const TRANSITIONAL_REPLICA_CHANNEL_PREFIX = "nunc-planner";
 
 function sessionChannelName(databaseName: string): string {
-  return `nunc-planner:${databaseName}:active-session`;
+  return `${REPLICA_CHANNEL_PREFIX}:${databaseName}:active-session`;
+}
+
+function transitionalSessionChannelName(databaseName: string): string {
+  return `${TRANSITIONAL_REPLICA_CHANNEL_PREFIX}:${databaseName}:active-session`;
+}
+
+function replicaChannelName(databaseName: string, ownerId: string): string {
+  return `${REPLICA_CHANNEL_PREFIX}:${databaseName}:${ownerId}`;
+}
+
+function syncLockName(coordinationKey: string): string {
+  return `${REPLICA_CHANNEL_PREFIX}-sync:${coordinationKey}`;
 }
 
 function broadcastActiveReplicaSession(
@@ -315,6 +331,205 @@ function sessionActivationMeta(
     ...(ownerId ? { activationOwnerId: ownerId } : {}),
     ...(sessionBinding ? { activationSessionBinding: sessionBinding } : {})
   };
+}
+
+function namespaceMigrationMeta(): ReplicaMetaRecord {
+  return {
+    ownerId: NAMESPACE_MIGRATION_META_KEY,
+    clientId: "",
+    clientSequence: "0",
+    cursor: null,
+    continuation: null,
+    stagedChanges: [],
+    seeded: false,
+    fullySynced: false,
+    lastSyncedAt: null,
+    lastError: null,
+    entitlement: null,
+    namespaceMigrationCompleted: true
+  };
+}
+
+type ReplicaNamespaceSnapshot = {
+  tasks: ReplicaTaskRecord[];
+  outbox: ReplicaOutboxRecord[];
+  meta: ReplicaMetaRecord[];
+  conflicts: PlannerReplicaConflict[];
+};
+
+function migratedMetaRecord(record: ReplicaMetaRecord): ReplicaMetaRecord {
+  if (record.ownerId === TRANSITIONAL_ACTIVE_REPLICA_META_KEY) {
+    return { ...record, ownerId: ACTIVE_REPLICA_META_KEY };
+  }
+  if (record.ownerId === TRANSITIONAL_SESSION_ACTIVATION_META_KEY) {
+    return {
+      ...record,
+      ownerId: SESSION_ACTIVATION_META_KEY,
+      activationState: record.activationState === "pending" ? "failed" : record.activationState
+    };
+  }
+  return record;
+}
+
+function hasReplicaNamespaceData(snapshot: ReplicaNamespaceSnapshot): boolean {
+  return (
+    snapshot.tasks.length > 0 ||
+    snapshot.outbox.length > 0 ||
+    snapshot.meta.length > 0 ||
+    snapshot.conflicts.length > 0
+  );
+}
+
+async function replicaNamespaceSnapshot(
+  database: ReplicaDatabase
+): Promise<ReplicaNamespaceSnapshot> {
+  return database.transaction(
+    "rw",
+    database.tasks,
+    database.outbox,
+    database.meta,
+    database.conflicts,
+    async () => {
+      const [tasks, outbox, meta, conflicts] = await Promise.all([
+        database.tasks.toArray(),
+        database.outbox.toArray(),
+        database.meta.toArray(),
+        database.conflicts.toArray()
+      ]);
+      await Promise.all([
+        database.meta.delete(TRANSITIONAL_ACTIVE_REPLICA_META_KEY),
+        database.meta.put({
+          ...sessionActivationMeta(crypto.randomUUID(), "cancelled"),
+          ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
+        })
+      ]);
+      return { tasks, outbox, meta, conflicts };
+    }
+  );
+}
+
+function broadcastTransitionalReplicaQuarantine(databaseName: string): void {
+  if (typeof window === "undefined" || !("BroadcastChannel" in window)) return;
+  const channel = new BroadcastChannel(transitionalSessionChannelName(databaseName));
+  channel.postMessage({
+    kind: "active-session",
+    ownerId: null,
+    sessionBinding: null
+  } satisfies ReplicaSessionBroadcastMessage);
+  channel.close();
+}
+
+async function requestReplicaDatabaseDeletion(database: ReplicaDatabase): Promise<boolean> {
+  database.close();
+  return await new Promise((resolve) => {
+    const timeoutId = setTimeout(() => resolve(false), 500);
+    void database.delete().then(
+      () => {
+        clearTimeout(timeoutId);
+        resolve(true);
+      },
+      () => {
+        clearTimeout(timeoutId);
+        resolve(false);
+      }
+    );
+  });
+}
+
+async function performPlannerReplicaNamespaceMigration(
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<boolean> {
+  const source = new ReplicaDatabase(
+    TRANSITIONAL_REPLICA_DATABASE_NAME,
+    options.indexedDB,
+    options.IDBKeyRange
+  );
+  const destination = new ReplicaDatabase(
+    DEFAULT_REPLICA_DATABASE_NAME,
+    options.indexedDB,
+    options.IDBKeyRange
+  );
+  let copied = false;
+
+  try {
+    await source.open();
+    const snapshot = await replicaNamespaceSnapshot(source);
+    broadcastTransitionalReplicaQuarantine(TRANSITIONAL_REPLICA_DATABASE_NAME);
+    if (!hasReplicaNamespaceData(snapshot)) {
+      await requestReplicaDatabaseDeletion(source);
+      return false;
+    }
+
+    await destination.open();
+    const destinationCounts = await Promise.all([
+      destination.tasks.count(),
+      destination.outbox.count(),
+      destination.meta.count(),
+      destination.conflicts.count()
+    ]);
+    const destinationHasData = destinationCounts.some((count) => count > 0);
+    const completedMigration = await destination.meta.get(NAMESPACE_MIGRATION_META_KEY);
+    if (destinationHasData && !completedMigration?.namespaceMigrationCompleted) {
+      throw new Error("The Uredan planner replica already contains unverified data.");
+    }
+
+    if (!destinationHasData) {
+      const migratedMeta = snapshot.meta.map(migratedMetaRecord);
+      await destination.transaction(
+        "rw",
+        destination.tasks,
+        destination.outbox,
+        destination.meta,
+        destination.conflicts,
+        async () => {
+          if (snapshot.tasks.length) await destination.tasks.bulkPut(snapshot.tasks);
+          if (snapshot.outbox.length) await destination.outbox.bulkPut(snapshot.outbox);
+          if (migratedMeta.length) await destination.meta.bulkPut(migratedMeta);
+          if (snapshot.conflicts.length) await destination.conflicts.bulkPut(snapshot.conflicts);
+          await destination.meta.put(namespaceMigrationMeta());
+        }
+      );
+      copied = true;
+
+      const verifiedCounts = await Promise.all([
+        destination.tasks.count(),
+        destination.outbox.count(),
+        destination.meta.count(),
+        destination.conflicts.count()
+      ]);
+      const expectedCounts = [
+        snapshot.tasks.length,
+        snapshot.outbox.length,
+        migratedMeta.length + 1,
+        snapshot.conflicts.length
+      ];
+      if (verifiedCounts.some((count, index) => count !== expectedCounts[index])) {
+        throw new Error("The Uredan planner replica copy could not be verified.");
+      }
+    }
+  } catch (error) {
+    destination.close();
+    source.close();
+    if (copied) await destination.delete().catch(() => undefined);
+    throw error;
+  }
+
+  destination.close();
+  await requestReplicaDatabaseDeletion(source);
+  return copied;
+}
+
+export async function migratePlannerReplicaNamespace(
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<boolean> {
+  if (options.databaseName) return false;
+  const lockManager =
+    typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+  if (!lockManager) return performPlannerReplicaNamespaceMigration(options);
+  return await lockManager.request(
+    `${REPLICA_CHANNEL_PREFIX}:namespace-migration:v1`,
+    async () => await performPlannerReplicaNamespaceMigration(options)
+  );
 }
 
 function hasValidBootstrap(
@@ -580,7 +795,7 @@ export class PlannerReplica {
     this.coordinationKey = `${databaseName}:${options.ownerId}`;
     this.channel =
       typeof window !== "undefined" && "BroadcastChannel" in window
-        ? new BroadcastChannel(`nunc-planner:${this.coordinationKey}`)
+        ? new BroadcastChannel(replicaChannelName(databaseName, options.ownerId))
         : null;
     this.sessionChannel =
       typeof window !== "undefined" && "BroadcastChannel" in window
@@ -731,6 +946,11 @@ export class PlannerReplica {
     if (this.purged) return this.snapshot;
     if (this.initialized) return this.refresh();
     try {
+      await migratePlannerReplicaNamespace({
+        databaseName: this.options.databaseName,
+        indexedDB: this.options.indexedDB,
+        IDBKeyRange: this.options.IDBKeyRange
+      });
       if (this.options.mode === "live" && this.options.syncScopeToken) {
         await activatePlannerReplicaSession(this.options.ownerId, this.options.syncScopeToken, {
           databaseName: this.databaseName,
@@ -1211,10 +1431,7 @@ export class PlannerReplica {
       throw new Error("A local capture can be deleted after synchronization pauses.");
     }
     const discarded = lockManager
-      ? await lockManager.request(
-          `nunc-planner-sync:${this.coordinationKey}`,
-          async () => await discard()
-        )
+      ? await lockManager.request(syncLockName(this.coordinationKey), async () => await discard())
       : await discard();
     if (!discarded) return null;
     await this.refresh();
@@ -1391,7 +1608,7 @@ export class PlannerReplica {
     const coordinatedSync = async (): Promise<PlannerReplicaSnapshot> => {
       if (!lockManager) return synchronize();
       return await lockManager.request(
-        `nunc-planner-sync:${this.coordinationKey}`,
+        syncLockName(this.coordinationKey),
         async () => await synchronize()
       );
     };
@@ -1609,6 +1826,7 @@ function entitlementView(entitlement: ReplicaEntitlement | null): EntitlementVie
 export async function loadLatestPlannerReplicaBootstrap(
   options: PlannerReplicaBootstrapOptions = {}
 ): Promise<PlannerReplicaBootstrapSnapshot | null> {
+  await migratePlannerReplicaNamespace(options);
   const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   try {
@@ -1651,6 +1869,7 @@ export async function getPlannerReplicaStatus(
   ownerId: string,
   options: PlannerReplicaBootstrapOptions = {}
 ): Promise<PlannerReplicaStatus | null> {
+  await migratePlannerReplicaNamespace(options);
   const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   try {
@@ -1675,6 +1894,7 @@ async function activateVerifiedPlannerReplicaSession(
 ): Promise<void> {
   const fetcher = options.fetch ?? globalThis.fetch;
   if (!fetcher) throw new Error("Fetch is unavailable.");
+  await migratePlannerReplicaNamespace(options);
   const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   let activationAttemptId = crypto.randomUUID();
@@ -1799,6 +2019,7 @@ export async function preparePlannerReplicaForSessionEnd(
   ownerId: string,
   options: PlannerReplicaSessionEndOptions = {}
 ): Promise<PlannerReplicaSessionEndResult> {
+  await migratePlannerReplicaNamespace(options);
   const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   try {
@@ -1816,7 +2037,7 @@ export async function preparePlannerReplicaForSessionEnd(
       typeof window !== "undefined" &&
       "BroadcastChannel" in window
     ) {
-      const channel = new BroadcastChannel(`nunc-planner:${databaseName}:${ownerId}`);
+      const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
       channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
       channel.close();
     }
@@ -1833,6 +2054,7 @@ export async function purgePlannerReplica(
   ownerId: string,
   options: PlannerReplicaBootstrapOptions = {}
 ): Promise<boolean> {
+  await migratePlannerReplicaNamespace(options);
   const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   let purged = false;
@@ -1845,7 +2067,7 @@ export async function purgePlannerReplica(
   }
 
   if (purged && typeof window !== "undefined" && "BroadcastChannel" in window) {
-    const channel = new BroadcastChannel(`nunc-planner:${databaseName}:${ownerId}`);
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
     channel.postMessage({ kind: "purged", requestSync: false } satisfies ReplicaBroadcastMessage);
     channel.close();
   }

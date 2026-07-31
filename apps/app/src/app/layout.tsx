@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { AppNotificationToaster } from "@/components/app-notification-toaster";
 import { PwaRegistration } from "@/components/pwa-registration";
 import { ThemeRuntime } from "@/components/theme-runtime";
+import { readPreferenceCookieStore } from "@/lib/preference-cookies";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
@@ -43,17 +44,8 @@ export const metadata: Metadata = {
   }
 };
 
-function decodedCookie(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return undefined;
-  }
-}
-
 function safeTimeZone(value: string | undefined): string {
-  const candidate = decodedCookie(value) ?? "UTC";
+  const candidate = value ?? "UTC";
   try {
     new Intl.DateTimeFormat("en", { timeZone: candidate }).format();
     return candidate;
@@ -67,18 +59,13 @@ async function renderPreferences(): Promise<{
   timeZone: string;
 }> {
   const cookieStore = await cookies();
+  const getCookie = (name: string) => cookieStore.get(name);
   return {
     appearance: normalizeAppearancePreferences({
-      colorMode: decodedCookie(
-        cookieStore.get("uredan_color_mode")?.value ?? cookieStore.get("nunc_color_mode")?.value
-      ),
-      visualTheme: decodedCookie(
-        cookieStore.get("uredan_visual_theme")?.value ?? cookieStore.get("nunc_visual_theme")?.value
-      )
+      colorMode: readPreferenceCookieStore(getCookie, "colorMode"),
+      visualTheme: readPreferenceCookieStore(getCookie, "visualTheme")
     }),
-    timeZone: safeTimeZone(
-      cookieStore.get("uredan_timezone")?.value ?? cookieStore.get("nunc_timezone")?.value
-    )
+    timeZone: safeTimeZone(readPreferenceCookieStore(getCookie, "timezone"))
   };
 }
 

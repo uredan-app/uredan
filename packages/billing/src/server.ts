@@ -22,6 +22,11 @@ export interface CreateCheckoutSessionInput extends z.input<typeof checkoutInput
   priceIds?: StripePriceIds;
 }
 
+const TRANSITIONAL_SUBSCRIPTION_METADATA = {
+  ownerId: "nunc_user_id",
+  plan: "nunc_plan"
+} as const;
+
 type ManagedCheckoutSessionCreateParams = Stripe.Checkout.SessionCreateParams & {
   managed_payments: { enabled: true };
 };
@@ -104,6 +109,45 @@ export async function retrieveSubscription(
 ): Promise<Stripe.Subscription> {
   const subscriptionId = z.string().min(1).parse(stripeSubscriptionId);
   return stripe.subscriptions.retrieve(subscriptionId);
+}
+
+export function subscriptionPlanFromMetadata(
+  metadata: Record<string, string> | undefined
+): BillingPlanKey | null {
+  const result = billingPlanKeySchema.safeParse(
+    metadata?.uredan_plan ?? metadata?.[TRANSITIONAL_SUBSCRIPTION_METADATA.plan]
+  );
+  return result.success ? result.data : null;
+}
+
+export async function migrateSubscriptionMetadata(
+  input: {
+    subscription: Pick<Stripe.Subscription, "id" | "metadata">;
+    ownerId: string;
+    plan: BillingPlanKey;
+  },
+  stripe: Stripe = getStripe()
+): Promise<boolean> {
+  const ownerId = z.string().min(1).parse(input.ownerId);
+  const plan = billingPlanKeySchema.parse(input.plan);
+  const subscriptionId = z.string().min(1).parse(input.subscription.id);
+  const metadata = input.subscription.metadata;
+  const needsMigration =
+    metadata.uredan_user_id !== ownerId ||
+    metadata.uredan_plan !== plan ||
+    TRANSITIONAL_SUBSCRIPTION_METADATA.ownerId in metadata ||
+    TRANSITIONAL_SUBSCRIPTION_METADATA.plan in metadata;
+  if (!needsMigration) return false;
+
+  await stripe.subscriptions.update(subscriptionId, {
+    metadata: {
+      uredan_user_id: ownerId,
+      uredan_plan: plan,
+      [TRANSITIONAL_SUBSCRIPTION_METADATA.ownerId]: "",
+      [TRANSITIONAL_SUBSCRIPTION_METADATA.plan]: ""
+    }
+  });
+  return true;
 }
 
 export { billingPlanKeySchema };

@@ -2,7 +2,7 @@
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-07-29
+Reviewed: 2026-07-31
 
 ## User outcome and frequency
 
@@ -66,12 +66,11 @@ patterns remain applicable:
 - ADR 0007 requires the standard journey and recovery behavior to remain no
   more interruptive after a material visible change.
 
-The existing desktop and 375 px browser fixtures were reviewed on 2026-07-29.
-They show the old wordmark in the global website and planner headers. No
-running production session was used because the complete affected identity
-surface is already represented by code, stories, metadata tests, and checked-in
-browser fixtures; authenticated production behavior is outside the identity
-change.
+The current desktop and 375 px browser fixtures were reviewed again on
+2026-07-31. They show the Uredan wordmark on the public website and planner.
+The canonical website and app were also checked read-only and returned Uredan
+titles and content. The authenticated planner was not entered because the
+available GitHub and browser sessions did not provide a private test identity.
 
 ## Options and rejected alternatives
 
@@ -83,18 +82,18 @@ change.
    Rejected because the mark contains no old wordmark, the existing time-of-day
    idea still fits a daily planner, and a simultaneous visual redesign would
    add unnecessary recognition and regression risk.
-3. Replace the wordmark and product naming everywhere safe while preserving
-   compatibility-bound historical identifiers.
-   Selected because it produces one visible identity without editing immutable
-   migration history, breaking release provenance, or renaming the GitHub
-   repository and checkout that were explicitly left in place.
+3. Rename mutable compatibility namespaces through explicit, fail-safe data
+   migration and start a Uredan release ledger from the existing immutable
+   provenance bootstrap.
+   Selected because it finishes the operational identity change without
+   orphaning offline work, losing browser preferences, weakening session
+   fencing, or rewriting the checked-in migration chain.
 
 ## Recommended integration and before/after steps
 
 Keep the mark geometry, gradients, Figtree typography, Stone palette, layout,
-and interaction model. Replace the lowercase `uredan` wordmark with lowercase
-`uredan`, widen the lockup view box to preserve clear space, and rename safe
-brand/package/configuration identifiers.
+and interaction model. The former lowercase wordmark is replaced by lowercase
+`uredan`; the widened lockup view box preserves clear space.
 
 The standard-flow step delta is zero:
 
@@ -102,11 +101,31 @@ The standard-flow step delta is zero:
 - after: website → app → sign in → planner.
 
 No recurring step, modal, destination, command, or focus transition is added.
-The public website becomes canonical at `https://uredan.com`. Existing
-database migration filenames, the stored migration ledger name, release-ledger
-environment identity, GitHub repository, and local directory remain unchanged
-where renaming would break history or the explicit product request. New code
-must not surface those compatibility identifiers to users.
+The public website remains canonical at `https://uredan.com` and the repository
+is `uredan-app/uredan`.
+
+Mutable namespaces migrate as follows:
+
+- preference cookies copy validated values to Uredan names and expire their
+  former names;
+- mock planner storage copies successfully parsed data to its Uredan key before
+  removing the former key;
+- the owner-partitioned IndexedDB replica quarantines the former active session,
+  copies all task, outbox, conflict, and metadata records into the Uredan
+  database in one destination transaction, verifies the copy, and only then
+  requests deletion of the former database;
+- replica metadata keys, BroadcastChannel names, Web Lock names, cache names,
+  browser-history state, and sync-token domain separation use Uredan names;
+- subscription reconciliation writes canonical Uredan Stripe metadata and
+  removes former mutable metadata after deriving the owner and plan;
+- the release controller, task, environment, and concurrency group use Uredan
+  names. The first Uredan ledger record proves the complete merge chain from the
+  existing immutable `PRODUCTION_RELEASE_BASE_SHA` before promotion.
+
+The checked-in initial Drizzle migration filename and its journal tag are the
+only namespace exception. They are immutable release history under ADR 0009;
+renaming them would invalidate the base-branch immutability check and the
+production migration ledger. They are not runtime or user-facing identifiers.
 
 ## State, responsive, accessibility, and data contract
 
@@ -119,18 +138,38 @@ must not surface those compatibility identifiers to users.
 - Existing circular mark minimum sizes, phase timing, and reduced-motion rules
   remain unchanged.
 - Task, profile, subscription, entitlement, ownership, timezone, and billing
-  data are unchanged. No migration or destructive data operation is required.
-- Browser-local mock identity/cache keys may move to the new namespace only
-  with legacy read or cleanup behavior so the change does not leave stale
-  state or silently claim that server data moved.
+  semantics are unchanged. Namespace migration never changes task content,
+  subscription entitlement, or owner identity.
+- Browser-local migration is copy-before-delete. A failed copy leaves the
+  source data recoverable and presents the existing unsafe-storage recovery
+  state instead of claiming success.
+- A tab holding a pre-migration sync token is asked to reload; the server does
+  not accept the former cryptographic domain after cutover. The copied replica
+  remains fenced until the current authenticated session activates it.
+- Stripe webhooks remain server-authoritative. A narrow transitional reader is
+  retained only until subscription reconciliation verifies that provider
+  metadata is canonical; it never grants access from client state.
+- The Uredan release ledger fails closed when its immutable bootstrap or merge
+  chain cannot be proven. Historical deployment records are not edited.
 - URL configuration remains server/environment authoritative. Preview and
   production database-isolation guards are not weakened by the domain change.
 
 ## Verification plan
 
-- Search tracked source and rendered assets for remaining user-facing old-name
-  references, allowing only documented historical compatibility identifiers
-  and the explicitly retained repository/directory paths.
+- Search tracked source, filenames, rendered assets, and operational
+  configuration for remaining former-name references. Allow only the immutable
+  initial Drizzle migration and narrowly documented transitional migration
+  readers that have removal tests and a follow-up condition.
+- Verify preference-cookie copy and expiry, mock local-storage copy-before-
+  delete, replica quarantine/copy/verification/deletion, and storage-failure
+  recovery.
+- Verify current-session activation after the sync-token scope change and prove
+  stale tokens fail closed with the existing reload recovery.
+- Verify reconciliation canonicalizes Stripe subscription metadata without
+  changing entitlements, and webhook normalization remains safe during the
+  transition.
+- Verify an empty Uredan deployment ledger uses the trusted bootstrap, rejects
+  malformed lineage, and writes only Uredan controller/task/environment data.
 - Run formatting, architecture, lint, type, migration, unit, Storybook,
   application build, and browser gates.
 - Rebuild logo/static assets and update browser screenshots intentionally.
@@ -147,21 +186,19 @@ must not surface those compatibility identifiers to users.
 
 ## Execution evidence and access limits
 
-- On 2026-07-29 the two Vercel projects were renamed to `uredan-app` and
-  `uredan-web`; both new `*.vercel.app` production aliases were connected.
+- On 2026-07-31 `https://uredan.com` returned the Uredan website and
+  `https://uredan-app.vercel.app` returned the Uredan sign-in surface. The
+  former Vercel aliases still served rebranded content and declared the Uredan
+  website canonical; alias removal is an external rollout step after inbound
+  compatibility is no longer required.
 - `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_WEB_URL` now point to
   `https://uredan-app.vercel.app` and `https://uredan.com` in both projects.
   `UREDAN_PREVIEW_DATABASE_ISOLATED=true` was added for Preview only; historical
   variables remain temporarily so already-built deployments and old Preview
   branches do not lose compatibility before the rebranded code is released.
-- `uredan.com` is assigned to the website Production environment, but Vercel
-  reports invalid DNS until the Cloudflare apex CNAME is changed to
-  `1c47721b9474af7b.vercel-dns-017.com.` with proxying disabled. The available
-  Cloudflare browser session was signed out, so that registrar-side mutation
-  was not attempted.
-- All 43 open issue titles/bodies that contained mutable old product identity
-  were updated. The repository URL and historical `feat/uredan-mvp` branch
-  references remain intentionally unchanged.
+- The local remote is `https://github.com/uredan-app/uredan.git`. Current private
+  issue and pull-request content could not be revalidated because the local
+  GitHub CLI credential is invalid and the connected GitHub app lacks access.
 - The build and non-browser gates passed. The managed macOS host aborts both
   Playwright Chromium and WebKit before a page is created, so Storybook browser
   tests, end-to-end assertions, and regenerated screenshot baselines remain a

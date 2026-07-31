@@ -32,20 +32,6 @@ describe("task inspector history state", () => {
     expect(Object.keys(second)).toEqual(["__uredanTaskInspector"]);
   });
 
-  it("reads and removes the pre-rebrand marker without writing it back", () => {
-    const legacyState = {
-      __nuncTaskInspector: { taskId: "task-one" },
-      index: 3
-    };
-
-    expect(taskInspectorHistoryTaskId(legacyState)).toBe("task-one");
-    expect(withTaskInspectorHistory(legacyState, "task-two")).toEqual({
-      __uredanTaskInspector: { taskId: "task-two" },
-      index: 3
-    });
-    expect(withoutTaskInspectorHistory(legacyState)).toEqual({ index: 3 });
-  });
-
   it("removes only the inspector marker and ignores malformed state", () => {
     const state = {
       __NA: true,

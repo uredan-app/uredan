@@ -237,8 +237,13 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
   it("rejects edited applied migrations before running any SQL", async () => {
     await migrateDatabase({ databaseUrl });
     const migrationsDirectory = await copyMigrations();
+    const journal = JSON.parse(
+      await readFile(join(migrationsDirectory, "meta", "_journal.json"), "utf8")
+    );
+    const firstMigrationTag = journal.entries?.[0]?.tag;
+    if (typeof firstMigrationTag !== "string") throw new Error("The migration journal is empty.");
     await appendFile(
-      join(migrationsDirectory, "0000_nunc_core.sql"),
+      join(migrationsDirectory, `${firstMigrationTag}.sql`),
       "\n-- This harmless edit must still invalidate the applied hash.\n"
     );
 

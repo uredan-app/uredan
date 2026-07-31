@@ -1,6 +1,8 @@
 import { Logo } from "@uredan/brand";
 import type { Metadata } from "next";
 
+import { PREFERENCE_COOKIE_NAMES } from "@/lib/preference-cookies";
+
 export const metadata: Metadata = {
   title: "Offline"
 };
@@ -10,17 +12,27 @@ const offlineColorModeScript = `
 (() => {
   let mode = "system";
   try {
-    const cookies = document.cookie.split("; ").map((value) => value.trim());
-    const names = ["uredan_color_mode", "nunc_color_mode"];
-    const entry = names
-      .map((name) => {
-        const prefix = name + "=";
-        const value = cookies.find((candidate) => candidate.startsWith(prefix));
-        return value ? { prefix, value } : null;
-      })
-      .find(Boolean);
-    const candidate = entry ? decodeURIComponent(entry.value.slice(entry.prefix.length)) : "";
+    const names = ${JSON.stringify(PREFERENCE_COOKIE_NAMES.colorMode)};
+    const readCookie = (name) => {
+      const prefix = name + "=";
+      const entry = document.cookie
+        .split(";")
+        .map((value) => value.trim())
+        .find((candidate) => candidate.startsWith(prefix));
+      return entry ? decodeURIComponent(entry.slice(prefix.length)) : "";
+    };
+    const canonical = readCookie(names.canonical);
+    const transitional = readCookie(names.transitional);
+    const candidate = canonical || transitional;
     if (candidate === "light" || candidate === "dark") mode = candidate;
+    if (transitional) {
+      const secure = location.protocol === "https:" ? "; Secure" : "";
+      if (!canonical && (candidate === "system" || candidate === "light" || candidate === "dark")) {
+        document.cookie = names.canonical + "=" + encodeURIComponent(candidate) +
+          "; Path=/; Max-Age=31536000; SameSite=Lax" + secure;
+      }
+      document.cookie = names.transitional + "=; Path=/; Max-Age=0; SameSite=Lax" + secure;
+    }
   } catch {}
   document.documentElement.dataset.offlineColorMode = mode;
 })();

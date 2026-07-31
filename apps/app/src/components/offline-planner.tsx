@@ -5,6 +5,7 @@ import {
   loadLatestPlannerReplicaBootstrap,
   type PlannerReplicaBootstrapSnapshot
 } from "@/lib/planner-replica";
+import { PREFERENCE_COOKIE_NAMES } from "@/lib/preference-cookies";
 import {
   Logo,
   normalizeAppearancePreferences,
@@ -24,6 +25,7 @@ type OfflinePlannerState =
 const offlinePlannerAppearanceScript = `
 (() => {
   const root = document.documentElement;
+  const cookieNames = ${JSON.stringify(PREFERENCE_COOKIE_NAMES)};
   const readCookie = (name) => {
     const prefix = name + "=";
     const entry = document.cookie
@@ -38,18 +40,45 @@ const offlinePlannerAppearanceScript = `
     }
   };
 
-  const colorModeCandidate = readCookie("uredan_color_mode") || readCookie("nunc_color_mode");
+  const readAndMigrateCookie = (names, valid) => {
+    const canonical = readCookie(names.canonical);
+    const transitional = readCookie(names.transitional);
+    const candidate = canonical || transitional;
+    if (transitional) {
+      const secure = location.protocol === "https:" ? "; Secure" : "";
+      if (!canonical && valid(candidate)) {
+        document.cookie = names.canonical + "=" + encodeURIComponent(candidate) +
+          "; Path=/; Max-Age=31536000; SameSite=Lax" + secure;
+      }
+      document.cookie = names.transitional + "=; Path=/; Max-Age=0; SameSite=Lax" + secure;
+    }
+    return candidate;
+  };
+
+  const colorModeCandidate = readAndMigrateCookie(
+    cookieNames.colorMode,
+    (value) => ["system", "light", "dark"].includes(value)
+  );
   const colorMode = ["system", "light", "dark"].includes(colorModeCandidate)
     ? colorModeCandidate
     : "system";
-  const visualThemeCandidate =
-    readCookie("uredan_visual_theme") || readCookie("nunc_visual_theme");
+  const visualThemeCandidate = readAndMigrateCookie(
+    cookieNames.visualTheme,
+    (value) => ["neutral", "ocean", "violet", "aurora", "ember", "time"].includes(value)
+  );
   const visualTheme = ["neutral", "ocean", "violet", "aurora", "ember", "time"].includes(
     visualThemeCandidate
   )
     ? visualThemeCandidate
     : "neutral";
-  const timeZoneCandidate = readCookie("uredan_timezone") || readCookie("nunc_timezone") || "UTC";
+  const timeZoneCandidate = readAndMigrateCookie(cookieNames.timezone, (value) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
+      return true;
+    } catch {
+      return false;
+    }
+  }) || "UTC";
   let timeZone = "UTC";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: timeZoneCandidate }).format();
@@ -109,6 +138,11 @@ function readMirrorCookie(name: string): string | undefined {
   }
 }
 
+function readPreferenceMirrorCookie(kind: keyof typeof PREFERENCE_COOKIE_NAMES) {
+  const names = PREFERENCE_COOKIE_NAMES[kind];
+  return readMirrorCookie(names.canonical) ?? readMirrorCookie(names.transitional);
+}
+
 function safeMirrorTimeZone(value: string | undefined): string {
   const candidate = value ?? "UTC";
   try {
@@ -125,12 +159,10 @@ function readOfflineAppearanceMirror(): {
 } {
   return {
     appearance: normalizeAppearancePreferences({
-      colorMode: readMirrorCookie("uredan_color_mode") ?? readMirrorCookie("nunc_color_mode"),
-      visualTheme: readMirrorCookie("uredan_visual_theme") ?? readMirrorCookie("nunc_visual_theme")
+      colorMode: readPreferenceMirrorCookie("colorMode"),
+      visualTheme: readPreferenceMirrorCookie("visualTheme")
     }),
-    timeZone: safeMirrorTimeZone(
-      readMirrorCookie("uredan_timezone") ?? readMirrorCookie("nunc_timezone")
-    )
+    timeZone: safeMirrorTimeZone(readPreferenceMirrorCookie("timezone"))
   };
 }
 

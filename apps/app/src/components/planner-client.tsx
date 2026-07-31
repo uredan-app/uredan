@@ -1,5 +1,6 @@
 "use client";
 
+import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
@@ -1542,9 +1543,13 @@ export function PlannerClient({
     let restoreFailed = false;
 
     try {
-      const stored =
-        window.localStorage.getItem(localStorageKey) ??
-        window.localStorage.getItem(legacyLocalStorageKey);
+      const migration = readAndMigrateStorageValue(
+        window.localStorage,
+        localStorageKey,
+        legacyLocalStorageKey
+      );
+      const stored = migration.value;
+      restoreFailed = migration.migrationFailed;
       if (stored) {
         const parsed: unknown = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.every(isStoredTask)) {
@@ -1590,6 +1595,7 @@ export function PlannerClient({
         localStorageKey,
         JSON.stringify(flattenTaskGroups(materializedGroups))
       );
+      window.localStorage.removeItem(legacyLocalStorageKey);
     } catch {
       saveFailed = true;
     }
@@ -1604,7 +1610,13 @@ export function PlannerClient({
     return () => {
       cancelled = true;
     };
-  }, [localStorageKey, materializedGroups, storageReady, usesLocalPersistence]);
+  }, [
+    legacyLocalStorageKey,
+    localStorageKey,
+    materializedGroups,
+    storageReady,
+    usesLocalPersistence
+  ]);
 
   const loadVisiblePlannerRange = useCallback(
     async (options: { background?: boolean; force?: boolean } = {}): Promise<boolean> => {
