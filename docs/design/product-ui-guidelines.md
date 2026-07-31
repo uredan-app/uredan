@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-07-29
+Last updated: 2026-07-31
 
 ## Product principle
 
@@ -36,15 +36,19 @@ Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
 
 Desktop planner:
 
-- A horizontally scrollable Monday–Sunday calendar week keeps work in one
-  stable weekly context rather than a rolling seven-day window.
-- The visible week's Backlog is the first planner column before Monday. It
-  holds tasks intended for that week without a committed day and scrolls with
-  the day columns.
+- One horizontally scrollable, continuous day rail supports planning across
+  week boundaries. Today is the first visible day on initial load and after
+  activating the centered Today control.
+- Keep the client DOM and range query bounded to 28 days. Extend and recycle
+  the rail in seven-day increments while preserving the visible scroll anchor,
+  focus, exact date-only values, and reduced-motion preference.
+- The active range's Weekly Backlog remains before its day columns. It holds
+  tasks intended for that Monday-Sunday week without a committed day and
+  changes with seven-day range navigation.
 - Day columns are 288–320 px wide and separated by open gutters rather than
   enclosing borders.
-- Each visible desktop column keeps a compact date label because several days
-  remain visible at once.
+- Each visible desktop column shows the relative day or weekday, then a quiet
+  month-and-day label such as `August 1`. The full date remains accessible.
 - Braindump is a pinned 320 px left rail on wide viewports and a toggleable
   sheet when horizontal space is constrained.
 - Opening task details replaces the left rail with a non-modal inspector. The
@@ -53,9 +57,9 @@ Desktop planner:
   rail and weekly columns. Do not add a nested week-only scrollbar beside the
   rail.
 - The header remains visually light and shows icon-labelled Planner and Tasks
-  links, previous/next week navigation centered in the viewport, a relative
-  week label, and account controls. Selecting the week label returns to the
-  current week and Today.
+  links, seven-day previous/next navigation centered in the viewport, a
+  relative range label, and account controls. Selecting the range label
+  returns to Today and left-aligns its day column.
 
 Mobile planner:
 
@@ -99,8 +103,8 @@ Authenticated navigation and Tasks:
 Week and day labels:
 
 - Weeks start on Monday and end on Sunday in the user's saved timezone.
-- Use `This week`, `Last week`, and `Next week` for adjacent weeks, then
-  relative labels such as `2 weeks ago` or `In 2 weeks`.
+- Use `This week`, `Last week`, and `Next week` for seven-day range anchors,
+  then relative labels such as `2 weeks ago` or `In 2 weeks`.
 - Whenever visible, label the current local day `Today` and the following local
   day `Tomorrow`. Use weekday labels for every other column.
 - Keep the full weekday, month, day, and year in accessible names even when
@@ -148,8 +152,9 @@ a warning role, motion, or a badge without the explanatory sentence.
 - Hover/selected rows: the paired semantic accent surface.
 - Muted or completed regions: the paired semantic muted surface.
 - Task rows: an opaque semantic card surface with one restrained, low soft
-  shadow and no strong default outline. Selection, focus, and drag states may
-  add a border or ring.
+  shadow and no strong default outline. Selection and focus may add their
+  semantic border or ring. Drag hover uses a quiet insertion gap plus, when
+  useful, a one-pixel inset destination boundary rather than a focus ring.
 - Planner task rows use the compact 8 px card inset. Keep effective control
   targets accessible while avoiding empty padding around the two-row anatomy.
 - Overlays only: a soft two-part shadow.
@@ -173,7 +178,8 @@ A compact task row contains:
 
 1. A flexible title as the first focusable and visual item.
 2. Optional notes and planned-minute, priority, or rollover metadata.
-3. A second action row with completion first.
+3. A second action row with a labelled **Complete** action and checkmark first;
+   completed tasks expose **Reopen** with a reversal icon.
 4. A calendar action for changing the planned day.
 5. A drag handle.
 6. Overflow actions when additional commands are needed.
@@ -190,8 +196,9 @@ independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
 
-Desktop day labels display the relative day or weekday. On mobile, the weekday
-strip owns both the selected-day context and total remaining planned minutes.
+Desktop day labels display the relative day or weekday with a quiet month and
+day underneath. On mobile, the weekday strip owns both the selected-day
+context and total remaining planned minutes.
 A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
 secondary submit control is absent from the focus and accessibility order until
@@ -280,6 +287,10 @@ hold before touch dragging. Pointer and keyboard reordering use the same atomic
 command, including exact placement before or after another item. Persist only
 on drop, update optimistically, and remove only the failed optimistic change if
 persistence fails; a late response must never overwrite a newer edit or move.
+During hover, keep the dragged task as the moving object and open only an
+insertion gap between surrounding rows. Do not render the task as landed in
+the destination before drop or outline the whole destination with the shared
+focus ring.
 
 On mobile, horizontal day swiping is an optional shortcut over the existing
 weekday buttons and week arrows. It begins only on empty, non-interactive day

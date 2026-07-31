@@ -5,11 +5,13 @@ import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
   getPlannerDayLabel,
+  getPlannerDates,
   getPlannerWeekDates,
   getPlannerWeekLabel,
   getPlannerWeekStart,
   isWeeklyBacklogGroup,
   placementForGroup,
+  PLANNER_WINDOW_DAYS,
   taskGroup,
   weeklyBacklogGroup,
   type PlannerTask
@@ -140,7 +142,16 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 
 import { PRICING_DIALOG_NOTIFICATION_TOASTER_ID, PricingDialog } from "./pricing-dialog";
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
@@ -197,6 +208,8 @@ type TaskOrganizationList = QuickAddListOption & {
 };
 
 const LOCAL_STORAGE_VERSION = 1;
+const PLANNER_RECYCLE_DAYS = 7;
+const PLANNER_SCROLL_EDGE_PX = 160;
 const PLANNER_NOTIFICATION_IDS = [
   "planner-date-loading",
   "planner-task-toggle",
@@ -734,6 +747,7 @@ type DropZoneProps = {
   className?: string;
   disabled?: boolean;
   busy?: boolean;
+  leftRail?: boolean;
   children: ReactNode;
 };
 
@@ -744,6 +758,7 @@ function DropZone({
   className,
   disabled = false,
   busy = false,
+  leftRail = false,
   children
 }: DropZoneProps) {
   const { ref, isDropTarget } = useDroppable({
@@ -758,10 +773,11 @@ function DropZone({
     <div
       ref={ref}
       data-task-group={id}
+      data-planner-left-rail={leftRail || undefined}
       data-drop-target={isDropTarget || undefined}
       aria-busy={busy || undefined}
       className={cn(
-        "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-muted data-[drop-target]:shadow-[0_0_0_2px_var(--ring)] motion-reduce:transition-none",
+        "rounded-xl outline-none transition-[background-color,box-shadow] data-[drop-target]:bg-muted/35 data-[drop-target]:shadow-[inset_0_0_0_1px_var(--border)] motion-reduce:transition-none",
         className
       )}
     >
@@ -881,15 +897,19 @@ export function PlannerClient({
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
   const initialWeekStart = useMemo(() => getPlannerWeekStart(initialStartDate), [initialStartDate]);
-  const initialDates = useMemo(() => getPlannerWeekDates(initialStartDate), [initialStartDate]);
+  const initialDates = useMemo(
+    () => getPlannerDates(initialWeekStart, PLANNER_WINDOW_DAYS),
+    [initialWeekStart]
+  );
   const [startDate, setStartDate] = useState(initialWeekStart);
   const [selectedDate, setSelectedDate] = useState(() =>
     initialDates.includes(initialToday) ? initialToday : initialWeekStart
   );
   const selectedDateRef = useRef(selectedDate);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
-  const dates = useMemo(() => getPlannerWeekDates(startDate), [startDate]);
-  const visibleRangeKey = plannerRangeKey(startDate, 7);
+  const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
+  const mobileDates = useMemo(() => getPlannerWeekDates(selectedDate), [selectedDate]);
+  const visibleRangeKey = plannerRangeKey(startDate, PLANNER_WINDOW_DAYS);
   const backlogGroup = weeklyBacklogGroup(startDate);
   const dateKey = dates.join(",");
   const dateLabels = useMemo(
@@ -915,10 +935,10 @@ export function PlannerClient({
   const plannerRangeRequestRef = useRef<PlannerRangeRequest | null>(null);
   const loadMorePlannerRangeRef = useRef<PlannerRangePageRequest | null>(null);
   const visibleRangeKeyRef = useRef(visibleRangeKey);
-  const rangePaginationKeyRef = useRef(plannerRangeKey(initialWeekStart, 7));
+  const rangePaginationKeyRef = useRef(plannerRangeKey(initialWeekStart, PLANNER_WINDOW_DAYS));
   const loadMoreStatusRef = useRef<HTMLParagraphElement>(null);
   const [rangePagination, setRangePagination] = useState<PlannerRangePagination>(() => ({
-    key: plannerRangeKey(initialWeekStart, 7),
+    key: plannerRangeKey(initialWeekStart, PLANNER_WINDOW_DAYS),
     nextCursor: initialNextCursor,
     loading: false,
     exhaustedByUser: false
@@ -984,6 +1004,22 @@ export function PlannerClient({
     title: string;
   } | null>(null);
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
+  const plannerScrollRef = useRef<HTMLDivElement>(null);
+  const scrollTargetDateRef = useRef<string | null>(initialToday);
+  const scrollRecycleRef = useRef<{ left: number } | null>(null);
+  const scrollRecycleLockedRef = useRef(false);
+
+  const alignPlannerDate = useCallback((date: string) => {
+    const container = plannerScrollRef.current;
+    const target = container?.querySelector<HTMLElement>(`[data-task-group="${date}"]`);
+    if (!container || !target) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const railRect = pinnedRail?.getBoundingClientRect();
+    const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
+    container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
+  }, []);
 
   const today = initialToday;
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
@@ -1138,6 +1174,28 @@ export function PlannerClient({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+
+  useLayoutEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) return;
+    const container = plannerScrollRef.current;
+    if (!container) return;
+
+    const recycle = scrollRecycleRef.current;
+    if (recycle) {
+      scrollRecycleRef.current = null;
+      container.scrollLeft = Math.max(0, recycle.left);
+    } else {
+      const targetDate = scrollTargetDateRef.current;
+      if (targetDate) {
+        scrollTargetDateRef.current = null;
+        alignPlannerDate(targetDate);
+      }
+    }
+
+    requestAnimationFrame(() => {
+      scrollRecycleLockedRef.current = false;
+    });
+  }, [alignPlannerDate, dateKey]);
 
   useEffect(() => {
     selectedDateRef.current = selectedDate;
@@ -1629,7 +1687,7 @@ export function PlannerClient({
           startDate,
           initialWeekStart,
           unloadedDateCount: unloadedDates.length,
-          visibleRangeKey: plannerRangeKey(startDate, 7),
+          visibleRangeKey: plannerRangeKey(startDate, PLANNER_WINDOW_DAYS),
           paginationRangeKey: rangePaginationKeyRef.current
         })
       ) {
@@ -1652,13 +1710,13 @@ export function PlannerClient({
         try {
           for (let attempt = 0; attempt < 3; attempt += 1) {
             const mutationRevision = mutationRevisionRef.current;
-            const page = await fetchPlannerRange(startDate, 7, controller.signal);
+            const page = await fetchPlannerRange(startDate, PLANNER_WINDOW_DAYS, controller.signal);
             if (requestId !== rangeRequestRef.current) return false;
             if (mutationRevision !== mutationRevisionRef.current) continue;
 
             setMutationState((current) => mergePlannerRange(current, page.tasks, dates));
             setRangePagination({
-              key: plannerRangeKey(startDate, 7),
+              key: plannerRangeKey(startDate, PLANNER_WINDOW_DAYS),
               nextCursor: page.nextCursor,
               loading: false,
               exhaustedByUser: false
@@ -1669,13 +1727,13 @@ export function PlannerClient({
             return true;
           }
 
-          throw new Error("The planner changed while the week was loading.");
+          throw new Error("The planner changed while the date range was loading.");
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") return false;
           if (requestId !== rangeRequestRef.current) return false;
           if (!options.background || unloadedDates.length > 0) {
             markDatesFailed(unloadedDates);
-            setNotice("This week could not be loaded. Your current tasks are still visible.");
+            setNotice("This date range could not be loaded. Your current tasks are still visible.");
           }
           return false;
         }
@@ -1705,7 +1763,7 @@ export function PlannerClient({
   );
 
   const loadMoreVisiblePlannerRange = useCallback(async (): Promise<void> => {
-    const key = plannerRangeKey(startDate, 7);
+    const key = plannerRangeKey(startDate, PLANNER_WINDOW_DAYS);
     const cursor = rangePagination.key === key ? rangePagination.nextCursor : null;
     if (
       mode !== "live" ||
@@ -1724,7 +1782,7 @@ export function PlannerClient({
     );
 
     try {
-      const page = await fetchPlannerRange(startDate, 7, undefined, cursor);
+      const page = await fetchPlannerRange(startDate, PLANNER_WINDOW_DAYS, undefined, cursor);
       if (loadMorePlannerRangeRef.current !== request || visibleRangeKeyRef.current !== key) {
         return;
       }
@@ -2464,7 +2522,7 @@ export function PlannerClient({
       focusTaskControl(
         selectedTask.id,
         taskGroup(selectedTask),
-        '[role="checkbox"]:not([disabled]):not([aria-disabled="true"])'
+        "[data-task-completion]:not([disabled])"
       );
     }
   }
@@ -2976,10 +3034,9 @@ export function PlannerClient({
     const data = taskDragData(event.operation.source?.data);
     if (!data) return;
     const next = normalizeMovedGroups(
-      moveTaskGroups(groupsRef.current, event, data),
+      moveTaskGroups(dragSnapshotRef.current ?? groupsRef.current, event, data),
       data.dimension
     );
-    setDragGroups(next);
     const task = findTask(next, data.taskId);
     if (!task) return;
     const group = findTaskGroup(next, data.taskId, data.dimension, data.group);
@@ -3016,7 +3073,7 @@ export function PlannerClient({
 
     const sourceId = data.taskId;
     const finalGroups = normalizeMovedGroups(
-      addEmptyDateGroups(groupsRef.current, dates),
+      addEmptyDateGroups(moveTaskGroups(previous, event, data), dates),
       data.dimension
     );
     const sourceGroup = data.group;
@@ -3256,8 +3313,13 @@ export function PlannerClient({
     const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = format(addDays(parseISO(selectedDate), daysToAdd), "yyyy-MM-dd");
+    scrollTargetDateRef.current = nextSelected;
     setStartDate(nextStart);
     setSelectedDate(nextSelected);
+    setShowWeeklyBacklog(false);
+    if (nextStart === startDate) {
+      requestAnimationFrame(() => alignPlannerDate(nextSelected));
+    }
   }
 
   function shiftSelectedDay(daysToAdd: number) {
@@ -3273,10 +3335,63 @@ export function PlannerClient({
   }
 
   function returnToToday() {
-    setStartDate(getPlannerWeekStart(today));
+    const todayWeekStart = getPlannerWeekStart(today);
+    scrollTargetDateRef.current = today;
+    setStartDate(todayWeekStart);
     setSelectedDate(today);
     setShowWeeklyBacklog(false);
     setMobileView("planner");
+    if (todayWeekStart === startDate) {
+      requestAnimationFrame(() => {
+        scrollTargetDateRef.current = null;
+        alignPlannerDate(today);
+      });
+    }
+  }
+
+  function handlePlannerScroll(event: UIEvent<HTMLDivElement>) {
+    if (
+      isNarrowViewport ||
+      scrollRecycleLockedRef.current ||
+      dragGroupsRef.current ||
+      event.currentTarget.scrollWidth <= event.currentTarget.clientWidth
+    ) {
+      return;
+    }
+
+    const container = event.currentTarget;
+    const remaining = container.scrollWidth - container.clientWidth - container.scrollLeft;
+    const direction =
+      container.scrollLeft <= PLANNER_SCROLL_EDGE_PX
+        ? -1
+        : remaining <= PLANNER_SCROLL_EDGE_PX
+          ? 1
+          : 0;
+    if (direction === 0) return;
+
+    const firstDate = container.querySelector<HTMLElement>(`[data-task-group="${dates[0]}"]`);
+    const nextWeekDate = container.querySelector<HTMLElement>(
+      `[data-task-group="${dates[PLANNER_RECYCLE_DAYS]}"]`
+    );
+    if (!firstDate || !nextWeekDate) return;
+
+    const weekWidth =
+      nextWeekDate.getBoundingClientRect().left - firstDate.getBoundingClientRect().left;
+    if (weekWidth <= 0) return;
+
+    scrollRecycleLockedRef.current = true;
+    scrollRecycleRef.current = {
+      left: container.scrollLeft + (direction < 0 ? weekWidth : -weekWidth)
+    };
+    const nextStart = format(
+      addDays(parseISO(startDate), direction * PLANNER_RECYCLE_DAYS),
+      "yyyy-MM-dd"
+    );
+    const nextSelected = direction > 0 ? (dates[PLANNER_RECYCLE_DAYS] ?? nextStart) : startDate;
+    setStartDate(nextStart);
+    setSelectedDate(nextSelected);
+    setShowWeeklyBacklog(false);
+    setActionAnnouncement(`Showing dates from ${formatAccessibleDate(nextStart)}.`);
   }
 
   async function selectPlan(plan: PricingPlanKey) {
@@ -3836,7 +3951,7 @@ export function PlannerClient({
             >
               <span className="block text-xs font-semibold">Backlog</span>
             </button>
-            {dates.map((date) => {
+            {mobileDates.map((date) => {
               const active = !showWeeklyBacklog && date === selectedDate;
               const dateLoaded = mode !== "live" || loadedDates.has(date);
               const remainingMinutes = dateLoaded
@@ -3882,7 +3997,9 @@ export function PlannerClient({
 
           <div
             data-planner-scroll-container
-            className="-mx-2 overflow-x-auto px-2 pb-2 sm:-mx-4 sm:px-4"
+            ref={plannerScrollRef}
+            onScroll={handlePlannerScroll}
+            className="-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4"
           >
             <div
               data-planner-layout
@@ -3890,8 +4007,9 @@ export function PlannerClient({
             >
               {activeInspectedTask ? (
                 <div
+                  data-planner-left-rail
                   className={cn(
-                    "h-[calc(100dvh-12rem)] min-h-0 md:sticky md:top-[5.75rem] md:z-10 md:block",
+                    "h-[calc(100dvh-12rem)] min-h-0 md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:block",
                     entitlement.state === "active"
                       ? "md:h-[calc(100dvh-7rem)]"
                       : "md:h-[calc(100dvh-10rem)]"
@@ -3928,11 +4046,12 @@ export function PlannerClient({
                   id={BRAINDUMP_GROUP}
                   label="Braindump"
                   dimension="organization"
+                  leftRail
                   disabled={
                     placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
                   }
                   className={cn(
-                    "min-h-[calc(100dvh-12rem)] md:sticky md:top-[5.75rem] md:z-10 md:block",
+                    "min-h-[calc(100dvh-12rem)] md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:block",
                     entitlement.state === "active"
                       ? "md:h-[calc(100dvh-7rem)]"
                       : "md:h-[calc(100dvh-10rem)]",
@@ -4136,6 +4255,7 @@ export function PlannerClient({
                         <DayColumn
                           destinationId={date}
                           dateLabel={getPlannerDayLabel(date, today)}
+                          dateSubLabel={format(parseISO(date), "MMMM d")}
                           dateAccessibleLabel={dateLabels[date] ?? date}
                           tasks={dayTasks}
                           isToday={date === today}

@@ -56,6 +56,7 @@ const meta = {
   ],
   args: {
     dateLabel: "Today",
+    dateSubLabel: "July 27",
     dateAccessibleLabel: "Monday, July 27, 2026",
     destinationId: "2026-07-27",
     tasks,
@@ -72,6 +73,7 @@ type Story = StoryObj<typeof meta>;
 export const Today: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByText("July 27")).toBeVisible();
     await userEvent.type(
       canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" }),
       "Call Ana"

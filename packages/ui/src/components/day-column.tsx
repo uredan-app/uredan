@@ -11,6 +11,7 @@ import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 
 export type DayColumnProps = {
   dateLabel: string;
+  dateSubLabel?: string;
   dateAccessibleLabel?: string;
   destinationId?: string;
   tasks: TaskCardTask[];
@@ -45,6 +46,7 @@ function calculateRemainingMinutes(tasks: TaskCardTask[]): number {
 
 function DayColumn({
   dateLabel,
+  dateSubLabel,
   dateAccessibleLabel = dateLabel,
   destinationId = dateLabel,
   tasks,
@@ -161,9 +163,12 @@ function DayColumn({
         className
       )}
     >
-      <header className="hidden min-h-12 items-center px-1 py-2 md:flex">
+      <header className="hidden min-h-12 items-center px-1 py-1.5 md:flex">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
+          {dateSubLabel ? (
+            <p className="truncate text-xs leading-4 text-muted-foreground">{dateSubLabel}</p>
+          ) : null}
         </div>
       </header>
 

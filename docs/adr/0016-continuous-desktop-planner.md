@@ -1,0 +1,74 @@
+# ADR 0016: Continuous desktop planner day rail
+
+- Status: Accepted
+- Date: 2026-07-31
+- Partially supersedes:
+  [ADR 0013](./0013-personal-task-system-and-navigation.md)
+
+## Context
+
+ADR 0013 kept the desktop planner inside one visible Monday-Sunday week. That
+boundary makes a weekly Backlog easy to understand, but it interrupts the more
+frequent job of scanning and placing work across upcoming days. The desktop
+planner already uses horizontal day columns and server capabilities that accept
+date-only ranges, so replacing week-at-a-time paging does not require a new task
+placement model or transport capability.
+
+The current drag preview also renders the moved task in React state during
+hover and emphasizes the entire destination column. This makes the task appear
+to have landed before drop and obscures the exact before-or-after position that
+will be saved.
+
+The interaction evidence and regression plan are recorded in
+[Continuous planner days UX](../research/continuous-planner-days-ux.md).
+
+## Decision
+
+On desktop, the planner uses one horizontally scrolling, continuous day rail.
+Opening the planner and activating the centered Today control align Today as
+the first visible day column. Previous and next controls move by seven days,
+while horizontal scrolling loads later day columns in week-sized increments.
+The client keeps a bounded 28-day DOM and data window and recycles elapsed
+columns at the far edge so the interaction can continue without unbounded
+memory growth. Recycling preserves the user's visual scroll anchor and focus.
+
+The current week's earlier days may remain mounted before Today so a user can
+navigate backward without losing context, but they begin outside the viewport.
+Mobile retains the accepted one-selected-day view, weekday strip, swipe
+shortcut, and week-boundary loading.
+
+Weekly Backlog remains week-scoped. In the continuous desktop rail, the
+Backlog for the active range remains before its day columns and changes when
+the range advances by a week. This does not turn Backlog into a top-level
+destination or change its canonical `backlog_week_start` placement.
+
+Every desktop day header shows a relative name (`Today`, `Tomorrow`, or the
+weekday) with a quieter month-and-day label underneath. Its accessible name
+continues to include weekday, month, day, and year.
+
+During pointer or keyboard drag, the source remains the moving object and the
+sortable list opens only an insertion gap at the projected before-or-after
+position. The destination column may use a quiet one-pixel inset boundary and
+low-contrast surface tint; it must not use the standard focus ring or visually
+place the task before drop. Drop remains the only point that updates optimistic
+application state and persists exact relative order.
+
+Task rows use a labelled **Complete** action with a checkmark instead of a bare
+checkbox. Completed rows expose **Reopen** with a reversal icon. The action
+remains first in the row and keeps a 44 px effective target. Title and action
+rows use the smallest spacing that preserves those targets and metadata
+legibility.
+
+## Consequences
+
+- Planning across a week boundary no longer requires a navigation action.
+- Today has a stable recovery position after navigation or scroll recycling.
+- The DOM, range query, pagination cursor, and drag snapshot stay bounded even
+  though the perceived rail is continuous.
+- Week navigation remains available as a coarse seven-day jump and for
+  keyboard users who do not use horizontal scrolling.
+- Weekly Backlog semantics, date-only storage, ownership, entitlement, browser
+  and MCP task capabilities, and mobile navigation do not change.
+- Continuous-range loading, scroll-anchor preservation, date labels, insertion
+  feedback, labelled completion, reduced motion, and narrow-view regressions
+  require automated coverage.

@@ -482,7 +482,7 @@ describe("planner local calendar dates", () => {
     });
     expect(repositoryMocks.getPlannerRangePage).toHaveBeenLastCalledWith(ownerId, {
       startDate: "2026-08-17",
-      days: 7,
+      days: 28,
       limit: 100
     });
   });

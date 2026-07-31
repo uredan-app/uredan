@@ -11,6 +11,7 @@ import {
   getPlannerWeekStart,
   groupTasks,
   moveTaskToGroup,
+  PLANNER_WINDOW_DAYS,
   taskGroup,
   taskProjectionGroups,
   weeklyBacklogGroup
@@ -27,6 +28,14 @@ describe("planner view helpers", () => {
       "2026-08-01",
       "2026-08-02"
     ]);
+  });
+
+  it("keeps the continuous planner window bounded to four weeks", () => {
+    const dates = getPlannerDates("2026-07-27", PLANNER_WINDOW_DAYS);
+
+    expect(dates).toHaveLength(28);
+    expect(dates.at(0)).toBe("2026-07-27");
+    expect(dates.at(-1)).toBe("2026-08-23");
   });
 
   it("anchors planner weeks to Monday through Sunday", () => {

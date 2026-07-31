@@ -24,6 +24,7 @@ import { requestNow } from "./clock";
 import {
   createDemoTasks,
   getPlannerWeekStart,
+  PLANNER_WINDOW_DAYS,
   type EntitlementView,
   type PlannerTask
 } from "./planner";
@@ -406,7 +407,7 @@ export async function loadPlanner(
   const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
   const page = await context.taskRepository.getPlannerRangePage(context.session.user.id, {
     startDate,
-    days: 7,
+    days: PLANNER_WINDOW_DAYS,
     limit: 100
   });
   const appearance = normalizeAppearancePreferences({
@@ -435,7 +436,7 @@ export async function loadPlanner(
         ? null
         : encodePlannerListCursor({
             startDate,
-            days: 7,
+            days: PLANNER_WINDOW_DAYS,
             ...page.nextCursor
           }),
     entitlement: entitlementView(context.profile, context.subscription, context.entitlement),

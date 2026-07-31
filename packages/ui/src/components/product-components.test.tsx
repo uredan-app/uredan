@@ -138,6 +138,19 @@ describe("shared product components", () => {
     expect(html.indexOf(">Plan<")).toBeLessThan(html.indexOf(`Reorder ${task.title}`));
   });
 
+  it("uses labelled completion and reopening actions", () => {
+    const active = renderToStaticMarkup(<TaskCard task={task} onToggle={() => undefined} />);
+    const completed = renderToStaticMarkup(
+      <TaskCard task={{ ...task, completed: true }} onToggle={() => undefined} />
+    );
+
+    expect(active).toContain(`aria-label="Complete: ${task.title}"`);
+    expect(active).toContain(">Complete<");
+    expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
+    expect(completed).toContain(">Reopen<");
+    expect(active).not.toContain('role="checkbox"');
+  });
+
   it("renders recurrence as quiet accessible task metadata", () => {
     const active = renderToStaticMarkup(
       <TaskCard task={{ ...task, recurrenceStatus: "active" }} />

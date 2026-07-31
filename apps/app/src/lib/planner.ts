@@ -41,6 +41,7 @@ export interface EntitlementView {
 
 export const BRAINDUMP_GROUP = "braindump";
 export const WEEKLY_BACKLOG_PREFIX = "backlog:";
+export const PLANNER_WINDOW_DAYS = 28;
 
 export type TaskPlacement = {
   plannedDate: string | null;
