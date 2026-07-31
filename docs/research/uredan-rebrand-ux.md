@@ -281,3 +281,85 @@ the environment remains authoritative for the origin.
   guard, website, and service-worker release marker on their canonical domains.
 - Confirm the protected release ledger records the custom app host and that the
   prior deployment remains a valid automatic rollback target.
+
+## Google sign-in callback recovery
+
+Reviewed: 2026-07-31
+
+### User outcome and frequency
+
+A user who chooses Google sign-in should return directly to the originally
+requested authenticated route with an established Uredan session. Sign-in is
+occasional but blocks every authenticated outcome when it fails. Success means
+the one-time callback verifier is exchanged server-side, never remains in the
+visible URL, and the existing planner journey resumes without another action.
+
+### Existing journey and regression surface
+
+The accepted journey remains `website or app -> sign in -> Google -> requested
+app route`. Production currently reaches the requested route with Neon Auth's
+one-time verifier, but the route guard checks for an existing session before
+performing that exchange and redirects the callback into the sign-in
+`returnTo` parameter. The adjacent regression surface is OAuth cookie scope and
+attributes, preservation of non-auth query parameters, signed-out protection,
+existing-session access, Settings callbacks, and the custom app origin.
+
+### Current pattern evidence
+
+This is a narrow repair of the existing Google-only authentication contract in
+ADR 0003, not a new workflow. Neon Auth's current official server middleware
+performs the same verifier-and-challenge exchange before route protection,
+forwards the resulting cookies, removes only the verifier, and strips the
+`Partitioned` attribute because it can prevent Safari from sending the
+challenge during the top-level callback. Existing Uredan sign-in code and tests
+already establish the intended entry, loading, error, and callback route, so
+additional competitor research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Redirect the callback to sign-in and retry there. Rejected because it loses
+   the one-time exchange context, exposes the verifier in a nested URL, and
+   adds a user step.
+2. Move the callback to a new public route. Rejected because Neon already
+   returns to the requested protected route and a new route would expand the
+   auth surface without improving the journey.
+3. Complete the exchange in the existing server middleware before session
+   enforcement. Selected because it matches Neon's contract and preserves the
+   accepted route, UI, and step count.
+
+### Recommended integration and before/after steps
+
+- Before: sign in -> Google -> callback at requested route -> sign-in loop.
+- After: sign in -> Google -> callback exchange -> clean requested route.
+- Standard-flow step delta: zero. No modal, destination, control, focus
+  transition, or recurring step is added.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, keyboard, touch, focus, loading, disabled, read-only,
+  destructive, rollback, and reduced-motion presentation are unchanged because
+  the correction runs before rendering.
+- A valid verifier plus challenge is exchanged only with the configured Neon
+  Auth origin. Returned Neon cookies are scoped to the application root, have
+  no upstream domain, use the existing first-party SameSite policy, and are not
+  partitioned.
+- Successful exchange removes only `neon_auth_session_verifier` and preserves
+  the path and all other query parameters. Failed or incomplete exchange stays
+  signed out and must not retain the verifier in a user-visible `returnTo` URL.
+- Owner identity continues to come only from the validated server session.
+  Task, entitlement, billing, offline-replica, and MCP contracts are unchanged.
+
+### Verification plan
+
+- Unit-test callback detection, challenge forwarding, upstream verifier
+  exchange, cookie normalization, clean redirect, and the next authenticated
+  middleware request.
+- Test missing-challenge and rejected-exchange recovery without verifier
+  leakage, plus the ordinary signed-out and already-signed-in route guards.
+- Run auth package tests, formatting, architecture, MCP, lint, typecheck, root
+  tests, and the app build.
+- On the preview and promoted production deployment, verify Google completion
+  through the custom app domain, cookie persistence, the clean planner URL, and
+  an authenticated planner response. If no authorized browser identity is
+  available, report that completion as unverified rather than inferring it from
+  anonymous health checks.
