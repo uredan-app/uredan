@@ -357,20 +357,24 @@ describe("planner entitlement clock", () => {
     }
   );
 
-  it("ignores stale paid rows while billing is disabled but preserves an active app trial", async () => {
+  it("grants unlimited alpha access and ignores stale paid rows while billing is disabled", async () => {
     runtimeMocks.getBillingMode.mockReturnValue("disabled");
     subscription = subscriptionRecord("active");
     setTrial(trialStartedAt, trialEndsAt);
 
-    await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).rejects.toBeInstanceOf(
-      PlannerReadOnlyError
-    );
-
-    setTrial(trialStartedAt, new Date(trialEndsAt.getTime() + 1));
     await expect(getWritablePlannerContext(requestHeaders(trialEndsAt))).resolves.toMatchObject({
       entitlement: {
         canWrite: true,
-        reason: "trial"
+        reason: "trial",
+        plan: null,
+        expiresAt: null
+      }
+    });
+    await expect(loadPlanner(requestHeaders(trialEndsAt), "2026-07-30")).resolves.toMatchObject({
+      entitlement: {
+        state: "trialing",
+        canWrite: true,
+        trialEndsAt: undefined
       }
     });
   });

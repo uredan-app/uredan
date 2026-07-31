@@ -34,8 +34,11 @@ keys must be Mondays. Tools never accept an owner ID, timezone override, raw
 position/sort key, numeric position, or revision. Reads use the saved timezone
 and may perform the same idempotent automatic rollover as the browser.
 
-Expired trial or subscription data stays readable. Preference updates remain
-available. Every task mutation is server-rejected in read-only mode.
+While billing is disabled, alpha access has no day limit and browser and MCP
+task mutations remain writable through the shared application entitlement
+port. After billing launches, expired trial or subscription data stays
+readable. Preference updates remain available. Every task mutation is
+server-rejected in read-only mode.
 `tasks_delete` is permanently destructive and requires its separate scope.
 
 ### Versioned personal task tools

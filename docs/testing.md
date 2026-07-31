@@ -117,6 +117,8 @@ The live PostgreSQL route suite is also the authoritative proof for:
 - different-field merge and same-field conflict behavior;
 - deletion tombstones and rollover-originated pull changes;
 - read-only entitlement rejection without losing pull access.
+- unlimited alpha mutation access after the stored trial end only while billing
+  is disabled, with the live-mode boundary unchanged.
 
 Browser coverage first completes one online planner bootstrap and service
 worker activation. It then takes the context offline, cold-navigates to the

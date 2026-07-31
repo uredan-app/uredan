@@ -152,12 +152,12 @@ const faqs = [
   {
     question: "Do I need a card to start?",
     answer:
-      "No. Your three-day trial starts after you sign in with Google. Checkout appears only when you choose to subscribe."
+      "No. During alpha, access is free with no time limit. Subscription checkout will appear only after payments launch."
   },
   {
-    question: "What happens when the trial ends?",
+    question: "What happens when alpha ends?",
     answer:
-      "Your tasks stay visible and safe. Uredan becomes read-only until you subscribe, so nothing is deleted or held hostage."
+      "Alpha access stays active until subscriptions launch. After that, you can choose a plan, and your tasks stay visible and safe if you do not subscribe."
   },
   {
     question: "What is Braindump?",
@@ -191,7 +191,7 @@ export default function HomePage() {
           </p>
           <div className="hero__actions">
             <a className="button button--primary" href={appUrl}>
-              Start free for 3 days
+              Start free during alpha
               <ArrowRight aria-hidden="true" size={17} />
             </a>
             <a className="button button--secondary" href="#how-it-works">
@@ -292,9 +292,10 @@ export default function HomePage() {
         <div className="site-shell pricing-shell">
           <div className="section-heading section-heading--center">
             <p className="section-kicker">Simple pricing</p>
-            <h2>Plan freely for three days.</h2>
+            <h2>Plan freely throughout alpha.</h2>
             <p>
-              No card upfront. Choose the billing rhythm that works for you when you&apos;re ready.
+              No card and no time limit until subscriptions launch. Future plan options are shown
+              below.
             </p>
           </div>
 
@@ -323,9 +324,9 @@ export default function HomePage() {
                 </li>
               </ul>
               <a className="button button--secondary button--full" href={appUrl}>
-                Start free for 3 days
+                Start free during alpha
               </a>
-              <p className="pricing-card__footnote">No card required for the trial.</p>
+              <p className="pricing-card__footnote">No payment is available during alpha.</p>
             </article>
 
             <article className="pricing-card pricing-card--featured">
@@ -353,9 +354,9 @@ export default function HomePage() {
                 </li>
               </ul>
               <a className="button button--primary button--full" href={appUrl}>
-                Start free for 3 days
+                Start free during alpha
               </a>
-              <p className="pricing-card__footnote">No card required for the trial.</p>
+              <p className="pricing-card__footnote">No payment is available during alpha.</p>
             </article>
           </div>
 
@@ -388,7 +389,7 @@ export default function HomePage() {
         <div className="site-shell final-cta__inner">
           <Logo appearance="sunset" size={46} variant="mark" />
           <h2>Give today a clear shape.</h2>
-          <p>Three days free. No card. Just enough structure to find your next step.</p>
+          <p>Free throughout alpha. No card. Just enough structure to find your next step.</p>
           <a className="button button--primary" href={appUrl}>
             Start planning
             <ArrowRight aria-hidden="true" size={17} />

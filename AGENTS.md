@@ -30,7 +30,8 @@ Uredan is a single-user, English-first daily planner. The MVP consists of:
 - accessible task creation, editing, completion, reordering, moving, and
   rollover;
 - Google-only sign-in through Neon Auth;
-- an app-managed, cardless 72-hour trial;
+- free, cardless alpha access with no day limit until subscriptions launch,
+  followed by the app-managed 72-hour trial accepted in ADR 0004;
 - Stripe Managed Payments subscriptions at EUR 9.99 per week or EUR 407.49 per
   year, with the annual price displayed as EUR 7.99/week;
 - device-following, light, and dark appearance modes plus the curated neutral,
@@ -189,10 +190,14 @@ Stripe Managed Payments is the merchant of record. The browser sends only the
 plan key `weekly_eur` or `annual_eur`; the server maps that value to an
 environment-specific Stripe price ID.
 
-The trial begins idempotently on the first authenticated app request and ends
-exactly 72 hours later. It does not require Checkout or a payment method.
+While `UREDAN_BILLING_MODE=disabled`, authenticated alpha access has no day
+limit and remains writable regardless of the persisted trial end. The stored
+trial window is not extended or deleted. When payment and subscription
+capability launches with `UREDAN_BILLING_MODE=live`, the app-managed trial
+begins idempotently on the first authenticated app request and ends exactly 72
+hours later under ADR 0004. Neither mode requires a payment method to start.
 Expired trial or subscription data remains readable, while every task mutation
-is rejected on the server.
+outside alpha access is rejected on the server.
 
 A signed Stripe webhook is the authority for subscription entitlements.
 Checkout success redirects, query parameters, and client state must never

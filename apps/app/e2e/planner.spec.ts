@@ -391,7 +391,8 @@ test("keeps checkout failure visible above the open pricing dialog", async ({ pa
   });
   await gotoPlanner(page);
 
-  await page.getByRole("button", { name: "Choose a plan" }).click();
+  await page.getByRole("button", { name: /Open account menu/ }).click();
+  await page.getByRole("menuitem", { name: "Plans and billing" }).click();
   const pricing = page.getByRole("dialog", { name: "Keep planning with Uredan" });
   const weeklyPlan = pricing.getByRole("article").filter({
     has: page.getByRole("heading", { name: "Weekly", exact: true })
@@ -403,6 +404,7 @@ test("keeps checkout failure visible above the open pricing dialog", async ({ pa
   const notification = appNotification(page, /Checkout could not be opened/);
   await expect(pricing).toBeVisible();
   await expect(notification).toBeVisible();
+  await expect(notification).toHaveCSS("opacity", "1");
   await expect(pricing.locator("[data-sonner-toast]")).toContainText(
     "Checkout could not be opened"
   );

@@ -1,5 +1,5 @@
 import type * as DbModule from "@uredan/db";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const deliveryMocks = vi.hoisted(() => ({
   claimDue: vi.fn(),
@@ -119,6 +119,10 @@ function prepareWritableDelivery(current = dueReminder()) {
 }
 
 describe("reminder delivery reconciliation", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     deliveryMocks.claimDue.mockResolvedValue([dueReminder()]);
@@ -255,6 +259,27 @@ describe("reminder delivery reconciliation", () => {
       deliveryKey,
       deliveredAt: now
     });
+  });
+
+  it("keeps reminders eligible after the stored trial end during alpha", async () => {
+    const now = new Date("2026-07-29T08:01:00.000Z");
+    vi.stubEnv("UREDAN_BILLING_MODE", "disabled");
+    prepareWritableDelivery();
+    deliveryMocks.getProfile.mockResolvedValue({ trialEndsAt: now });
+    deliveryMocks.listSubscriptions.mockResolvedValue([activeSubscription()]);
+    const send = vi.fn().mockResolvedValue({
+      ok: true,
+      expired: false,
+      retryable: false,
+      systemError: false,
+      status: 201
+    });
+
+    await expect(deliverDueReminders(configuration, { now, send })).resolves.toMatchObject({
+      delivered: 1,
+      suspended: 0
+    });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("retries only the unsettled part of a partially accepted multi-browser delivery", async () => {

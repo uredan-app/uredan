@@ -8,6 +8,7 @@ import "@uredan/ui/styles.css";
 import "./globals.css";
 
 import { Logo } from "@uredan/brand";
+import { AlphaBanner } from "@uredan/ui";
 
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
@@ -69,6 +70,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </a>
 
         <header className="site-header">
+          <AlphaBanner className="border-t-0" />
           <div className="site-shell site-header__inner">
             <Link aria-label="Uredan home" className="brand-link" href="/">
               <Logo appearance="day" title="Uredan" variant="lockup" size={30} />

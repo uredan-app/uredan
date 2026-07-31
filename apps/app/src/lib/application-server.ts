@@ -325,7 +325,8 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
       const subscription = await subscriptions.getForOwner(ownerId);
       const entitlement = evaluateEntitlement({
         trialEndsAt: profile.trialEndsAt,
-        subscription: getBillingMode() === "disabled" ? null : subscription,
+        subscription,
+        unlimitedAlphaAccess: getBillingMode() === "disabled",
         now
       });
       return {

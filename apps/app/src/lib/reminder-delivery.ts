@@ -138,7 +138,8 @@ export async function deliverDueReminders(
             ? null
             : evaluateEntitlement({
                 trialEndsAt: profile.trialEndsAt,
-                subscription: getBillingMode() === "disabled" ? null : subscription,
+                subscription,
+                unlimitedAlphaAccess: getBillingMode() === "disabled",
                 now
               });
         if (!entitlement?.canWrite) {

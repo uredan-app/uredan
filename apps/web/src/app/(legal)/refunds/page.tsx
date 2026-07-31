@@ -15,13 +15,13 @@ export default function RefundsPage() {
       <header>
         <p className="section-kicker">Billing</p>
         <h1>Refund policy</h1>
-        <p className="legal-updated">Last updated July 27, 2026</p>
+        <p className="legal-updated">Last updated July 31, 2026</p>
       </header>
 
       <div className="legal-summary">
-        <strong>Start with the cardless trial</strong>
+        <strong>Start with free alpha access</strong>
         <p>
-          Use the free three-day trial to decide whether Uredan works for you. Once purchased,
+          Use free alpha access without a day limit until subscriptions launch. Once purchased,
           subscriptions provide access for the period shown at checkout.
         </p>
       </div>

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { AlphaBanner } from "./alpha-banner";
 import { getBraindumpCountLabel } from "./braindump-panel";
 import { calculateRemainingMinutes } from "./day-column";
 import { EmptyState } from "./empty-state";
@@ -19,6 +20,15 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
+  it("renders the alpha disclaimer as a passive named landmark", () => {
+    const html = renderToStaticMarkup(<AlphaBanner />);
+
+    expect(html).toContain('aria-label="Alpha notice"');
+    expect(html).toContain("Uredan is in alpha.");
+    expect(html).toContain("no time limit until subscriptions launch");
+    expect(html).not.toContain("<button");
+  });
+
   it("describes task metadata for assistive and alternate presentations", () => {
     expect(getTaskMetadata({ ...task, recurrenceStatus: "paused" })).toEqual([
       "45 min",
