@@ -48,7 +48,8 @@ Use `normalizeAppearancePreferences` at untrusted boundaries. The `time` theme
 uses the same saved-timezone phase ranges as the logo; schedule phase changes
 with `millisecondsUntilNextLogoPhase`.
 
-Ambient paint is opt-in so public surfaces stay light and neutral:
+Ambient paint is opt-in. Apply it only to the authenticated app canvas or the
+public website canvas after supplying validated appearance preferences:
 
 ```tsx
 <main

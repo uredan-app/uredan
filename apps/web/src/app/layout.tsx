@@ -10,6 +10,8 @@ import "./globals.css";
 import { Logo } from "@uredan/brand";
 import { AlphaBanner } from "@uredan/ui";
 
+import { WebsiteAppearanceControl, WebsiteThemeRuntime } from "@/components/website-theme";
+import { getWebsiteAppearanceBootScript } from "@/lib/website-appearance";
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
 const description =
@@ -52,7 +54,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  colorScheme: "light",
+  colorScheme: "light dark",
   themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
@@ -63,72 +65,88 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   const appUrl = getAppUrl();
 
   return (
-    <html lang="en">
-      <body>
-        <a className="skip-link" href="#main-content">
-          Skip to content
-        </a>
+    <html
+      lang="en"
+      data-color-mode="system"
+      data-logo-phase="day"
+      data-visual-theme="neutral"
+      suppressHydrationWarning
+    >
+      <head>
+        <script
+          id="uredan-website-appearance"
+          dangerouslySetInnerHTML={{ __html: getWebsiteAppearanceBootScript() }}
+        />
+      </head>
+      <body className="website-theme-canvas" data-uredan-theme-scope>
+        <WebsiteThemeRuntime>
+          <a className="skip-link" href="#main-content">
+            Skip to content
+          </a>
 
-        <header className="site-header">
-          <AlphaBanner className="border-t-0" />
-          <div className="site-shell site-header__inner">
-            <Link aria-label="Uredan home" className="brand-link" href="/">
-              <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
-            </Link>
-
-            <nav aria-label="Primary navigation" className="site-nav">
-              <Link href="/#how-it-works">How it works</Link>
-              <Link href="/#features">Features</Link>
-              <Link href="/#pricing">Pricing</Link>
-              <Link href="/compare">Compare</Link>
-              <Link href="/#faq">FAQ</Link>
-            </nav>
-
-            <div className="header-actions">
-              <a className="text-link header-sign-in" href={appUrl}>
-                Sign in
-              </a>
-              <a className="button button--primary button--small" href={appUrl}>
-                Start free
-              </a>
-            </div>
-          </div>
-        </header>
-
-        {children}
-
-        <footer className="site-footer">
-          <div className="site-shell site-footer__grid">
-            <div className="site-footer__brand">
+          <header className="site-header">
+            <AlphaBanner className="border-t-0" />
+            <div className="site-shell site-header__inner">
               <Link aria-label="Uredan home" className="brand-link" href="/">
-                <Logo appearance="day" title="Uredan" variant="lockup" size={28} />
+                <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
               </Link>
-              <p>Make space for what matters now.</p>
+
+              <nav aria-label="Primary navigation" className="site-nav">
+                <Link href="/#how-it-works">How it works</Link>
+                <Link href="/#features">Features</Link>
+                <Link href="/#pricing">Pricing</Link>
+                <Link href="/compare">Compare</Link>
+                <Link href="/#faq">FAQ</Link>
+              </nav>
+
+              <div className="header-actions">
+                <a className="text-link header-sign-in" href={appUrl}>
+                  Sign in
+                </a>
+                <a className="button button--primary button--small" href={appUrl}>
+                  Start free
+                </a>
+              </div>
+            </div>
+          </header>
+
+          {children}
+
+          <footer className="site-footer">
+            <div className="site-shell site-footer__grid">
+              <div className="site-footer__brand">
+                <Link aria-label="Uredan home" className="brand-link" href="/">
+                  <Logo appearance="day" title="Uredan" variant="lockup" size={28} />
+                </Link>
+                <p>Make space for what matters now.</p>
+              </div>
+
+              <nav aria-label="Product links" className="footer-links">
+                <p>Product</p>
+                <Link href="/#how-it-works">How it works</Link>
+                <Link href="/#features">Features</Link>
+                <Link href="/#pricing">Pricing</Link>
+                <Link href="/compare">Compare planners</Link>
+                <a href={appUrl}>Open Uredan</a>
+              </nav>
+
+              <nav aria-label="Legal links" className="footer-links">
+                <p>Legal</p>
+                <Link href="/terms">Terms</Link>
+                <Link href="/privacy">Privacy</Link>
+                <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
+                <Link href="/refunds">Refunds</Link>
+              </nav>
+
+              <WebsiteAppearanceControl />
             </div>
 
-            <nav aria-label="Product links" className="footer-links">
-              <p>Product</p>
-              <Link href="/#how-it-works">How it works</Link>
-              <Link href="/#features">Features</Link>
-              <Link href="/#pricing">Pricing</Link>
-              <Link href="/compare">Compare planners</Link>
-              <a href={appUrl}>Open Uredan</a>
-            </nav>
-
-            <nav aria-label="Legal links" className="footer-links">
-              <p>Legal</p>
-              <Link href="/terms">Terms</Link>
-              <Link href="/privacy">Privacy</Link>
-              <Link href="/subscription-cancellation">Subscriptions &amp; cancellation</Link>
-              <Link href="/refunds">Refunds</Link>
-            </nav>
-          </div>
-
-          <div className="site-shell site-footer__bottom">
-            <p>© {new Date().getUTCFullYear()} Uredan. All rights reserved.</p>
-            <p>Designed for a calmer day.</p>
-          </div>
-        </footer>
+            <div className="site-shell site-footer__bottom">
+              <p>© {new Date().getUTCFullYear()} Uredan. All rights reserved.</p>
+              <p>Designed for a calmer day.</p>
+            </div>
+          </footer>
+        </WebsiteThemeRuntime>
       </body>
     </html>
   );

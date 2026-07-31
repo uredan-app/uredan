@@ -54,6 +54,7 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await expectReducedTransition(task.locator('[data-slot="task-card"]'));
 
   await gotoWebsite(page);
+  await expectReducedTransition(page.locator("body"));
   const primaryAction = page.getByRole("link", { name: /Start free during alpha/ }).first();
   await expectReducedTransition(primaryAction);
   await expect
