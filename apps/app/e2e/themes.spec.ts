@@ -428,7 +428,7 @@ test("appearance changes stop transitioning when reduced motion is requested", a
 
   await gotoPlanner(page);
   await expectReducedTransition(
-    page.getByRole("checkbox", {
+    page.getByRole("button", {
       name: "Complete: Shape the day before it shapes you"
     })
   );

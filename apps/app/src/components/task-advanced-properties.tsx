@@ -1213,7 +1213,7 @@ function TaskAdvancedProperties({
         onCreate={createAndApplyLabel}
       />
       <TaskRecurrenceControl
-        key={`${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
+        key={`recurrence:${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
         recurrence={recurrenceControlValue}
         defaultAnchorKind={task.dueDate ? "due_date" : "planned_date"}
         dueAnchorAvailable={Boolean(task.dueDate)}
@@ -1240,7 +1240,7 @@ function TaskAdvancedProperties({
         onUndo={undoRecurrenceAction}
       />
       <TaskReminderControl
-        key={`${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
+        key={`reminder:${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
         reminder={visibleReminder}
         defaultDate={task.dueDate ?? today}
         dueDate={task.dueDate}

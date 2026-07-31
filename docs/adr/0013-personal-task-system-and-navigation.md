@@ -4,6 +4,7 @@
 - Date: 2026-07-29
 - Partially superseded by:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
+  and [ADR 0016](./0016-continuous-desktop-planner.md)
 
 ## Context
 
@@ -98,6 +99,13 @@ Smart views, individual Lists, Archived Lists, search, and Trash are not
 additional primary-navigation items. Their selected view, query, filters,
 sort, and pagination cursor are URL-addressable where applicable so browser
 Back and shared links restore task-library context.
+
+Search, filter, and sort controls are secondary Tasks chrome. Keep them
+collapsed by default behind one labelled filter disclosure beside the local
+Tasks actions. A URL with an active search, filter, or non-default sort opens
+the disclosure automatically so restored or shared criteria are never hidden.
+Every compact select trigger names both its criterion and current value, such
+as **Priority: Any**, instead of exposing an ambiguous raw value.
 
 ### Task-library behavior
 

@@ -41,7 +41,7 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
   await page.keyboard.press("Escape");
 
-  const completion = task.getByRole("checkbox", {
+  const completion = task.getByRole("button", {
     name: "Complete: Shape the day before it shapes you"
   });
   await completion.click();

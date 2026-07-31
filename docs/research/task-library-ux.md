@@ -273,6 +273,110 @@ the same validation and ownership rules.
   navigation, entitlement, accessibility, layout, reduced-motion, offline,
   and failure-rollback journeys with no added standard-flow step.
 
+## Narrow extension: search and filter disclosure
+
+### User outcome and frequency
+
+The user can scan a Tasks view without a permanent row of secondary controls,
+then reveal clearly named search, filter, and sort controls when needed.
+Opening a smart view or List is frequent; searching and refining that view is
+occasional. Success means the default result header is quiet, the disclosure
+is adjacent to the local Tasks actions, and every visible select explains both
+the criterion and its current value before it is opened.
+
+### Existing journey and regression surface
+
+The implemented task library always renders search followed by five compact
+selects and a **More filters** disclosure. Empty values appear as lowercase raw
+tokens such as `any` and `default`, so adjacent triggers are indistinguishable
+until opened. Search currently takes focus and Enter in one interaction; a
+common filter takes one trigger and one option after the control is found.
+
+The requested default disclosure adds one explicit opening action to the
+occasional search or filter path, while view navigation, task capture, task
+completion, details, and result review remain unchanged. An already active URL
+must not pay that step or conceal its state. The adjacent regression surface is
+Tasks header wrapping, the 375 px view selector, sticky-header height, URL and
+saved-view restoration, Clear, advanced criteria, keyboard focus, loading and
+empty results, read-only filtering, and Quick Add. The current desktop product
+was inspected from the supplied authenticated screenshot on 2026-07-31;
+repository code, shared stories, and the desktop/mobile end-to-end matrix
+supplied the remaining baseline. A physical touch device was not available.
+
+### Current pattern evidence
+
+The accepted task-library decision already classifies search and filters as
+secondary Tasks chrome and permits compact controls or progressive disclosure.
+The accepted labels/saved-views research requires every restored criterion to
+project back into editable controls. This is the exact existing interaction,
+so new competitor research would not change the information hierarchy; the
+extension only reduces its default prominence and repairs ambiguous labels.
+
+### Options and rejected alternatives
+
+1. **Keep every control permanently visible and capitalize raw values.**
+   Rejected because criterion names would remain absent and the default Tasks
+   header would still devote most of its width to occasional refinement.
+2. **Move filtering into a modal or separate route.** Rejected because it would
+   interrupt result review, add dismissal and restoration work, and separate
+   editable controls from their results.
+3. **Use one inline disclosure beside the existing Tasks actions.** Selected.
+   It keeps context and URL authority intact, reduces default density, and
+   makes the full surface reversible in place.
+
+### Recommended integration and before/after steps
+
+One **Filters** button with a filter icon sits in the local Tasks action cluster.
+It controls the search, common filters, sort, Clear, result summary, and the
+existing advanced criteria region. The surface defaults closed only when the
+URL has no search, filters, or non-default sort. Any active criterion opens it
+automatically, including saved-view and browser-history restoration.
+
+Common select triggers use contextual sentence-case values: **Priority: Any**,
+**Placement: Any**, **Due: Any**, **Label: Any**, and **Sort: Default**. Selected
+values retain that prefix, and multiple criteria use their named counts. Clear
+removes URL criteria without forcing the intentionally opened surface closed.
+
+Step-count delta:
+
+| Journey                                 | Before | After | Delta |
+| --------------------------------------- | -----: | ----: | ----: |
+| Open or review an unfiltered Tasks view |      1 |     1 |     0 |
+| Search from a default Tasks view        |      2 |     3 |    +1 |
+| Apply one filter from a default view    |      2 |     3 |    +1 |
+| Edit a restored active search or filter |      1 |     1 |     0 |
+| Clear active search and filters         |      1 |     1 |     0 |
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and mobile use the same labelled disclosure. Controls wrap in place;
+  the mobile Task view selector remains always visible and 44 px touch targets
+  remain unchanged.
+- The button exposes `aria-expanded` and `aria-controls`. Closing while focus
+  is inside the surface returns focus to the button; opening leaves focus on
+  the button so keyboard order remains predictable.
+- Search submission, select menus, advanced criteria, and Clear retain their
+  current keyboard behavior. There is no animation, modal focus trap, or
+  reduced-motion variant.
+- Active URL or saved-view criteria force the surface visible. Empty, loading,
+  error, read-only, unavailable-label/List, and invalid saved-view states keep
+  their existing semantics; filtering remains readable when mutations are
+  disabled.
+- Disclosure state is local presentation only. Query parameters, browser
+  history, saved definitions, server ownership, authoritative results, error
+  recovery, rollback, and destructive behavior do not change.
+
+### Verification plan
+
+- Add shared Storybook interaction coverage for the collapsed default,
+  disclosure state, contextual control names, and focus return on close.
+- End-to-end test desktop and 375 px default collapse, toggle behavior,
+  contextual select values, search/filter URL updates, active-state restoration,
+  Clear, browser history, and keyboard focus.
+- Re-run existing task-library navigation, saved views, advanced filters,
+  read-only, loading, empty/error, accessibility, Quick Add, and Tasks layout
+  coverage plus the repository design and capability gates.
+
 ## Narrow extension: active-page revalidation
 
 ### User outcome and frequency

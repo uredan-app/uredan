@@ -55,7 +55,7 @@ export const Default: Story = {
     await expect(canvasElement.querySelector("button")).toBe(
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     );
-    await userEvent.click(canvas.getByRole("checkbox"));
+    await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
     await userEvent.click(canvas.getByRole("button", { name: `Change date for ${task.title}` }));
     await expect(planTask).toHaveBeenCalled();
@@ -63,7 +63,11 @@ export const Default: Story = {
 };
 
 export const Completed: Story = {
-  args: { task: { ...task, completed: true, priority: "none" } }
+  args: { task: { ...task, completed: true, priority: "none" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: `Reopen: ${task.title}` })).toBeVisible();
+  }
 };
 
 export const ReadOnly: Story = {
@@ -83,7 +87,7 @@ export const ReadOnly: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: `Complete: ${task.title}` })).toBeDisabled();
     await expect(
       canvas.getByRole("button", { name: `Change date for ${task.title}` })
     ).toBeDisabled();
@@ -215,7 +219,7 @@ export const WithoutHandlers: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.getByRole("checkbox")).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: `Complete: ${task.title}` })).toBeDisabled();
     await expect(
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     ).toBeDisabled();

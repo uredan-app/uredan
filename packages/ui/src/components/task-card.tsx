@@ -3,6 +3,7 @@
 import {
   BellIcon,
   CalendarClockIcon,
+  CheckIcon,
   Clock3Icon,
   GripVerticalIcon,
   ListChecksIcon,
@@ -16,7 +17,6 @@ import type * as React from "react";
 import { cn } from "../lib/utils";
 import { Badge } from "./badge";
 import { Button } from "./button";
-import { Checkbox } from "./checkbox";
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card p-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
@@ -135,7 +135,7 @@ function TaskCard({
         aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
         aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
-        className="min-h-11 w-full min-w-0 rounded-md px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+        className="min-h-11 w-full min-w-0 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
       >
         <span
           className={cn(
@@ -152,21 +152,26 @@ function TaskCard({
         ) : null}
       </button>
 
-      <div className="flex min-h-11 w-full min-w-0 items-center gap-1">
-        <div className="flex size-11 shrink-0 items-center justify-center">
-          <Checkbox
-            checked={task.completed}
-            disabled={readOnly || !onToggle}
-            aria-label={`${task.completed ? "Mark incomplete" : "Complete"}: ${task.title}`}
-            onCheckedChange={
-              onToggle
-                ? () => {
-                    void onToggle(task);
-                  }
-                : undefined
-            }
-          />
-        </div>
+      <div className="flex min-h-11 w-full min-w-0 items-center gap-1 sm:min-h-9">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={readOnly || !onToggle}
+          data-task-completion
+          aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
+          className="px-2 text-muted-foreground"
+          onClick={
+            onToggle
+              ? () => {
+                  void onToggle(task);
+                }
+              : undefined
+          }
+        >
+          {task.completed ? <RotateCcwIcon /> : <CheckIcon />}
+          {task.completed ? "Reopen" : "Complete"}
+        </Button>
 
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 px-1">
           {task.plannedMinutes ? (

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Button } from "./button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { TaskCard } from "./task-card";
 import {
   TaskLibrary,
@@ -73,14 +74,20 @@ const tasks = [
 
 function InteractiveTaskLibrary(args: TaskLibraryProps) {
   const [searchValue, setSearchValue] = useState(args.searchValue);
+  const [filtersOpen, setFiltersOpen] = useState(args.filtersOpen);
 
   return (
     <TaskLibrary
       {...args}
       searchValue={searchValue}
+      filtersOpen={filtersOpen}
       onSearchValueChange={(value) => {
         setSearchValue(value);
         args.onSearchValueChange(value);
+      }}
+      onFiltersOpenChange={(open) => {
+        setFiltersOpen(open);
+        args.onFiltersOpenChange(open);
       }}
     />
   );
@@ -100,6 +107,20 @@ const meta = {
     searchValue: "",
     onSearchValueChange: fn(),
     onSearch: fn(),
+    filtersOpen: false,
+    onFiltersOpenChange: fn(),
+    activeFilterCount: 0,
+    filterControls: (
+      <Select value="any">
+        <SelectTrigger size="sm" aria-label="Filter by priority">
+          <SelectValue>Priority: Any</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="any">Any priority</SelectItem>
+          <SelectItem value="high">High priority</SelectItem>
+        </SelectContent>
+      </Select>
+    ),
     resultCount: 2,
     actions: <Button size="sm">New task</Button>,
     hasResults: true,
@@ -125,9 +146,22 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Upcoming 8" }));
     await expect(args.onSelectedIdChange).toHaveBeenCalledWith("upcoming");
 
+    await expect(canvas.queryByRole("searchbox", { name: "Search tasks" })).not.toBeInTheDocument();
+    const filters = canvas.getByRole("button", { name: "Filters" });
+    await userEvent.click(filters);
+    await expect(args.onFiltersOpenChange).toHaveBeenCalledWith(true);
+    await expect(filters).toHaveAttribute("aria-expanded", "true");
+
     const search = canvas.getByRole("searchbox", { name: "Search tasks" });
     await userEvent.type(search, "dentist{Enter}");
     await expect(args.onSearch).toHaveBeenCalledWith("dentist");
+    await expect(canvas.getByRole("combobox", { name: "Filter by priority" })).toHaveTextContent(
+      "Priority: Any"
+    );
+
+    await userEvent.click(filters);
+    await expect(filters).toHaveFocus();
+    await expect(canvas.queryByRole("searchbox", { name: "Search tasks" })).not.toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole("button", { name: "Load more" }));
     await expect(args.onLoadMore).toHaveBeenCalled();
@@ -162,6 +196,14 @@ export const Error: Story = {
 
 export const LoadingMore: Story = {
   args: { loadingMore: true }
+};
+
+export const ActiveFilters: Story = {
+  args: {
+    searchValue: "dentist",
+    filtersOpen: true,
+    activeFilterCount: 1
+  }
 };
 
 export const ReadOnly: Story = {

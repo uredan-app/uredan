@@ -76,7 +76,7 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
-test("keeps the planner on calendar weeks and supports reviewing earlier days", async ({
+test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -97,7 +97,32 @@ test("keeps the planner on calendar weeks and supports reviewing earlier days", 
   } else {
     await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Wednesday" })).toBeVisible();
+    await expect(
+      page.locator('[data-task-group="2026-07-29"]').getByRole("heading", { name: "Wednesday" })
+    ).toBeVisible();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toContainText("July 27");
+    await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
+
+    const alignment = await page.evaluate(() => {
+      const today = document.querySelector<HTMLElement>('[data-task-group="2026-07-27"]');
+      const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
+      if (!today || !rail) return null;
+      return {
+        today: today.getBoundingClientRect().left,
+        rail: rail.getBoundingClientRect().right
+      };
+    });
+    expect(alignment).not.toBeNull();
+    expect(Math.abs(alignment!.today - alignment!.rail - 12)).toBeLessThanOrEqual(2);
+
+    const scroller = page.locator("[data-planner-scroll-container]");
+    await scroller.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+    });
+    await expect(page.locator('[data-task-group="2026-08-30"]')).toBeAttached();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
   }
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
@@ -833,7 +858,9 @@ test("does not publish a late planner failure after navigation", async ({ page }
   });
   await gotoPlanner(page, { failMutations: true });
 
-  await plannerTask(page, "demo-focus").getByRole("checkbox").click();
+  await plannerTask(page, "demo-focus")
+    .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+    .click();
   await expect.poll(() => mutationStarted).toBe(true);
   await page.getByRole("button", { name: /Open account menu/ }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
@@ -887,7 +914,9 @@ test("rolls back a failed completion and reports it as one notification", async 
 
   await gotoPlanner(page, { failMutations: true });
 
-  const completion = plannerTask(page, "demo-focus").getByRole("checkbox");
+  const completion = plannerTask(page, "demo-focus").getByRole("button", {
+    name: "Complete: Shape the day before it shapes you"
+  });
   await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await completion.focus();
   await completion.click();
@@ -895,7 +924,6 @@ test("rolls back a failed completion and reports it as one notification", async 
   const notification = appNotification(page, /Task wasn’t changed/);
   await expect(notification).toHaveCount(1);
   await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
-  await expect(completion).not.toBeChecked();
   await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await expect(completion).toBeFocused();
   await expectNoDocumentOverflow(page);
@@ -1011,7 +1039,9 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   ).toHaveCount(0);
 
   const taskCard = page.locator('[data-task-id="demo-focus"]');
-  await expect(taskCard.getByRole("checkbox")).toBeDisabled();
+  await expect(
+    taskCard.getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+  ).toBeDisabled();
   await expect(
     taskCard.getByRole("button", {
       name: "Change date for Shape the day before it shapes you",
