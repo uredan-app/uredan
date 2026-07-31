@@ -5,7 +5,7 @@ import { getSiteUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = getSiteUrl();
-  const productLastModified = new Date("2026-07-27T00:00:00.000Z");
+  const productLastModified = new Date("2026-07-31T00:00:00.000Z");
   const comparisonLastModified = new Date(`${COMPARISON_REVIEWED_AT}T00:00:00.000Z`);
 
   return [
@@ -18,6 +18,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     {
       url: `${siteUrl}/compare`,
       lastModified: comparisonLastModified,
+      changeFrequency: "monthly",
+      priority: 0.8
+    },
+    {
+      url: `${siteUrl}/ai`,
+      lastModified: productLastModified,
       changeFrequency: "monthly",
       priority: 0.8
     },

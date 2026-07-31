@@ -522,6 +522,23 @@ is online-only and appears only when the same rollout gate enables `/mcp`.
 The complete entry, state, focus, responsive, and account-lifecycle contract is
 recorded in `docs/research/mcp-ai-access-ux.md`.
 
+## Public AI access explanation
+
+The public website may explain Uredan's provider-neutral AI access at `/ai`.
+Lead with planning outcomes and concrete examples before protocol terminology.
+Keep setup, endpoint copy, active connections, and revocation in authenticated
+Settings; the public page links into that existing journey and never renders a
+token, secret, grant, provider identifier, owner ID, or environment value.
+
+Link the page from the existing website Product navigation without adding a
+planner control or authenticated top-level destination. Use the normal website
+shell, type, Stone surfaces, focus treatment, and responsive section rhythm.
+Do not use vendor logos, a separate AI visual identity, decorative gradients,
+chat mockups, or claims that Uredan supplies the external AI client. At 375 px,
+examples and permission groups stack without horizontal overflow. The complete
+decision and regression contract is recorded in
+`docs/research/mcp-public-page-ux.md`.
+
 ## Color use
 
 Semantic color must remain restrained:

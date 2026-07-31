@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
+- Amended: 2026-07-31
 - Extends: [ADR 0003](./0003-neon-auth-environment-isolation.md),
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md),
   [ADR 0006](./0006-postgres-backed-rate-limits.md),
@@ -148,6 +149,15 @@ OAuth and scope explanations, read-only behavior, permanent-delete guidance,
 client documentation, and active connection revocation. The full interaction
 contract is recorded in
 [`mcp-ai-access-ux.md`](../research/mcp-ai-access-ux.md).
+
+The public website adds one provider-neutral `/ai` explanation page linked from
+its existing product navigation. It describes planning outcomes, the shared
+browser/MCP contract, scoped OAuth, and current client setup patterns, then
+hands setup to authenticated Settings. It does not expose tokens, duplicate
+connection management, add an authenticated navigation destination, or claim
+that Uredan supplies the external AI client. The full public-page contract is
+recorded in
+[`mcp-public-page-ux.md`](../research/mcp-public-page-ux.md).
 
 ## Rollout
 
