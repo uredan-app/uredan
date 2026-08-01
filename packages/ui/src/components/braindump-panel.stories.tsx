@@ -23,6 +23,7 @@ const tasks = [
   }
 ];
 const loadMoreTasks = fn();
+const loadCompletedTasks = fn();
 
 const meta = {
   title: "Product/BraindumpPanel",
@@ -52,7 +53,10 @@ export const Default: Story = {
     await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));
     await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk", {
-      openDetails: false
+      openDetails: false,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
     await waitFor(() => expect(input).toHaveValue(""));
     await waitFor(() => expect(input).toHaveFocus());
@@ -67,6 +71,65 @@ export const Default: Story = {
 
 export const Empty: Story = { args: { tasks: [] } };
 export const ReadOnly: Story = { args: { readOnly: true } };
+export const CompletedCollapsed: Story = {
+  args: {
+    completedTasks: [
+      {
+        ...tasks[0]!,
+        id: "completed-1",
+        title: "Sent the invoice",
+        completed: true
+      }
+    ],
+    completedStatus: "loaded"
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Completed, 1" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await expect(canvas.queryByText("Sent the invoice")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Completed, 1" }));
+    await expect(canvas.getByText("Sent the invoice")).toBeVisible();
+  }
+};
+export const CompletedDeferred: Story = {
+  args: {
+    completedStatus: "idle",
+    onLoadCompleted: loadCompletedTasks
+  },
+  play: async ({ canvasElement }) => {
+    const completed = within(canvasElement).getByRole("button", { name: "Completed" });
+    await userEvent.click(completed);
+    await expect(loadCompletedTasks).toHaveBeenCalled();
+  }
+};
+export const CompletedLoading: Story = {
+  args: { completedStatus: "loading" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Completed" }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("Loading completed thoughts…");
+  }
+};
+export const CompletedError: Story = {
+  args: { completedStatus: "error", onLoadCompleted: loadCompletedTasks },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Completed" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(loadCompletedTasks).toHaveBeenCalled();
+  }
+};
+export const Collapse: Story = {
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Collapse Braindump" })
+    );
+    await expect(args.onClose).toHaveBeenCalled();
+  }
+};
 export const Incremental: Story = {
   args: {
     footer: (

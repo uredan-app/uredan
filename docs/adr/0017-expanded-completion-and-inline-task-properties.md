@@ -4,6 +4,8 @@
 - Date: 2026-08-01
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
+- Partially superseded by:
+  [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md)
 
 ## Context
 

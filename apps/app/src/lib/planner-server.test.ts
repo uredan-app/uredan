@@ -67,6 +67,7 @@ import { TEST_NOW_HEADER } from "./clock";
 import {
   getReadablePlannerContext,
   getWritablePlannerContext,
+  loadActivePlannerRangePage,
   loadPlanner,
   localDate,
   PlannerReadOnlyError
@@ -200,6 +201,22 @@ beforeEach(() => {
 });
 
 describe("planner entitlement clock", () => {
+  it("keeps deferred completed Braindump pagination on the same filtered query", async () => {
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks).toEqual([expect.objectContaining({ id: taskId })]);
+    expect(repositoryMocks.getPlannerRangePage).toHaveBeenCalledWith(ownerId, {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25,
+      excludeCompletedBraindump: true
+    });
+  });
+
   it("creates one 72-hour trial and enforces the exact before/at/after boundary", async () => {
     const initial = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
     expect(initial.entitlement).toMatchObject({
@@ -483,7 +500,8 @@ describe("planner local calendar dates", () => {
     expect(repositoryMocks.getPlannerRangePage).toHaveBeenLastCalledWith(ownerId, {
       startDate: "2026-08-17",
       days: 28,
-      limit: 100
+      limit: 100,
+      excludeCompletedBraindump: true
     });
   });
 

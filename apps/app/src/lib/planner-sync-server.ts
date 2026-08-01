@@ -129,7 +129,12 @@ export function canonicalSyncCreateInput(mutation: CreateMutation) {
               weekStart: mutation.task.backlogWeekStart
             }
           : { kind: "none" },
-    due: null
+    due: mutation.task.dueDate
+      ? {
+          date: mutation.task.dueDate,
+          time: mutation.task.dueTime
+        }
+      : null
   });
   return result.success ? result.data : null;
 }

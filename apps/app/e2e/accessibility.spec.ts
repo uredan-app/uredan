@@ -15,7 +15,7 @@ import {
 
 test.use({ serviceWorkers: "block" });
 
-test("planner, date popover, and non-modal task details have no WCAG A/AA violations", async ({
+test("planner, date popover, and modal task details have no WCAG A/AA violations", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -54,7 +54,11 @@ test("planner, date popover, and non-modal task details have no WCAG A/AA violat
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
   await expect(inspector).toHaveAccessibleName("Task details");
-  await expect(page.getByRole("dialog", { name: /^(?:Edit|Move) task$/ })).toHaveCount(0);
+  const taskDetailsDialog = page.getByRole("dialog", {
+    name: "Task details for Shape the day before it shapes you"
+  });
+  await expect(taskDetailsDialog).toHaveAttribute("aria-modal", "true");
+  await expect(taskDetailsDialog).toHaveCSS("opacity", "1");
   await expectNoAxeViolations(page);
 });
 

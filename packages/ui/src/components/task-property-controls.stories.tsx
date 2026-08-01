@@ -81,6 +81,38 @@ export const UnsetDuration: Story = {
   }
 };
 
+export const FieldTriggers: Story = {
+  render: () => (
+    <div className="grid w-full gap-3">
+      <TaskPriorityPicker
+        value="high"
+        trigger="field"
+        taskTitle="Prepare weekly review"
+        onSelect={fn()}
+      />
+      <TaskDurationPicker
+        value={45}
+        trigger="field"
+        taskTitle="Prepare weekly review"
+        onSelect={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", {
+        name: "Priority for Prepare weekly review: High priority"
+      })
+    ).toHaveTextContent("High priority");
+    await expect(
+      canvas.getByRole("button", {
+        name: "Planned time for Prepare weekly review: 45 minutes"
+      })
+    ).toHaveTextContent("45 minutes");
+  }
+};
+
 export const SaveError: Story = {
   args: {
     onSelect: fn(async () => {

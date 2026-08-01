@@ -16,7 +16,7 @@ import {
   type BrowserTaskPayload
 } from "@/lib/task-application-server";
 import { assertSameOrigin, routeError } from "@/lib/http";
-import { PlannerAuthenticationError } from "@/lib/planner-server";
+import { loadActivePlannerRangePage, PlannerAuthenticationError } from "@/lib/planner-server";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { taskSystemRouteError } from "@/lib/task-system-server";
@@ -82,6 +82,26 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const url = new URL(request.url);
+    if (url.searchParams.get("activeBraindumpOnly") === "1") {
+      return Response.json(
+        await loadActivePlannerRangePage(request.headers, {
+          startDate: dateOnlySchema.parse(url.searchParams.get("startDate")),
+          days: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(31)
+            .parse(url.searchParams.get("days") ?? 7),
+          limit: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(100)
+            .parse(url.searchParams.get("limit") ?? 100),
+          ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")! } : {})
+        })
+      );
+    }
     const browser = await getReadableBrowserTaskApplication(request.headers);
     const result = await browser.application.list(browser.principal, {
       startDate: url.searchParams.get("startDate") ?? undefined,

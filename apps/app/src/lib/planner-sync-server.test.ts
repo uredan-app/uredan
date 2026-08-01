@@ -48,6 +48,8 @@ describe("planner sync server", () => {
         priority: "none",
         plannedDate: null,
         backlogWeekStart: null,
+        dueDate: null,
+        dueTime: null,
         positionKey: "0000000000000000000000001024000000000000"
       }
     };
@@ -60,6 +62,16 @@ describe("planner sync server", () => {
       placement: { kind: "none" },
       due: null
     });
+    expect(
+      canonicalSyncCreateInput({
+        ...create,
+        task: {
+          ...create.task,
+          dueDate: "2026-08-03",
+          dueTime: "09:30"
+        }
+      })
+    ).toMatchObject({ due: { date: "2026-08-03", time: "09:30" } });
     expect(
       canonicalSyncCreateInput({
         ...create,

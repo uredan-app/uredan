@@ -123,12 +123,18 @@ const syncTaskCreateSchema = syncTaskObjectSchema
     priority: true,
     plannedDate: true,
     backlogWeekStart: true,
+    dueDate: true,
+    dueTime: true,
     positionKey: true
   })
   .strict()
   .refine(hasExclusivePlacement, {
     message: "A task cannot have both a planned day and a weekly backlog.",
     path: ["backlogWeekStart"]
+  })
+  .refine(({ dueDate, dueTime }) => dueDate !== null || dueTime === null, {
+    message: "A due time requires a due date.",
+    path: ["dueTime"]
   });
 
 const taskPatchSchema = z

@@ -508,6 +508,15 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     expect(first.tasks.every(({ ownerId: taskOwnerId }) => taskOwnerId === ownerId)).toBe(true);
     expect(first.nextCursor).toMatchObject({ offset: 25 });
 
+    const activeOnly = await taskRepository.getPlannerRangePage(ownerId, {
+      startDate: "2026-08-10",
+      days: 7,
+      limit: 25,
+      excludeCompletedBraindump: true
+    });
+    expect(activeOnly.tasks).toHaveLength(25);
+    expect(activeOnly.tasks.every(({ completedAt }) => completedAt === null)).toBe(true);
+
     const second = await taskRepository.getPlannerRangePage(ownerId, {
       startDate: "2026-08-10",
       days: 7,
@@ -533,6 +542,29 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
         cursor: first.nextCursor!
       })
     ).rejects.toBeInstanceOf(TaskConflictError);
+  });
+
+  it("defers only completed tasks whose sole planner projection is Braindump", async () => {
+    await harness.queryRows(
+      `insert into tasks (
+         owner_id, title, sort_key, planned_date, completed_at, created_at, updated_at
+       ) values
+         ($1, 'Completed Braindump only', 1, null, now(), now(), now()),
+         ($1, 'Completed visible day', 2, '2026-08-12', now(), now(), now()),
+         ($1, 'Active Braindump', 3, null, null, now(), now())`,
+      [ownerId]
+    );
+    const page = await createTaskRepository(harness.database).getPlannerRangePage(ownerId, {
+      startDate: "2026-08-10",
+      days: 7,
+      limit: 25,
+      excludeCompletedBraindump: true
+    });
+
+    expect(page.tasks.map(({ title }) => title)).toEqual([
+      "Completed visible day",
+      "Active Braindump"
+    ]);
   });
 
   it("executes saved-view List, date, multi-priority, and completion predicates in PostgreSQL", async () => {

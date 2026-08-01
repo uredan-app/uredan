@@ -204,6 +204,12 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
     name: "Add task to Braindump"
   });
   await capture.fill("Bring the library book");
+  const composer = plannerComposer(page, "braindump");
+  await expect(composer.getByRole("button", { name: "Priority: No priority" })).toBeVisible();
+  await expect(composer.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
+  await expect(
+    composer.getByRole("button", { name: "Due date for new task: Not set" })
+  ).toBeVisible();
   await capture.press("Enter");
   await expect(capture).toHaveValue("");
   await expect(capture).toBeFocused();
@@ -216,6 +222,56 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
   await page.reload();
   await openBraindumpOnCompactLayout(page);
   await expect(capturedTask).toBeVisible();
+});
+
+test("keeps completed Braindump thoughts collapsed and reopens them in place", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+  await openBraindumpOnCompactLayout(page);
+
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  await braindump.getByRole("button", { name: "Complete: Book the dentist appointment" }).click();
+  const completed = braindump.getByRole("button", { name: "Completed, 1" });
+  await expect(completed).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    braindump.getByRole("button", {
+      name: "View details for Book the dentist appointment",
+      exact: true
+    })
+  ).toHaveCount(0);
+
+  await completed.click();
+  await braindump.getByRole("button", { name: "Reopen: Book the dentist appointment" }).click();
+  await expect(
+    braindump.getByRole("button", {
+      name: "View details for Book the dentist appointment",
+      exact: true
+    })
+  ).toBeVisible();
+});
+
+test("collapses and restores the desktop Braindump without moving the day rail", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop reference owns the collapsible left rail."
+  );
+  await gotoPlanner(page);
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const before = await scroller.evaluate((element) => element.scrollLeft);
+  await page.getByRole("button", { name: "Collapse Braindump" }).click();
+  const restore = page.getByRole("button", { name: "Show Braindump" });
+  await expect(restore).toBeFocused();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
+
+  await restore.click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Collapse Braindump" })).toBeFocused();
 });
 
 test("keeps planner and global Quick Add captures durable through reconnect and reload", async ({
@@ -312,7 +368,7 @@ test("opens global Quick Add with Q without stealing editable keystrokes", async
   await expect(quickAdd).toBeHidden();
 });
 
-test("focuses contextual capture and opens created task details without a modal", async ({
+test("focuses contextual capture and opens created task details in a responsive dialog", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -364,7 +420,19 @@ test("focuses contextual capture and opens created task details without a modal"
   await expect(inspector.getByRole("textbox", { name: "Task", exact: true })).toHaveValue(
     "Outline the launch brief"
   );
-  await expect(page.getByRole("dialog", { name: /^(?:Edit|Move) task$/ })).toHaveCount(0);
+  const detailsDialog = page.getByRole("dialog", {
+    name: "Task details for Outline the launch brief"
+  });
+  await expect(detailsDialog).toBeVisible();
+  await expect(detailsDialog).toHaveAttribute("aria-modal", "true");
+  const detailsBounds = await detailsDialog.boundingBox();
+  expect(detailsBounds).not.toBeNull();
+  if (isCompactLayout(page)) {
+    expect(detailsBounds).toMatchObject({ x: 0, y: 0, width: 375 });
+  } else {
+    expect(detailsBounds!.x).toBeGreaterThan(0);
+    expect(detailsBounds!.width).toBeLessThan(page.viewportSize()!.width);
+  }
 
   const close = inspector.getByRole("button", {
     name: isCompactLayout(page) ? "Back" : "Close"
@@ -491,6 +559,16 @@ test("edits task details inline by keyboard and restores focus on close", async 
     name: isCompactLayout(page) ? "Back" : "Close"
   });
   await expect(close).toBeFocused();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toContainText("High priority");
+  await expect(
+    inspector.getByRole("button", {
+      name: "Planned time for Shape the day before it shapes you: 45 minutes"
+    })
+  ).toContainText("45 minutes");
   await close.press("Tab");
 
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
@@ -594,6 +672,39 @@ test("browser Back closes task details before leaving the planner", async ({ pag
   await expect(page).toHaveURL(`${APP_URL}/offline`);
 });
 
+test("opening task details preserves the desktop horizontal day position", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop reference owns the horizontal day rail."
+  );
+  await gotoPlanner(page);
+
+  const futureComposer = plannerComposer(page, "2026-08-03");
+  await futureComposer.scrollIntoViewIfNeeded();
+  const title = futureComposer.getByRole("textbox", {
+    name: "Add task to Monday, August 3, 2026"
+  });
+  await title.fill("Keep this horizontal position");
+  await title.press("Enter");
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const before = await scroller.evaluate((element) => element.scrollLeft);
+  expect(before).toBeGreaterThan(0);
+  await page
+    .locator('[data-task-group="2026-08-03"]')
+    .getByRole("button", { name: "View details for Keep this horizontal position" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Keep this horizontal position" })
+  ).toBeVisible();
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
+
+  await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
+});
+
 test("manages checklist, labels, recurrence, and reminder from task details", async ({
   page
 }, testInfo) => {
@@ -649,7 +760,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
 });
 
-test("restores focus inside the visible range after navigating with details open", async ({
+test("contains planner navigation while details are open and restores task focus on close", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -658,15 +769,12 @@ test("restores focus inside the visible range after navigating with details open
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
   await expect(inspector).toBeVisible();
-  await page.getByRole("button", { name: "Go to next week" }).click();
-  await expect(page.getByRole("button", { name: "Next week", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Go to next week" })).toHaveCount(0);
 
   await inspector.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
-
-  const visibleComposer = plannerComposer(page, "2026-08-03").getByRole("textbox", {
-    name: "Add task to Monday, August 3, 2026"
-  });
-  await expect(visibleComposer).toBeFocused();
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you")
+  ).toBeFocused();
 });
 
 test("keeps an arbitrary date-only task across navigation and reload", async ({
@@ -675,7 +783,7 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  const taskCard = plannerTask(page, "demo-focus");
+  const taskCard = plannerTask(page, "demo-focus", "2026-07-27");
   await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
@@ -685,13 +793,16 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
   await expect(dayPicker).toBeHidden();
   await expect(taskCard).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
   await expect(
     appNotification(page, /Moved Shape the day before it shapes you/).getByRole("button", {
       name: "Undo"
     })
   ).toBeVisible();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
 
   async function openDestinationRange() {
     for (let offset = 0; offset < 3; offset += 1) {
@@ -726,6 +837,9 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
   const dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: "This week’s backlog" }).click();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
 
   const firstWeekBacklog = "backlog:2026-07-27";
   if (isCompactLayout(page)) {
@@ -737,12 +851,24 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
   await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
 
   await page.getByRole("button", { name: "Go to next week" }).click();
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for August 3, 2026/ })
+      .click();
+  }
   await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Weekly backlog for August 3, 2026 tasks" })
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
+  if (isCompactLayout(page)) {
+    await page
+      .getByRole("navigation", { name: "Choose a planning list" })
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
+      .click();
+  }
   await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
 
   await page.reload();
@@ -816,6 +942,9 @@ test("dismisses planner Undo when navigation leaves its task context", async ({
     .click();
   const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
   await expect(moveNotification).toBeVisible();
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
 
   await page.getByRole("button", { name: /Open account menu/ }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
@@ -1163,10 +1292,18 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByText("Read only", { exact: true })).toBeVisible();
   await expect(inspector.getByRole("textbox", { name: "Task", exact: true })).toBeDisabled();
   await expect(inspector.getByRole("textbox", { name: /^Notes/ })).toBeDisabled();
-  await expect(inspector.getByRole("spinbutton", { name: "Planned minutes" })).toBeDisabled();
-  await expect(inspector.getByRole("combobox", { name: "Priority" })).toBeDisabled();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Planned time for Shape the day before it shapes you: 45 minutes"
+    })
+  ).toBeDisabled();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Change task date:/ })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Set due date" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: /^Set due date:/ })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Add repeat" })).toBeDisabled();

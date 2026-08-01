@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskDayPicker } from "./task-day-picker";
@@ -172,6 +172,7 @@ export const Overdue: Story = {
 
 export const InlineControls: Story = {
   args: {
+    task: { ...task, dueLabel: "Aug 1", dueState: "today" },
     durationControl: (
       <TaskDurationPicker
         value={task.plannedMinutes}
@@ -196,6 +197,46 @@ export const InlineControls: Story = {
         onSelect={updateDue}
       />
     )
+  }
+};
+
+export const UnsetControlsRevealOnInteraction: Story = {
+  args: {
+    task: { ...task, plannedMinutes: null, dueLabel: null },
+    durationControl: (
+      <TaskDurationPicker value={null} taskTitle={task.title} onSelect={updateDuration} />
+    ),
+    priorityControl: (
+      <TaskPriorityPicker value="none" taskTitle={task.title} onSelect={updatePriority} />
+    ),
+    dueControl: (
+      <TaskDayPicker
+        value={null}
+        options={[{ value: "2026-08-01", label: "Today" }]}
+        trigger="icon"
+        triggerLabel={`Due date for ${task.title}: Not set`}
+        title="Due date"
+        onSelect={updateDue}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const duration = card.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="duration"]'
+    )!;
+    const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
+    await expect(getComputedStyle(duration).opacity).toBe("0");
+    await expect(getComputedStyle(due).opacity).toBe("0");
+    const durationButton = duration.querySelector<HTMLButtonElement>("button")!;
+    durationButton.focus();
+    await expect(durationButton).toHaveFocus();
+    await waitFor(() => expect(getComputedStyle(duration).opacity).toBe("1"));
+    const dueButton = due.querySelector<HTMLButtonElement>("button")!;
+    dueButton.focus();
+    await expect(dueButton).toHaveFocus();
+    await waitFor(() => expect(getComputedStyle(due).opacity).toBe("1"));
   }
 };
 

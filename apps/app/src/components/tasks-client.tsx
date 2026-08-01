@@ -4947,9 +4947,7 @@ export function TasksClient({
         </DialogContent>
       </Dialog>
 
-      <div
-        className={inspectedTask ? "min-w-0 xl:grid xl:grid-cols-[minmax(0,1fr)_24rem]" : "min-w-0"}
-      >
+      <div className="min-w-0">
         <TaskLibrary
           sections={sections}
           selectedId={
@@ -5736,32 +5734,44 @@ export function TasksClient({
           )}
         </TaskLibrary>
 
-        {activeInspectedTask ? (
-          <div
-            data-task-inspector-surface
-            className="fixed inset-0 z-50 bg-background p-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:sticky xl:inset-auto xl:top-16 xl:z-30 xl:h-[calc(100dvh-4rem)] xl:border-l xl:border-border xl:p-3"
-          >
-            <TaskInspector
-              key={activeInspectedTask.id}
-              task={activeInspectedTask}
-              today={today}
-              timeZone={timeZone}
-              mode={mode}
-              online={mode === "mock" || offlineQuickAdd.online}
-              dayOptions={planningOptions}
-              dueDayOptions={dueOptions}
-              listOptions={activeLists.map(({ id, name }) => ({ id, name }))}
-              readOnly={taskViewReadOnly || selectedView === "trash"}
-              onClose={closeTaskInspector}
-              onUpdate={updateInspectedTask}
-              onMove={moveInspectedTask}
-              onSetDue={setInspectedTaskDue}
-              onAssignList={assignInspectedTaskList}
-              onAdvancedMetadataChange={updateTaskMetadata}
-              onDelete={trashInspectedTask}
-            />
-          </div>
-        ) : null}
+        <Dialog
+          open={Boolean(activeInspectedTask)}
+          onOpenChange={(open) => {
+            if (!open && activeInspectedTask) closeTaskInspector();
+          }}
+        >
+          {activeInspectedTask ? (
+            <DialogContent
+              data-task-details-dialog
+              aria-modal="true"
+              showCloseButton={false}
+              className="gap-0 overflow-hidden p-0 max-md:left-0 max-md:top-0 max-md:h-[100dvh] max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)] md:h-[min(46rem,calc(100dvh-3rem))] md:max-h-[calc(100dvh-3rem)] md:max-w-2xl"
+            >
+              <DialogTitle className="sr-only">
+                Task details for {activeInspectedTask.title}
+              </DialogTitle>
+              <TaskInspector
+                key={activeInspectedTask.id}
+                task={activeInspectedTask}
+                today={today}
+                timeZone={timeZone}
+                mode={mode}
+                online={mode === "mock" || offlineQuickAdd.online}
+                dayOptions={planningOptions}
+                dueDayOptions={dueOptions}
+                listOptions={activeLists.map(({ id, name }) => ({ id, name }))}
+                readOnly={taskViewReadOnly || selectedView === "trash"}
+                onClose={closeTaskInspector}
+                onUpdate={updateInspectedTask}
+                onMove={moveInspectedTask}
+                onSetDue={setInspectedTaskDue}
+                onAssignList={assignInspectedTaskList}
+                onAdvancedMetadataChange={updateTaskMetadata}
+                onDelete={trashInspectedTask}
+              />
+            </DialogContent>
+          ) : null}
+        </Dialog>
       </div>
 
       <nav

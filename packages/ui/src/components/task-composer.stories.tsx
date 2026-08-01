@@ -72,11 +72,52 @@ export const Default: Story = {
     await userEvent.keyboard("{Enter}");
 
     await expect(args.onSubmit).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false
+      openDetails: false,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
     await expect(input).toHaveValue("");
     await expect(input).toHaveFocus();
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
+  }
+};
+
+export const DraftProperties: Story = {
+  args: {
+    onSubmit: fn(),
+    dueOptions: [
+      { value: "2026-08-01", label: "Today" },
+      { value: null, label: "No due date" }
+    ]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Prepare review");
+    await expect(canvas.getByRole("button", { name: "Priority: No priority" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Due date for new task: Not set" })
+    ).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Priority: No priority" }));
+    await userEvent.click(body.getByRole("button", { name: "High priority" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Planned time: Not set" }));
+    await userEvent.click(body.getByRole("button", { name: "30m" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Due date for new task: Not set" }));
+    await userEvent.click(body.getByRole("button", { name: "Today" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
+
+    await expect(args.onSubmit).toHaveBeenCalledWith("Prepare review", {
+      openDetails: false,
+      priority: "high",
+      plannedMinutes: 30,
+      dueDate: "2026-08-01"
+    });
+    await waitFor(() => expect(input).toHaveValue(""));
   }
 };
 
@@ -90,7 +131,10 @@ export const PointerSubmitRestoresFocus: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
 
     await expect(args.onSubmit).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false
+      openDetails: false,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
     await expect(input).toHaveAttribute("readonly");
     resolvePointerSubmit?.();
@@ -137,7 +181,10 @@ export const OpenDetailsShortcut: Story = {
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
 
     await expect(args.onSubmit).toHaveBeenCalledWith("Draft proposal", {
-      openDetails: true
+      openDetails: true,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
   }
 };
@@ -151,7 +198,10 @@ export const OpenDetailsMetaShortcut: Story = {
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
 
     await expect(args.onSubmit).toHaveBeenCalledWith("Draft proposal", {
-      openDetails: true
+      openDetails: true,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
   }
 };
@@ -176,7 +226,7 @@ export const WhitespaceDraft: Story = {
 
     await userEvent.type(input, "   ");
 
-    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeDisabled();
+    await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
   }
 };
 
@@ -210,7 +260,10 @@ export const PendingSubmit: Story = {
     await userEvent.type(input, "A task being saved{Enter}");
 
     await expect(args.onSubmit).toHaveBeenCalledWith("A task being saved", {
-      openDetails: false
+      openDetails: false,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
     await expect(input).toHaveValue("A task being saved");
     await expect(input).toHaveAttribute("readonly");

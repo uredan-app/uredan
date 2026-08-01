@@ -7,6 +7,7 @@ import {
   expectReducedTransition,
   gotoPlanner,
   gotoWebsite,
+  isCompactLayout,
   openPlannerTaskPlanning,
   plannerTask,
   plannerTaskDayPicker,
@@ -40,6 +41,11 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
   await page.keyboard.press("Escape");
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page)
+      .getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" })
+      .click();
+  }
 
   const completion = task.getByRole("button", {
     name: "Complete: Shape the day before it shapes you"
@@ -50,9 +56,11 @@ test("honors reduced-motion preferences on app overlays and website actions", as
   await expectReducedTransition(notification);
   await notification.getByRole("button", { name: "Dismiss notification" }).click();
 
-  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  if (!(await plannerTaskInspector(page).isVisible())) {
+    await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  }
   await expect(plannerTaskInspector(page)).toBeVisible();
-  await expectReducedTransition(task.locator('[data-slot="task-card"]'));
+  await expectReducedTransition(page.locator('[data-slot="dialog-content"]'));
 
   await gotoWebsite(page);
   await expectReducedTransition(page.locator("body"));
@@ -74,7 +82,9 @@ test("retains reflow without page overflow at a 200% zoom-equivalent viewport", 
   await page.setViewportSize({ width: 640, height: 400 });
   await gotoPlanner(page);
   await expectNoDocumentOverflow(page);
-  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  if (!(await plannerTaskInspector(page).isVisible())) {
+    await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  }
   await expect(plannerTaskInspector(page)).toBeVisible();
   await expectNoDocumentOverflow(page);
 
@@ -136,7 +146,9 @@ test("matches the approved planner, date picker, task details, and website visua
   await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
   await page.keyboard.press("Escape");
 
-  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  if (!(await plannerTaskInspector(page).isVisible())) {
+    await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  }
   await expect(plannerTaskInspector(page)).toBeVisible();
   await expect(page).toHaveScreenshot("task-details.png", denseOverlayScreenshotOptions);
 

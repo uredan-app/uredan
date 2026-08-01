@@ -19,7 +19,7 @@ import { Button } from "./button";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card p-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 pb-1 pt-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
@@ -174,14 +174,24 @@ function TaskCard({
         </Button>
 
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-0">
-          {durationControl ??
-            (task.plannedMinutes ? (
-              <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
-                <Clock3Icon className="size-3" aria-hidden="true" />
-                {task.plannedMinutes}m
-              </span>
-            ) : null)}
           {priorityControl ?? <TaskPriorityIndicator priority={task.priority} />}
+          <span
+            data-task-card-optional-control="duration"
+            data-assigned={Boolean(task.plannedMinutes) || undefined}
+            className={cn(
+              "inline-flex items-center transition-opacity motion-reduce:transition-none",
+              !task.plannedMinutes &&
+                "md:pointer-events-none md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
+            )}
+          >
+            {durationControl ??
+              (task.plannedMinutes ? (
+                <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
+                  <Clock3Icon className="size-3" aria-hidden="true" />
+                  {task.plannedMinutes}m
+                </span>
+              ) : null)}
+          </span>
           {task.rolloverCount > 0 ? (
             <span
               className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
@@ -197,24 +207,34 @@ function TaskCard({
               {task.listName}
             </span>
           ) : null}
-          {dueControl ??
-            (task.dueLabel ? (
-              <span
-                role="img"
-                aria-label={`${task.dueState === "overdue" ? "Overdue" : task.dueState === "today" ? "Due today" : "Due"}: ${task.dueLabel}`}
-                className={cn(
-                  "inline-flex items-center gap-1 text-[0.6875rem]",
-                  task.dueState === "overdue"
-                    ? "text-error-foreground"
-                    : task.dueState === "today"
-                      ? "text-warning-foreground"
-                      : "text-muted-foreground"
-                )}
-              >
-                <CalendarClockIcon className="size-3" aria-hidden="true" />
-                <span aria-hidden="true">{task.dueLabel}</span>
-              </span>
-            ) : null)}
+          <span
+            data-task-card-optional-control="due"
+            data-assigned={Boolean(task.dueLabel) || undefined}
+            className={cn(
+              "inline-flex items-center transition-opacity motion-reduce:transition-none",
+              !task.dueLabel &&
+                "md:pointer-events-none md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
+            )}
+          >
+            {dueControl ??
+              (task.dueLabel ? (
+                <span
+                  role="img"
+                  aria-label={`${task.dueState === "overdue" ? "Overdue" : task.dueState === "today" ? "Due today" : "Due"}: ${task.dueLabel}`}
+                  className={cn(
+                    "inline-flex items-center gap-1 text-[0.6875rem]",
+                    task.dueState === "overdue"
+                      ? "text-error-foreground"
+                      : task.dueState === "today"
+                        ? "text-warning-foreground"
+                        : "text-muted-foreground"
+                  )}
+                >
+                  <CalendarClockIcon className="size-3" aria-hidden="true" />
+                  <span aria-hidden="true">{task.dueLabel}</span>
+                </span>
+              ) : null)}
+          </span>
           {task.recurrenceStatus ? (
             <span
               role="img"

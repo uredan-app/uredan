@@ -49,10 +49,12 @@ Desktop planner:
   enclosing borders.
 - Each visible desktop column shows the relative day or weekday, then a quiet
   month-and-day label such as `August 1`. The full date remains accessible.
-- Braindump is a pinned 320 px left rail on wide viewports and a toggleable
-  sheet when horizontal space is constrained.
-- Opening task details replaces the left rail with a non-modal inspector. The
-  planner remains interactive, and closing the inspector restores Braindump.
+- Braindump is a pinned 320 px left rail on wide viewports and a dedicated
+  mobile destination. Its desktop header may collapse the panel, leaving one
+  compact labelled restore action at the same left edge.
+- Opening task details uses a centered, bounded modal dialog without changing
+  the planner rail geometry or horizontal scroll position. The dialog becomes
+  a safe-area-aware full-screen surface below 768 px.
 - One full-width planner scroller owns desktop horizontal overflow across the
   rail and weekly columns. Do not add a nested week-only scrollbar beside the
   rail.
@@ -72,8 +74,8 @@ Mobile planner:
 - A horizontal swipe that begins on non-interactive empty day space moves one
   day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
   controls, popovers, and drag handles never initiate day navigation.
-- Task details use a dedicated in-app view with an explicit Back action, not a
-  centered dialog over the planner.
+- Task details use the same modal focus boundary as desktop and fill the mobile
+  viewport with an explicit Close action.
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
 
@@ -200,12 +202,12 @@ one quiet metadata region. Planner rows omit label chips and show only the most
 decision-relevant values. Task-library rows show at most two neutral label
 chips plus a count. A compact due control may communicate overdue or due-today
 state with restrained semantic text color while keeping the full state in its
-accessible name, inspector, and applicable task-library group heading; do not
+accessible name, task details, and applicable task-library group heading; do not
 repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
 always means deadline. Execution placement uses drag on desktop and the mobile
-ellipsis or labelled inspector field as its non-pointer alternatives.
+ellipsis or labelled task-details field as its non-pointer alternatives.
 
-The entire non-control body opens the non-modal task inspector. Controls remain
+The entire non-control body opens the task-details dialog. Controls remain
 independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
@@ -215,12 +217,15 @@ day underneath. On mobile, the weekday strip owns both the selected-day
 context and total remaining planned minutes.
 A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
-secondary submit control is absent from the focus and accessibility order until
-a draft exists; do not imitate completion, date, or reorder controls before the
-task is created. When idle, the absent action row must not reserve height. The
-composer input has no independent visible border; focus is shown on the outer
-composer surface with the shared focus treatment. Braindump uses the same task and composer anatomy and may show
-planned or due metadata because organization is independent of those dates.
+secondary row is absent from the focus and accessibility order until a
+non-whitespace draft exists. The revealed row offers priority, planned time,
+due date, and submit without requiring those optional values. When idle, the
+absent action row must not reserve height. The composer input has no independent
+visible border; focus is shown on the outer composer surface with the shared
+focus treatment. Planning columns use the placeholder **Add** and Braindump
+uses **Add a thought**. Braindump uses the same task and composer anatomy and
+may show planned or due metadata because organization is independent of those
+dates.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
@@ -242,9 +247,11 @@ The same canonical task can appear in Planner, its List or Braindump, and one
 or more smart views.
 
 Within each planner column and List section, completed tasks are expanded by
-default behind a labelled disclosure with a visible count. A user may collapse
-the group locally. Completed minutes are excluded from remaining totals, and
-direct reopening uses the same predictable focus fallback as active rows.
+default behind a labelled disclosure with a visible count. Braindump is the
+narrow exception: its completed section starts collapsed and lazily loads
+completed history only when opened. A user may collapse either group locally.
+Completed minutes are excluded from remaining totals, and direct reopening
+uses the same predictable focus fallback as active rows.
 
 ## Interaction
 
@@ -253,16 +260,20 @@ Use this escalation order for every user-facing interaction:
 1. Direct manipulation or inline control.
 2. Anchored popover or menu.
 3. Non-modal inspector.
-4. Modal dialog only for an irreversible or externally interruptive decision.
+4. Modal dialog only for an irreversible or externally interruptive decision,
+   except for the explicitly accepted focused task-details surface in
+   [ADR 0018](../adr/0018-task-details-dialog-and-braindump-disclosure.md).
 
 Creating, renaming, completing, reordering, scheduling, unscheduling, changing
 a planned day, duration, priority, or notes must not require a blocking dialog.
-Centered dialogs remain appropriate for destructive confirmation, billing, and
-conflicts that require an explicit decision.
+Centered dialogs remain appropriate for task details, destructive confirmation,
+billing, and conflicts that require an explicit decision. Frequent task
+properties remain inline or in anchored pickers so details are never a required
+step for routine planning.
 
 The shared inline composer inherits its destination from the containing day,
 weekly Backlog, List, or Braindump. Enter creates a task and keeps capture
-available. Command/Ctrl + Enter creates the task and opens its inspector.
+available. Command/Ctrl + Enter creates the task and opens its details.
 Escape clears and leaves the composer. A successful ordinary submit restores
 title focus even when its revealed submit control was activated; an async
 completion never steals focus after the user moves elsewhere.
@@ -285,7 +296,7 @@ available for copy rather than claiming success.
 
 Every pointer drag action has a keyboard equivalent on the same dedicated
 handle. On mobile, the task ellipsis exposes a compact non-drag destination
-list; on every viewport the labelled inspector field remains available:
+list; on every viewport the labelled task-details field remains available:
 
 - Move to Today or Tomorrow.
 - Move to one week from Today.
@@ -321,7 +332,7 @@ day and a swipe right returns one day; week boundaries retain the same selected
 weekday context by loading the adjacent calendar week.
 
 Task planning dates and weekly backlog keys are date-only values. The mobile
-ellipsis placement action and inspector placement field open an anchored
+ellipsis placement action and task-details placement field open an anchored
 popover with a short single-line destination list, a divider, and the explicit
 shared shadcn Calendar. Do not duplicate the visible week's seven days as
 verbose action rows above the calendar.
@@ -331,102 +342,34 @@ consistent across browsers. Selecting a destination commits immediately,
 appends to that destination by default, keeps the user in the current view, and
 offers Undo. Exact ordering remains a separate drag or keyboard action.
 
-The task inspector saves title, notes, planned minutes, priority, List,
+The task-details dialog saves title, notes, planned minutes, priority, List,
 execution placement, due date/time, one reminder, recurrence, labels, and
 checklist items as independent field changes. Title saves on Enter or blur and
 reverts on Escape. Notes and minutes save on blur; discrete choices save
 immediately. Due uses a labelled anchored picker with short relative choices
 and the shared Calendar. Optional Time appears only after a due date exists.
-Show saving and inline failure state without blocking unrelated planner
-interaction.
+Planned time and priority reuse the same anchored controls as task cards. Show
+saving and inline failure state inside the dialog without replacing the form.
 
-## Task detail Back behavior UX impact
+## Task details dialog and Back behavior
 
-### User outcome and frequency
+Opening a task creates one same-document history entry and opens the accepted
+task-details dialog. Browser or system Back, Escape, outside press on desktop,
+and the labelled Close action all dismiss the same dialog without changing the
+URL or the planner's horizontal scroll position. Browser Forward may restore a
+still-existing task; a stale or deleted task removes its history marker.
 
-People should be able to inspect a task and use the browser, system, or in-app
-Back action to return to the same planner context. Opening and dismissing task
-details is a high-frequency, reversible action. Success means the first Back
-action closes details without navigating away from the planner, while a
-subsequent Back action retains its ordinary browser meaning.
+At 768 px and wider, keep the dialog centered with a bounded width and height.
+Below 768 px, fill the viewport and respect safe-area insets. The background is
+inert in both cases. Dismissal returns focus to the exact originating task
+projection, then the next row, previous row, or local composer. Details remain
+dismissible during saving, error, disabled, read-only, and deletion states.
 
-### Existing journey and regression surface
-
-The task body opens the existing non-modal inspector. On desktop it replaces
-Braindump in the right rail; on mobile it becomes the dedicated in-app task
-view. The inspector already has an explicit Close or Back action and restores
-focus to the originating task or visible-list fallback. Before this behavior,
-opening details did not create an in-document history entry, so browser or
-system Back could leave `/planner` while details were still visible.
-
-The adjacent regression surface is the explicit Close/Back action, focus
-return, switching directly between inspected tasks on desktop, task deletion,
-opening a freshly created task, week navigation while details remain open,
-browser Forward, query parameters, and ordinary browser navigation when no
-inspector is open. The standard pointer and keyboard flow keeps the same number
-of steps.
-
-### Current pattern evidence
-
-This is a narrow correction to the accepted Uredan inspector pattern already
-defined in this guide: mobile details are an in-app view with an explicit Back
-action, desktop details are a non-modal inspector, and both return focus when
-closed. The existing planner interaction and end-to-end coverage establish the
-same dismissal contract, so additional product research would not change the
-decision.
-
-### Options and rejected alternatives
-
-1. **Leave browser history unchanged and rely only on the visible action.**
-   Rejected because system Back is a standard mobile recovery path and leaving
-   the planner contradicts the dedicated in-app detail view.
-2. **Navigate task details to a new route.** Rejected because it would replace
-   the accepted contextual inspector, add loading and routing states, and
-   disrupt desktop planning.
-3. **Add one same-document history entry while details are open.** Chosen
-   because it gives browser, system, and visible Back the same result without
-   changing the URL, data model, or planner layout.
-
-### Recommended integration and before/after steps
-
-- Before, browser/system Back: open task details → Back leaves the planner.
-- After, browser/system Back: open task details → Back closes details and
-  restores planner context.
-- Explicit Close/Back consumes the same temporary history entry, closes details
-  immediately, and returns focus using the existing rules.
-- Switching from one inspected task to another replaces the current temporary
-  entry rather than stacking task details.
-- Browser Forward may restore the still-existing task details. If the task no
-  longer exists, the planner stays closed and removes the stale marker.
-- Once details are closed, the next browser Back action navigates normally.
-
-### State, responsive, accessibility, and data contract
-
-- **Desktop, mobile, touch, and keyboard:** behavior is identical for browser
-  controls, system gestures/buttons, and the inspector's labelled action.
-- **Focus:** dismissal returns focus to the originating task, then the existing
-  visible-list fallback. Forward restoration focuses the inspector action.
-- **Loading, error, disabled, and read-only:** task details remain dismissible
-  in every state. History handling performs no request and cannot block task
-  saves or their inline errors.
-- **Empty and destructive:** empty lists do not expose task details. Successful
-  deletion closes details and uses the established next/previous/composer focus
-  order; a stale Forward entry must not revive a deleted task.
-- **Rollback and reduced motion:** not applicable. Dismissal changes client
-  presentation only and adds no animation or task mutation.
-- **URL and data:** preserve the current planner URL, including week query
-  parameters. The temporary namespaced history state contains only a task ID;
-  it changes no owner-scoped or server-authoritative data.
-
-### Verification plan
-
-- Add cross-browser desktop and 375 px coverage proving browser Back closes
-  details while the URL and planner remain, Forward restores details, explicit
-  Back consumes its entry, and Back navigates normally afterward.
-- Re-run existing inspector edit, focus return, creation, deletion, week
-  navigation, read-only, accessibility, and layout coverage.
-- Verify no new shared component, route, modal, loading state, or narrow-layout
-  change is introduced.
+The complete product evidence, responsive states, lazy Braindump interaction,
+and regression plan are recorded in
+[Task details and Braindump UX](../research/task-details-and-braindump-ux.md)
+and accepted by
+[ADR 0018](../adr/0018-task-details-dialog-and-braindump-disclosure.md).
 
 Repeat is an anchored, progressively disclosed rule editor. It materializes one
 active task occurrence at a time and requires planned date or due date as its
@@ -745,8 +688,8 @@ The complete interaction and recovery contract is recorded in
 - Labels must remain available to assistive technology when visually hidden.
 - Dialogs and sheets trap focus, return focus to their trigger, close with
   Escape, and expose a labelled title.
-- Popovers return focus to their trigger. The non-modal task inspector does not
-  trap focus and exposes a labelled region plus an explicit close/back action.
+- Popovers return focus to their trigger. Task details trap focus, expose a
+  labelled dialog title, and provide an explicit Close action.
 - Movement and destructive actions restore a predictable focus target after
   success, cancellation, disappearance, and rollback.
 - If an initiating task instance disappears, focus its next row, previous row,

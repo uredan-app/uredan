@@ -124,7 +124,9 @@ import {
   type QuickAddFollowUp,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
+  type BraindumpCompletedStatus,
   type TaskLabelOption,
+  type TaskCardTask,
   type TaskDayOption
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
@@ -138,6 +140,7 @@ import {
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
+  PanelLeftOpenIcon,
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
@@ -723,7 +726,8 @@ async function fetchPlannerRange(
   const query = new URLSearchParams({
     startDate,
     days: String(days),
-    limit: "100"
+    limit: "100",
+    activeBraindumpOnly: "1"
   });
   if (cursor) query.set("cursor", cursor);
   const page = await readJson<{ tasks: PlannerTask[]; nextCursor?: string | null }>(
@@ -735,6 +739,38 @@ async function fetchPlannerRange(
   };
 }
 
+async function fetchCompletedBraindumpTasks(): Promise<PlannerTask[]> {
+  const tasks = new Map<string, PlannerTask>();
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+
+  do {
+    const query = new URLSearchParams({ view: "completed", limit: "100" });
+    if (cursor) query.set("cursor", cursor);
+    const page = await readJson<{
+      tasks: TaskSystemTaskPayload[];
+      nextCursor: string | null;
+    }>(await fetch(`/api/task-system/tasks?${query}`, { cache: "no-store" }));
+
+    for (const task of page.tasks) {
+      if (task.listId === null) {
+        const plannerTask = taskSystemTaskToPlannerTask(task);
+        tasks.set(plannerTask.id, plannerTask);
+      }
+    }
+
+    cursor = page.nextCursor;
+    if (cursor) {
+      if (seenCursors.has(cursor)) {
+        throw new Error("Completed Braindump pagination returned a repeated cursor.");
+      }
+      seenCursors.add(cursor);
+    }
+  } while (cursor);
+
+  return [...tasks.values()];
+}
+
 async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
   const response = await fetch("/api/task-system/tasks", {
     method: "POST",
@@ -743,8 +779,8 @@ async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
       mutationId: createTaskId(),
       ...input,
       listId: null,
-      dueDate: null,
-      dueTime: null
+      dueDate: input.dueDate ?? null,
+      dueTime: input.dueTime ?? null
     })
   });
   const body = await readJson<{ task: TaskSystemTaskPayload }>(response);
@@ -1178,6 +1214,13 @@ export function PlannerClient({
   } | null>(null);
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
   const plannerScrollRef = useRef<HTMLDivElement>(null);
+  const braindumpRestoreRef = useRef<HTMLButtonElement>(null);
+  const [braindumpCollapsed, setBraindumpCollapsed] = useState(false);
+  const [completedBraindumpStatus, setCompletedBraindumpStatus] =
+    useState<BraindumpCompletedStatus>(() =>
+      mode === "mock" || offlineRestore ? "loaded" : "idle"
+    );
+  const completedBraindumpLoadRef = useRef<Promise<void> | null>(null);
   const scrollTargetDateRef = useRef<string | null>(initialToday);
   const scrollRecycleRef = useRef<{ left: number } | null>(null);
   const scrollRecycleLockedRef = useRef(false);
@@ -2149,9 +2192,6 @@ export function PlannerClient({
       window.history.pushState(nextState, "", window.location.href);
     }
     setInspectedTask(task);
-    document
-      .querySelector<HTMLElement>("[data-planner-scroll-container]")
-      ?.scrollTo({ left: 0, behavior: "auto" });
     focusInspectorClose();
   }
 
@@ -2249,11 +2289,13 @@ export function PlannerClient({
       taskId: string,
       fallbackGroup: string,
       controlSelector: string,
-      attempts = 8,
+      attempts = 60,
       useGroupFallback = true
     ) => {
       const currentTaskId = resolveTaskId(taskId);
       let remainingAttempts = attempts;
+      let focusedControl: HTMLElement | null = null;
+      let stableFrames = 0;
       const attemptFocus = () => {
         const preferredView = `[data-task-view="${taskViewId(fallbackGroup, currentTaskId)}"] `;
         const taskControl = [
@@ -2263,8 +2305,27 @@ export function PlannerClient({
           )
         ].find((candidate) => candidate.getClientRects().length > 0);
         if (taskControl) {
-          taskControl.focus();
-          return;
+          const activeElement = document.activeElement;
+          if (taskControl !== focusedControl) {
+            taskControl.focus();
+            focusedControl = taskControl;
+            stableFrames = 0;
+          } else if (
+            activeElement === document.body ||
+            activeElement === document.documentElement ||
+            activeElement === null
+          ) {
+            taskControl.focus();
+            stableFrames = 0;
+          } else if (activeElement !== taskControl) {
+            return;
+          } else {
+            stableFrames += 1;
+            if (stableFrames >= 8) return;
+          }
+        } else {
+          focusedControl = null;
+          stableFrames = 0;
         }
         remainingAttempts -= 1;
         if (remainingAttempts > 0) {
@@ -2350,6 +2411,8 @@ export function PlannerClient({
       priority: input.priority,
       plannedDate: input.plannedDate,
       backlogWeekStart: input.backlogWeekStart,
+      dueDate: input.dueDate ?? null,
+      dueTime: input.dueTime ?? null,
       completed: false,
       rolloverCount: 0,
       sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024
@@ -2387,6 +2450,43 @@ export function PlannerClient({
       }
       throw new Error("Task creation failed");
     }
+  }
+
+  async function loadCompletedBraindump(): Promise<void> {
+    if (completedBraindumpStatus === "loading" || completedBraindumpStatus === "loaded") return;
+    if (completedBraindumpLoadRef.current) return completedBraindumpLoadRef.current;
+
+    if (usesReplica && !offlineQuickAdd.online) {
+      setCompletedBraindumpStatus("loaded");
+      return;
+    }
+
+    const request = (async () => {
+      setCompletedBraindumpStatus("loading");
+      try {
+        const completedTasks = await fetchCompletedBraindumpTasks();
+        setMutationState((current) => appendPlannerRangePage(current, completedTasks, dates));
+        setCompletedBraindumpStatus("loaded");
+      } catch {
+        setCompletedBraindumpStatus("error");
+      } finally {
+        completedBraindumpLoadRef.current = null;
+      }
+    })();
+    completedBraindumpLoadRef.current = request;
+    return request;
+  }
+
+  function collapseBraindump() {
+    setBraindumpCollapsed(true);
+    requestAnimationFrame(() => braindumpRestoreRef.current?.focus());
+  }
+
+  function restoreBraindump() {
+    setBraindumpCollapsed(false);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('[aria-label="Collapse Braindump"]')?.focus();
+    });
   }
 
   async function createQuickTask(
@@ -3789,6 +3889,9 @@ export function PlannerClient({
   const weekLabel = getPlannerWeekLabel(startDate, today);
   const userInitials = initials(user.name, user.email);
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
+  const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
+  const completedBraindumpTasks =
+    completedBraindumpStatus === "loaded" ? braindumpTasks.filter((task) => task.completed) : [];
   const backlogTasks = groups[backlogGroup] ?? [];
   const currentRangePagination = rangePagination.key === visibleRangeKey ? rangePagination : null;
   const replicaRangeSyncing = usesReplica && replicaSnapshot?.phase === "syncing";
@@ -3800,6 +3903,33 @@ export function PlannerClient({
     !replicaRangeComplete &&
     currentRangePagination !== null &&
     (currentRangePagination.nextCursor !== null || currentRangePagination.exhaustedByUser);
+  const renderBraindumpTask = (task: TaskCardTask) => {
+    const plannerTask = task as PlannerTask;
+    return (
+      <SortableTask
+        key={task.id}
+        task={plannerTask}
+        listName={listNamesById.get(plannerTask.listId ?? "")}
+        today={today}
+        index={Math.max(
+          0,
+          braindumpTasks.findIndex((candidate) => candidate.id === plannerTask.id)
+        )}
+        group={BRAINDUMP_GROUP}
+        readOnly={readOnly}
+        selected={activeInspectedTask?.id === plannerTask.id}
+        placementPending={placementControlsDisabled}
+        dayOptions={taskDayOptions}
+        dueOptions={quickAddDueOptions}
+        instructionsId={instructionsId}
+        onToggle={(selectedTask) => void toggleTask(selectedTask)}
+        onEdit={(selectedTask) => openInspectTask(selectedTask, BRAINDUMP_GROUP)}
+        onMove={moveTaskToGroup}
+        onUpdate={updateTask}
+        onSetDue={setTaskDue}
+      />
+    );
+  };
 
   return (
     <DragDropProvider
@@ -4180,43 +4310,33 @@ export function PlannerClient({
           >
             <div
               data-planner-layout
-              className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:w-max md:grid-cols-[20rem_max-content]"
+              className={cn(
+                "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:w-max",
+                braindumpCollapsed
+                  ? "md:grid-cols-[3rem_max-content]"
+                  : "md:grid-cols-[20rem_max-content]"
+              )}
             >
-              {activeInspectedTask ? (
+              {braindumpCollapsed && !isNarrowViewport ? (
                 <div
                   data-planner-left-rail
                   className={cn(
-                    "h-[calc(100dvh-12rem)] min-h-0 md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:block",
+                    "hidden h-[calc(100dvh-12rem)] min-h-0 items-start justify-center rounded-xl border border-border bg-background pt-2 md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:flex",
                     entitlement.state === "active"
                       ? "md:h-[calc(100dvh-7rem)]"
                       : "md:h-[calc(100dvh-10rem)]"
                   )}
                 >
-                  <TaskInspector
-                    key={inspectedTask?.id ?? activeInspectedTask.id}
-                    task={activeInspectedTask}
-                    today={today}
-                    timeZone={user.timeZone}
-                    mode={mode}
-                    online={mode === "mock" || offlineQuickAdd.online}
-                    dayOptions={taskDayOptions}
-                    dueDayOptions={quickAddDueOptions}
-                    listOptions={quickAddLists}
-                    readOnly={readOnly}
-                    planningDisabled={placementControlsDisabled}
-                    planningDisabledReason={
-                      plannerRangePlacementBlocked
-                        ? "Close task details and load all planner tasks before changing its date."
-                        : undefined
-                    }
-                    onClose={closeInspector}
-                    onUpdate={updateTask}
-                    onMove={moveTaskToGroup}
-                    onSetDue={setTaskDue}
-                    onAssignList={assignTaskOrganization}
-                    onAdvancedMetadataChange={updateAdvancedTaskMetadata}
-                    onDelete={requestDeleteTask}
-                  />
+                  <Button
+                    ref={braindumpRestoreRef}
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Show Braindump"
+                    onClick={restoreBraindump}
+                  >
+                    <PanelLeftOpenIcon aria-hidden="true" />
+                  </Button>
                 </div>
               ) : (
                 <DropZone
@@ -4237,9 +4357,15 @@ export function PlannerClient({
                 >
                   <BraindumpPanel
                     destinationId={BRAINDUMP_GROUP}
-                    tasks={braindumpTasks.map((task) =>
+                    tasks={activeBraindumpTasks.map((task) =>
                       taskCardProjection(task, today, listNamesById.get(task.listId ?? ""))
                     )}
+                    completedTasks={completedBraindumpTasks.map((task) =>
+                      taskCardProjection(task, today, listNamesById.get(task.listId ?? ""))
+                    )}
+                    completedStatus={completedBraindumpStatus}
+                    onLoadCompleted={loadCompletedBraindump}
+                    onClose={isNarrowViewport ? undefined : collapseBraindump}
                     footer={
                       showRangePagination ? (
                         currentRangePagination.exhaustedByUser ? (
@@ -4278,42 +4404,19 @@ export function PlannerClient({
                       createTask(
                         {
                           title,
-                          priority: "none",
+                          plannedMinutes: options.plannedMinutes ?? undefined,
+                          priority: options.priority,
                           plannedDate: null,
-                          backlogWeekStart: null
+                          backlogWeekStart: null,
+                          dueDate: options.dueDate,
+                          dueTime: null
                         },
                         options
                       )
                     }
-                    renderTask={(task, index) => (
-                      <SortableTask
-                        key={task.id}
-                        task={task as PlannerTask}
-                        listName={listNamesById.get((task as PlannerTask).listId ?? "")}
-                        today={today}
-                        index={index}
-                        group={BRAINDUMP_GROUP}
-                        readOnly={readOnly}
-                        selected={false}
-                        placementPending={placementControlsDisabled}
-                        dayOptions={taskDayOptions}
-                        dueOptions={quickAddDueOptions}
-                        instructionsId={instructionsId}
-                        onToggle={(selectedTask) => void toggleTask(selectedTask as PlannerTask)}
-                        onEdit={(selectedTask) =>
-                          openInspectTask(selectedTask as PlannerTask, BRAINDUMP_GROUP)
-                        }
-                        onMove={(selectedTask, destination) =>
-                          moveTaskToGroup(selectedTask as PlannerTask, destination)
-                        }
-                        onUpdate={(selectedTask, values) =>
-                          updateTask(selectedTask as PlannerTask, values)
-                        }
-                        onSetDue={(selectedTask, dueDate, dueTime) =>
-                          setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
-                        }
-                      />
-                    )}
+                    composerDueOptions={quickAddDueOptions}
+                    renderTask={renderBraindumpTask}
+                    renderCompletedTask={renderBraindumpTask}
                     className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
                   />
                 </DropZone>
@@ -4362,14 +4465,18 @@ export function PlannerClient({
                               createTask(
                                 {
                                   title,
-                                  priority: "none",
+                                  plannedMinutes: options.plannedMinutes ?? undefined,
+                                  priority: options.priority,
                                   plannedDate: null,
-                                  backlogWeekStart: startDate
+                                  backlogWeekStart: startDate,
+                                  dueDate: options.dueDate,
+                                  dueTime: null
                                 },
                                 options
                               )
                           : undefined
                       }
+                      composerDueOptions={quickAddDueOptions}
                       renderTask={(task, index) => (
                         <Fragment key={task.id}>
                           <PlanningInsertionSlot
@@ -4469,14 +4576,18 @@ export function PlannerClient({
                                   createTask(
                                     {
                                       title,
-                                      priority: "none",
+                                      plannedMinutes: options.plannedMinutes ?? undefined,
+                                      priority: options.priority,
                                       plannedDate: date,
-                                      backlogWeekStart: null
+                                      backlogWeekStart: null,
+                                      dueDate: options.dueDate,
+                                      dueTime: null
                                     },
                                     options
                                   )
                               : undefined
                           }
+                          composerDueOptions={quickAddDueOptions}
                           renderTask={(task, index) => (
                             <Fragment key={task.id}>
                               <PlanningInsertionSlot
@@ -4536,6 +4647,51 @@ export function PlannerClient({
             </div>
           </div>
         </main>
+
+        <Dialog
+          open={Boolean(activeInspectedTask)}
+          onOpenChange={(open) => {
+            if (!open && activeInspectedTask) closeInspector();
+          }}
+        >
+          {activeInspectedTask ? (
+            <DialogContent
+              data-task-details-dialog
+              aria-modal="true"
+              showCloseButton={false}
+              className="gap-0 overflow-hidden p-0 max-md:left-0 max-md:top-0 max-md:h-[100dvh] max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)] md:h-[min(46rem,calc(100dvh-3rem))] md:max-h-[calc(100dvh-3rem)] md:max-w-2xl"
+            >
+              <DialogTitle className="sr-only">
+                Task details for {activeInspectedTask.title}
+              </DialogTitle>
+              <TaskInspector
+                key={inspectedTask?.id ?? activeInspectedTask.id}
+                task={activeInspectedTask}
+                today={today}
+                timeZone={user.timeZone}
+                mode={mode}
+                online={mode === "mock" || offlineQuickAdd.online}
+                dayOptions={taskDayOptions}
+                dueDayOptions={quickAddDueOptions}
+                listOptions={quickAddLists}
+                readOnly={readOnly}
+                planningDisabled={placementControlsDisabled}
+                planningDisabledReason={
+                  plannerRangePlacementBlocked
+                    ? "Load all planner tasks before changing its date."
+                    : undefined
+                }
+                onClose={closeInspector}
+                onUpdate={updateTask}
+                onMove={moveTaskToGroup}
+                onSetDue={setTaskDue}
+                onAssignList={assignTaskOrganization}
+                onAdvancedMetadataChange={updateAdvancedTaskMetadata}
+                onDelete={requestDeleteTask}
+              />
+            </DialogContent>
+          ) : null}
+        </Dialog>
 
         {!activeInspectedTask ? (
           <nav

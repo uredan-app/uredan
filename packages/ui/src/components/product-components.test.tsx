@@ -164,6 +164,22 @@ describe("shared product components", () => {
     expect(active).not.toContain('role="checkbox"');
   });
 
+  it("places priority immediately after completion before other task properties", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={task}
+        onToggle={() => undefined}
+        priorityControl={<button type="button">Priority control</button>}
+        durationControl={<button type="button">Duration control</button>}
+      />
+    );
+
+    expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(
+      html.indexOf(">Priority control<")
+    );
+    expect(html.indexOf(">Priority control<")).toBeLessThan(html.indexOf(">Duration control<"));
+  });
+
   it("uses a priority circle and plain accessible due date instead of badges", () => {
     const html = renderToStaticMarkup(
       <TaskCard
