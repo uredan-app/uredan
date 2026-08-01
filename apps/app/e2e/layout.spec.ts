@@ -555,6 +555,8 @@ test("keeps long titles, dense days, and empty days usable within the planner la
     await page.getByRole("button", { name: "Thursday, July 30, 2026" }).click();
   }
   const emptyDay = page.locator('[data-task-group="2026-07-30"]');
-  await expect(emptyDay.getByText("A clear day")).toBeVisible();
+  await expect(emptyDay.getByRole("textbox", { name: "Add task to Thursday" })).toBeVisible();
+  await expect(emptyDay.getByText("A clear day")).toHaveCount(0);
+  await expect(emptyDay.locator('[data-slot="empty-state"]')).toHaveCount(0);
   await expectNoDocumentOverflow(page);
 });

@@ -56,8 +56,8 @@ function DayColumn({
   children,
   onAddTask,
   composerDueOptions,
-  emptyTitle = "A clear day",
-  emptyDescription = "Add a task or move one here from your Braindump.",
+  emptyTitle,
+  emptyDescription,
   readOnly = false,
   isToday = false,
   onSwipePrevious,
@@ -187,7 +187,7 @@ function DayColumn({
           />
         ) : null}
 
-        {tasks.length === 0 && !children ? (
+        {tasks.length === 0 && !children && emptyTitle ? (
           <EmptyState
             compact
             icon={<CalendarPlusIcon />}
