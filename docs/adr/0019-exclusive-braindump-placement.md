@@ -1,0 +1,63 @@
+# ADR 0019: Exclusive Braindump and planner placement
+
+- Status: Accepted
+- Date: 2026-08-01
+- Partially supersedes:
+  [ADR 0013](./0013-personal-task-system-and-navigation.md) and
+  [ADR 0016](./0016-continuous-desktop-planner.md)
+
+## Context
+
+ADR 0013 made Lists and execution placement independent, but also used
+`list_id = null` as permanent Braindump membership. An unlisted task planned
+for a day or weekly Backlog therefore appeared in both Braindump and its
+planner destination. That duplicate projection makes planning feel like a copy
+instead of a move and leaves the capture queue populated with already planned
+work.
+
+The placement model already supports exactly one planned day, one weekly
+Backlog, or neither. The application-level Braindump query already identifies
+the third state without changing task ownership, List assignment, deadline, or
+lifecycle. The browser can therefore make the three planner destinations
+exclusive without a database migration or a new capability.
+
+## Decision
+
+Inside Planner, a task appears in exactly one execution destination:
+
+- **Braindump** when both `planned_date` and `backlog_week_start` are null;
+- the applicable **weekly Backlog** when `backlog_week_start` is set; or
+- the applicable **day** when `planned_date` is set.
+
+Braindump is the capture and no-placement queue, not permanent organization
+membership. Planning a task into Backlog or a day removes its Braindump view.
+Moving a task from Backlog or a day into Braindump clears its execution
+placement. Both directions preserve `list_id`, due fields, priority, duration,
+notes, completion, recurrence, reminders, labels, and ownership.
+
+Lists remain an independent organization axis. An unplanned task may appear
+in both its List and Braindump; a planned task may appear in both its List and
+its planner destination. `list_id = null` continues to mean no user-managed
+List, but it no longer creates an additional Braindump projection for planned
+work.
+
+Pointer, touch-hold, and keyboard dragging use the same server-authoritative
+planning reorder for Braindump, weekly Backlog, and day destinations. Hover
+shows only the insertion gap, persistence happens on drop, failure rolls back
+only that move, and Undo restores the exact prior placement and order. The
+existing placement picker remains the non-drag alternative.
+
+## Consequences
+
+- Planning visibly removes work from the capture queue instead of duplicating
+  it.
+- Dragging from a planner column to Braindump is a valid placement move rather
+  than an organization reorder or rejected cross-dimension drop.
+- Organization order remains relevant to unplanned Braindump work; planner
+  placement order remains relevant to Backlog and day work.
+- Existing task placement browser and MCP contracts remain unchanged because
+  all three destinations already map to canonical placement values.
+- No schema, migration, ownership, entitlement, billing, or task-copy behavior
+  changes.
+- The focused interaction and regression contract is recorded in
+  [Exclusive Braindump placement UX](../research/exclusive-braindump-placement-ux.md).

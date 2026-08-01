@@ -26,7 +26,6 @@ import {
   type VisualTheme
 } from "@uredan/brand";
 import {
-  AlphaBanner,
   Button,
   Dialog,
   DialogClose,
@@ -35,6 +34,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DismissibleAlphaBanner,
   DialogTrigger,
   InlineError,
   Input,
@@ -572,6 +572,7 @@ export function SettingsClient({
       <div className="mx-auto max-w-5xl pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between gap-3">
           <Link
+            id="alpha-notice-focus-target"
             href="/planner"
             className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
           >
@@ -581,7 +582,10 @@ export function SettingsClient({
           <RouteQuickAdd {...quickAdd} onOfflineQueueStateChange={handleOfflineQueueStateChange} />
         </div>
 
-        <AlphaBanner className="mt-6 rounded-lg border" />
+        <DismissibleAlphaBanner
+          className="mt-6 rounded-lg border"
+          focusTargetId="alpha-notice-focus-target"
+        />
 
         <header className="mt-6">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">

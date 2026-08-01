@@ -79,6 +79,58 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   });
 });
 
+test("dismisses alpha notices per origin while keeping the header status visible", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One mobile and desktop engine reference cover persistence, focus, and responsive layout."
+  );
+
+  await gotoPlanner(page);
+  const appIdentity = page.locator("#alpha-notice-focus-target");
+  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+
+  const appNotice = page.getByRole("complementary", { name: "Alpha notice" });
+  const appDismiss = appNotice.getByRole("button", { name: "Dismiss alpha notice" });
+  await appDismiss.focus();
+  await page.keyboard.press("Enter");
+  await expect(appNotice).toHaveCount(0);
+  await expect(appIdentity).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("data-alpha-notice-dismissed", "true");
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+
+  await page.goto(`${APP_URL}/tasks/today`);
+  await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+  await expect(page.locator('[data-slot="alpha-flag"]')).toBeVisible();
+
+  await page.goto(`${APP_URL}/settings`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+
+  await gotoWebsite(page);
+  const websiteNotice = page.getByRole("complementary", { name: "Alpha notice" });
+  const websiteIdentity = page.locator(".brand-identity");
+  await expect(websiteNotice).toBeVisible();
+  await expect(websiteIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+
+  const websiteDismiss = websiteNotice.getByRole("button", { name: "Dismiss alpha notice" });
+  await websiteDismiss.focus();
+  await page.keyboard.press("Enter");
+  await expect(websiteNotice).toHaveCount(0);
+  await expect(page.locator("#alpha-notice-focus-target")).toBeFocused();
+
+  await page.reload();
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+  await expect(websiteIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
 test("centers desktop week navigation and keeps planner controls compact", async ({
   page
 }, testInfo) => {

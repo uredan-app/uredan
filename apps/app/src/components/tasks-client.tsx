@@ -42,7 +42,7 @@ import {
 } from "@/lib/task-library-views";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaBanner,
+  AlphaFlag,
   Button,
   Checkbox,
   Dialog,
@@ -52,6 +52,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DismissibleAlphaBanner,
   EmptyState,
   Input,
   OfflineCaptureStatus,
@@ -4267,15 +4268,19 @@ export function TasksClient({
     >
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
-          <Link
-            href="/planner"
-            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
-            <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
-              uredan
-            </span>
-          </Link>
+          <span className="flex items-center gap-2">
+            <Link
+              id="alpha-notice-focus-target"
+              href="/planner"
+              className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
+              <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
+                uredan
+              </span>
+            </Link>
+            <AlphaFlag />
+          </span>
           <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
@@ -4331,7 +4336,7 @@ export function TasksClient({
         </div>
       </header>
 
-      <AlphaBanner className="border-t-0" />
+      <DismissibleAlphaBanner className="border-t-0" focusTargetId="alpha-notice-focus-target" />
 
       {quickAddOpen ? (
         <div

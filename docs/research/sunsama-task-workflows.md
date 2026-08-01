@@ -49,7 +49,7 @@ but are not necessary to test Uredan’s core promise.
 | Sunsama behavior                    | Uredan decision                                                        |
 | ----------------------------------- | ---------------------------------------------------------------------- |
 | Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels           |
-| Backlog panel                       | Week-scoped execution Backlog plus independent Braindump organization  |
+| Backlog panel                       | Week-scoped execution Backlog plus an exclusive no-placement Braindump |
 | Drag between backlog and days       | Drag among weekly Backlog, visible days, and no execution placement    |
 | Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Remove from plan   |
 | Mobile backlog navigation           | Backlog stays in the planner strip; it is not a primary destination    |
@@ -72,9 +72,9 @@ but are not necessary to test Uredan’s core promise.
   daily plan.
 - Weekly Backlog records intent for the visible week without inventing a day;
   no execution placement removes that intent.
-- Organization is independent: an unlisted task remains in Braindump whether
-  it has no plan, a weekly Backlog placement, or a planned day. A List task can
-  use those same execution placements.
+- Lists remain independent organization. Planner placement is exclusive: a
+  task appears in Braindump with no placement, in weekly Backlog, or on one
+  planned day. A List task can use those same execution placements.
 - Braindump is visible beside the week on desktop and immediately reachable on
   mobile.
 - A task can move without opening its details, but opening details remains

@@ -1469,9 +1469,8 @@ test("plans a Braindump task into a day with a pointer drag", async ({ page }, t
 
   await expect(appNotification(page, /Moved Book the dentist appointment/)).toBeVisible();
   await expect(plannerTask(page, "demo-book", "2026-07-28")).toBeVisible();
-  await expect(braindumpTasks).toHaveCount(2);
-  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
-  await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
+  await expect(braindumpTasks).toHaveCount(1);
+  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-idea");
 });
 
 test("plans a Braindump task into a day with the keyboard", async ({ page }, testInfo) => {
@@ -1509,9 +1508,90 @@ test("plans a Braindump task into a day with the keyboard", async ({ page }, tes
   const braindumpTasks = page.locator(
     '[data-task-group="braindump"] [data-task-id]:not([aria-hidden="true"])'
   );
-  await expect(braindumpTasks).toHaveCount(2);
-  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
-  await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
+  await expect(braindumpTasks).toHaveCount(1);
+  await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-idea");
+});
+
+test("moves a planned task back to Braindump with a pointer drag and Undo", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Braindump and day columns are simultaneously visible on desktop."
+  );
+  await gotoPlanner(page);
+
+  const source = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+    name: /^Move Shape the day before it shapes you\. Current list:/
+  });
+  const destination = page.locator('[data-task-group="braindump"]');
+  const sourceBox = await source.boundingBox();
+  const destinationBox = await destination.boundingBox();
+  expect(sourceBox).not.toBeNull();
+  expect(destinationBox).not.toBeNull();
+
+  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBox!.x - 12, sourceBox!.y + 8, { steps: 3 });
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width / 2,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 16 }
+  );
+  await expect(plannerDragStatus(page)).toContainText("Braindump");
+  await page.mouse.up();
+
+  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
+  await expect(moveNotification).toBeVisible();
+  await expect(moveNotification).toHaveCSS("display", "grid");
+  await expect(moveNotification.getByRole("button", { name: "Dismiss notification" })).toHaveCSS(
+    "opacity",
+    "0"
+  );
+  const notificationContentBox = await moveNotification.locator("[data-content]").boundingBox();
+  const undoButton = moveNotification.getByRole("button", { name: "Undo" });
+  const undoBox = await undoButton.boundingBox();
+  expect(notificationContentBox).not.toBeNull();
+  expect(undoBox).not.toBeNull();
+  expect(undoBox!.x).toBeGreaterThan(notificationContentBox!.x);
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
+
+  await undoButton.click();
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
+  await expect(plannerTask(page, "demo-focus", "braindump")).toHaveCount(0);
+});
+
+test("moves a planned task back to Braindump with the keyboard", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the reverse cross-list keyboard drag contract."
+  );
+  await gotoPlanner(page);
+
+  const handle = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+    name: /^Move Shape the day before it shapes you\. Current list:/
+  });
+  await handle.focus();
+  await handle.press("Space");
+
+  const dragStatus = plannerDragStatus(page);
+  let reachedBraindump = false;
+  for (let step = 0; step < 8; step += 1) {
+    const previousStatus = await dragStatus.textContent();
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => dragStatus.textContent()).not.toBe(previousStatus);
+    if ((await dragStatus.textContent())?.includes("Braindump")) {
+      reachedBraindump = true;
+      break;
+    }
+  }
+  expect(reachedBraindump).toBe(true);
+  await page.keyboard.press("Space");
+
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
 });
 
 test("activates touch dragging only after the handle hold delay", async ({ page }, testInfo) => {

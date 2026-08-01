@@ -80,6 +80,12 @@ summary {
   border-radius: var(--uredan-radius-sm);
 }
 
+.brand-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .brand-link:focus-visible,
 .site-nav a:focus-visible,
 .footer-links a:focus-visible,

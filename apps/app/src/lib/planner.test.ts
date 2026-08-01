@@ -78,14 +78,22 @@ describe("planner view helpers", () => {
     });
   });
 
-  it("projects an unassigned planned task into Braindump and its execution day", () => {
+  it("projects every task into exactly one Planner placement", () => {
     const [planned] = createDemoTasks("2026-07-27");
     expect(planned).toBeDefined();
     const unassigned = { ...planned!, listId: null };
-    expect(taskProjectionGroups(unassigned)).toEqual(["2026-07-27", BRAINDUMP_GROUP]);
+    expect(taskProjectionGroups(unassigned)).toEqual(["2026-07-27"]);
 
     const assigned = { ...planned!, listId: "personal-list" };
     expect(taskProjectionGroups(assigned)).toEqual(["2026-07-27"]);
+
+    const unplannedInAList = {
+      ...planned!,
+      listId: "personal-list",
+      plannedDate: null,
+      backlogWeekStart: null
+    };
+    expect(taskProjectionGroups(unplannedInAList)).toEqual([BRAINDUMP_GROUP]);
   });
 
   it("moves a task to a day without changing other tasks", () => {

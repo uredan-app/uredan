@@ -70,7 +70,7 @@ test("appearance settings have no WCAG A/AA violations", async ({ page }, testIn
 
   await page.goto(`${APP_URL}/settings`);
   await page.getByRole("heading", { level: 2, name: "Appearance" }).waitFor();
-  await expect(page.getByLabel("Alpha notice")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toBeVisible();
   await expectNoAxeViolations(page);
 });
 

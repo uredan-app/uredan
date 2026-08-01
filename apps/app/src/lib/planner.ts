@@ -113,18 +113,7 @@ export function taskGroup(task: PlannerTask): string {
 }
 
 export function taskProjectionGroups(task: PlannerTask): string[] {
-  const executionGroup = taskGroup(task);
-  const groups =
-    executionGroup === BRAINDUMP_GROUP
-      ? task.listId == null
-        ? [BRAINDUMP_GROUP]
-        : []
-      : [executionGroup];
-
-  if (task.listId == null && executionGroup !== BRAINDUMP_GROUP) {
-    groups.push(BRAINDUMP_GROUP);
-  }
-  return groups;
+  return [taskGroup(task)];
 }
 
 export function groupTasks(
@@ -148,15 +137,9 @@ export function groupTasks(
     }
   }
 
-  for (const [groupName, group] of Object.entries(groups)) {
+  for (const group of Object.values(groups)) {
     group.sort((left, right) => {
-      const leftOrder =
-        groupName === BRAINDUMP_GROUP ? (left.organizationSortKey ?? left.sortKey) : left.sortKey;
-      const rightOrder =
-        groupName === BRAINDUMP_GROUP
-          ? (right.organizationSortKey ?? right.sortKey)
-          : right.sortKey;
-      return leftOrder - rightOrder;
+      return left.sortKey - right.sortKey;
     });
   }
 
@@ -169,19 +152,11 @@ export function flattenTaskGroups(groups: Record<string, PlannerTask[]>): Planne
   for (const [group, groupTasks] of Object.entries(groups)) {
     for (const [index, task] of groupTasks.entries()) {
       const existing = tasksById.get(task.id) ?? task;
-      tasksById.set(
-        task.id,
-        group === BRAINDUMP_GROUP
-          ? {
-              ...existing,
-              organizationSortKey: (index + 1) * 1024
-            }
-          : {
-              ...existing,
-              ...placementForGroup(group),
-              sortKey: (index + 1) * 1024
-            }
-      );
+      tasksById.set(task.id, {
+        ...existing,
+        ...placementForGroup(group),
+        sortKey: (index + 1) * 1024
+      });
     }
   }
 

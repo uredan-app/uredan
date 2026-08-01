@@ -1,4 +1,5 @@
 export * from "./components/alpha-banner";
+export * from "./components/dismissible-alpha-banner";
 export * from "./components/badge";
 export * from "./components/braindump-panel";
 export * from "./components/button";

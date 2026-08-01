@@ -6,6 +6,10 @@ Date: 2026-07-31
 
 Decision: [ADR 0016](../adr/0016-continuous-desktop-planner.md)
 
+The Braindump projection rule in the narrow follow-up below is superseded by
+[ADR 0019](../adr/0019-exclusive-braindump-placement.md): Planner now renders a
+task in exactly one of Braindump, weekly Backlog, or a day.
+
 ## User outcome and insertion point
 
 The user can scan and place work across upcoming dates without stopping at a

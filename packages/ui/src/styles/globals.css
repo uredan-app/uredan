@@ -118,6 +118,10 @@ body {
   z-index: 60;
 }
 
+html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
+  display: none;
+}
+
 .uredan-notification-toaster [data-sonner-toast][data-styled="true"] {
   gap: 0.75rem;
   padding-right: 3.75rem;
@@ -125,6 +129,46 @@ body {
   box-shadow: var(--uredan-shadow-overlay);
   font-family: inherit;
   font-size: 0.875rem;
+}
+
+.uredan-notification-toaster [data-sonner-toast][data-styled="true"]:has([data-action]) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  padding: 0.875rem 1rem;
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-content] {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-action] {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 2rem !important;
+  margin: 0 !important;
+  padding-inline: 0.625rem !important;
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-close-button] {
+  top: -0.5rem !important;
+  right: -0.5rem !important;
+  width: 2rem !important;
+  height: 2rem !important;
+  border: 1px solid var(--border) !important;
+  background: var(--card) !important;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]):hover [data-close-button],
+.uredan-notification-toaster
+  [data-sonner-toast]:has([data-action]):focus-within
+  [data-close-button],
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-close-button]:focus {
+  opacity: 1 !important;
 }
 
 .uredan-notification-toaster [data-sonner-toast]:focus-visible {
@@ -203,8 +247,15 @@ body {
     row-gap: 0.5rem;
   }
 
-  .uredan-notification-toaster [data-sonner-toast] [data-action] {
-    margin-inline-start: 1.75rem !important;
+  .uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-action] {
+    min-height: 2.75rem !important;
+  }
+
+  .uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-close-button] {
+    top: -0.75rem !important;
+    right: -0.75rem !important;
+    width: 2.75rem !important;
+    height: 2.75rem !important;
   }
 }
 

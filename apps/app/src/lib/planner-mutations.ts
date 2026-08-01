@@ -50,20 +50,11 @@ function normalizeGroups(groups: PlannerTaskGroups): PlannerTaskGroups {
   return Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
-      tasks.map((task, index) => {
-        if (group === BRAINDUMP_GROUP) {
-          return {
-            ...task,
-            organizationSortKey: (index + 1) * 1024
-          };
-        }
-        const placement = placementForGroup(group);
-        return {
-          ...task,
-          ...placement,
-          sortKey: (index + 1) * 1024
-        };
-      })
+      tasks.map((task, index) => ({
+        ...task,
+        ...placementForGroup(group),
+        sortKey: (index + 1) * 1024
+      }))
     ])
   );
 }
@@ -94,13 +85,7 @@ function replaceTask(
   ) as PlannerTaskGroups;
   for (const destination of taskProjectionGroups(mergedTask)) {
     next[destination] = [...(next[destination] ?? []), mergedTask].sort((left, right) => {
-      const leftOrder =
-        destination === BRAINDUMP_GROUP ? (left.organizationSortKey ?? left.sortKey) : left.sortKey;
-      const rightOrder =
-        destination === BRAINDUMP_GROUP
-          ? (right.organizationSortKey ?? right.sortKey)
-          : right.sortKey;
-      return leftOrder - rightOrder;
+      return left.sortKey - right.sortKey;
     });
   }
   return normalizeGroups(next);

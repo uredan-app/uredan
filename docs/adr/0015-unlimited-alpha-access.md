@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-31
+- Amended: 2026-08-01
 - Partially supersedes:
   [ADR 0004](./0004-stripe-managed-payments-and-entitlements.md)
 
@@ -35,10 +36,16 @@ trial has ended then becomes read-only until a verified paid entitlement is
 present. The launch change must remove the alpha disclaimer and verify this
 transition before promotion.
 
-During alpha, the public website and authenticated product show a compact,
-non-dismissible notice: **Uredan is in alpha. Access is free with no time limit
-until subscriptions launch.** The notice is passive, adds no focus stop, and
-does not interrupt sign-in, planning, task mutation, or account flows.
+During alpha, the public website and authenticated product initially show a
+compact notice: **Uredan is in alpha. Access is free with no time limit until
+subscriptions launch.** A labelled Close action dismisses that notice for the
+current browser origin and persists the choice in device-local browser storage.
+Dismissal changes presentation only and does not change alpha entitlement.
+
+A compact neutral **Alpha** status flag remains adjacent to the primary Uredan
+identity in website and authenticated app headers after dismissal. The flag is
+separate from the logo component and assets; it is not added to favicons,
+installable icons, social artwork, or the time-adaptive mark.
 
 ## Consequences
 
@@ -51,3 +58,6 @@ does not interrupt sign-in, planning, task mutation, or account flows.
   access and requires explicit entitlement-transition and copy verification.
 - The stored 72-hour trial model remains available for the paid release without
   a destructive data change.
+- The notice adds one temporary keyboard focus stop while visible. Dismissal
+  returns focus to the local header identity and the adjacent Alpha flag keeps
+  product maturity visible without restoring the full notice.

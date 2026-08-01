@@ -86,6 +86,8 @@ export const UndoAction: Story = {
     const trigger = canvas.getByRole("button", { name: "Move task" });
     await userEvent.click(trigger);
     const undo = await documentBody.findByRole("button", { name: "Undo" });
+    const dismiss = documentBody.getByRole("button", { name: "Dismiss notification" });
+    await expect(dismiss).not.toBeVisible();
     await userEvent.keyboard("{Alt>}t{/Alt}");
     await expect(
       documentBody.getByText("Moved Prepare weekly review").closest("[data-sonner-toaster]")
@@ -95,7 +97,8 @@ export const UndoAction: Story = {
       documentBody.getByText("Moved Prepare weekly review").closest("[data-sonner-toast]")
     ).toHaveFocus();
     await userEvent.tab();
-    await expect(documentBody.getByRole("button", { name: "Dismiss notification" })).toHaveFocus();
+    await expect(dismiss).toHaveFocus();
+    await expect(dismiss).toBeVisible();
     await userEvent.tab();
     await expect(undo).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -198,6 +201,7 @@ export const Narrow: Story = {
     await waitFor(() => expect(notification).toBeVisible());
     await expect(notification).toHaveAttribute("data-y-position", "bottom");
     await waitFor(() => expect(documentBody.getByRole("button", { name: "Undo" })).toBeVisible());
+    await expect(notification).toHaveStyle({ display: "grid" });
     const bounds = notification?.getBoundingClientRect();
     await expect(bounds?.left).toBeGreaterThanOrEqual(0);
     await expect(bounds?.right).toBeLessThanOrEqual(

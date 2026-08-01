@@ -87,13 +87,15 @@ import {
 } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaBanner,
+  AlphaFlag,
   BraindumpPanel,
   Button,
   calculateRemainingMinutes,
   DayColumn,
+  DismissibleAlphaBanner,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -171,6 +173,9 @@ import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
 type TaskGroups = PlannerTaskGroups;
 type MobileView = "planner" | "braindump";
 type TaskDragDimension = "organization" | "planning";
+type DroppableCollisionDetector = NonNullable<
+  Parameters<typeof useDroppable>[0]["collisionDetector"]
+>;
 
 type PlannerRangeRequest = {
   key: string;
@@ -228,6 +233,69 @@ const PLANNER_NOTIFICATION_IDS = [
   "planner-checkout",
   "planner-sign-out"
 ] as const;
+const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
+
+function createLivePointerCollisionDetector(
+  priority: number,
+  options: { keyboardLeftTarget?: boolean; ignoreSourceGroup?: string } = {}
+): DroppableCollisionDetector {
+  return ({ dragOperation, droppable }) => {
+    const point = dragOperation.position.current;
+    const sourceData = dragOperation.source?.data;
+    const sourceGroup =
+      sourceData && typeof sourceData.group === "string" ? sourceData.group : null;
+    if (sourceGroup === options.ignoreSourceGroup) return null;
+
+    const id = String(droppable.id);
+    const escapedId = CSS.escape(id);
+    const insertionId = id.startsWith("planning-insertion:")
+      ? CSS.escape(id.slice("planning-insertion:".length))
+      : null;
+    const element =
+      document.querySelector<HTMLElement>(`[data-task-view="${escapedId}"]`) ??
+      (insertionId
+        ? document.querySelector<HTMLElement>(`[data-planning-insertion="${insertionId}"]`)
+        : null) ??
+      document.querySelector<HTMLElement>(`[data-task-group="${escapedId}"]`);
+    if (!point || !element) return null;
+
+    const rectangle = element.getBoundingClientRect();
+    const insideRectangle =
+      point.x >= rectangle.left &&
+      point.x <= rectangle.right &&
+      point.y >= rectangle.top &&
+      point.y <= rectangle.bottom;
+    const keyboardMovingLeft =
+      options.keyboardLeftTarget === true &&
+      dragOperation.activatorEvent instanceof KeyboardEvent &&
+      dragOperation.position.direction === "left";
+    if (!insideRectangle && !keyboardMovingLeft) {
+      return null;
+    }
+
+    const collisionX = insideRectangle ? point.x : rectangle.right;
+    const collisionY = insideRectangle
+      ? point.y
+      : Math.max(rectangle.top, Math.min(point.y, rectangle.bottom));
+
+    const distance = Math.hypot(
+      collisionX - (rectangle.left + rectangle.width / 2),
+      collisionY - (rectangle.top + rectangle.height / 2)
+    );
+    return {
+      id: droppable.id,
+      priority,
+      type: 2,
+      value: 1 / Math.max(1, distance)
+    };
+  };
+}
+
+const leftRailCollisionDetector = createLivePointerCollisionDetector(20, {
+  keyboardLeftTarget: true,
+  ignoreSourceGroup: BRAINDUMP_GROUP
+});
+const leftRailInsertionCollisionDetector = createLivePointerCollisionDetector(22);
 
 function plannerRangeKey(startDate: string, days: number): string {
   return `${startDate}:${days}`;
@@ -364,10 +432,10 @@ function initials(name: string | null | undefined, email: string): string {
 
 function taskGroupLabel(
   group: string,
-  dimension: TaskDragDimension = taskDragDimension(group)
+  _dimension: TaskDragDimension = taskDragDimension(group)
 ): string {
   if (group === BRAINDUMP_GROUP) {
-    return dimension === "planning" ? "No planned day" : "Braindump";
+    return "Braindump";
   }
   if (isWeeklyBacklogGroup(group)) {
     const { backlogWeekStart } = placementForGroup(group);
@@ -414,8 +482,8 @@ function isEditableOrOverlayTarget(target: EventTarget | null): boolean {
   );
 }
 
-function taskDragDimension(group: string): TaskDragDimension {
-  return group === BRAINDUMP_GROUP ? "organization" : "planning";
+function taskDragDimension(_group: string): TaskDragDimension {
+  return "planning";
 }
 
 function taskViewId(group: string, taskId: string): string {
@@ -491,31 +559,15 @@ function moveTaskGroups(
   event: DragOverEvent | DragEndEvent,
   data: TaskDragData
 ): TaskGroups {
-  const crossDimensionTarget = data.dimension === "organization" ? planningDropTarget(event) : null;
-  if (crossDimensionTarget) {
-    const organizationTasks = groups[BRAINDUMP_GROUP] ?? [];
-    const organizationIndex = organizationTasks.findIndex((task) => task.id === data.taskId);
-    const task = organizationTasks[organizationIndex];
+  const insertionTarget = planningDropTarget(event);
+  if (
+    insertionTarget &&
+    (insertionTarget.group !== data.group || insertionTarget.insertionIndex !== undefined)
+  ) {
+    const task = groups[data.group]?.find((candidate) => candidate.id === data.taskId);
     if (!task) return groups;
 
-    const requestedIndex =
-      crossDimensionTarget.insertionIndex ?? (groups[crossDimensionTarget.group] ?? []).length;
-    const moved = placeTaskInGroup(groups, task, crossDimensionTarget.group, requestedIndex);
-    const movedTask = (moved[crossDimensionTarget.group] ?? []).find(
-      (candidate) => candidate.id === data.taskId
-    );
-    if (!movedTask) return groups;
-
-    const nextOrganizationTasks = [...(moved[BRAINDUMP_GROUP] ?? [])];
-    nextOrganizationTasks.splice(
-      Math.max(0, Math.min(organizationIndex, nextOrganizationTasks.length)),
-      0,
-      movedTask
-    );
-    return {
-      ...moved,
-      [BRAINDUMP_GROUP]: nextOrganizationTasks
-    };
+    return placeTaskInGroup(groups, task, insertionTarget.group, insertionTarget.insertionIndex);
   }
 
   const sourceViewId = String(event.operation.source?.id ?? taskViewId(data.group, data.taskId));
@@ -524,11 +576,7 @@ function moveTaskGroups(
     Object.entries(groups).map(([group, tasks]) => [
       group,
       tasks.map((task) => {
-        const activeProjection =
-          task.id === data.taskId &&
-          (data.dimension === "organization"
-            ? group === BRAINDUMP_GROUP
-            : group !== BRAINDUMP_GROUP);
+        const activeProjection = task.id === data.taskId && group === data.group;
         const viewId = activeProjection ? sourceViewId : taskViewId(group, task.id);
         taskByViewId.set(viewId, task);
         return { ...task, id: viewId };
@@ -559,9 +607,8 @@ function findTaskGroup(
 ): string {
   if (dimension === "organization") return BRAINDUMP_GROUP;
   return (
-    Object.entries(groups).find(
-      ([group, tasks]) =>
-        group !== BRAINDUMP_GROUP && tasks.some((candidate) => candidate.id === taskId)
+    Object.entries(groups).find(([, tasks]) =>
+      tasks.some((candidate) => candidate.id === taskId)
     )?.[0] ?? fallback
   );
 }
@@ -617,11 +664,7 @@ function normalizeMovedGroups(
 ): TaskGroups {
   return Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => {
-      const isOrganizationGroup = group === BRAINDUMP_GROUP;
-      if (
-        (dimension === "organization" && !isOrganizationGroup) ||
-        (dimension === "planning" && isOrganizationGroup)
-      ) {
+      if (dimension === "organization" && group !== BRAINDUMP_GROUP) {
         return [group, tasks];
       }
 
@@ -650,6 +693,11 @@ function placeTaskInGroup(
   destinationGroup: string,
   requestedIndex?: number
 ): TaskGroups {
+  const sourceEntry = Object.entries(groups).find(([, tasks]) =>
+    tasks.some((candidate) => candidate.id === task.id)
+  );
+  const sourceGroup = sourceEntry?.[0];
+  const sourceIndex = sourceEntry?.[1].findIndex((candidate) => candidate.id === task.id) ?? -1;
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
       group,
@@ -657,10 +705,18 @@ function placeTaskInGroup(
     ])
   ) as TaskGroups;
   const destinationTasks = [...(next[destinationGroup] ?? [])];
-  const insertionIndex =
+  let insertionIndex =
     requestedIndex === undefined
       ? destinationTasks.length
       : Math.max(0, Math.min(requestedIndex, destinationTasks.length));
+  if (
+    requestedIndex !== undefined &&
+    sourceGroup === destinationGroup &&
+    sourceIndex >= 0 &&
+    sourceIndex < requestedIndex
+  ) {
+    insertionIndex = Math.max(0, insertionIndex - 1);
+  }
 
   destinationTasks.splice(insertionIndex, 0, {
     ...task,
@@ -884,6 +940,7 @@ function DropZone({
     id,
     type: "task-group",
     accept: acceptedTaskDragTypes(dimension),
+    collisionDetector: leftRail ? leftRailCollisionDetector : undefined,
     disabled,
     data: { label, group: id, dimension }
   });
@@ -909,7 +966,8 @@ function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInser
   const { ref, isDropTarget } = useDroppable({
     id: `planning-insertion:${group}:${index}`,
     type: "task-group",
-    accept: taskDragType("organization"),
+    accept: taskDragType("planning"),
+    collisionDetector: group === BRAINDUMP_GROUP ? leftRailInsertionCollisionDetector : undefined,
     disabled,
     data: { group, dimension: "planning", insertionIndex: index }
   });
@@ -920,7 +978,12 @@ function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInser
       aria-hidden="true"
       data-planning-insertion={`${group}:${index}`}
       data-drop-target={isDropTarget || undefined}
-      className="-my-1.5 h-0 rounded-md transition-[height,background-color] data-[drop-target]:h-3 data-[drop-target]:bg-muted/50 motion-reduce:transition-none"
+      className={cn(
+        "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
+        group === BRAINDUMP_GROUP
+          ? "-my-1.5 h-3 data-[drop-target]:my-0"
+          : "-my-1.5 h-0 data-[drop-target]:h-3"
+      )}
     />
   );
 }
@@ -985,6 +1048,7 @@ function SortableTask({
     group,
     type: taskDragType(dimension),
     accept: taskDragType(dimension),
+    plugins: SORTABLE_TASK_PLUGINS,
     disabled: readOnly || selected || placementPending,
     data: {
       taskId: task.id,
@@ -3905,29 +3969,36 @@ export function PlannerClient({
     (currentRangePagination.nextCursor !== null || currentRangePagination.exhaustedByUser);
   const renderBraindumpTask = (task: TaskCardTask) => {
     const plannerTask = task as PlannerTask;
+    const taskIndex = Math.max(
+      0,
+      braindumpTasks.findIndex((candidate) => candidate.id === plannerTask.id)
+    );
     return (
-      <SortableTask
-        key={task.id}
-        task={plannerTask}
-        listName={listNamesById.get(plannerTask.listId ?? "")}
-        today={today}
-        index={Math.max(
-          0,
-          braindumpTasks.findIndex((candidate) => candidate.id === plannerTask.id)
-        )}
-        group={BRAINDUMP_GROUP}
-        readOnly={readOnly}
-        selected={activeInspectedTask?.id === plannerTask.id}
-        placementPending={placementControlsDisabled}
-        dayOptions={taskDayOptions}
-        dueOptions={quickAddDueOptions}
-        instructionsId={instructionsId}
-        onToggle={(selectedTask) => void toggleTask(selectedTask)}
-        onEdit={(selectedTask) => openInspectTask(selectedTask, BRAINDUMP_GROUP)}
-        onMove={moveTaskToGroup}
-        onUpdate={updateTask}
-        onSetDue={setTaskDue}
-      />
+      <Fragment key={task.id}>
+        <PlanningInsertionSlot
+          group={BRAINDUMP_GROUP}
+          index={taskIndex}
+          disabled={placementControlsDisabled}
+        />
+        <SortableTask
+          task={plannerTask}
+          listName={listNamesById.get(plannerTask.listId ?? "")}
+          today={today}
+          index={taskIndex}
+          group={BRAINDUMP_GROUP}
+          readOnly={readOnly}
+          selected={activeInspectedTask?.id === plannerTask.id}
+          placementPending={placementControlsDisabled}
+          dayOptions={taskDayOptions}
+          dueOptions={quickAddDueOptions}
+          instructionsId={instructionsId}
+          onToggle={(selectedTask) => void toggleTask(selectedTask)}
+          onEdit={(selectedTask) => openInspectTask(selectedTask, BRAINDUMP_GROUP)}
+          onMove={moveTaskToGroup}
+          onUpdate={updateTask}
+          onSetDue={setTaskDue}
+        />
+      </Fragment>
     );
   };
 
@@ -3977,11 +4048,16 @@ export function PlannerClient({
 
         <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
-            <span className="flex items-center gap-2">
+            <span
+              id="alpha-notice-focus-target"
+              tabIndex={-1}
+              className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
               <Logo appearance={appearancePhase} size={30} title="Uredan" />
               <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
                 uredan
               </span>
+              <AlphaFlag />
             </span>
 
             <div className="hidden h-6 w-px bg-border sm:block" />
@@ -4098,7 +4174,7 @@ export function PlannerClient({
           </div>
         </header>
 
-        <AlphaBanner className="border-t-0" />
+        <DismissibleAlphaBanner className="border-t-0" focusTargetId="alpha-notice-focus-target" />
 
         {quickAddOpen ? (
           <div
@@ -4342,7 +4418,7 @@ export function PlannerClient({
                 <DropZone
                   id={BRAINDUMP_GROUP}
                   label="Braindump"
-                  dimension="organization"
+                  dimension="planning"
                   leftRail
                   disabled={
                     placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
