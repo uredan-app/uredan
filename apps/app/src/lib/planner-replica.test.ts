@@ -1456,15 +1456,21 @@ describe("planner browser replica", () => {
       id: "00000000-0000-4000-8000-000000000004",
       title: "Planned offline",
       plannedDate: null,
-      backlogWeekStart: "2026-07-27"
+      backlogWeekStart: "2026-07-27",
+      dueDate: "2026-08-03",
+      dueTime: "09:30"
     });
     expect(created).toMatchObject({
       backlogWeekStart: "2026-07-27",
-      plannedDate: null
+      plannedDate: null,
+      dueDate: "2026-08-03",
+      dueTime: "09:30"
     });
     expect(replica.getSnapshot().tasks.find(({ id }) => id === created.id)).toMatchObject({
       backlogWeekStart: "2026-07-27",
       plannedDate: null,
+      dueDate: "2026-08-03",
+      dueTime: "09:30",
       sortKey: 2048
     });
     expect(replica.getSnapshot().tasks.find(({ id }) => id === braindumpTask.id)).toMatchObject({

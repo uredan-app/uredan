@@ -164,6 +164,7 @@ export type PlannerRangePageInput = PlannerRangeInput &
   Readonly<{
     limit: number;
     cursor?: PlannerRangeCursor;
+    excludeCompletedBraindump?: boolean;
   }>;
 
 export type PlannerRangePage = Readonly<{
@@ -199,7 +200,8 @@ const plannerRangePageInputSchema = plannerRangeInputSchema
           });
         }
       })
-      .optional()
+      .optional(),
+    excludeCompletedBraindump: z.boolean().default(false)
   })
   .strict();
 
@@ -217,12 +219,24 @@ function listCondition(ownerId: string, placement: TaskPlacement) {
 
 function plannerRangeCondition(
   ownerId: string,
-  range: Readonly<{ startDate: string; days: number }>
+  range: Readonly<{
+    startDate: string;
+    days: number;
+    excludeCompletedBraindump?: boolean;
+  }>
 ): SQL {
   const endDate = addCalendarDays(range.startDate, range.days - 1);
   return and(
     eq(tasks.ownerId, ownerId),
     isNull(taskTrash.taskId),
+    range.excludeCompletedBraindump
+      ? or(
+          isNull(tasks.completedAt),
+          isNotNull(taskOrganization.listId),
+          between(tasks.plannedDate, range.startDate, endDate),
+          between(tasks.backlogWeekStart, range.startDate, endDate)
+        )
+      : undefined,
     or(
       isNull(taskOrganization.listId),
       between(tasks.plannedDate, range.startDate, endDate),

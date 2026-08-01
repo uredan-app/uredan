@@ -29,6 +29,14 @@ function Dialog({
       data-slot="dialog"
       disablePointerDismissal={Boolean(disablePointerDismissal) || !dismissible}
       onOpenChange={(open, eventDetails) => {
+        if (
+          !open &&
+          eventDetails.reason === "escape-key" &&
+          document.querySelector('[data-slot="popover-content"][data-open]')
+        ) {
+          eventDetails.cancel();
+          return;
+        }
         if (!open && !dismissible && userDismissalReasons.has(eventDetails.reason)) {
           eventDetails.cancel();
           return;

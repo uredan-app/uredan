@@ -107,7 +107,7 @@ export const Default: Story = {
       }
     );
     await expect(title).toHaveValue("");
-    await expect(title).toHaveFocus();
+    await waitFor(() => expect(title).toHaveFocus());
   }
 };
 

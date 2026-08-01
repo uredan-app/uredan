@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3Icon, LoaderCircleIcon } from "lucide-react";
+import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -59,6 +59,7 @@ export type TaskPriorityPickerProps = {
   taskTitle?: string;
   disabled?: boolean;
   selectionErrorMessage?: string;
+  trigger?: "compact" | "field";
   className?: string;
 };
 
@@ -68,6 +69,7 @@ function TaskPriorityPicker({
   taskTitle,
   disabled = false,
   selectionErrorMessage = "Priority could not be changed. Try again.",
+  trigger = "compact",
   className
 }: TaskPriorityPickerProps) {
   const [open, setOpen] = useState(false);
@@ -111,12 +113,23 @@ function TaskPriorityPicker({
         aria-label={label}
         data-task-priority-trigger
         className={cn(
-          buttonVariants({ variant: "ghost", size: "icon-sm" }),
-          "text-muted-foreground",
+          buttonVariants({
+            variant: trigger === "field" ? "outline" : "ghost",
+            size: trigger === "field" ? "sm" : "icon-sm"
+          }),
+          trigger === "field"
+            ? "w-full justify-start px-2.5 text-foreground"
+            : "text-muted-foreground",
           className
         )}
       >
         <TaskPriorityIndicator priority={value} />
+        {trigger === "field" ? (
+          <>
+            <span className="min-w-0 flex-1 truncate text-left">{priorityLabels[value]}</span>
+            <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
+          </>
+        ) : null}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-52 p-2">
         <PopoverHeader className="px-2 pt-1">
@@ -158,6 +171,7 @@ export type TaskDurationPickerProps = {
   taskTitle?: string;
   disabled?: boolean;
   selectionErrorMessage?: string;
+  trigger?: "compact" | "field";
   className?: string;
 };
 
@@ -167,6 +181,7 @@ function TaskDurationPicker({
   taskTitle,
   disabled = false,
   selectionErrorMessage = "Planned time could not be changed. Try again.",
+  trigger = "compact",
   className
 }: TaskDurationPickerProps) {
   const inputId = useId();
@@ -229,13 +244,27 @@ function TaskDurationPicker({
         aria-label={label}
         data-task-duration-trigger
         className={cn(
-          buttonVariants({ variant: "ghost", size: value ? "sm" : "icon-sm" }),
-          "gap-1 px-1.5 text-muted-foreground",
+          buttonVariants({
+            variant: trigger === "field" ? "outline" : "ghost",
+            size: trigger === "field" || value ? "sm" : "icon-sm"
+          }),
+          trigger === "field"
+            ? "w-full justify-start gap-2 px-2.5 text-foreground"
+            : "gap-1 px-1.5 text-muted-foreground",
           className
         )}
       >
         <Clock3Icon aria-hidden="true" />
-        {value ? <span className="text-[0.6875rem] tabular-nums">{value}m</span> : null}
+        {trigger === "field" ? (
+          <>
+            <span className="min-w-0 flex-1 truncate text-left">
+              {value ? `${value} minutes` : "No planned time"}
+            </span>
+            <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
+          </>
+        ) : value ? (
+          <span className="text-[0.6875rem] tabular-nums">{value}m</span>
+        ) : null}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
         <PopoverHeader>

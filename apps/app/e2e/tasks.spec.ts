@@ -100,12 +100,13 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await page.getByRole("button", { name: "View details for Review launch notes" }).click();
   const inspector = page.locator("[data-task-inspector]");
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Review launch notes" })
+  ).toHaveAttribute("aria-modal", "true");
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
   await title.fill("Review launch plan");
   await title.blur();
-  await expect(
-    page.getByRole("button", { name: "View details for Review launch plan" })
-  ).toBeVisible();
+  await expect(title).toHaveValue("Review launch plan");
 
   await inspector.locator("[data-task-inspector-close]").click();
   await expect(inspector).toHaveCount(0);
@@ -248,7 +249,7 @@ test("keeps Trash completion read-only and requires the exact title for permanen
     .click();
   await selectTaskView(page, "Trash");
   await expect(
-    page.getByRole("checkbox", { name: "Complete: Shape the day before it shapes you" })
+    page.getByRole("button", { name: "Complete: Shape the day before it shapes you" })
   ).toBeDisabled();
 
   await page.getByRole("button", { name: "Delete permanently" }).click();

@@ -22,6 +22,7 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 6,
+  onKeyDown,
   ...props
 }: PopoverContentProps) {
   return (
@@ -35,6 +36,10 @@ function PopoverContent({
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"
+          onKeyDown={(event) => {
+            onKeyDown?.(event);
+            if (event.key === "Escape") event.stopPropagation();
+          }}
           className={cn(
             "z-50 w-72 origin-[var(--transform-origin)] rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg outline-none transition-[opacity,transform] data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 motion-reduce:transition-none",
             className

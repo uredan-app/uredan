@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
+import type { TaskDayOption } from "./task-day-picker";
 
 export type DayColumnProps = {
   dateLabel: string;
@@ -18,6 +19,7 @@ export type DayColumnProps = {
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
   onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
+  composerDueOptions?: TaskDayOption[];
   emptyTitle?: string;
   emptyDescription?: string;
   readOnly?: boolean;
@@ -53,6 +55,7 @@ function DayColumn({
   renderTask,
   children,
   onAddTask,
+  composerDueOptions,
   emptyTitle = "A clear day",
   emptyDescription = "Add a task or move one here from your Braindump.",
   readOnly = false,
@@ -178,6 +181,8 @@ function DayColumn({
             destinationId={destinationId}
             destinationLabel={dateAccessibleLabel}
             onSubmit={onAddTask}
+            dueOptions={composerDueOptions}
+            placeholder="Add"
             readOnly={readOnly}
           />
         ) : null}

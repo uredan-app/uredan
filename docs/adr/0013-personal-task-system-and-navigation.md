@@ -5,7 +5,8 @@
 - Partially superseded by:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
   [ADR 0016](./0016-continuous-desktop-planner.md),
-  and [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md)
+  [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md),
+  and [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md)
 
 ## Context
 

@@ -15,6 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
   TaskDayPicker,
+  TaskDurationPicker,
+  TaskPriorityPicker,
   Textarea,
   type TaskDayOption
 } from "@uredan/ui";
@@ -116,8 +118,6 @@ function TaskInspector({
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
   const notesId = `${fieldPrefix}-notes`;
-  const minutesId = `${fieldPrefix}-minutes`;
-  const priorityLabelId = `${fieldPrefix}-priority-label`;
   const inspectorTitleId = `${fieldPrefix}-inspector-title`;
   const [committedDraft, setCommittedDraft] = useState(() => createDraft(task));
   const committedDraftRef = useRef(committedDraft);
@@ -209,7 +209,7 @@ function TaskInspector({
     }));
   }
 
-  async function savePlannedMinutes(value: string) {
+  async function savePlannedMinutes(value: string): Promise<boolean> {
     const trimmedValue = value.trim();
     const parsedValue = trimmedValue ? Number(trimmedValue) : null;
 
@@ -219,7 +219,7 @@ function TaskInspector({
         message: "Planned minutes must be a number between 1 and 1,440."
       });
       setHasSaved(false);
-      return;
+      return false;
     }
 
     const plannedMinutes =
@@ -227,16 +227,16 @@ function TaskInspector({
     const normalizedValue = plannedMinutes === null ? "" : String(plannedMinutes);
 
     setDraft((current) => ({ ...current, plannedMinutes: normalizedValue }));
-    if (normalizedValue === committedDraftRef.current.plannedMinutes) return;
+    if (normalizedValue === committedDraftRef.current.plannedMinutes) return true;
 
-    await saveUpdate("plannedMinutes", { plannedMinutes }, (current): TaskInspectorDraft => ({
+    return saveUpdate("plannedMinutes", { plannedMinutes }, (current): TaskInspectorDraft => ({
       ...current,
       plannedMinutes: normalizedValue
     }));
   }
 
-  async function savePriority(priority: TaskPriority) {
-    if (priority === draft.priority && priority === committedDraftRef.current.priority) return;
+  async function savePriority(priority: TaskPriority): Promise<boolean> {
+    if (priority === draft.priority && priority === committedDraftRef.current.priority) return true;
 
     setDraft((current) => ({ ...current, priority }));
     const saved = await saveUpdate("priority", { priority }, (current): TaskInspectorDraft => ({
@@ -251,6 +251,7 @@ function TaskInspector({
           : current
       );
     }
+    return saved;
   }
 
   async function moveTask(destination: string | null) {
@@ -397,6 +398,7 @@ function TaskInspector({
   function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setDraft((current) => ({
         ...current,
         title: committedDraftRef.current.title
@@ -429,7 +431,7 @@ function TaskInspector({
     <aside
       data-task-inspector
       aria-labelledby={inspectorTitleId}
-      className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-background"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background"
     >
       <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
@@ -489,58 +491,37 @@ function TaskInspector({
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <label htmlFor={minutesId} className="text-sm font-medium">
-              Planned minutes
-            </label>
-            <Input
-              id={minutesId}
-              type="number"
-              min={1}
-              max={1_440}
-              inputMode="numeric"
-              value={draft.plannedMinutes}
-              placeholder="30"
+            <span className="block text-sm font-medium">Planned time</span>
+            <TaskDurationPicker
+              value={draft.plannedMinutes ? Number(draft.plannedMinutes) : null}
               disabled={readOnly}
-              onChange={(event) => {
-                const plannedMinutes = event.currentTarget.value;
-                setDraft((current) => ({
-                  ...current,
-                  plannedMinutes
-                }));
-                clearFieldError("plannedMinutes");
-                setHasSaved(false);
+              trigger="field"
+              taskTitle={task.title}
+              selectionErrorMessage="The planned time could not be changed. Try again."
+              onSelect={async (plannedMinutes) => {
+                const saved = await savePlannedMinutes(
+                  plannedMinutes === null ? "" : String(plannedMinutes)
+                );
+                if (!saved) throw new Error("Planned time was not saved.");
               }}
-              onBlur={(event) => void savePlannedMinutes(event.currentTarget.value)}
-              onKeyDown={blurOnEnter}
             />
           </div>
 
           <div className="space-y-2">
-            <span id={priorityLabelId} className="block text-sm font-medium">
-              Priority
-            </span>
-            <Select
+            <span className="block text-sm font-medium">Priority</span>
+            <TaskPriorityPicker
               value={draft.priority}
               disabled={readOnly}
-              onValueChange={(value) => {
-                if (value) void savePriority(value as TaskPriority);
+              trigger="field"
+              taskTitle={task.title}
+              selectionErrorMessage="The priority could not be changed. Try again."
+              onSelect={async (priority) => {
+                const saved = await savePriority(priority);
+                if (!saved) throw new Error("Priority was not saved.");
               }}
-            >
-              <SelectTrigger aria-labelledby={priorityLabelId} className="w-full min-w-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectGroup>
-                  <SelectLabel>Priority</SelectLabel>
-                  <SelectItem value="none">No priority</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            />
           </div>
         </div>
 

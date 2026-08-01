@@ -82,7 +82,10 @@ export const Today: Story = {
       canvas.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
     );
     await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false
+      openDetails: false,
+      priority: "none",
+      plannedMinutes: null,
+      dueDate: null
     });
     await expect(
       canvasElement.querySelector('[data-task-composer="2026-07-27"]')

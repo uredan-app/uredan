@@ -18,9 +18,13 @@ export type CreateTaskInput = {
   priority: TaskPriority;
   plannedDate: string | null;
   backlogWeekStart: string | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
 };
 
-export type UpdateTaskInput = Partial<Omit<CreateTaskInput, "notes" | "plannedMinutes">> & {
+export type UpdateTaskInput = Partial<
+  Omit<CreateTaskInput, "notes" | "plannedMinutes" | "dueDate" | "dueTime">
+> & {
   notes?: string | null;
   plannedMinutes?: number | null;
   completed?: boolean;

@@ -148,13 +148,15 @@ test("task date and details surfaces stay within every supported viewport", asyn
   await expectNoDocumentOverflow(page);
 
   await page.keyboard.press("Escape");
-  await plannerTaskDetails(
-    page,
-    "demo-focus",
-    "Shape the day before it shapes you",
-    "2026-07-27"
-  ).click();
   const inspector = plannerTaskInspector(page);
+  if (!(await inspector.isVisible())) {
+    await plannerTaskDetails(
+      page,
+      "demo-focus",
+      "Shape the day before it shapes you",
+      "2026-07-27"
+    ).click();
+  }
   await expect(inspector).toBeVisible();
   const inspectorBox = await inspector.boundingBox();
   expect(inspectorBox).not.toBeNull();

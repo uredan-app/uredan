@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   getReadableBrowserTaskApplication: vi.fn(),
-  isMockAuthMode: vi.fn()
+  isMockAuthMode: vi.fn(),
+  loadActivePlannerRangePage: vi.fn()
 }));
 
 vi.mock("@/lib/task-application-server", () => ({
@@ -11,6 +12,11 @@ vi.mock("@/lib/task-application-server", () => ({
 
 vi.mock("@/lib/runtime", () => ({
   isMockAuthMode: routeMocks.isMockAuthMode
+}));
+
+vi.mock("@/lib/planner-server", () => ({
+  loadActivePlannerRangePage: routeMocks.loadActivePlannerRangePage,
+  PlannerAuthenticationError: class PlannerAuthenticationError extends Error {}
 }));
 
 import { GET } from "./route";
@@ -85,5 +91,29 @@ describe("planner task range route", () => {
       ],
       nextCursor: "next-page"
     });
+  });
+
+  it("uses the active-Braindump presentation query for planner pagination", async () => {
+    routeMocks.loadActivePlannerRangePage.mockResolvedValue({
+      tasks: [{ id: taskId, title: "Active thought" }],
+      nextCursor: "filtered-next"
+    });
+
+    const request = new Request(
+      "https://app.uredan.test/api/tasks?activeBraindumpOnly=1&startDate=2026-08-10&days=28&limit=100&cursor=filtered"
+    );
+    const response = await GET(request);
+
+    expect(routeMocks.loadActivePlannerRangePage).toHaveBeenCalledWith(request.headers, {
+      startDate: "2026-08-10",
+      days: 28,
+      limit: 100,
+      cursor: "filtered"
+    });
+    await expect(response.json()).resolves.toEqual({
+      tasks: [{ id: taskId, title: "Active thought" }],
+      nextCursor: "filtered-next"
+    });
+    expect(routeMocks.getReadableBrowserTaskApplication).not.toHaveBeenCalled();
   });
 });

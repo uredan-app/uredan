@@ -169,6 +169,8 @@ export type PlannerReplicaCreateInput = {
   priority?: TaskPriority;
   plannedDate: string | null;
   backlogWeekStart: string | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
 };
 
 export type PlannerReplicaPatch = {
@@ -744,8 +746,8 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         version: 0,
         listId: null,
         organizationSortKey: null,
-        dueDate: null,
-        dueTime: null,
+        dueDate: mutation.task.dueDate ?? null,
+        dueTime: mutation.task.dueTime ?? null,
         checklistProgress: null,
         labels: [],
         recurrenceStatus: null,
@@ -1201,6 +1203,8 @@ export class PlannerReplica {
             priority: input.priority ?? "none",
             plannedDate: input.plannedDate,
             backlogWeekStart: input.backlogWeekStart,
+            dueDate: input.dueDate ?? null,
+            dueTime: input.dueTime ?? null,
             positionKey
           }
         }

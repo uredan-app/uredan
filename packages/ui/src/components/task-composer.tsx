@@ -7,10 +7,15 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
-import { taskCardSurfaceClassName } from "./task-card";
+import { taskCardSurfaceClassName, type TaskPriority } from "./task-card";
+import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
+import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 
 export type TaskComposerSubmitOptions = {
   openDetails: boolean;
+  priority: TaskPriority;
+  plannedMinutes: number | null;
+  dueDate: string | null;
 };
 
 export type TaskComposerProps = {
@@ -19,6 +24,7 @@ export type TaskComposerProps = {
   onSubmit: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
   placeholder?: string;
   submitErrorMessage?: string;
+  dueOptions?: TaskDayOption[];
   readOnly?: boolean;
   className?: string;
   inputClassName?: string;
@@ -28,8 +34,9 @@ function TaskComposer({
   destinationId,
   destinationLabel,
   onSubmit,
-  placeholder = "Add a task",
+  placeholder = "Add",
   submitErrorMessage = "Task could not be added. Try again.",
+  dueOptions = [],
   readOnly = false,
   className,
   inputClassName
@@ -41,8 +48,11 @@ function TaskComposer({
   const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [title, setTitle] = useState("");
+  const [priority, setPriority] = useState<TaskPriority>("none");
+  const [plannedMinutes, setPlannedMinutes] = useState<number | null>(null);
+  const [dueDate, setDueDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const showActions = title.length > 0 || submitting || error !== null;
+  const showActions = title.trim().length > 0 || submitting || error !== null;
 
   async function submit(openDetails: boolean, restoreFocusAfterSubmit = false) {
     const trimmedTitle = title.trim();
@@ -67,8 +77,11 @@ function TaskComposer({
     setError(null);
 
     try {
-      await onSubmit(trimmedTitle, { openDetails });
+      await onSubmit(trimmedTitle, { openDetails, priority, plannedMinutes, dueDate });
       setTitle("");
+      setPriority("none");
+      setPlannedMinutes(null);
+      setDueDate(null);
       if (restoreFocusAfterSubmit && !focusMovedOutside) {
         requestAnimationFrame(() => {
           const activeElement = document.activeElement;
@@ -154,14 +167,36 @@ function TaskComposer({
         {showActions ? (
           <div
             data-slot="task-composer-actions"
-            className="flex min-h-11 w-full min-w-0 items-center justify-end"
+            className="flex min-h-11 w-full min-w-0 items-center gap-0.5"
           >
+            <TaskPriorityPicker
+              value={priority}
+              disabled={readOnly || submitting}
+              onSelect={(value) => setPriority(value)}
+            />
+            <TaskDurationPicker
+              value={plannedMinutes}
+              disabled={readOnly || submitting}
+              onSelect={(value) => setPlannedMinutes(value)}
+            />
+            <TaskDayPicker
+              value={dueDate}
+              options={dueOptions}
+              trigger="icon"
+              triggerLabel={`Due date for new task: ${dueDate ?? "Not set"}`}
+              title="Due date"
+              customDateLabel="Choose a due date"
+              disabled={readOnly || submitting}
+              onSelect={(value) => setDueDate(value)}
+              className="text-muted-foreground"
+            />
             <Button
               type="submit"
               size="icon-sm"
               variant="ghost"
               disabled={readOnly || submitting || !title.trim()}
               aria-label={`Add task to ${destinationLabel}`}
+              className="ml-auto"
             >
               {submitting ? (
                 <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />

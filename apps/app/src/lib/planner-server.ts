@@ -28,7 +28,7 @@ import {
   type EntitlementView,
   type PlannerTask
 } from "./planner";
-import { encodePlannerListCursor } from "./planner-list-cursor";
+import { decodePlannerListCursor, encodePlannerListCursor } from "./planner-list-cursor";
 import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
@@ -55,6 +55,11 @@ export type PlannerPayload = {
   startDate: string;
   today: string;
   offlineAccessEndsAt: string;
+};
+
+export type ActivePlannerRangePage = {
+  tasks: PlannerTask[];
+  nextCursor: string | null;
 };
 
 export type SyncEntitlementView = PlannerSyncResponse["entitlement"];
@@ -408,7 +413,8 @@ export async function loadPlanner(
   const page = await context.taskRepository.getPlannerRangePage(context.session.user.id, {
     startDate,
     days: PLANNER_WINDOW_DAYS,
-    limit: 100
+    limit: 100,
+    excludeCompletedBraindump: true
   });
   const appearance = normalizeAppearancePreferences({
     colorMode: context.profile.colorMode,
@@ -445,6 +451,42 @@ export async function loadPlanner(
     startDate,
     today: context.today,
     offlineAccessEndsAt: offlineAccessEndsAt(context.session.session.expiresAt, now)
+  };
+}
+
+export async function loadActivePlannerRangePage(
+  requestHeaders: Headers,
+  input: { startDate: string; days: number; limit: number; cursor?: string },
+  now = requestNow(requestHeaders)
+): Promise<ActivePlannerRangePage> {
+  const context = await getLiveContext(requestHeaders, now, true);
+  const cursor = decodePlannerListCursor(input.cursor, {
+    startDate: input.startDate,
+    days: input.days
+  });
+  const page = await context.taskRepository.getPlannerRangePage(context.session.user.id, {
+    startDate: input.startDate,
+    days: input.days,
+    limit: input.limit,
+    ...(cursor ? { cursor } : {}),
+    excludeCompletedBraindump: true
+  });
+  const tasks = await serializeTasksWithMetadata(context.session.user.id, page.tasks, {
+    checklist: context.taskChecklistRepository,
+    labels: context.taskLabelRepository,
+    recurrence: context.taskRecurrenceRepository,
+    reminders: context.taskReminderRepository
+  });
+  return {
+    tasks,
+    nextCursor:
+      page.nextCursor === null
+        ? null
+        : encodePlannerListCursor({
+            startDate: input.startDate,
+            days: input.days,
+            ...page.nextCursor
+          })
   };
 }
 
