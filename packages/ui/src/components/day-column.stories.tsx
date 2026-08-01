@@ -96,7 +96,15 @@ export const Today: Story = {
   }
 };
 
-export const Empty: Story = { args: { tasks: [] } };
+export const Empty: Story = {
+  args: { tasks: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: /Add task to/ })).toBeVisible();
+    await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
+    await expect(canvasElement.querySelector('[data-slot="empty-state"]')).not.toBeInTheDocument();
+  }
+};
 export const WeeklyBacklog: Story = {
   args: {
     dateLabel: "Backlog",
@@ -106,6 +114,13 @@ export const WeeklyBacklog: Story = {
     isToday: false,
     emptyTitle: "Nothing waiting this week",
     emptyDescription: "Keep flexible work here until it belongs on a day."
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Nothing waiting this week")).toBeVisible();
+    await expect(
+      canvas.getByText("Keep flexible work here until it belongs on a day.")
+    ).toBeVisible();
   }
 };
 export const ReadOnly: Story = { args: { readOnly: true } };

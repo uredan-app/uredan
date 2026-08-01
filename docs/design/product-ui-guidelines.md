@@ -227,6 +227,13 @@ uses **Add a thought**. Braindump uses the same task and composer anatomy and
 may show planned or due metadata because organization is independent of those
 dates.
 
+When a planner day has no tasks, show only its existing date context and inline
+composer, leaving the rest of the flat column open. Do not add an empty-state
+icon, headline, or instructional copy: capture is already the contextual next
+action. The open column remains a valid pointer or keyboard drop target and a
+mobile empty-space swipe target. Weekly Backlog may retain its distinct
+contextual guidance because its purpose is less evident than a dated day.
+
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
 Braindump is the organization home for every task not assigned to a List. A

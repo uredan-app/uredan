@@ -328,3 +328,82 @@ choice.
 - Whole journey: update and inspect planner and task-details screenshots; rerun
   keyboard, accessibility, read-only, failed capture, task inspection, drag,
   date planning, and completed-task coverage.
+
+## Narrow follow-up: quiet empty planner days
+
+Reviewed: 2026-08-01
+
+### User outcome and frequency
+
+The single Uredan user should see an empty dated day as available planning
+space, without a decorative icon and repeated instructions below the already
+visible inline composer. Empty days are encountered frequently while scanning
+or moving across the Planner. Success means the date context and **Add**
+composer remain, while the `A clear day` block is absent.
+
+### Existing journey and regression surface
+
+The current journey was revalidated in `DayColumn`, its Storybook stories, and
+the mobile/desktop layout end-to-end coverage. Before this follow-up, an empty
+dated column renders its header or mobile day context, the inline composer, and
+a vertically centered icon, `A clear day` heading, and instructional sentence.
+The standard flow is unchanged: select or scroll to a day, then add or drop a
+task. Removing the passive block changes no focus transition or task command.
+
+Adjacent regression surfaces are empty-space mobile swiping, empty-column
+drag/drop, Weekly Backlog guidance, read-only capture, loading and error
+messages, accessibility, and responsive overflow.
+
+### Current pattern evidence
+
+This is a narrow refinement of the accepted flat-day pattern in this document
+and the current product UI guide. The inline composer already supplies the one
+contextual action for an empty dated day, so the centered empty-state block
+duplicates guidance and competes with the intended open day surface. The
+existing external research remains applicable; additional product research
+would not change this presentation-only decision.
+
+### Options and rejected alternatives
+
+1. **Keep the icon and only remove the headline.** Rejected because the
+   decorative block still occupies the quiet planning space.
+2. **Keep one instructional sentence below the composer.** Rejected because
+   **Add** already communicates the next action at the point of use.
+3. **Remove the entire dated-day empty state while retaining the column.**
+   Chosen. It removes visual repetition without changing capture, swipe, or
+   drop behavior.
+4. **Remove Weekly Backlog guidance too.** Rejected because Backlog is not a
+   dated day and its flexible-work purpose benefits from distinct context.
+
+### Recommended integration and before/after steps
+
+- Before: open an empty day -> see date context -> see **Add** -> encounter a
+  centered icon, headline, and repeated instruction.
+- After: open an empty day -> see date context -> see **Add** -> use the open
+  day surface for scanning, swiping, or dropping.
+- Entry, completion, cancellation, loading, retry, drag, and focus-return
+  behavior gain no step and do not change.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, and mobile remove the passive dated-day empty block. The
+  existing responsive date context and composer remain unchanged.
+- Pointer, touch, and keyboard drop targeting still use the day column. Mobile
+  horizontal navigation can still begin on its non-interactive empty space.
+- Loading and error messages remain in place because they describe actionable
+  state rather than an ordinary empty day. Read-only composers retain their
+  existing disabled semantics.
+- Weekly Backlog keeps its specific empty guidance. Dense, completed, pending,
+  failed, and populated columns are unchanged.
+- No motion, focus target, mutation, ownership, schema, capability, or MCP
+  behavior changes. Rollback and destructive states do not apply.
+
+### Verification plan
+
+- Storybook: assert an empty dated `DayColumn` omits empty-state copy while
+  Weekly Backlog retains its contextual message; retain swipe interaction
+  coverage over the open area.
+- End to end: update the empty-day layout assertion and inspect mobile and
+  desktop reference screenshots for quiet spacing and overflow.
+- Whole journey: run shared UI tests, Storybook interaction/accessibility
+  tests, and focused Planner layout coverage.

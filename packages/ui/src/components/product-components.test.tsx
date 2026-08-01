@@ -61,6 +61,23 @@ describe("shared product components", () => {
     expect(html).toContain("Completed, 1");
   });
 
+  it("keeps an empty dated day quiet while allowing contextual backlog guidance", () => {
+    const emptyDay = renderToStaticMarkup(<DayColumn dateLabel="Tomorrow" tasks={[]} />);
+    const emptyBacklog = renderToStaticMarkup(
+      <DayColumn
+        dateLabel="Backlog"
+        tasks={[]}
+        emptyTitle="Nothing waiting this week"
+        emptyDescription="Keep flexible work here until it belongs on a day."
+      />
+    );
+
+    expect(emptyDay).not.toContain('data-slot="empty-state"');
+    expect(emptyDay).not.toContain("A clear day");
+    expect(emptyBacklog).toContain("Nothing waiting this week");
+    expect(emptyBacklog).toContain("Keep flexible work here until it belongs on a day.");
+  });
+
   it("uses grammatical Braindump task counts", () => {
     expect(getBraindumpCountLabel(0)).toBe("0 tasks");
     expect(getBraindumpCountLabel(1)).toBe("1 task");
