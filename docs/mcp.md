@@ -87,6 +87,12 @@ Client product labels and availability can change. These instructions describe
 the interoperable server contract; Uredan does not branch server behavior by
 client.
 
+The repository also contains a shared Codex and Claude package at
+`plugins/uredan`. It is prepared for local marketplace testing but does not
+enable the endpoint or prove a public release. Follow
+[`plugin-marketplaces.md`](./plugin-marketplaces.md) for package validation,
+vendor submission, later updates, and the additional release blockers.
+
 ## Authorization and security
 
 Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
@@ -148,4 +154,4 @@ isolated nonproduction environment.
 Production enablement follows the protected release workflow. Rollback sets
 `UREDAN_MCP_ENABLED=false`, which disables both the endpoint and Settings
 onboarding. Additive grant/audit tables remain for a forward fix. Public MCP
-Registry publication is outside the initial release.
+Registry and plugin marketplace publication are separate gated releases.

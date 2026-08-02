@@ -1,0 +1,17 @@
+{
+  "name": "uredan",
+  "owner": {
+    "name": "Uredan"
+  },
+  "metadata": {
+    "description": "Official Uredan plugins"
+  },
+  "plugins": [
+    {
+      "name": "uredan",
+      "source": "./plugins/uredan",
+      "category": "productivity",
+      "strict": true
+    }
+  ]
+}

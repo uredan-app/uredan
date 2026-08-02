@@ -217,3 +217,128 @@ flag, and the correction adds no stored data or migration.
   with read-only scopes and invoke authenticated task and preference reads.
 - Reconfirm unauthenticated `/mcp` remains fail-closed and that no token,
   authorization code, raw provider body, or user content appears in logs.
+
+## Plugin marketplace distribution extension
+
+Status: Accepted implementation brief
+
+Reviewed: 2026-08-02
+
+### User outcome, frequency, and insertion point
+
+A Codex or Claude user can discover Uredan in the marketplace they already use,
+install one official package, authorize the existing Uredan MCP connection, and
+start a bounded planner workflow without copying an endpoint. Installation is
+occasional; the packaged planning workflows may be used daily.
+
+The package is an additional external-client entry point to the accepted MCP
+journey. It adds zero steps to the browser planner, does not add a Uredan
+navigation destination or command, and does not replace Account -> Settings ->
+AI access as the authority for scopes, connections, and revocation. The
+adjacent regression surface is the existing endpoint and OAuth discovery,
+least-privilege scopes, entitlement behavior, permanent-delete confirmation,
+plugin metadata, and the provider-neutral language on `/ai`.
+
+### Current pattern evidence
+
+Reviewed from current official product documentation on 2026-08-02:
+
+- [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins)
+  uses a `.codex-plugin/plugin.json`, optional packaged skills and MCP
+  configuration, and a repo marketplace at
+  `.agents/plugins/marketplace.json`. Public submissions are reviewed and then
+  explicitly published to the shared ChatGPT and Codex directory.
+- [OpenAI plugin submission](https://developers.openai.com/plugins/submit)
+  requires a production HTTPS endpoint, install-surface metadata, skill and
+  tool test cases, review, and an explicit publish action. MCP metadata and
+  skills are versioned snapshots, so later changes require another reviewed
+  version.
+- [Claude plugins](https://code.claude.com/docs/en/plugins) package skills and
+  remote MCP servers behind `.claude-plugin/plugin.json`. The current
+  [Claude marketplace](https://code.claude.com/docs/en/plugin-marketplaces)
+  accepts third-party publication through `claude-community`, pins approved
+  sources to commits, and requires a version change when a manifest declares a
+  version.
+
+Authenticated marketplace screens and production OAuth were not exercised.
+The implementation uses the vendors' documented schemas and validation paths;
+an isolated non-production install and authenticated smoke remain release
+gates.
+
+### Options and decision
+
+1. Publish only the raw MCP endpoint. Rejected because it omits discoverability,
+   reviewed install copy, and reusable planning workflows.
+2. Maintain separate Codex and Claude plugin source trees. Rejected because the
+   workflows and MCP contract would drift while calling the same application
+   capabilities.
+3. Add vendor-specific controls inside Uredan. Rejected because installation
+   and authorization belong to the consuming client, while Uredan Settings
+   already owns connection management.
+4. Package a shared `plugins/uredan` source with native Codex and Claude
+   manifests, one remote MCP declaration, shared skills, and separate
+   repo-marketplace catalogs. Chosen because it preserves provider-neutral
+   behavior while allowing each host to validate its native metadata.
+
+The first package contains only frequent, explainable workflows: capture work,
+plan a day, and review unfinished work. Skills must read before proposing a
+plan, request clarification when task identity or dates are ambiguous, obtain
+confirmation before writes unless the prompt already asks for the exact write,
+and always obtain confirmation immediately before permanent deletion. They
+must never accept or infer an owner ID, bypass read-only entitlement, or expose
+OAuth credentials.
+
+### States, inputs, and safety behavior
+
+- Installation/loading: hosts own progress UI. A missing network connection or
+  unavailable package must leave Uredan data unchanged and show the host error;
+  the package has no install hook or background mutation.
+- Authentication: the host follows protected-resource and authorization-server
+  discovery. Cancellation or failure creates no grant and the skill explains
+  how to retry without requesting a token or client secret in chat.
+- Empty: a capture workflow can create the exact requested task; planning and
+  review workflows report that no matching work exists and do not manufacture
+  tasks.
+- Error/conflict: retain the last confirmed server result, report the bounded
+  failure, re-read when a version or anchor changed, and do not broaden the
+  requested mutation while retrying.
+- Read-only: reads and recommendations remain available. Writes surface the
+  server rejection and never imply that the plugin can override entitlement.
+- Destructive/rollback: prefer recoverable Trash. Permanent delete and List or
+  label removal require an immediate, target-specific confirmation even when a
+  broader workflow was requested. Failed mutations are not described as
+  successful; restoration uses the canonical server capability when available.
+- Keyboard, touch, focus, responsive layout, reduced motion, and 200% zoom:
+  there is no new Uredan-rendered UI. Host marketplace and consent surfaces own
+  these states; Uredan supplies concise text and existing square brand assets
+  without vendor logos or animation.
+- Offline: remote MCP work is online-only. The plugin does not interact with or
+  alter the planner's existing offline outbox.
+- Privacy and ownership: OAuth constructs the trusted principal. Skills never
+  request owner IDs, tokens, secrets, raw grant records, or production test
+  data. Submission fixtures use synthetic non-production accounts.
+- Feature unavailable and rollback: while `UREDAN_MCP_ENABLED` is false or
+  configuration is incomplete, `/mcp` remains unavailable and marketplace
+  release must not proceed. Runtime rollback remains the same fail-closed flag;
+  directory delisting or version rollback is a separate vendor operation.
+
+### Whole-journey verification plan
+
+- Validate the Codex manifest, repo marketplace, skill metadata, remote MCP
+  declaration, legal links, semantic version alignment, and starter prompts.
+- Validate the Claude manifest and marketplace in strict mode and install the
+  local package from a fresh host profile.
+- Run at least five positive and three negative submission cases against an
+  isolated non-production account, covering read, exact create, planned move,
+  read-only rejection, ambiguous identity, foreign/missing IDs, and permanent
+  delete confirmation.
+- In fresh Codex and Claude conversations, verify OAuth discovery, scope copy,
+  cancellation, reconnection, the three packaged workflows, tool annotations,
+  and absence of owner IDs or secrets.
+- Re-run MCP parity, configuration, route, authorization, audit, rate-limit,
+  application capability, and existing browser journey tests. Confirm the
+  browser planner and Settings gain no new step.
+- Before public submission, prove the production WorkOS configuration and
+  authenticated client smokes through the protected release workflow. A valid
+  package or accepted marketplace review is not evidence that production MCP
+  is enabled.

@@ -1,0 +1,13 @@
+{
+  "name": "uredan",
+  "version": "0.1.0",
+  "description": "Capture, plan, and review work in your Uredan planner.",
+  "author": {
+    "name": "Uredan",
+    "url": "https://uredan.com"
+  },
+  "homepage": "https://uredan.com/ai",
+  "repository": "https://github.com/uredan-app/uredan",
+  "keywords": ["planner", "productivity", "tasks", "mcp"],
+  "mcpServers": "./.mcp.json"
+}

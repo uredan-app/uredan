@@ -19,6 +19,7 @@ The repository is a pnpm/Turborepo monorepo:
 | `packages/auth`        | UI-free Neon Auth boundary                                | —                       |
 | `packages/db`          | Drizzle schema, migrations, and owner-scoped repositories | —                       |
 | `packages/billing`     | Stripe plans, Checkout, webhooks, and entitlements        | —                       |
+| `plugins/uredan`       | Shared Codex and Claude plugin distribution package       | —                       |
 
 ## Product decisions
 
@@ -42,6 +43,8 @@ The provider-neutral task capability contract and MCP delivery status live in
 [`docs/mcp.md`](./docs/mcp.md). A stateless JSON `POST /mcp` transport is
 present but undiscoverable by default. It has no production principal verifier
 or application composition until the separate OAuth rollout lands.
+Marketplace packaging, validation, publication, and update procedures live in
+[`docs/plugin-marketplaces.md`](./docs/plugin-marketplaces.md).
 
 ## Local development
 
