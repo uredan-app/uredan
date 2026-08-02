@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 ## Product principle
 
@@ -53,17 +53,22 @@ Desktop planner:
   mobile destination. Its desktop header may collapse the panel, leaving one
   compact labelled restore action at the same left edge. The collapsed state
   keeps only that action sticky near the top; it does not retain an empty,
-  full-height rail surface.
+  full-height rail surface. Recreate the ambient canvas directly beneath the
+  pinned translucent rail so scrolled planner cards never show through it.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
 - One full-width planner scroller owns desktop horizontal overflow across the
   rail and weekly columns. Do not add a nested week-only scrollbar beside the
-  rail.
+  rail. Keep the desktop planner shell at a definite viewport height so this
+  scrollbar stays at the bottom inset; when a day is dense, scroll that day's
+  content vertically inside its column instead of growing the document.
 - The header remains visually light and shows icon-labelled Planner and Tasks
   links, seven-day previous/next navigation centered in the viewport, a
-  relative range label, and account controls. Selecting the range label
-  returns to Today and left-aligns its day column.
+  relative range label, and account controls. Its translucent semantic surface
+  and restrained backdrop blur let the ambient canvas remain visible without
+  weakening foreground contrast. Selecting the range label returns to Today
+  and left-aligns its day column.
 
 Mobile planner:
 
@@ -73,6 +78,8 @@ Mobile planner:
   navigation, bring the selected date into view without moving focus. Use
   bottom navigation in the fixed order Planner, Braindump, Tasks. Keep Account
   in the authenticated header instead of duplicating it in bottom navigation.
+  The planning strip and bottom navigation use the same translucent semantic
+  surface and restrained backdrop blur as the authenticated header.
 - Mark the active bottom-navigation item with `aria-current="page"` and a
   visible semantic accent surface plus foreground contrast; do not rely on a
   subtle text-color change alone.
@@ -85,7 +92,7 @@ Mobile planner:
   the selected date or its total in a second header above the task list.
 - A horizontal swipe that begins on non-interactive empty day space moves one
   day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
-  controls, popovers, and drag handles never initiate day navigation.
+  controls, and popovers never initiate day navigation.
 - Task details use the same modal focus boundary as desktop and fill the mobile
   viewport with an explicit Close action.
 - Avoid page-level horizontal overflow.
@@ -138,6 +145,12 @@ uses a gradient. Page backgrounds extend to every device edge while
 interactive content, sticky headers, bottom navigation, and legal/footer
 content remain inside `env(safe-area-inset-*)`.
 
+Authenticated sticky headers, mobile planning navigation, mobile bottom
+navigation, and the desktop Braindump rail use a near-translucent semantic
+surface with restrained backdrop blur. This chrome may reveal the low-chroma
+ambient canvas, but ordinary task cards, selected navigation items, dialogs,
+menus, and semantic messages retain their own contrast-reviewed surfaces.
+
 The public website remains a browser-first marketing surface. The
 authenticated planner may run in standalone display mode when installed. An
 installed launch starts at `/planner`, uses the static day-phase app icon, and
@@ -187,10 +200,11 @@ being available before dismissal.
   shadow and no strong default outline. Selection and focus may add their
   semantic border or ring. Drag hover uses a quiet insertion gap plus, when
   useful, a one-pixel inset destination boundary rather than a focus ring.
-- Planner task rows use an 8 px horizontal and top inset. Settle title and
-  optional notes toward the action row inside their existing target, and do
-  not add bottom padding after the action row. Keep effective control targets
-  accessible while avoiding empty padding around the two-row anatomy.
+- Planner task rows use an 8 px horizontal inset without redundant exterior
+  padding above or below their two target rows. Center title or notes within
+  the first target so the visible top gap balances the space below the action
+  icons. Keep effective control targets accessible while avoiding empty
+  padding around the two-row anatomy.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -212,15 +226,19 @@ A compact task row contains:
 
 1. A flexible title as the first focusable and visual item.
 2. Optional notes plus one quiet metadata and property-control region.
-3. A second action row with a labelled **Complete** action and checkmark first;
-   completed tasks expose **Reopen** with a reversal icon.
+3. A second action row with an icon-only checkmark first. Its accessible name
+   is **Complete** or **Reopen** plus the task title; completed state uses the
+   semantic green foreground as well as the struck title.
 4. An always-available clock and priority-circle control on writable rows. A
    set duration adds its compact minute value; no priority uses a clearly
    visible two-pixel neutral ring. Visible picker options and accessible names
    state priority in text.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
-6. A drag handle for execution placement and order on desktop.
+6. Card-surface pointer drag from the title surface or non-interactive space for
+   execution placement and order, plus a card-sized, focus-visible keyboard
+   Move control without a persistent glyph. A stationary title click still
+   opens details.
 7. A mobile ellipsis control for execution placement and other overflow
    actions when needed.
 
@@ -249,7 +267,7 @@ non-whitespace draft exists. The revealed row offers priority, planned time,
 due date, and submit without requiring those optional values. When idle, the
 absent action row must not reserve height. The composer input has no independent
 visible border; focus is shown on the outer composer surface with the shared
-focus treatment. Planning columns use the placeholder **Add** and Braindump
+focus treatment. Planning columns use the placeholder **Add a task** and Braindump
 uses **Add a thought**. Braindump uses the same task and composer anatomy and
 may show planned or due metadata because organization is independent of those
 dates.
@@ -330,8 +348,8 @@ queue. A successful atomic local write announces **Saved on this device** and
 remains pending until server acknowledgement. Storage failure keeps the draft
 available for copy rather than claiming success.
 
-Every pointer drag action has a keyboard equivalent on the same dedicated
-handle. On mobile, the task ellipsis exposes a compact non-drag destination
+Every pointer drag action has a keyboard equivalent through the card-level Move
+control. On mobile, the task ellipsis exposes a compact non-drag destination
 list; on every viewport the labelled task-details field remains available:
 
 - Move to Today or Tomorrow.
@@ -348,18 +366,24 @@ Dragging among Braindump, a day, and weekly Backlog is the direct-manipulation
 equivalent of that placement control. Crossing destinations changes execution
 placement and moves the single Planner projection; it never changes List
 membership or due fields. Dragging within Braindump changes only its local
-no-placement order. The same dedicated handle and keyboard drag contract cover
+no-placement order. The same card surface and keyboard movement contract cover
 both outcomes.
 
-Use a dedicated handle so tapping a task still opens details. Require a brief
-hold before touch dragging. Pointer and keyboard reordering use the same atomic
-command, including exact placement before or after another item. Persist only
-on drop, update optimistically, and remove only the failed optimistic change if
-persistence fails; a late response must never overwrite a newer edit or move.
-During hover, keep the dragged task as the moving object and open only an
-insertion gap between surrounding rows. Do not render the task as landed in
-the destination before drop or outline the whole destination with the shared
-focus ring.
+Do not show a persistent grip glyph. Pointer drag begins on the title/card
+surface or non-interactive card space; a stationary title click still opens
+details. Completion, property, placement, and other secondary controls, plus
+links, fields, editable content, and marked no-drag regions, retain their own
+click or touch behavior. Require a brief hold before touch dragging and retain
+vertical scrolling before activation. The keyboard Move control follows the
+ordinary card controls in focus order, names the task and current destination,
+and paints the shared focus ring around the card. Pointer and keyboard
+reordering use the same atomic command, including exact placement before or
+after another item. Persist only on drop, update optimistically, and remove only
+the failed optimistic change if persistence fails; a late response must never
+overwrite a newer edit or move. During hover, keep the dragged task as the
+moving object and open only an insertion gap between surrounding rows. Do not
+render the task as landed in the destination before drop or outline the whole
+destination with the shared focus ring.
 
 On mobile, horizontal day swiping is an optional shortcut over the existing
 weekday buttons and week arrows. It begins only on empty, non-interactive day

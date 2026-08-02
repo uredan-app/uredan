@@ -4266,7 +4266,7 @@ export function TasksClient({
       data-tasks-ready={clientReady ? "true" : "false"}
       className="uredan-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
     >
-      <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
           <span className="flex items-center gap-2">
             <Link
@@ -5781,7 +5781,7 @@ export function TasksClient({
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         <Link
           href="/planner"

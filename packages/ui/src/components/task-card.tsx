@@ -5,7 +5,6 @@ import {
   CalendarClockIcon,
   CheckIcon,
   Clock3Icon,
-  GripVerticalIcon,
   ListChecksIcon,
   ListIcon,
   Repeat2Icon,
@@ -19,7 +18,7 @@ import { Button } from "./button";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 pb-0 pt-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
@@ -50,8 +49,6 @@ export type TaskCardProps = {
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
   planningControl?: React.ReactNode;
-  dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
-  dragHandleRef?: React.Ref<HTMLButtonElement>;
   selected?: boolean;
   readOnly?: boolean;
   className?: string;
@@ -103,14 +100,10 @@ function TaskCard({
   priorityControl,
   dueControl,
   planningControl,
-  dragHandleProps,
-  dragHandleRef,
   selected = false,
   readOnly = false,
   className
 }: TaskCardProps) {
-  const { className: dragHandleClassName, ...handleProps } = dragHandleProps ?? {};
-  const hasDragHandle = dragHandleProps !== undefined;
   const recurrenceLabel =
     task.recurrenceStatus === "paused"
       ? "Repeating task, paused"
@@ -131,11 +124,12 @@ function TaskCard({
     >
       <button
         type="button"
+        data-task-card-details
         disabled={!onEdit}
         aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
         aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
-        className="flex min-h-11 w-full min-w-0 flex-col justify-end rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
+        className="flex min-h-11 w-full min-w-0 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
       >
         <span
           className={cn(
@@ -156,11 +150,14 @@ function TaskCard({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon-sm"
           disabled={readOnly || !onToggle}
           data-task-completion
           aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-          className="gap-1 px-1 text-xs text-muted-foreground"
+          className={cn(
+            "text-muted-foreground",
+            task.completed && "text-success hover:text-success"
+          )}
           onClick={
             onToggle
               ? () => {
@@ -169,20 +166,17 @@ function TaskCard({
               : undefined
           }
         >
-          {task.completed ? <RotateCcwIcon /> : <CheckIcon />}
-          {task.completed ? "Reopen" : "Complete"}
+          <CheckIcon />
         </Button>
 
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-0">
-          {priorityControl ?? <TaskPriorityIndicator priority={task.priority} />}
+          {priorityControl ?? (
+            <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
+          )}
           <span
             data-task-card-optional-control="duration"
             data-assigned={Boolean(task.plannedMinutes) || undefined}
-            className={cn(
-              "inline-flex items-center transition-opacity motion-reduce:transition-none",
-              !task.plannedMinutes &&
-                "md:pointer-events-none md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
-            )}
+            className="inline-flex items-center"
           >
             {durationControl ??
               (task.plannedMinutes ? (
@@ -210,11 +204,7 @@ function TaskCard({
           <span
             data-task-card-optional-control="due"
             data-assigned={Boolean(task.dueLabel) || undefined}
-            className={cn(
-              "inline-flex items-center transition-opacity motion-reduce:transition-none",
-              !task.dueLabel &&
-                "md:pointer-events-none md:opacity-0 md:focus-within:pointer-events-auto md:focus-within:opacity-100 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
-            )}
+            className="inline-flex items-center"
           >
             {dueControl ??
               (task.dueLabel ? (
@@ -294,25 +284,6 @@ function TaskCard({
           <div data-slot="task-card-planning-control" data-no-day-swipe className="shrink-0">
             {planningControl}
           </div>
-        ) : null}
-
-        {hasDragHandle ? (
-          <Button
-            {...handleProps}
-            ref={dragHandleRef}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={readOnly || handleProps.disabled}
-            aria-label={handleProps["aria-label"] ?? `Reorder ${task.title}`}
-            data-no-day-swipe
-            className={cn(
-              "shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing",
-              dragHandleClassName
-            )}
-          >
-            <GripVerticalIcon />
-          </Button>
         ) : null}
       </div>
     </article>

@@ -4,8 +4,9 @@ Status: implementation gate
 
 Reviewed: 2026-08-01
 
-Decision:
-[ADR 0017](../adr/0017-expanded-completion-and-inline-task-properties.md)
+Decisions:
+[ADR 0017](../adr/0017-expanded-completion-and-inline-task-properties.md) and
+[ADR 0020](../adr/0020-card-surface-task-movement-and-translucent-planner-chrome.md)
 
 ## User outcome and frequency
 
@@ -219,3 +220,131 @@ Approved Planner baselines are refreshed and visually inspected at 375 px and
 desktop widths. Existing card interactions, accessibility, layout, Planner,
 Braindump, Tasks, formatting, architecture, MCP parity, typecheck, tests,
 Storybook, and production builds are rerun.
+
+## Follow-up: card-surface movement and translucent planner chrome
+
+Reviewed: 2026-08-03
+
+### User outcome and frequency
+
+A user can scan and manipulate frequent task rows without labels, grip glyphs,
+or unexplained gaps changing the action order. A completed row remains one tap
+or click from reopening, unset properties stay discoverable, and a task can be
+dragged from its title surface or card space that does not perform another
+action. A stationary title click continues to open details. The
+ambient theme remains visible through navigation and the Braindump rail, and
+the desktop horizontal scrollbar stays at the viewport's bottom inset. Success
+adds no planning step or destination.
+
+### Existing journey and regression surface
+
+The user-provided authenticated Microsoft Edge Planner capture from 2026-08-02,
+the shared card/composer/property components, Planner and Tasks clients,
+accepted drag research, Storybook stories, and responsive Playwright coverage
+were inspected. At 1280 x 800, dismissing the 41 px alpha notice moved the
+content upward without changing its fixed entitlement-derived height, leaving
+75 px below the planner scroller. Task cards currently show Complete or Reopen
+text, reserve a grip glyph, hide unset clock and due controls with opacity while
+retaining their width, and hard-code the no-priority border color.
+
+Adjacent regressions are details clicks, completion rollback focus, property
+popovers, mobile day swipe exclusion, pointer and touch scrolling, keyboard
+movement and announcements, read-only rows, dense columns, completed groups,
+Planner/Braindump/Tasks consistency, alpha-notice dismissal, safe areas,
+ambient-theme contrast, sticky rails, and WebKit backdrop composition.
+
+### Current pattern evidence
+
+The accepted compact-card, continuous-planner, exclusive-placement, ambient-
+theme, and action-notification research already establishes direct manipulation
+with a keyboard alternative, quiet routine success, stable card property order,
+semantic focus and color, one page-level horizontal scroller, and ambient color
+behind product chrome. The supplied capture and measured local layout expose
+integration defects inside those exact patterns rather than a new workflow.
+The user supplied the explicit product decision that replaces the permanent
+grip and labelled completion treatment, so additional competitor research
+would not change the choice.
+
+### Options and rejected alternatives
+
+1. Keep the grip and only reduce its opacity. Rejected because it continues to
+   reserve a permanent action slot and does not provide card-surface drag.
+2. Make the entire card one interactive drag button. Rejected because a button
+   cannot validly contain the card's details, completion, and property buttons.
+3. Use the sortable wrapper for pointer starts from the title/card surface while
+   retaining one card-sized, non-glyph keyboard Move control after ordinary
+   controls. Chosen because secondary interactive descendants can opt out of
+   pointer activation, a stationary title click still opens details, focus
+   order stays valid, and keyboard drag retains a named, visible focus target.
+4. Collapse unset controls when idle. Rejected because opening a portalled
+   picker could collapse its anchor and because the action positions would
+   still shift between idle, hover, and focus. Always-visible compact icons are
+   both simpler and consistent after the completion label and grip are removed.
+5. Adjust the fixed rail-height subtraction after alpha dismissal. Rejected
+   because trial, sync, billing, and error notices would keep creating new
+   height branches. A flex-fill shell responds to actual rendered content.
+6. Make navigation fully transparent. Rejected because text and controls need
+   a stable contrast surface over every approved ambient theme. A translucent
+   semantic surface with restrained blur is chosen.
+
+### Recommended integration and before/after steps
+
+- Complete or reopen: labelled button -> activate becomes checkmark -> activate;
+  step delta zero. Accessible names remain Complete or Reopen plus the title.
+- Pointer move: find grip -> pick up -> choose insertion -> drop becomes start
+  on the title/card surface -> choose insertion -> drop, one targeting
+  simplification without a new command. A stationary title click remains the
+  details action.
+- Keyboard move: Tab to Move -> Space/Enter -> arrows -> Space/Enter remains the
+  same command count. The visual focus treatment moves from a grip to the card.
+- Property edit, details, mobile placement, capture, cancellation, rollback,
+  and focus-return step counts are unchanged. Planner capture now visibly says
+  **Add a task**.
+- Navigation and Braindump retain their position and controls; only their
+  surface opacity and blur change. The desktop scroller fills remaining actual
+  viewport space instead of guessing banner height, while dense task content
+  scrolls vertically inside its own day column.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, and touch:** the title/card surface activates
+  pointer drag after the existing mouse threshold or touch hold; a stationary
+  title click opens details. Secondary interactive descendants never start
+  drag, touch movement before activation preserves vertical scrolling, and
+  mobile day swipe continues to ignore every task row.
+- **Keyboard and focus:** the Move control follows card actions in DOM order,
+  retains full instructions and pickup/destination/drop/cancel announcements,
+  and draws the standard ring around the whole card without a persistent glyph.
+  Completion and property controls keep textual accessible names and 44 px
+  effective touch targets.
+- **Color and motion:** the completed check is green plus non-color completed
+  cues. The no-priority ring follows current foreground on hover. Blur adds no
+  animation; reduced-motion behavior is unchanged. The pinned desktop rail
+  masks horizontally scrolled content with a matching ambient canvas layer so
+  translucency reveals theme color rather than underlying task text.
+- **Loading, empty, disabled, and read-only:** navigation translucency does not
+  remove loading or error surfaces. Empty lists and composers retain their
+  existing actions. Read-only rows expose values without drag or mutation.
+- **Error, rollback, and destructive:** completion and movement retain their
+  existing property-scoped optimism, failure feedback, and focus fallback.
+  Placement remains reversible and no destructive behavior changes.
+- **Data and parity:** this is presentation and input routing only. Task fields,
+  placement commands, ownership, entitlement, persistence, schemas, browser
+  capabilities, and MCP contracts are unchanged.
+
+### Verification plan
+
+- Storybook and shared tests cover balanced top/bottom rhythm, icon-only active
+  and completed states, stable unset-control order, no-priority hover color,
+  Planner placeholder copy, narrow width, long title, read-only, and focus.
+- End to end, verify pointer drag from title and non-interactive card surfaces,
+  ignored pointer starts on completion and property controls, stationary details
+  clicks, keyboard and touch movement, announcements, rollback, mobile swipe
+  exclusion, and read-only behavior.
+- At 375, 768, 1280, and 1440 px, verify translucent top/planning/bottom chrome,
+  desktop and mobile Braindump surfaces, ambient-theme contrast, safe areas,
+  dense-column reachability, and no document overflow.
+- Dismiss and reload the alpha notice, then assert the planner scroller ends
+  within the intended 16 px viewport inset. Run accessibility, Chromium and
+  WebKit layout, visual baselines, formatting, architecture, MCP parity, lint,
+  typecheck, unit tests, Storybook, and product builds.

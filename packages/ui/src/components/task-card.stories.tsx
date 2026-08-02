@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskDayPicker } from "./task-day-picker";
@@ -15,7 +15,6 @@ const task = {
   completed: false,
   rolloverCount: 2
 };
-const startDrag = fn();
 const planTask = fn();
 const updateDuration = fn();
 const updatePriority = fn();
@@ -34,8 +33,7 @@ const meta = {
   args: {
     task,
     onToggle: fn(),
-    onEdit: fn(),
-    dragHandleProps: { onPointerDown: startDrag }
+    onEdit: fn()
   }
 } satisfies Meta<typeof TaskCard>;
 
@@ -69,7 +67,6 @@ export const ReadOnly: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: `Complete: ${task.title}` })).toBeDisabled();
-    await expect(canvas.getByRole("button", { name: `Reorder ${task.title}` })).toBeDisabled();
   }
 };
 
@@ -107,11 +104,13 @@ export const Minimal: Story = {
     const completionBounds = completion.getBoundingClientRect();
     const titleBounds = title.getBoundingClientRect();
     const completionIconBounds = completionIcon.getBoundingClientRect();
+    const topVisualGap = titleBounds.top - cardBounds.top;
+    const bottomVisualGap = cardBounds.bottom - completionIconBounds.bottom;
 
     await expect(detailsBounds.height).toBeGreaterThanOrEqual(44);
     await expect(completionBounds.height).toBeGreaterThanOrEqual(44);
-    await expect(completionIconBounds.top - titleBounds.bottom).toBeLessThanOrEqual(16);
     await expect(cardBounds.bottom - completionIconBounds.bottom).toBeLessThanOrEqual(16);
+    await expect(Math.abs(topVisualGap - bottomVisualGap)).toBeLessThanOrEqual(4);
   }
 };
 
@@ -219,7 +218,7 @@ export const InlineControls: Story = {
   }
 };
 
-export const UnsetControlsRevealOnInteraction: Story = {
+export const UnsetControlsKeepStableOrder: Story = {
   args: {
     task: { ...task, plannedMinutes: null, dueLabel: null },
     durationControl: (
@@ -242,20 +241,17 @@ export const UnsetControlsRevealOnInteraction: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
+    const priority = canvas.getByRole("button", {
+      name: `Priority for ${task.title}: No priority`
+    });
     const duration = card.querySelector<HTMLElement>(
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
-    await expect(getComputedStyle(duration).opacity).toBe("0");
-    await expect(getComputedStyle(due).opacity).toBe("0");
-    const durationButton = duration.querySelector<HTMLButtonElement>("button")!;
-    durationButton.focus();
-    await expect(durationButton).toHaveFocus();
-    await waitFor(() => expect(getComputedStyle(duration).opacity).toBe("1"));
-    const dueButton = due.querySelector<HTMLButtonElement>("button")!;
-    dueButton.focus();
-    await expect(dueButton).toHaveFocus();
-    await waitFor(() => expect(getComputedStyle(due).opacity).toBe("1"));
+    await expect(getComputedStyle(duration).opacity).toBe("1");
+    await expect(getComputedStyle(due).opacity).toBe("1");
+    await expect(priority.compareDocumentPosition(duration)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await expect(duration.compareDocumentPosition(due)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   }
 };
 
@@ -300,8 +296,7 @@ export const WithoutHandlers: Story = {
   args: {
     onToggle: undefined,
     onEdit: undefined,
-    planningControl: undefined,
-    dragHandleProps: undefined
+    planningControl: undefined
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -312,9 +307,6 @@ export const WithoutHandlers: Story = {
     ).toBeDisabled();
     await expect(
       canvas.queryByRole("button", { name: `Change date for ${task.title}` })
-    ).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByRole("button", { name: `Reorder ${task.title}` })
     ).not.toBeInTheDocument();
   }
 };
