@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "uredan": {
+      "type": "http",
+      "url": "https://app.uredan.com/mcp"
+    }
+  }
+}

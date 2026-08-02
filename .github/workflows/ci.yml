@@ -97,6 +97,9 @@ jobs:
       - name: Check MCP capability parity
         run: pnpm mcp:check
 
+      - name: Check plugin distribution package
+        run: pnpm plugins:check
+
       - name: Lint
         run: pnpm lint
 
