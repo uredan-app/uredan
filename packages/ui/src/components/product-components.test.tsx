@@ -228,6 +228,7 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-priority="none"');
     expect(html).toContain('aria-label="No priority"');
+    expect(html).toContain("border-2 border-muted-foreground bg-background");
     expect(html).toContain('aria-label="Overdue: Jul 26"');
     expect(html).toContain('aria-hidden="true">Jul 26</span>');
     expect(html).not.toContain('data-slot="badge"');

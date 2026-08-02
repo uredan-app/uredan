@@ -9,6 +9,8 @@ Placement projection amended: 2026-08-01 by
 no execution placement, so a task leaves Braindump when moved into Backlog or a
 day while any List assignment remains unchanged.
 
+Mobile chooser summary and placement feedback amended: 2026-08-02.
+
 ## User outcome and frequency
 
 The user can hold work they intend to address in a particular calendar week
@@ -39,8 +41,8 @@ read-only or placement-pending states.
 
 Adjacent regression surfaces are week navigation, Braindump capture, task
 creation, date-only persistence, drag and keyboard movement, exact ordering,
-Undo, rollover, inspector editing, range loading, read-only entitlements, and
-375 px layout.
+success announcements, rollover, inspector editing, range loading, read-only
+entitlements, and 375 px layout.
 
 The current experience was inspected through the shared component and stories,
 planner code, interaction and accessibility tests, and the Chromium desktop
@@ -101,9 +103,10 @@ date lines and one row for every visible day are removed.
 
 Desktop shows **Backlog** immediately before Monday inside the horizontally
 scrollable weekly planner. It has its own inline composer, planned-minute
-total, ordering, and drop zone. Braindump stays in the right
-rail. Mobile adds **Backlog** before the weekday buttons in the existing
-horizontal week strip and shows one planner column at a time.
+total, ordering, and drop zone. Braindump stays in the right rail. Mobile keeps
+**Backlog** in a fixed segment beside the independently scrolling weekday rail,
+shows its remaining planned minutes or `0m`, and renders one planner column at
+a time.
 
 The visible behavior of Backlog does not change when Lists are added. A task
 assigned to a weekly Backlog also remains visible in its optional List, but not
@@ -122,15 +125,18 @@ belongs only to the Backlog instance and does not reorder the List instance.
 
 Escape closes the picker and restores its trigger. Successful moves close it
 and retain the current week. Failed moves keep it open with inline error
-feedback. Moving a task offers the existing Undo path and restores its exact
-source position.
+feedback. Successful placement moves show no toast; the changed destination
+and one polite status announcement confirm completion. Reversing uses the same
+picker or drag command.
 
 ## State, responsive, accessibility, and data contract
 
 - **Desktop:** Backlog is the first 288–320 px planner column. It scrolls with
   the week instead of competing with the pinned Braindump rail.
-- **Mobile:** Backlog is part of the labelled week chooser, not bottom
-  navigation. Only its selected column is rendered visibly, like a day.
+- **Mobile:** Backlog is a fixed segment in the labelled week chooser, not
+  bottom navigation. It displays the same incomplete planned-minute summary as
+  a day, including `0m` for an empty loaded Backlog. Only its selected column is
+  rendered visibly, like a day.
 - **Keyboard and touch:** Backlog participates in the existing dedicated drag
   handle, keyboard ordering, drop announcements, 250 ms touch hold, calendar
   keyboard navigation, and 44 px effective targets.
@@ -203,8 +209,38 @@ recreating placement in transport code.
 - Add Storybook coverage for the backlog DayColumn variant and the simplified
   picker's success, pending, error, read-only, narrow, and keyboard paths.
 - Exercise desktop and 375 px creation, picker moves among day, Backlog, and
-  no execution placement, week isolation, drag and keyboard movement, Undo,
-  read-only state, failure rollback, dual List/Braindump projections, and
-  view-instance focus.
+  no execution placement, week isolation, drag and keyboard movement, quiet
+  success feedback, read-only state, failure rollback, dual List/Braindump
+  projections, and view-instance focus.
 - Re-run the existing planner, inspector, Braindump, accessibility, layout,
   reduced-motion, and cross-browser visual journeys.
+
+## Narrow follow-up: mobile Backlog time summary
+
+Reviewed: 2026-08-02
+
+The user-provided mobile capture and the fixed Backlog/weekday chooser were
+rechecked. Every day already shows remaining incomplete planned minutes, while
+the adjacent Backlog control shows only its label. This makes the rough-week
+workload less scannable than dated work even though both use the same canonical
+planned-minute calculation. The standard planning flow gains no step or focus
+transition.
+
+Leaving Backlog label-only was rejected because it preserves inconsistent
+information hierarchy. Showing task count was rejected because weekday buttons
+show time and mixing units makes comparison harder. Hiding the summary when
+empty was rejected because the control height would shift and absence would be
+ambiguous. The chosen option displays the same incomplete remaining-time total
+as days, including `0m` for an empty loaded Backlog and the existing loading
+placeholder until its week is available.
+
+The summary appears in the fixed mobile Backlog button on light and dark themes.
+Its accessible description states loading or remaining minutes; the visible
+compact value is supplementary. Keyboard order, touch target, focus, active
+state, week isolation, empty guidance, errors, disabled/read-only navigation,
+offline loading, reduced motion, rollback, ownership, storage, and browser/MCP
+placement contracts remain unchanged.
+
+Verification asserts empty and populated totals, completed-minute exclusion,
+loading semantics, fixed-button geometry, selected Backlog contrast, 375 px
+overflow, accessibility, and the existing week-navigation journey.

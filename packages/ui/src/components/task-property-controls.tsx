@@ -25,7 +25,7 @@ const priorityLabels: Record<TaskPriority, string> = {
 };
 
 const priorityDotClasses: Record<TaskPriority, string> = {
-  none: "border-muted-foreground/70 bg-transparent",
+  none: "border-2 border-muted-foreground bg-background",
   low: "border-info bg-info",
   medium: "border-warning bg-warning",
   high: "border-error-foreground bg-error-foreground"

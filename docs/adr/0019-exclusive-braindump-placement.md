@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-01
+- Amended: 2026-08-02
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0016](./0016-continuous-desktop-planner.md)
@@ -44,8 +45,11 @@ work.
 Pointer, touch-hold, and keyboard dragging use the same server-authoritative
 planning reorder for Braindump, weekly Backlog, and day destinations. Hover
 shows only the insertion gap, persistence happens on drop, failure rolls back
-only that move, and Undo restores the exact prior placement and order. The
-existing placement picker remains the non-drag alternative.
+only that move, and the changed destination plus a polite status announcement
+confirm success. Successful placement moves do not create a persistent
+notification or Undo action; a user can reverse one through the same placement
+picker or drag command. The existing placement picker remains the non-drag
+alternative. Trash keeps its separate immediate Undo contract.
 
 ## Consequences
 

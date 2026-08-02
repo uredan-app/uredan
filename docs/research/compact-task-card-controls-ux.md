@@ -77,11 +77,12 @@ would not change the integration choice.
 - Mobile placement: ellipsis → destination replaces the standalone card
   calendar trigger with the same two-step count and the same shared Calendar.
 
-Priority options always show circle plus text. No priority uses an outlined
-circle. The clock is always present on writable rows and adds `45m`-style text
-only when set. The due trigger is calendar-only when unset and calendar plus a
-short absolute date when set. Overdue and due-today dates use semantic color;
-their accessible names continue to say the complete state.
+Priority options always show circle plus text. No priority uses a clearly
+visible two-pixel neutral ring. The clock is always present on writable rows
+and adds `45m`-style text only when set. The due trigger is calendar-only when
+unset and calendar plus a short absolute date when set. Overdue and due-today
+dates use semantic color; their accessible names continue to say the complete
+state.
 
 ## State, responsive, accessibility, and data contract
 
@@ -127,3 +128,32 @@ their accessible names continue to say the complete state.
   mobile touch/day swipe, read-only, focus, layout, accessibility, Tasks views,
   formatting, architecture, MCP parity, lint, typecheck, tests, Storybook, and
   application builds.
+
+## Narrow follow-up: visible no-priority ring
+
+Reviewed: 2026-08-02
+
+The user-provided 375 px task-details capture and the shared
+`TaskPriorityPicker` were rechecked. The unset state is a 10 px circle with a
+one-pixel muted outline on a transparent field, which becomes difficult to see
+at mobile density. Priority is a frequent property, but this refinement adds no
+step, control, focus transition, or task mutation.
+
+The accepted circle-plus-text pattern above remains applicable. Removing the
+circle was rejected because it would make the field option visually unlike the
+set priorities. Filling it like a semantic priority was rejected because that
+would imply a value. Enlarging every priority mark was rejected because the set
+states are already legible. The chosen option keeps the same size and neutral
+meaning while strengthening only the unset mark to a two-pixel semantic-neutral
+ring with the field background inside it.
+
+The change applies to compact rows, task details, Quick Add, and every shared
+picker option on desktop and mobile. Visible text and accessible names remain
+the source of meaning; color is supplemental. Hover, keyboard focus, touch
+targets, loading, pending, disabled, read-only, error, rollback, reduced motion,
+and destructive behavior do not change. Priority persistence and browser/MCP
+parity are unaffected.
+
+Verification covers the shared no-priority Storybook state and static component
+contract, task details at 375 px in light and dark modes, picker accessibility,
+and the existing priority save/rollback journeys.

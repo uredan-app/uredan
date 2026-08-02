@@ -207,13 +207,6 @@ type TaskDragData = {
   dimension: TaskDragDimension;
 };
 
-type MoveUndo = {
-  task: PlannerTask;
-  group: string;
-  index: number;
-  destinationGroup: string;
-};
-
 type TaskOrganizationList = QuickAddListOption & {
   version: number;
 };
@@ -225,8 +218,6 @@ const PLANNER_NOTIFICATION_IDS = [
   "planner-date-loading",
   "planner-task-toggle",
   "planner-task-placement",
-  "planner-task-move-undo",
-  "planner-task-move-undo-failure",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",
   "planner-checkout",
@@ -3453,11 +3444,7 @@ export function PlannerClient({
     const sourceGroup =
       dimension === "planning" && sourceProjection ? taskGroup(sourceProjection) : data.group;
     const destinationGroup = findTaskGroup(finalGroups, sourceId, dimension, sourceGroup);
-    const sourceTask = sourceProjection;
     const movedTask = finalGroups[destinationGroup]?.find((candidate) => candidate.id === sourceId);
-    const sourceIndex = (previous[sourceGroup] ?? []).findIndex(
-      (candidate) => candidate.id === sourceId
-    );
     setDragGroups(null);
     setDragAnnouncement("");
 
@@ -3480,25 +3467,12 @@ export function PlannerClient({
       "Your latest planner changes were kept. Try again.",
       {
         taskId: sourceId,
-        announceSuccess: sourceGroup === destinationGroup
+        announceSuccess: true
       }
-    ).then((saved) => {
-      if (saved && sourceTask && sourceGroup !== destinationGroup) {
-        showMoveUndo({
-          task: sourceTask,
-          group: sourceGroup,
-          index: Math.max(0, sourceIndex),
-          destinationGroup
-        });
-      }
-    });
+    );
   }
 
-  async function moveTaskToGroup(
-    task: PlannerTask,
-    destination: string | null,
-    options: { recordUndo?: boolean; requestedIndex?: number } = {}
-  ): Promise<void> {
+  async function moveTaskToGroup(task: PlannerTask, destination: string | null): Promise<void> {
     if (!ensureWritable()) throw new Error("The planner is read-only.");
     if (!requireCompletePlannerRangeForPlacement()) {
       throw new Error("Load all planner tasks before moving or reordering them.");
@@ -3516,171 +3490,73 @@ export function PlannerClient({
         throw new Error("The destination could not be loaded. Try again.");
       }
 
-      const current = groupsRef.current;
       const selectedTask = currentTask(task);
       if (taskGroup(selectedTask) === destinationGroup) return;
 
       const sourceGroup = taskGroup(selectedTask);
-      const sourceIndex = (current[sourceGroup] ?? []).findIndex(
-        (candidate) => candidate.id === selectedTask.id
-      );
       const destinationPlacement = placementForGroup(destinationGroup);
-      let moved = false;
+      const keys = [
+        taskQueueKey(selectedTask.id),
+        plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart),
+        plannerListKey(destinationPlacement.plannedDate, destinationPlacement.backlogWeekStart)
+      ];
 
-      if (options.requestedIndex !== undefined) {
-        const normalized = placeTaskInGroup(
-          current,
-          selectedTask,
-          destinationGroup,
-          options.requestedIndex
-        );
-        const lists = toReorderLists(normalized, [sourceGroup, destinationGroup]);
-        moved = await persistReorder(
-          lists,
-          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`,
-          "Your latest planner changes were kept. Try again.",
-          {
-            optimistic: false,
-            lockHeld: true,
-            taskId: selectedTask.id,
-            notifyFailure: false
-          }
-        );
-      } else {
-        const keys = [
-          taskQueueKey(selectedTask.id),
-          plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart),
-          plannerListKey(destinationPlacement.plannedDate, destinationPlacement.backlogWeekStart)
-        ];
-
-        let mutationId = usesReplica
-          ? beginMutation(
-              {
-                kind: "update",
-                taskId: selectedTask.id,
-                values: destinationPlacement
-              },
-              keys
-            )
-          : null;
-
-        try {
-          const savedTask = await enqueueMutationRef.current(keys, async () => {
-            const persistedTaskId = resolveTaskId(selectedTask.id);
-            if (usesReplica) {
-              await currentReplica().place(persistedTaskId, {
-                ...destinationPlacement,
-                index: (groupsRef.current[destinationGroup] ?? []).filter(
-                  (candidate) => candidate.id !== persistedTaskId
-                ).length
-              });
-              return undefined;
-            }
-            const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-            return mutations?.onUpdateTask
-              ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
-              : usesLiveMutationTransport
-                ? patchTask(persistedTask, {
-                    action: "move",
-                    values: destinationPlacement
-                  })
-                : undefined;
-          });
-          const movedTaskId = resolveTaskId(selectedTask.id);
-          mutationId ??= beginMutation(
+      let mutationId = usesReplica
+        ? beginMutation(
             {
               kind: "update",
-              taskId: movedTaskId,
+              taskId: selectedTask.id,
               values: destinationPlacement
             },
             keys
-          );
-          confirmMutation(mutationId, savedTask ? [savedTask] : []);
-          if (usesReplica) void syncReplica();
-          if (options.recordUndo === false) {
-            setActionAnnouncement(
-              `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
-            );
+          )
+        : null;
+
+      try {
+        const savedTask = await enqueueMutationRef.current(keys, async () => {
+          const persistedTaskId = resolveTaskId(selectedTask.id);
+          if (usesReplica) {
+            await currentReplica().place(persistedTaskId, {
+              ...destinationPlacement,
+              index: (groupsRef.current[destinationGroup] ?? []).filter(
+                (candidate) => candidate.id !== persistedTaskId
+              ).length
+            });
+            return undefined;
           }
-          moved = true;
-        } catch (error) {
-          if (mutationId !== null) failMutation(mutationId);
-          reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
-          throw error;
-        }
-      }
-
-      if (!moved) {
-        throw new Error("The task could not be moved. Try again.");
-      }
-
-      if (options.recordUndo !== false) {
-        showMoveUndo({
-          task: selectedTask,
-          group: sourceGroup,
-          index: Math.max(0, sourceIndex),
-          destinationGroup
+          const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+          return mutations?.onUpdateTask
+            ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
+            : usesLiveMutationTransport
+              ? patchTask(persistedTask, {
+                  action: "move",
+                  values: destinationPlacement
+                })
+              : undefined;
         });
+        const movedTaskId = resolveTaskId(selectedTask.id);
+        mutationId ??= beginMutation(
+          {
+            kind: "update",
+            taskId: movedTaskId,
+            values: destinationPlacement
+          },
+          keys
+        );
+        confirmMutation(mutationId, savedTask ? [savedTask] : []);
+        if (usesReplica) void syncReplica();
+        setActionAnnouncement(
+          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
+        );
+      } catch (error) {
+        if (mutationId !== null) failMutation(mutationId);
+        reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+        throw error;
       }
+
       if (activeInspectedTask?.id !== selectedTask.id) focusGroupFallback(sourceGroup);
     } finally {
       releasePlacementLock();
-    }
-  }
-
-  function showMoveUndo(moveUndo: MoveUndo) {
-    showPlannerNotification(() => {
-      notifications.action(
-        `Moved ${moveUndo.task.title} to ${taskGroupLabel(moveUndo.destinationGroup, "planning")}`,
-        {
-          id: "planner-task-move-undo",
-          description: "Undo returns it to its previous position.",
-          action: {
-            label: "Undo",
-            onClick: (event) => {
-              if (placementPendingRef.current) {
-                event.preventDefault();
-                showPlannerNotification(() => {
-                  notifications.info("Another task move is still saving", {
-                    id: "planner-task-placement",
-                    description: "Undo will remain available when it finishes."
-                  });
-                });
-                return;
-              }
-              void undoMove(moveUndo);
-            }
-          }
-        }
-      );
-    });
-  }
-
-  async function undoMove(moveUndo: MoveUndo) {
-    const inspectedTaskId = inspectedTaskRef.current?.id;
-    const closesInspector =
-      inspectedTaskId !== undefined &&
-      resolveTaskId(inspectedTaskId) === resolveTaskId(moveUndo.task.id);
-    try {
-      await moveTaskToGroup(
-        moveUndo.task,
-        moveUndo.group === BRAINDUMP_GROUP ? null : moveUndo.group,
-        {
-          recordUndo: false,
-          requestedIndex: moveUndo.index
-        }
-      );
-      if (closesInspector) {
-        dismissInspector(false);
-        focusTask(moveUndo.task.id, moveUndo.group);
-      }
-    } catch {
-      showPlannerNotification(() => {
-        notifications.error("Move wasn’t undone", {
-          id: "planner-task-move-undo-failure",
-          description: "The task remains in its latest saved position. Try moving it again."
-        });
-      });
     }
   }
 
@@ -3991,6 +3867,7 @@ export function PlannerClient({
   const completedBraindumpTasks =
     completedBraindumpStatus === "loaded" ? braindumpTasks.filter((task) => task.completed) : [];
   const backlogTasks = groups[backlogGroup] ?? [];
+  const backlogRemainingMinutes = backlogLoaded ? calculateRemainingMinutes(backlogTasks) : null;
   const currentRangePagination = rangePagination.key === visibleRangeKey ? rangePagination : null;
   const replicaRangeSyncing = usesReplica && replicaSnapshot?.phase === "syncing";
   const replicaRangeComplete =
@@ -4355,6 +4232,11 @@ export function PlannerClient({
               <button
                 type="button"
                 aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+                aria-description={
+                  backlogRemainingMinutes === null
+                    ? "Planned time loading"
+                    : `${backlogRemainingMinutes} remaining planned minutes`
+                }
                 aria-current={showWeeklyBacklog ? "page" : undefined}
                 onClick={() => {
                   setShowWeeklyBacklog(true);
@@ -4368,6 +4250,15 @@ export function PlannerClient({
                 )}
               >
                 <span className="block text-xs font-semibold">Backlog</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "mt-0.5 block text-[0.6875rem] tabular-nums",
+                    showWeeklyBacklog ? "text-primary-foreground/75" : "text-muted-foreground"
+                  )}
+                >
+                  {backlogRemainingMinutes === null ? "—" : `${backlogRemainingMinutes}m`}
+                </span>
               </button>
             </div>
             <div
