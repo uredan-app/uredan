@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-01
+Reviewed: 2026-08-02
 
 Decision: [ADR 0019](../adr/0019-exclusive-braindump-placement.md)
 
@@ -40,6 +40,13 @@ insertion gaps, and server-authoritative rollback. The user supplied the
 explicit product decision that these Planner destinations are exclusive, so
 additional competitor research would not change the integration choice.
 
+The mobile surface was rechecked at 375 x 812 px on 2026-08-02. The selected
+planner day is a transparent, borderless outer list, while Braindump placed the
+same composer and task-card anatomy inside an additional bordered, rounded
+panel. This is an inconsistency within the accepted Uredan pattern rather than
+a new workflow, so additional external product research would not change the
+decision.
+
 ## Options and rejected alternatives
 
 1. Keep the duplicate Braindump projection. Rejected because it leaves planned
@@ -52,6 +59,12 @@ additional competitor research would not change the integration choice.
 4. Implement planner-to-Braindump as two sequential mutations. Rejected because
    it could partially save and is unnecessary when placement `none` already
    represents Braindump.
+
+For the mobile surface, keeping the enclosing panel was rejected because it
+nests the task cards inside a second ornamental card. The chosen option removes
+only that outer border, radius, and background below 768 px. Removing task-card
+elevation or changing the desktop rail was rejected because both already match
+the accepted hierarchy.
 
 ## Recommended integration and before/after steps
 
@@ -66,6 +79,10 @@ additional competitor research would not change the integration choice.
   to Braindump while retaining any List.
 - Undo restores the exact source destination and order. Focus uses the next,
   previous, or composer fallback when the source task view disappears.
+- Mobile presentation: opening Braindump keeps the existing navigation step,
+  heading, composer, task rows, and completed disclosure, but renders them on
+  the same flat outer list surface as the selected planner day. Step delta:
+  zero. The desktop Braindump remains a bounded left rail.
 
 The rendered drag adapter keeps keyboard targeting but disables dnd-kit's
 imperative optimistic sorting. React changes column ownership only after drop;
@@ -79,7 +96,9 @@ visible after horizontal scrolling.
 - **Desktop and touch:** simultaneous columns accept both drag directions.
   Hover keeps the source moving and opens only the destination insertion gap.
 - **Mobile:** separate Planner and Braindump views keep the existing ellipsis
-  and task-details placement picker; no hidden cross-view drag is added.
+  and task-details placement picker; no hidden cross-view drag is added. The
+  Braindump outer list is transparent, borderless, and square while its task
+  cards and composer retain their existing elevation and touch targets.
 - **Keyboard and focus:** the same handle, Space/Enter pickup/drop, arrow-key
   navigation, Escape cancellation, live-region destination announcement, and
   source fallback remain. No modal or confirmation is introduced.
@@ -108,5 +127,8 @@ visible after horizontal scrolling.
   rollback.
 - Re-run Backlog/day reordering, mobile placement, read-only, pagination,
   offline replica, focus, accessibility, layout, and visual baselines.
+- Assert the mobile Braindump outer list has no border, radius, or opaque
+  background; inspect the 375 px result and confirm the desktop rail retains
+  its bordered panel.
 - Run format, lint, typecheck, unit, architecture, MCP parity, Storybook, app
   and web builds, and responsive Chromium/WebKit coverage.
