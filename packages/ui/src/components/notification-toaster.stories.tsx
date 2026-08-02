@@ -98,7 +98,7 @@ export const UndoAction: Story = {
     ).toHaveFocus();
     await userEvent.tab();
     await expect(dismiss).toHaveFocus();
-    await expect(dismiss).toBeVisible();
+    await waitFor(() => expect(dismiss).toBeVisible());
     await userEvent.tab();
     await expect(undo).toHaveFocus();
     await userEvent.keyboard("{Enter}");
