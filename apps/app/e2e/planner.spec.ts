@@ -195,6 +195,58 @@ test("swipes empty mobile day space across days and week boundaries", async ({
   await expect(page.getByRole("button", { name: "This week", exact: true })).toBeVisible();
 });
 
+test("keeps mobile Today visible while Backlog stays outside weekday scrolling", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !runsInteractionChecks(testInfo) || !isCompactLayout(page),
+    "Runs on the mobile browser references."
+  );
+  await gotoPlanner(page);
+
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
+  const backlog = planningNavigation.getByRole("button", {
+    name: "Weekly backlog for July 27, 2026"
+  });
+  const dayStrip = planningNavigation.locator("[data-mobile-day-strip]");
+  const today = planningNavigation.getByRole("button", {
+    name: "Monday, July 27, 2026",
+    exact: true
+  });
+  const sunday = planningNavigation.getByRole("button", {
+    name: "Sunday, August 2, 2026",
+    exact: true
+  });
+
+  await expect(backlog).toBeInViewport();
+  await expect(today).toHaveAttribute("aria-current", "date");
+  await expect(today).toBeInViewport();
+
+  const initialBacklogLeft = await backlog.evaluate(
+    (element) => element.getBoundingClientRect().left
+  );
+  await sunday.click();
+  await expect(sunday).toHaveAttribute("aria-current", "date");
+  await expect(sunday).toBeInViewport();
+  await expect(backlog).toBeInViewport();
+  await expect
+    .poll(() => backlog.evaluate((element) => element.getBoundingClientRect().left))
+    .toBe(initialBacklogLeft);
+
+  await backlog.click();
+  await expect(backlog).toHaveAttribute("aria-current", "page");
+  await expect(sunday).not.toHaveAttribute("aria-current", "date");
+  await dayStrip.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await expect(backlog).toBeInViewport();
+
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(today).toHaveAttribute("aria-current", "date");
+  await expect(today).toBeInViewport();
+  await expect(backlog).toBeInViewport();
+});
+
 test("persists a Braindump capture in the isolated mock planner", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
