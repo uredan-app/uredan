@@ -1660,11 +1660,29 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   await gotoPlanner(page);
 
   const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  const mobileNavigationItems = mobileNavigation.locator(":scope > *");
+  const plannerItem = mobileNavigation.getByRole("button", { name: "Planner" });
+  const braindumpItem = mobileNavigation.getByRole("button", { name: "Braindump" });
+
   await expect(mobileNavigation).toBeVisible();
-  await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
+  await expect(mobileNavigationItems).toHaveCount(3);
+  await expect(mobileNavigationItems.nth(0)).toContainText("Planner");
+  await expect(mobileNavigationItems.nth(1)).toContainText("Braindump");
+  await expect(mobileNavigationItems.nth(2)).toContainText("Tasks");
+  await expect(mobileNavigation.getByRole("button", { name: "Account" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
+  await expect(plannerItem).toHaveAttribute("aria-current", "page");
+  await expect(plannerItem).toHaveClass(/bg-accent/);
+
+  await braindumpItem.click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
-  await mobileNavigation.getByRole("button", { name: "Planner" }).click();
+  await expect(braindumpItem).toHaveAttribute("aria-current", "page");
+  await expect(braindumpItem).toHaveClass(/bg-accent/);
+
+  await plannerItem.click();
   await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
+  await expect(plannerItem).toHaveAttribute("aria-current", "page");
+  await expect(plannerItem).toHaveClass(/bg-accent/);
 
   testInfo.annotations.push({
     type: "viewport",

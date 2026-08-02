@@ -5781,36 +5781,29 @@ export function TasksClient({
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <Link
           href="/planner"
-          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
+          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <CalendarDaysIcon className="size-5" />
+          <CalendarDaysIcon className="size-5" aria-hidden="true" />
           Planner
         </Link>
         <Link
           href="/planner?view=braindump"
-          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
+          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <InboxIcon className="size-5" />
+          <InboxIcon className="size-5" aria-hidden="true" />
           Braindump
         </Link>
         <Link
           href="/tasks/today"
           aria-current="page"
-          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-foreground"
+          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg bg-accent text-[0.6875rem] font-medium text-accent-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ListTodoIcon className="size-5" />
+          <ListTodoIcon className="size-5" aria-hidden="true" />
           Tasks
-        </Link>
-        <Link
-          href="/settings"
-          className="flex flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium text-muted-foreground"
-        >
-          <CircleUserRoundIcon className="size-5" />
-          Account
         </Link>
       </nav>
     </div>

@@ -6,7 +6,9 @@ import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
 async function gotoTasks(page: Page) {
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
-  await expect(page.getByLabel("Alpha notice")).toContainText("Uredan is in alpha.");
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
+    "Uredan is in alpha."
+  );
   await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
 }
 
@@ -425,17 +427,22 @@ test("saves a structured view and restores it through navigation and browser his
   await page.getByRole("button", { name: "Restore", exact: true }).click();
 });
 
-test("exposes Planner, Braindump, Tasks, and Account on mobile", async ({ page }, testInfo) => {
+test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   test.skip(!isCompactLayout(page), "Mobile navigation is visible only on compact layouts.");
   await gotoTasks(page);
 
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  const navigationItems = navigation.locator(":scope > *");
+  await expect(navigationItems).toHaveCount(3);
+  await expect(navigationItems.nth(0)).toContainText("Planner");
+  await expect(navigationItems.nth(1)).toContainText("Braindump");
+  await expect(navigationItems.nth(2)).toContainText("Tasks");
   await expect(navigation.getByRole("link", { name: "Planner" })).toBeVisible();
   await expect(navigation.getByRole("link", { name: "Braindump" })).toBeVisible();
-  await expect(navigation.getByRole("link", { name: "Tasks" })).toHaveAttribute(
-    "aria-current",
-    "page"
-  );
-  await expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+  const tasksItem = navigation.getByRole("link", { name: "Tasks" });
+  await expect(tasksItem).toHaveAttribute("aria-current", "page");
+  await expect(tasksItem).toHaveClass(/bg-accent/);
+  await expect(navigation.getByRole("link", { name: "Account" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open account settings" })).toBeVisible();
 });

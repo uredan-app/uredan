@@ -136,7 +136,6 @@ import {
   CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CircleUserRoundIcon,
   CreditCardIcon,
   EllipsisIcon,
   InboxIcon,
@@ -4772,34 +4771,31 @@ export function PlannerClient({
         {!activeInspectedTask ? (
           <nav
             aria-label="Mobile navigation"
-            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur md:hidden"
+            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur md:hidden"
           >
             <button
               type="button"
               aria-current={mobileView === "planner" ? "page" : undefined}
               onClick={showPlannerMobileView}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "planner" ? "text-foreground" : "text-muted-foreground"
+                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "planner"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
               <CalendarDaysIcon className="size-5" aria-hidden="true" />
               Planner
             </button>
-            <Link
-              href="/tasks/today"
-              className="flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ListTodoIcon className="size-5" aria-hidden="true" />
-              Tasks
-            </Link>
             <button
               type="button"
               aria-current={mobileView === "braindump" ? "page" : undefined}
               onClick={showBraindumpMobileView}
               className={cn(
-                "relative flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "braindump" ? "text-foreground" : "text-muted-foreground"
+                "relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "braindump"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
               <InboxIcon className="size-5" aria-hidden="true" />
@@ -4810,14 +4806,13 @@ export function PlannerClient({
                 </span>
               ) : null}
             </button>
-            <button
-              type="button"
-              onClick={openSettings}
-              className="flex flex-col items-center justify-center gap-1 rounded-md text-[0.6875rem] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Link
+              href="/tasks/today"
+              className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <CircleUserRoundIcon className="size-5" aria-hidden="true" />
-              Account
-            </button>
+              <ListTodoIcon className="size-5" aria-hidden="true" />
+              Tasks
+            </Link>
           </nav>
         ) : null}
 

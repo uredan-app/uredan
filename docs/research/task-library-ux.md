@@ -610,3 +610,80 @@ and each browser request consume one page.
   cursor scope and legacy decoding, test append semantics with an optimistic
   layer, cover the complete-range placement gate, and cover the shared
   Braindump footer interaction in Storybook.
+
+## Narrow extension: stable mobile primary navigation
+
+Reviewed: 2026-08-02
+
+### User outcome and frequency
+
+On every mobile visit, the three frequent primary destinations stay in the
+same left-to-right order: **Planner**, **Braindump**, **Tasks**. The active
+destination is immediately visible, and Account remains available once in the
+authenticated header. Navigation takes one action before and after this
+change; no recurring step is added.
+
+### Existing journey and regression surface
+
+The live authenticated product was inspected at 375 px. Planner rendered
+Planner, Tasks, Braindump, Account, while Tasks rendered Planner, Braindump,
+Tasks, Account. Both routes exposed current-page semantics, but the only visual
+difference was a subtle foreground color. The duplicated Account destination
+was already available in the mobile header.
+
+The adjacent surface is the Planner/Braindump in-page switch, Tasks routing,
+top account access, safe-area spacing, Quick Add clearance, touch targets,
+keyboard focus, light and dark appearance, and compact-layout accessibility.
+Desktop navigation and task behavior remain unchanged.
+
+### Current pattern evidence
+
+The accepted task-library research above already establishes Planner,
+Braindump, and Tasks as the mobile primary destinations, while Account owns
+occasional preferences. This is the exact existing information architecture,
+so additional external product research would not change the correction.
+Current Uredan code, E2E coverage, and the live 375 px journey supplied the
+route-specific evidence.
+
+### Options and rejected alternatives
+
+1. Keep four items and only reorder Planner. Rejected because Account remains
+   duplicated and consumes primary-navigation space.
+2. Let each route keep its own order and emphasize only the active item.
+   Rejected because spatial movement persists between destinations.
+3. Keep Planner, Braindump, Tasks in one fixed order and move no capability.
+   Selected: Account is already present in the header, while a semantic accent
+   surface makes the current destination visible without a new color token.
+
+### Recommended integration and before/after steps
+
+Both mobile bars use three equal columns in the order Planner, Braindump,
+Tasks. Planner and Braindump remain in-page buttons on the Planner route;
+Tasks remains a link. Tasks keeps three route links. The active item uses
+`aria-current="page"`, the existing accent surface, and accent foreground.
+Account access stays in the existing top control. Standard navigation remains
+one action, for a step-count delta of zero.
+
+### State, responsive, accessibility, and data contract
+
+- The change applies below 768 px; desktop is unchanged and the bar retains
+  safe-area padding.
+- Three equal-width items preserve generous touch targets. Existing focus
+  rings remain visible for keyboard use, and hover styling does not replace
+  the current-page state.
+- No animation beyond the existing color transition is introduced, so reduced
+  motion needs no separate behavior.
+- Loading, empty, error, disabled, read-only, offline, optimistic rollback,
+  destructive, ownership, entitlement, and server-authoritative data behavior
+  are unaffected. The navigation remains available in those states exactly as
+  before.
+
+### Verification plan
+
+- At 375 px, assert three items in the same DOM order on Planner and Tasks.
+- Assert Planner, Braindump, and Tasks each expose current-page semantics and
+  the visible accent class when active.
+- Assert Account is absent from bottom navigation and the existing top account
+  control remains visible.
+- Re-run compact Planner/Braindump switching, Tasks navigation, safe-area
+  layout, accessibility, type checks, lint, and the app build.
