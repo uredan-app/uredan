@@ -236,7 +236,9 @@ test("website contains page-level overflow at every supported viewport", async (
   page
 }, testInfo) => {
   await gotoWebsite(page);
-  await expect(page.getByLabel("Alpha notice")).toContainText("Uredan is in alpha.");
+  await expect(
+    page.getByRole("complementary", { name: "Alpha notice", exact: true })
+  ).toContainText("Uredan is in alpha.");
   await expect(page.locator('nav[aria-label="Primary navigation"]')).toBeAttached();
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
