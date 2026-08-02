@@ -76,7 +76,7 @@ function BraindumpPanel({
       data-slot="braindump-panel"
       aria-label="Braindump"
       className={cn(
-        "flex min-h-0 w-full min-w-0 flex-col rounded-xl border border-border bg-background md:min-w-72",
+        "flex min-h-0 w-full min-w-0 flex-col bg-transparent md:min-w-72 md:rounded-xl md:border md:border-border md:bg-background",
         className
       )}
     >

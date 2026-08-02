@@ -38,7 +38,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   page
 }, testInfo) => {
   await gotoPlanner(page);
-  await expect(page.getByLabel("Alpha notice")).toContainText(
+  await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
     "Access is free with no time limit until subscriptions launch."
   );
 
@@ -46,7 +46,11 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
     await expect(mobileNavigation).toBeVisible();
     await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
-    await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+    const braindump = page.getByRole("complementary", { name: "Braindump" });
+    await expect(braindump).toBeVisible();
+    await expect(braindump).toHaveCSS("border-top-width", "0px");
+    await expect(braindump).toHaveCSS("border-radius", "0px");
+    await expect(braindump).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   } else {
     const braindump = page.getByRole("complementary", { name: "Braindump" });
     const weeklyPlanner = page.getByRole("region", { name: "Weekly planner" });

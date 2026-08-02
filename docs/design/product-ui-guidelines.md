@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 ## Product principle
 
@@ -73,6 +73,10 @@ Mobile planner:
 - Mark the active bottom-navigation item with `aria-current="page"` and a
   visible semantic accent surface plus foreground contrast; do not rely on a
   subtle text-color change alone.
+- Keep the dedicated Braindump destination on the same flat, borderless outer
+  list surface as the selected planner day. Its composer and task rows retain
+  their own compact elevation; do not wrap the complete mobile list in another
+  rounded card.
 - Show each day's remaining planned minutes in the weekday strip. Do not repeat
   the selected date or its total in a second header above the task list.
 - A horizontal swipe that begins on non-interactive empty day space moves one
