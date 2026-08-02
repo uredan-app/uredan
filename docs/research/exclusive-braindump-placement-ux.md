@@ -101,9 +101,10 @@ visible after horizontal scrolling.
   and task-details placement picker; no hidden cross-view drag is added. The
   Braindump outer list is transparent, borderless, and square while its task
   cards and composer retain their existing elevation and touch targets.
-- **Keyboard and focus:** the same handle, Space/Enter pickup/drop, arrow-key
-  navigation, Escape cancellation, live-region destination announcement, and
-  source fallback remain. No modal or confirmation is introduced.
+- **Keyboard and focus:** the card-level Move control retains Space/Enter
+  pickup/drop, arrow-key navigation, Escape cancellation, live-region
+  destination announcement, and source fallback. No modal or confirmation is
+  introduced.
 - **Loading, pending, disabled, and read-only:** incomplete ranges keep moves
   disabled. Only the active placement move is pending; read-only handles remain
   disabled.

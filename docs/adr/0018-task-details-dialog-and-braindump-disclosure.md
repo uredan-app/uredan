@@ -5,6 +5,8 @@
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
   and [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md)
+- Partially superseded by:
+  [ADR 0020](./0020-card-surface-task-movement-and-translucent-planner-chrome.md)
 
 ## Context
 

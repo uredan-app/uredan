@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   APP_URL,
@@ -21,6 +21,37 @@ import {
 } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
+
+const taskCardInteractiveSelector =
+  'a[href], button:not([data-task-card-details]), input, textarea, select, summary, [role="button"], [role="link"], [contenteditable="true"]';
+
+async function nonInteractiveTaskCardPoint(
+  page: Page,
+  task: Locator
+): Promise<{ x: number; y: number }> {
+  const card = task.locator('[data-slot="task-card"]');
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+
+  const point = {
+    x: box!.x + box!.width - 4,
+    y: box!.y + box!.height / 2
+  };
+  const hit = await page.evaluate(
+    ({ x, y, interactiveSelector }) => {
+      const element = document.elementFromPoint(x, y);
+      return {
+        insideTaskCard: Boolean(element?.closest('[data-slot="task-card"]')),
+        interactive: Boolean(element?.closest(interactiveSelector))
+      };
+    },
+    { ...point, interactiveSelector: taskCardInteractiveSelector }
+  );
+
+  expect(hit.insideTaskCard).toBe(true);
+  expect(hit.interactive).toBe(false);
+  return point;
+}
 
 async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void> {
   const start = { x: 240, y: 320 };
@@ -322,6 +353,7 @@ test("collapses and restores the desktop Braindump without moving the day rail",
   const collapsedRail = page.locator("[data-planner-left-rail]");
   await expect(restore).toBeFocused();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+  await expect(collapsedRail).toHaveAttribute("data-planner-ambient-mask", "true");
   await expect(collapsedRail).toHaveCSS("height", "48px");
   await expect(collapsedRail).toHaveCSS("align-self", "flex-start");
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
@@ -1308,9 +1340,9 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
     })
   ).toHaveCount(0);
   await expect(taskCard.getByRole("img", { name: "High priority" })).toBeVisible();
-  await expect(
-    taskCard.getByRole("button", { name: /Current list: Monday, July 27, 2026/ })
-  ).toBeDisabled();
+  const keyboardMoveControl = taskCard.locator("[data-task-keyboard-move-control]");
+  await expect(keyboardMoveControl).toHaveAccessibleName(/Current list: Monday, July 27, 2026/);
+  await expect(keyboardMoveControl).toBeDisabled();
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
@@ -1344,11 +1376,25 @@ test("announces keyboard drag activation and cancellation", async ({ page }, tes
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  const handle = page.getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
-  await handle.focus();
-  await handle.press("Space");
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const moveControl = task.locator("[data-task-keyboard-move-control]");
+  await expect(moveControl).toHaveAccessibleName(
+    /^Move Shape the day before it shapes you\. Current list:/
+  );
+  await expect(
+    task.locator('[data-slot="task-card"] [data-task-keyboard-move-control]')
+  ).toHaveCount(0);
+  expect(
+    await task.evaluate((element) =>
+      element
+        .querySelector('[data-slot="task-card"]')
+        ?.nextElementSibling?.matches("[data-task-keyboard-move-control]")
+    )
+  ).toBe(true);
+  await expect(moveControl.locator("svg")).toHaveCount(0);
+  await expect(task.locator("svg.lucide-grip-vertical")).toHaveCount(0);
+  await moveControl.focus();
+  await moveControl.press("Space");
   await expect(plannerDragStatus(page)).toHaveText(
     /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
   );
@@ -1362,11 +1408,14 @@ test("reorders a day with the keyboard and announces the final position", async 
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  const handle = page.getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
-  await handle.focus();
-  await handle.press("Space");
+  const moveControl = plannerTask(page, "demo-focus", "2026-07-27").locator(
+    "[data-task-keyboard-move-control]"
+  );
+  await expect(moveControl).toHaveAccessibleName(
+    /^Move Shape the day before it shapes you\. Current list:/
+  );
+  await moveControl.focus();
+  await moveControl.press("Space");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -1400,11 +1449,14 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   });
   await gotoPlanner(page, { failMutations: true });
 
-  const handle = page.getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
-  await handle.focus();
-  await handle.press("Space");
+  const moveControl = plannerTask(page, "demo-focus", "2026-07-27").locator(
+    "[data-task-keyboard-move-control]"
+  );
+  await expect(moveControl).toHaveAccessibleName(
+    /^Move Shape the day before it shapes you\. Current list:/
+  );
+  await moveControl.focus();
+  await moveControl.press("Space");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
 
@@ -1422,6 +1474,68 @@ test("rolls back a failed reorder and reports it as one notification", async ({
   await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
 });
 
+test("does not start a pointer drag from task-card controls", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers interactive descendants of the card drag surface."
+  );
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const details = plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  );
+  await expect(details).toHaveCSS("cursor", "grab");
+  await details.click();
+  const inspector = plannerTaskInspector(page);
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole("button", { name: "Close" }).click();
+  await expect(inspector).toBeHidden();
+  await expect(details).toBeFocused();
+
+  const controls = [
+    task.getByRole("button", { name: "Complete: Shape the day before it shapes you" }),
+    task.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    }),
+    task.getByRole("button", {
+      name: "Planned time for Shape the day before it shapes you: 45 minutes"
+    }),
+    task.getByRole("button", {
+      name: "Due date for Shape the day before it shapes you: Not set"
+    })
+  ];
+  await expect(controls[0]).toHaveCSS("cursor", "pointer");
+
+  for (const control of controls) {
+    await task.hover();
+    const box = await control.boundingBox();
+    expect(box).not.toBeNull();
+    const start = {
+      x: box!.x + box!.width / 2,
+      y: box!.y + box!.height / 2
+    };
+    expect(
+      await page.evaluate(
+        ({ x, y, interactiveSelector }) =>
+          Boolean(document.elementFromPoint(x, y)?.closest(interactiveSelector)),
+        { ...start, interactiveSelector: taskCardInteractiveSelector }
+      )
+    ).toBe(true);
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+    await expect(plannerDragStatus(page)).toBeEmpty();
+    await page.mouse.move(1, 1, { steps: 3 });
+    await expect(plannerDragStatus(page)).toBeEmpty();
+    await page.mouse.up();
+  }
+});
+
 test("moves a task across days with a pointer drag", async ({ page }, testInfo) => {
   test.skip(
     !testInfo.project.name.endsWith("desktop-1280"),
@@ -1429,20 +1543,15 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   );
   await gotoPlanner(page);
 
-  const source = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
   const destination = page.locator('[data-task-group="2026-07-28"]');
-  const sourceBox = await source.boundingBox();
   const destinationBox = await destination.boundingBox();
-  expect(sourceBox).not.toBeNull();
   expect(destinationBox).not.toBeNull();
 
-  const startX = sourceBox!.x + sourceBox!.width / 2;
-  const startY = sourceBox!.y + sourceBox!.height / 2;
-  await page.mouse.move(startX, startY);
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(startX + 12, startY + 8, { steps: 3 });
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width * 0.2,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
@@ -1474,18 +1583,15 @@ test("plans a Braindump task into a day with a pointer drag", async ({ page }, t
   await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-book");
   await expect(braindumpTasks.nth(1)).toHaveAttribute("data-task-id", "demo-idea");
 
-  const source = plannerTask(page, "demo-book", "braindump").getByRole("button", {
-    name: /^Move Book the dentist appointment\. Current list: Braindump$/
-  });
+  const source = plannerTask(page, "demo-book", "braindump");
   const destination = page.locator('[data-task-group="2026-07-28"]');
-  const sourceBox = await source.boundingBox();
   const destinationBox = await destination.boundingBox();
-  expect(sourceBox).not.toBeNull();
   expect(destinationBox).not.toBeNull();
 
-  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2 + 12, sourceBox!.y + 8, {
+  await page.mouse.move(start.x + 12, start.y + 8, {
     steps: 3
   });
   await page.mouse.move(
@@ -1514,11 +1620,14 @@ test("plans a Braindump task into a day with the keyboard", async ({ page }, tes
   );
   await gotoPlanner(page);
 
-  const handle = plannerTask(page, "demo-book", "braindump").getByRole("button", {
-    name: /^Move Book the dentist appointment\. Current list: Braindump$/
-  });
-  await handle.focus();
-  await handle.press("Space");
+  const moveControl = plannerTask(page, "demo-book", "braindump").locator(
+    "[data-task-keyboard-move-control]"
+  );
+  await expect(moveControl).toHaveAccessibleName(
+    /^Move Book the dentist appointment\. Current list: Braindump$/
+  );
+  await moveControl.focus();
+  await moveControl.press("Space");
 
   const dragStatus = plannerDragStatus(page);
   let reachedTuesday = false;
@@ -1558,24 +1667,33 @@ test("moves a planned task back to Braindump without a success notification", as
   );
   await gotoPlanner(page);
 
-  const source = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
   const destination = page.locator('[data-task-group="braindump"]');
-  const sourceBox = await source.boundingBox();
   const destinationBox = await destination.boundingBox();
-  expect(sourceBox).not.toBeNull();
   expect(destinationBox).not.toBeNull();
 
-  await page.mouse.move(sourceBox!.x + sourceBox!.width / 2, sourceBox!.y + sourceBox!.height / 2);
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(sourceBox!.x - 12, sourceBox!.y + 8, { steps: 3 });
+  await page.mouse.move(start.x - 12, start.y + 8, { steps: 3 });
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 16 }
   );
   await expect(plannerDragStatus(page)).toContainText("Braindump");
+  await expect(destination).toHaveAttribute("data-drop-target", "true");
+  const railDropFeedback = await destination.evaluate((element) => {
+    const styles = getComputedStyle(element, "::after");
+    return {
+      backgroundColor: styles.backgroundColor,
+      boxShadow: styles.boxShadow,
+      content: styles.content
+    };
+  });
+  expect(railDropFeedback.content).not.toBe("none");
+  expect(railDropFeedback.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+  expect(railDropFeedback.boxShadow).not.toBe("none");
   await page.mouse.up();
 
   await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
@@ -1593,11 +1711,14 @@ test("moves a planned task back to Braindump with the keyboard", async ({ page }
   );
   await gotoPlanner(page);
 
-  const handle = plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
-  await handle.focus();
-  await handle.press("Space");
+  const moveControl = plannerTask(page, "demo-focus", "2026-07-27").locator(
+    "[data-task-keyboard-move-control]"
+  );
+  await expect(moveControl).toHaveAccessibleName(
+    /^Move Shape the day before it shapes you\. Current list:/
+  );
+  await moveControl.focus();
+  await moveControl.press("Space");
 
   const dragStatus = plannerDragStatus(page);
   let reachedBraindump = false;
@@ -1621,26 +1742,25 @@ test("moves a planned task back to Braindump with the keyboard", async ({ page }
   await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
 });
 
-test("activates touch dragging only after the handle hold delay", async ({ page }, testInfo) => {
+test("activates touch dragging only after the card hold delay", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-mobile-375",
     "Chromium exposes deterministic native touch input for the mobile reference."
   );
   await gotoPlanner(page);
 
-  const source = page.getByRole("button", {
-    name: /^Move Shape the day before it shapes you\. Current list:/
-  });
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
   const target = page.locator('[data-task-id="demo-review"]');
-  const sourceBox = await source.boundingBox();
   const targetBox = await target.boundingBox();
-  expect(sourceBox).not.toBeNull();
   expect(targetBox).not.toBeNull();
 
   const cdp = await page.context().newCDPSession(page);
+  const titleSurface = source.locator("[data-task-card-details]");
+  const titleSurfaceBox = await titleSurface.boundingBox();
+  expect(titleSurfaceBox).not.toBeNull();
   const start = {
-    x: sourceBox!.x + sourceBox!.width / 2,
-    y: sourceBox!.y + sourceBox!.height / 2
+    x: titleSurfaceBox!.x + titleSurfaceBox!.width / 2,
+    y: titleSurfaceBox!.y + titleSurfaceBox!.height / 2
   };
   const end = {
     x: targetBox!.x + targetBox!.width - 36,

@@ -44,14 +44,20 @@ export const NoPriority: Story = {
   args: { value: "none" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", {
-        name: "Priority for Prepare weekly review: No priority"
-      })
-    ).toBeVisible();
-    const indicator = canvasElement.querySelector('[data-task-priority="none"]');
+    const trigger = canvas.getByRole("button", {
+      name: "Priority for Prepare weekly review: No priority"
+    });
+    await expect(trigger).toBeVisible();
+    const indicator = canvasElement.querySelector<HTMLElement>('[data-task-priority="none"]')!;
     await expect(indicator).toBeVisible();
-    await expect(indicator).toHaveClass("border-2", "border-muted-foreground", "bg-background");
+    await expect(indicator).toHaveClass("border-2", "border-current", "bg-background");
+    await expect(trigger).toHaveClass("hover:text-accent-foreground");
+    const idleColor = getComputedStyle(trigger).color;
+    await expect(getComputedStyle(indicator).borderTopColor).toBe(idleColor);
+    await userEvent.hover(trigger);
+    await waitFor(() => {
+      expect(getComputedStyle(indicator).borderTopColor).toBe(getComputedStyle(trigger).color);
+    });
   }
 };
 

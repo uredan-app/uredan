@@ -5,7 +5,8 @@
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
-  [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md)
+  [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md) and
+  [ADR 0020](./0020-card-surface-task-movement-and-translucent-planner-chrome.md)
 
 ## Context
 

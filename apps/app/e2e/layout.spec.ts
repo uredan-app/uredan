@@ -1,4 +1,4 @@
-import { expect, test, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Request } from "@playwright/test";
 
 import {
   APP_URL,
@@ -34,6 +34,30 @@ function logoPhaseForTimeZone(timeZone: string, at = new Date()) {
   return "night";
 }
 
+async function expectTranslucentSurface(locator: Locator) {
+  const surface = await locator.evaluate((element) => {
+    const styles = getComputedStyle(element);
+    return {
+      backgroundColor: styles.backgroundColor,
+      backdropFilter: styles.backdropFilter
+    };
+  });
+  const alpha = surface.backgroundColor.match(/(?:,|\/)\s*([\d.]+)\s*\)$/)?.[1];
+
+  expect(
+    alpha,
+    `Expected a translucent background, received ${surface.backgroundColor}`
+  ).toBeDefined();
+  expect(Number.parseFloat(alpha!)).toBeLessThan(1);
+
+  return surface;
+}
+
+async function expectTranslucentBackdrop(locator: Locator) {
+  const surface = await expectTranslucentSurface(locator);
+  expect(surface.backdropFilter).toContain("blur(");
+}
+
 test("planner contains mobile overflow and uses full-page desktop scrolling", async ({
   page
 }, testInfo) => {
@@ -41,6 +65,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toContainText(
     "Access is free with no time limit until subscriptions launch."
   );
+  await expectTranslucentBackdrop(page.locator("header").first());
 
   if (isCompactLayout(page)) {
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
@@ -51,6 +76,12 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     await expect(braindump).toHaveCSS("border-top-width", "0px");
     await expect(braindump).toHaveCSS("border-radius", "0px");
     await expect(braindump).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+    const planningLists = page.getByRole("navigation", { name: "Choose a planning list" });
+    await mobileNavigation.getByRole("button", { name: "Planner" }).click();
+    await expect(planningLists).toBeVisible();
+    await expectTranslucentBackdrop(planningLists);
+    await expectTranslucentBackdrop(mobileNavigation);
   } else {
     const braindump = page.getByRole("complementary", { name: "Braindump" });
     const weeklyPlanner = page.getByRole("region", { name: "Weekly planner" });
@@ -62,6 +93,30 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     expect(braindumpBox).not.toBeNull();
     expect(weeklyPlannerBox).not.toBeNull();
     expect(braindumpBox!.x).toBeLessThan(weeklyPlannerBox!.x);
+    const braindumpSurface = await expectTranslucentSurface(braindump);
+    expect(braindumpSurface.backdropFilter).toBe("none");
+    const ambientMask = braindump.locator("..");
+    await expect(ambientMask).toHaveAttribute("data-planner-ambient-mask", "true");
+    const maskSurface = await ambientMask.evaluate((element) => {
+      const styles = getComputedStyle(element, "::before");
+      return {
+        backgroundAttachment: styles.backgroundAttachment,
+        backgroundColor: styles.backgroundColor,
+        backgroundImage: styles.backgroundImage,
+        filter: styles.filter
+      };
+    });
+    const canvasSurface = await page.locator(".uredan-app-canvas").evaluate((element) => {
+      const styles = getComputedStyle(element);
+      return {
+        backgroundColor: styles.backgroundColor,
+        backgroundImage: styles.backgroundImage
+      };
+    });
+    expect(maskSurface.backgroundAttachment).toBe("fixed");
+    expect(maskSurface.backgroundColor).toBe(canvasSurface.backgroundColor);
+    expect(maskSurface.backgroundImage).toBe(canvasSurface.backgroundImage);
+    expect(maskSurface.filter).toContain("blur(");
 
     const plannerScroller = page.locator("[data-planner-scroll-container]");
     const overflow = await plannerScroller.evaluate((element) => {
@@ -107,6 +162,14 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
   await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+
+  if (!isCompactLayout(page)) {
+    const plannerBottomGap = await page
+      .locator("[data-planner-scroll-container]")
+      .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
+    expect(plannerBottomGap).toBeGreaterThanOrEqual(-1);
+    expect(plannerBottomGap).toBeLessThanOrEqual(20);
+  }
 
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
@@ -168,11 +231,14 @@ test("centers desktop week navigation and keeps planner controls compact", async
   );
   expect(composerHeight).toBeLessThan(80);
 
+  const dayComposer = plannerComposer(page, "2026-07-27");
+  await expect(dayComposer.getByRole("textbox")).toHaveAttribute("placeholder", "Add a task");
+
   const taskCard = page
     .getByRole("complementary", { name: "Braindump" })
     .getByRole("article")
     .first();
-  await expect(taskCard).toHaveCSS("padding-top", "8px");
+  await expect(taskCard).toHaveCSS("padding-top", "0px");
 });
 
 test("task date and details surfaces stay within every supported viewport", async ({
@@ -287,6 +353,8 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
   await expect(navigation).toBeVisible();
   await expect(navigation).toHaveCSS("position", "fixed");
+  await expectTranslucentBackdrop(navigation);
+  await expectTranslucentBackdrop(page.getByRole("navigation", { name: "Choose a planning list" }));
   const metrics = await navigation.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -608,6 +676,49 @@ test("keeps long titles, dense days, and empty days usable within the planner la
   await expect(dayTasks.filter({ hasText: longTitle })).toBeVisible();
   await expect(dayTasks).toHaveCount(initialTaskCount + titles.length);
   await expectNoDocumentOverflow(page);
+
+  if (!isCompactLayout(page)) {
+    const plannerScrollerMetrics = await page
+      .locator("[data-planner-scroll-container]")
+      .evaluate((element) => ({
+        bottomGap: window.innerHeight - element.getBoundingClientRect().bottom,
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight
+      }));
+    expect(plannerScrollerMetrics.bottomGap).toBeGreaterThanOrEqual(-1);
+    expect(plannerScrollerMetrics.bottomGap).toBeLessThanOrEqual(20);
+    expect(plannerScrollerMetrics.clientHeight).toBeGreaterThan(0);
+    expect(plannerScrollerMetrics.scrollHeight).toBeLessThanOrEqual(
+      plannerScrollerMetrics.clientHeight + 1
+    );
+
+    const denseDayScroller = page.locator(
+      '[data-task-group="2026-07-27"] [data-slot="day-column-content"]'
+    );
+    const visibleRange = await page
+      .locator("[data-planner-scroll-container] [data-task-group]")
+      .evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute("data-task-group"))
+      );
+    const denseDayMetrics = await denseDayScroller.evaluate((element) => ({
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight
+    }));
+    expect(denseDayMetrics.scrollHeight).toBeGreaterThan(denseDayMetrics.clientHeight);
+    await denseDayScroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight - element.clientHeight;
+    });
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-planner-scroll-container] [data-task-group]")
+          .evaluateAll((elements) =>
+            elements.map((element) => element.getAttribute("data-task-group"))
+          )
+      )
+      .toEqual(visibleRange);
+    await expect(page.getByRole("button", { name: "This week", exact: true })).toBeVisible();
+  }
 
   if (isCompactLayout(page)) {
     await page.getByRole("button", { name: "Thursday, July 30, 2026" }).click();

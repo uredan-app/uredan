@@ -224,6 +224,8 @@ const PLANNER_NOTIFICATION_IDS = [
   "planner-sign-out"
 ] as const;
 const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
+const TASK_DRAG_INTERACTIVE_SELECTOR =
+  'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
 
 function createLivePointerCollisionDetector(
   priority: number,
@@ -940,6 +942,7 @@ function DropZone({
       ref={ref}
       data-task-group={id}
       data-planner-left-rail={leftRail || undefined}
+      data-planner-ambient-mask={leftRail || undefined}
       data-drop-target={isDropTarget || undefined}
       aria-busy={busy || undefined}
       className={cn(
@@ -1020,6 +1023,7 @@ function SortableTask({
   onMove
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
+  const dragDisabled = readOnly || selected || placementPending;
   const inlinePropertiesDisabled = readOnly || selected;
   const dueLabel = task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null;
   const dueState = task.dueDate
@@ -1039,7 +1043,7 @@ function SortableTask({
     type: taskDragType(dimension),
     accept: taskDragType(dimension),
     plugins: SORTABLE_TASK_PLUGINS,
-    disabled: readOnly || selected || placementPending,
+    disabled: dragDisabled,
     data: {
       taskId: task.id,
       title: task.title,
@@ -1054,7 +1058,9 @@ function SortableTask({
       data-task-id={task.id}
       data-task-view={taskViewId(group, task.id)}
       className={cn(
-        "transition-opacity motion-reduce:transition-none",
+        "relative transition-opacity motion-reduce:transition-none",
+        !dragDisabled &&
+          "cursor-grab [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
         isDragging && "opacity-35",
         isDropping && "opacity-70"
       )}
@@ -1123,12 +1129,16 @@ function SortableTask({
             />
           )
         }
-        dragHandleRef={handleRef}
-        dragHandleProps={{
-          disabled: readOnly || selected || placementPending,
-          "aria-describedby": instructionsId,
-          "aria-label": `Move ${task.title}. Current list: ${taskGroupLabel(group)}`
-        }}
+      />
+      <button
+        ref={handleRef}
+        type="button"
+        disabled={dragDisabled}
+        data-task-keyboard-move-control
+        aria-label={`Move ${task.title}. Current list: ${taskGroupLabel(group)}`}
+        aria-describedby={instructionsId}
+        aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
+        className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       />
     </div>
   );
@@ -1268,6 +1278,7 @@ export function PlannerClient({
   } | null>(null);
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
   const plannerScrollRef = useRef<HTMLDivElement>(null);
+  const plannerScrollLeftRef = useRef(0);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const braindumpRestoreRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useState(false);
@@ -1290,6 +1301,7 @@ export function PlannerClient({
     const railRect = pinnedRail?.getBoundingClientRect();
     const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
+    plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
 
   const alignMobilePlannerDate = useCallback((date: string) => {
@@ -1469,6 +1481,7 @@ export function PlannerClient({
     if (recycle) {
       scrollRecycleRef.current = null;
       container.scrollLeft = Math.max(0, recycle.left);
+      plannerScrollLeftRef.current = container.scrollLeft;
     } else {
       const targetDate = scrollTargetDateRef.current;
       if (targetDate) {
@@ -3601,16 +3614,20 @@ export function PlannerClient({
   }
 
   function handlePlannerScroll(event: UIEvent<HTMLDivElement>) {
+    const container = event.currentTarget;
+    const previousScrollLeft = plannerScrollLeftRef.current;
+    plannerScrollLeftRef.current = container.scrollLeft;
+
     if (
       isNarrowViewport ||
       scrollRecycleLockedRef.current ||
       dragGroupsRef.current ||
-      event.currentTarget.scrollWidth <= event.currentTarget.clientWidth
+      container.scrollWidth <= container.clientWidth ||
+      Math.abs(container.scrollLeft - previousScrollLeft) < 0.5
     ) {
       return;
     }
 
-    const container = event.currentTarget;
     const remaining = container.scrollWidth - container.clientWidth - container.scrollLeft;
     const direction =
       container.scrollLeft <= PLANNER_SCROLL_EDGE_PX
@@ -3918,6 +3935,15 @@ export function PlannerClient({
       sensors={(defaults) => [
         ...defaults.filter((sensor) => sensor !== PointerSensor),
         PointerSensor.configure({
+          activatorElements(source) {
+            return [source.element];
+          },
+          preventActivation(event) {
+            const target = event.target;
+            return (
+              target instanceof Element && Boolean(target.closest(TASK_DRAG_INTERACTIVE_SELECTOR))
+            );
+          },
           activationConstraints(event) {
             return event.pointerType === "touch"
               ? [
@@ -3936,7 +3962,7 @@ export function PlannerClient({
       onDragEnd={handleDragEnd}
     >
       <div
-        className="uredan-app-canvas min-h-dvh text-foreground"
+        className="uredan-app-canvas flex min-h-dvh flex-col text-foreground md:h-dvh md:min-h-0 md:overflow-hidden"
         data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
         data-visual-theme={plannerAppearance.visualTheme}
@@ -3947,8 +3973,9 @@ export function PlannerClient({
           <ThemePreferenceSync appearance={appearance} timeZone={user.timeZone} />
         ) : null}
         <p id={instructionsId} className="sr-only">
-          To move a task, focus its drag handle and press Space or Enter. Use the arrow keys to
-          choose a position, then press Space or Enter again to drop. Press Escape to cancel.
+          To move a task with the keyboard, focus its Move control and press Space or Enter. Use the
+          arrow keys to choose a position, then press Space or Enter again to drop. Press Escape to
+          cancel.
         </p>
         <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
           {dragAnnouncement}
@@ -3957,7 +3984,7 @@ export function PlannerClient({
           {actionAnnouncement}
         </p>
 
-        <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
           <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span
               id="alpha-notice-focus-target"
@@ -4155,7 +4182,7 @@ export function PlannerClient({
           </DialogContent>
         </Dialog>
 
-        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:pb-4">
+        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4">
           {offlineCaptureError ? (
             <div
               role="alert"
@@ -4224,7 +4251,7 @@ export function PlannerClient({
           <nav
             aria-label="Choose a planning list"
             className={cn(
-              "-mx-2 flex border-y border-border bg-background md:hidden",
+              "-mx-2 flex border-y border-border bg-background/80 backdrop-blur-xl md:hidden",
               (mobileView !== "planner" || activeInspectedTask) && "hidden"
             )}
           >
@@ -4316,12 +4343,12 @@ export function PlannerClient({
             data-planner-scroll-container
             ref={plannerScrollRef}
             onScroll={handlePlannerScroll}
-            className="-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4"
+            className="-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:flex md:min-h-0 md:flex-1 md:flex-col"
           >
             <div
               data-planner-layout
               className={cn(
-                "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:w-max",
+                "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max",
                 braindumpCollapsed
                   ? "md:grid-cols-[3rem_max-content]"
                   : "md:grid-cols-[20rem_max-content]"
@@ -4330,18 +4357,25 @@ export function PlannerClient({
               {braindumpCollapsed && !isNarrowViewport ? (
                 <div
                   data-planner-left-rail
-                  className="hidden size-12 self-start items-center justify-center rounded-xl border border-border bg-background md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:flex"
+                  data-planner-ambient-mask
+                  className="hidden size-12 self-start rounded-xl md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block"
                 >
-                  <Button
-                    ref={braindumpRestoreRef}
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Show Braindump"
-                    onClick={restoreBraindump}
+                  <div
+                    data-planner-ambient-surface
+                    className="flex size-full items-center justify-center rounded-xl border border-border bg-background/80 backdrop-blur-xl"
                   >
-                    <PanelLeftOpenIcon aria-hidden="true" />
-                  </Button>
+                    <Button
+                      ref={braindumpRestoreRef}
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Show Braindump"
+                      className="bg-background/40 backdrop-blur-sm hover:bg-accent/80"
+                      onClick={restoreBraindump}
+                    >
+                      <PanelLeftOpenIcon aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <DropZone
@@ -4353,10 +4387,7 @@ export function PlannerClient({
                     placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
                   }
                   className={cn(
-                    "min-h-[calc(100dvh-12rem)] md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:block",
-                    entitlement.state === "active"
-                      ? "md:h-[calc(100dvh-7rem)]"
-                      : "md:h-[calc(100dvh-10rem)]",
+                    "min-h-[calc(100dvh-12rem)] md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
                     mobileView === "braindump" ? "block" : "hidden"
                   )}
                 >
@@ -4430,11 +4461,11 @@ export function PlannerClient({
               <section
                 aria-label="Weekly planner"
                 className={cn(
-                  "min-h-0 min-w-0",
+                  "min-h-0 min-w-0 md:h-full",
                   mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
                 )}
               >
-                <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 gap-3 md:w-max md:snap-x">
+                <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
                   <DropZone
                     id={backlogGroup}
                     label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
@@ -4449,7 +4480,7 @@ export function PlannerClient({
                           !showWeeklyBacklog))
                     }
                     className={cn(
-                      "min-h-0 w-full max-w-full shrink-0 md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
+                      "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
                       showWeeklyBacklog ? "block" : "hidden md:block"
                     )}
                   >
@@ -4519,7 +4550,7 @@ export function PlannerClient({
                           />
                         </Fragment>
                       )}
-                      className="h-full min-h-[calc(100dvh-12rem)]"
+                      className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
                     >
                       {!backlogLoaded ? (
                         <div
@@ -4559,7 +4590,7 @@ export function PlannerClient({
                               date !== selectedDate))
                         }
                         className={cn(
-                          "min-h-0 w-full max-w-full shrink-0 md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
+                          "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
                           !showWeeklyBacklog && date === selectedDate ? "block" : "hidden md:block"
                         )}
                       >
@@ -4630,7 +4661,7 @@ export function PlannerClient({
                               />
                             </Fragment>
                           )}
-                          className="h-full min-h-[calc(100dvh-12rem)]"
+                          className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
                         >
                           {!dateLoaded ? (
                             <div
@@ -4701,7 +4732,7 @@ export function PlannerClient({
         {!activeInspectedTask ? (
           <nav
             aria-label="Mobile navigation"
-            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur md:hidden"
+            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-xl md:hidden"
           >
             <button
               type="button"

@@ -7,7 +7,7 @@ import {
   AlphaFlag,
   AlphaNoticeBootScript
 } from "./alpha-banner";
-import { getBraindumpCountLabel } from "./braindump-panel";
+import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
 import { calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
@@ -95,10 +95,28 @@ describe("shared product components", () => {
     expect(emptyBacklog).toContain("Keep flexible work here until it belongs on a day.");
   });
 
+  it("uses the explicit planner task placeholder", () => {
+    const html = renderToStaticMarkup(
+      <DayColumn dateLabel="Today" tasks={[]} onAddTask={() => undefined} />
+    );
+
+    expect(html).toContain('placeholder="Add a task"');
+    expect(html).toContain('data-slot="day-column-content"');
+    expect(html).toContain("md:min-h-0 md:overflow-y-auto");
+  });
+
   it("uses grammatical Braindump task counts", () => {
     expect(getBraindumpCountLabel(0)).toBe("0 tasks");
     expect(getBraindumpCountLabel(1)).toBe("1 task");
     expect(getBraindumpCountLabel(2)).toBe("2 tasks");
+  });
+
+  it("keeps the desktop Braindump translucent while its mobile surface stays flat", () => {
+    const html = renderToStaticMarkup(<BraindumpPanel tasks={[]} />);
+
+    expect(html).toContain("bg-transparent");
+    expect(html).toContain("md:bg-background/80");
+    expect(html).toContain("md:backdrop-blur-xl");
   });
 
   it("calculates the exact trial countdown and expiry", () => {
@@ -174,7 +192,6 @@ describe("shared product components", () => {
         onEdit={() => undefined}
         onToggle={() => undefined}
         planningControl={<button type="button">Plan</button>}
-        dragHandleProps={{}}
       />
     );
 
@@ -182,21 +199,23 @@ describe("shared product components", () => {
       html.indexOf(`Complete: ${task.title}`)
     );
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
-    expect(html.indexOf(">Plan<")).toBeLessThan(html.indexOf(`Reorder ${task.title}`));
-    expect(html).toContain("px-2 pb-0 pt-2");
-    expect(html).toContain("flex-col justify-end");
+    expect(html).not.toContain(`Reorder ${task.title}`);
+    expect(html).toContain("px-2 py-0");
+    expect(html).toContain("flex-col justify-center");
   });
 
-  it("uses labelled completion and reopening actions", () => {
+  it("uses icon-only labelled completion and reopening actions", () => {
     const active = renderToStaticMarkup(<TaskCard task={task} onToggle={() => undefined} />);
     const completed = renderToStaticMarkup(
       <TaskCard task={{ ...task, completed: true }} onToggle={() => undefined} />
     );
 
     expect(active).toContain(`aria-label="Complete: ${task.title}"`);
-    expect(active).toContain(">Complete<");
+    expect(active).not.toContain(">Complete<");
     expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
-    expect(completed).toContain(">Reopen<");
+    expect(completed).not.toContain(">Reopen<");
+    expect(active).not.toContain("text-success");
+    expect(completed).toContain("text-success hover:text-success");
     expect(active).not.toContain('role="checkbox"');
   });
 
@@ -230,10 +249,28 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-priority="none"');
     expect(html).toContain('aria-label="No priority"');
-    expect(html).toContain("border-2 border-muted-foreground bg-background");
+    expect(html).toContain("border-2 border-current bg-background");
+    expect(html).toContain('style="border-color:currentColor"');
+    expect(html).toContain("text-muted-foreground");
     expect(html).toContain('aria-label="Overdue: Jul 26"');
     expect(html).toContain('aria-hidden="true">Jul 26</span>');
     expect(html).not.toContain('data-slot="badge"');
+  });
+
+  it("keeps unset duration and due controls visible in their stable property order", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, plannedMinutes: null, dueLabel: null }}
+        priorityControl={<button type="button">Priority control</button>}
+        durationControl={<button type="button">Duration control</button>}
+        dueControl={<button type="button">Due control</button>}
+      />
+    );
+
+    expect(html.indexOf(">Priority control<")).toBeLessThan(html.indexOf(">Duration control<"));
+    expect(html.indexOf(">Duration control<")).toBeLessThan(html.indexOf(">Due control<"));
+    expect(html).not.toContain("md:opacity-0");
+    expect(html).not.toContain("md:pointer-events-none");
   });
 
   it("renders recurrence as quiet accessible task metadata", () => {

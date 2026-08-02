@@ -49,6 +49,11 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByRole("complementary", { name: "Braindump" })).toHaveClass(
+      "bg-transparent",
+      "md:bg-background/80",
+      "md:backdrop-blur-xl"
+    );
     const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
     await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));

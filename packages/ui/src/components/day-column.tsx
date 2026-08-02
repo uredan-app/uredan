@@ -175,14 +175,17 @@ function DayColumn({
         </div>
       </header>
 
-      <div className="flex flex-1 flex-col gap-3 py-2">
+      <div
+        data-slot="day-column-content"
+        className="flex flex-1 flex-col gap-3 py-2 md:min-h-0 md:overflow-y-auto"
+      >
         {onAddTask ? (
           <TaskComposer
             destinationId={destinationId}
             destinationLabel={dateAccessibleLabel}
             onSubmit={onAddTask}
             dueOptions={composerDueOptions}
-            placeholder="Add"
+            placeholder="Add a task"
             readOnly={readOnly}
           />
         ) : null}
