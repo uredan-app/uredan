@@ -28,8 +28,8 @@ Braindump cannot reliably complete. After, the same drag has no extra step and
 transfers the single Planner view between destinations. Adjacent regressions
 are Braindump order, day/Backlog order, empty destinations, List membership,
 completed tasks, mobile placement, keyboard announcements, focus fallback,
-offline optimism, failed persistence, Undo, range pagination, and duplicate
-task records.
+offline optimism, failed persistence, quiet success feedback, range pagination,
+and duplicate task records.
 
 ## Current pattern evidence
 
@@ -77,8 +77,10 @@ the accepted hierarchy.
 - Non-drag: the existing placement picker chooses Today, Tomorrow, a weekly
   Backlog, another date, or Remove from plan. Remove from plan returns the task
   to Braindump while retaining any List.
-- Undo restores the exact source destination and order. Focus uses the next,
-  previous, or composer fallback when the source task view disappears.
+- Successful placement moves show no toast. The changed destination and polite
+  status announcement confirm completion; reversing uses the same picker or
+  drag command. Focus uses the next, previous, or composer fallback when the
+  source task view disappears.
 - Mobile presentation: opening Braindump keeps the existing navigation step,
   heading, composer, task rows, and completed disclosure, but renders them on
   the same flat outer list surface as the selected planner day. Step delta:
@@ -108,10 +110,11 @@ visible after horizontal scrolling.
 - **Empty and completed:** empty Braindump, Backlog, and day surfaces remain
   valid destinations. Completion is preserved and the destination's existing
   completed disclosure owns the moved task.
-- **Error, rollback, offline, and Undo:** a failed drop removes only its
-  optimistic layer, reports one non-blocking error, and preserves newer edits.
-  Offline placement continues through the canonical replica/outbox. Undo uses
-  the same placement command.
+- **Success, error, rollback, and offline:** success changes the destination and
+  emits one polite status announcement without a notification. A failed drop
+  removes only its optimistic layer, reports one non-blocking error, and
+  preserves newer edits. Offline placement continues through the canonical
+  replica/outbox.
 - **Data and parity:** only `planned_date`, `backlog_week_start`, and placement
   order change. Lists, due fields, task identity, ownership, entitlement, and
   the existing provider-neutral placement capability are unchanged.
@@ -123,8 +126,8 @@ visible after horizontal scrolling.
 - Unit-test exclusive grouping for unlisted and listed tasks, optimistic moves
   in both directions, exact order, failure isolation, and range merging.
 - End-to-end test pointer Braindump -> day and day -> Braindump, keyboard moves
-  in both directions, source removal, destination insertion, Undo, and error
-  rollback.
+  in both directions, source removal, destination insertion, quiet success
+  feedback, and error rollback.
 - Re-run Backlog/day reordering, mobile placement, read-only, pagination,
   offline replica, focus, accessibility, layout, and visual baselines.
 - Assert the mobile Braindump outer list has no border, radius, or opaque

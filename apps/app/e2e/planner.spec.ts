@@ -219,6 +219,8 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   });
 
   await expect(backlog).toBeInViewport();
+  await expect(backlog.locator("span").nth(1)).toHaveText("20m");
+  await expect(backlog).toHaveAttribute("aria-description", "20 remaining planned minutes");
   await expect(today).toHaveAttribute("aria-current", "date");
   await expect(today).toBeInViewport();
 
@@ -845,12 +847,10 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
   await expect(dayPicker).toBeHidden();
   await expect(taskCard).toHaveCount(0);
-  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
-  await expect(
-    appNotification(page, /Moved Shape the day before it shapes you/).getByRole("button", {
-      name: "Undo"
-    })
-  ).toBeVisible();
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Thursday, August 20, 2026."
+  );
   if (await plannerTaskInspector(page).isVisible()) {
     await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
   }
@@ -895,19 +895,25 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
 
   const firstWeekBacklog = "backlog:2026-07-27";
   if (isCompactLayout(page)) {
-    await page
+    const backlogButton = page
       .getByRole("navigation", { name: "Choose a planning list" })
-      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ })
-      .click();
+      .getByRole("button", { name: /Weekly backlog for July 27, 2026/ });
+    await expect(backlogButton.locator("span").nth(1)).toHaveText("65m");
+    await backlogButton.click();
   }
   await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   if (isCompactLayout(page)) {
-    await page
+    const nextWeekBacklogButton = page
       .getByRole("navigation", { name: "Choose a planning list" })
-      .getByRole("button", { name: /Weekly backlog for August 3, 2026/ })
-      .click();
+      .getByRole("button", { name: /Weekly backlog for August 3, 2026/ });
+    await expect(nextWeekBacklogButton.locator("span").nth(1)).toHaveText("0m");
+    await expect(nextWeekBacklogButton).toHaveAttribute(
+      "aria-description",
+      "0 remaining planned minutes"
+    );
+    await nextWeekBacklogButton.click();
   }
   await expect(plannerTask(page, "demo-focus", "backlog:2026-08-03")).toHaveCount(0);
   await expect(
@@ -933,7 +939,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
   await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
 });
 
-test("moves a task from its date popover and restores its exact position with Undo", async ({
+test("moves a task from its date popover without a success notification", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -946,63 +952,30 @@ test("moves a task from its date popover and restores its exact position with Un
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(1);
-  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
-  await expect(moveNotification).toBeVisible();
-  await expect(moveNotification).toContainText("Tuesday, July 28, 2026");
-  const undo = moveNotification.getByRole("button", { name: "Undo" });
-  await expect(undo).toBeVisible();
-
-  await undo.click();
-  await expect(moveNotification).toBeHidden();
-
-  const todayTasks = page.locator(
-    '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
   );
-  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
-  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
 
-  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  }
+  await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-28");
   dayPicker = plannerTaskDayPicker(page);
   await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
   await expect(dayPicker).toBeHidden();
-  await expect(plannerTask(page, "demo-focus")).toHaveCount(0);
-  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toContainText(
-    "No planned day"
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(0);
+  await expect(plannerTask(page, "demo-focus", "braindump")).toBeAttached();
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Braindump."
   );
   if (isCompactLayout(page)) {
     await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   }
-});
-
-test("dismisses planner Undo when navigation leaves its task context", async ({
-  page
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== "chromium-desktop-1280",
-    "One desktop reference covers planner notification lifetime."
-  );
-  await gotoPlanner(page);
-
-  await openPlannerTaskPlanning(
-    page,
-    "demo-focus",
-    "Shape the day before it shapes you",
-    "2026-07-27"
-  );
-  await plannerTaskDayPicker(page)
-    .getByRole("button", { name: /Tomorrow/ })
-    .click();
-  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
-  await expect(moveNotification).toBeVisible();
-  if (await plannerTaskInspector(page).isVisible()) {
-    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
-  }
-
-  await page.getByRole("button", { name: /Open account menu/ }).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
-
-  await expect(page).toHaveURL(/\/settings$/);
-  await expect(moveNotification).toBeHidden();
 });
 
 test("does not publish a late planner failure after navigation", async ({ page }, testInfo) => {
@@ -1477,7 +1450,10 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
   );
   await page.mouse.up();
 
-  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
+  );
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
 });
 
@@ -1519,7 +1495,10 @@ test("plans a Braindump task into a day with a pointer drag", async ({ page }, t
   );
   await page.mouse.up();
 
-  await expect(appNotification(page, /Moved Book the dentist appointment/)).toBeVisible();
+  await expect(appNotification(page, /Moved Book the dentist appointment/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Book the dentist appointment to Tuesday, July 28, 2026."
+  );
   await expect(plannerTask(page, "demo-book", "2026-07-28")).toBeVisible();
   await expect(braindumpTasks).toHaveCount(1);
   await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-idea");
@@ -1555,7 +1534,10 @@ test("plans a Braindump task into a day with the keyboard", async ({ page }, tes
   );
   await page.keyboard.press("Space");
 
-  await expect(appNotification(page, /Moved Book the dentist appointment/)).toBeVisible();
+  await expect(appNotification(page, /Moved Book the dentist appointment/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Book the dentist appointment to Tuesday, July 28, 2026."
+  );
   await expect(plannerTask(page, "demo-book", "2026-07-28")).toBeVisible();
   const braindumpTasks = page.locator(
     '[data-task-group="braindump"] [data-task-id]:not([aria-hidden="true"])'
@@ -1564,7 +1546,7 @@ test("plans a Braindump task into a day with the keyboard", async ({ page }, tes
   await expect(braindumpTasks.nth(0)).toHaveAttribute("data-task-id", "demo-idea");
 });
 
-test("moves a planned task back to Braindump with a pointer drag and Undo", async ({
+test("moves a planned task back to Braindump without a success notification", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -1593,25 +1575,12 @@ test("moves a planned task back to Braindump with a pointer drag and Undo", asyn
   await expect(plannerDragStatus(page)).toContainText("Braindump");
   await page.mouse.up();
 
-  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
-  await expect(moveNotification).toBeVisible();
-  await expect(moveNotification).toHaveCSS("display", "grid");
-  await expect(moveNotification.getByRole("button", { name: "Dismiss notification" })).toHaveCSS(
-    "opacity",
-    "0"
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Braindump."
   );
-  const notificationContentBox = await moveNotification.locator("[data-content]").boundingBox();
-  const undoButton = moveNotification.getByRole("button", { name: "Undo" });
-  const undoBox = await undoButton.boundingBox();
-  expect(notificationContentBox).not.toBeNull();
-  expect(undoBox).not.toBeNull();
-  expect(undoBox!.x).toBeGreaterThan(notificationContentBox!.x);
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
-
-  await undoButton.click();
-  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
-  await expect(plannerTask(page, "demo-focus", "braindump")).toHaveCount(0);
 });
 
 test("moves a planned task back to Braindump with the keyboard", async ({ page }, testInfo) => {
@@ -1641,7 +1610,10 @@ test("moves a planned task back to Braindump with the keyboard", async ({ page }
   expect(reachedBraindump).toBe(true);
   await page.keyboard.press("Space");
 
-  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toBeVisible();
+  await expect(appNotification(page, /Moved Shape the day before it shapes you/)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Braindump."
+  );
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "braindump")).toBeVisible();
 });

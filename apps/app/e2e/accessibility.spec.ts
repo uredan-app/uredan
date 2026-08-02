@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import {
   APP_URL,
-  appNotification,
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
@@ -42,16 +41,13 @@ test("planner, date popover, and modal task details have no WCAG A/AA violations
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
   await expect(dayPicker).toHaveCSS("opacity", "1");
   await expectNoAxeViolations(page, '[data-slot="popover-content"]');
-  await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
-  const moveNotification = appNotification(page, /Moved Shape the day before it shapes you/);
-  await expect(moveNotification).toBeVisible();
-  await expect(moveNotification).toHaveCSS("opacity", "1");
-  await expectNoAxeViolations(page, 'section[aria-label^="Notifications"]');
-  await moveNotification.getByRole("button", { name: "Undo" }).click();
-  await expect(moveNotification).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(dayPicker).toBeHidden();
 
-  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
+  if (!(await inspector.isVisible())) {
+    await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  }
   await expect(inspector).toBeVisible();
   await expect(inspector).toHaveAccessibleName("Task details");
   const taskDetailsDialog = page.getByRole("dialog", {

@@ -6,6 +6,9 @@ Reviewed: 2026-07-29
 
 Visual composition amended: 2026-08-01
 
+Placement-move feedback amended: 2026-08-02 by
+[ADR 0019](../adr/0019-exclusive-braindump-placement.md)
+
 ## User outcome and frequency
 
 When a planner or account action fails away from a field that needs correction,
@@ -14,16 +17,15 @@ planner reflow. The message identifies what failed, confirms rollback when
 relevant, and leaves the original control available for another attempt.
 
 Failed task completion, drag/reorder, checkout, billing-portal opening, and
-sign-out are uncommon but can occur anywhere in the active journey. A
-cross-list task move also exposes one persistent Undo action. Routine successful
-creation, editing, completion, and reordering remain visually quiet because the
-changed task or control already confirms the result.
+sign-out are uncommon but can occur anywhere in the active journey. Routine
+successful creation, editing, completion, placement, and reordering remain
+visually quiet because the changed task or control already confirms the result.
 
 ## Existing journey and regression surface
 
-The planner currently inserts a dismissible alert above the day picker for
-action failures and a second in-flow status row for move Undo. Those rows shift
-the task surface after an action. Settings similarly places checkout,
+Before the shared toaster, the planner inserted a dismissible alert above the
+day picker for action failures and a second in-flow status row for move Undo.
+Those rows shifted the task surface after an action. Settings similarly placed checkout,
 billing-portal, sign-out, and session failures in one page-level alert above the
 Profile section.
 
@@ -40,7 +42,7 @@ Existing contextual recovery is already more precise and remains unchanged:
   `docs/research/offline-sync-ux.md`.
 
 The affected regression surface is the global app shell, optimistic completion
-and reorder rollback, cross-list move Undo, billing and sign-out actions,
+and reorder rollback, placement success announcements, billing and sign-out actions,
 Storybook, all saved appearance modes, compact day swiping, screen-reader status
 announcements, and keyboard focus. The current code, component stories, and
 Playwright planner/settings journeys were inspected. A live authenticated
@@ -52,16 +54,18 @@ Neon environment; mock journeys cover the interaction boundary.
 ### Linear
 
 Linear keeps Undo available across operations and returns the user to the
-relevant context. This supports one non-blocking, action-bearing notification
-for a reversible move rather than inserting a permanent planner row.
+relevant context. This established the non-blocking alternative to a permanent
+planner row. Uredan's later mobile evidence favors no placement success surface
+at all because the changed destination already confirms the reversible move.
 
 - [Undo actions in Linear](https://linear.app/changelog/undo-actions)
 
 ### Todoist
 
-Todoist uses a small Undo popup for a narrow task operation. Uredan adopts the
-low-interruption placement but keeps Undo present until explicit dismissal
-because Uredan has no separate command history in the MVP.
+Todoist uses a small Undo popup for a narrow task operation. Uredan uses that
+low-interruption placement for actions whose result otherwise disappears from
+active context, such as Trash. Placement moves stay quiet because their new
+destination remains visible and directly reversible.
 
 - [Introduction to tasks in Todoist](https://www.todoist.com/help/articles/introduction-to-tasks-080OAXric)
 
@@ -96,9 +100,9 @@ verified.
 Mount one theme-token-driven toaster in the authenticated app shell. Use it for
 transient action feedback that is not tied to a corrective field. Passive
 errors remain for eight seconds and can be dismissed. Repeated failures reuse a
-stable operation ID instead of stacking. The task-move Undo notification has
-one action, remains until Undo or explicit dismissal, and is replaced by a
-newer move.
+stable operation ID instead of stacking. Notifications with a unique recovery
+action, such as restoring a task moved to Trash, remain until the action or
+explicit dismissal.
 
 When a modal dialog originates a notification and remains open, mount a scoped
 instance of the same toaster inside that dialog and route only that
@@ -123,10 +127,14 @@ The current rows interrupt planner flow, relocate tasks, and make unrelated
 actions share one alert location. They also conflict with the requested
 notification treatment.
 
-### Rejected: success notifications for routine task actions
+### Selected: keep successful placement moves visually quiet
 
-The optimistic task state already confirms creation, editing, completion, and
-reordering. Repeating that result adds noise to a high-frequency planner.
+The optimistic task state already confirms creation, editing, completion,
+placement, and reordering. Repeating a placement move in a persistent toast
+obscures task details on mobile long after the destination has visibly changed.
+Successful placement moves therefore publish only the existing polite status
+announcement. The same picker or drag command can reverse a move; Trash keeps
+its distinct immediate Undo because it removes the task from active views.
 
 ## Recommended integration and before/after steps
 
@@ -145,10 +153,11 @@ After:
 3. A failure rolls back only that action while preserving newer work and focus.
 4. One polite notification identifies the failed action and recovery; the
    original control remains available.
-5. A successful cross-list move exposes persistent Undo in that same
-   notification layer.
+5. A successful placement move stays visually quiet; its changed destination
+   and polite status announcement confirm completion.
 
-The standard-flow step delta is zero. Undo remains one optional recovery action.
+The standard-flow step delta is zero. Reversing a placement uses the same move
+control and adds no permanent UI.
 
 ## State, responsive, accessibility, and data contract
 
@@ -157,9 +166,10 @@ The standard-flow step delta is zero. Undo remains one optional recovery action.
 | Routine success                | No notification; changed UI is confirmation                  |
 | Passive action failure         | Error notification for 8 seconds, closeable                  |
 | Repeated same failure          | Replace by stable operation ID                               |
-| Cross-list move                | Persistent neutral notification with one Undo action         |
-| Undo pending                   | Dismiss Undo immediately; keep planner controls pending      |
-| Undo failure                   | Error notification; authoritative/rolled-back task remains   |
+| Successful placement move      | Changed destination plus one polite status announcement      |
+| Destructive action with Undo   | Persistent neutral notification with one Undo action         |
+| Undo pending                   | Dismiss Undo immediately; keep originating controls pending  |
+| Undo failure                   | Error notification; authoritative restored state remains     |
 | Field or validation error      | Inline at the affected control                               |
 | Failed list/page load          | Persistent inside that list/page, with retry where available |
 | Offline/conflict/storage state | Existing persistent planner recovery surface                 |
@@ -202,9 +212,9 @@ rollback; it never grants access or changes mutation semantics.
 - Planner E2E: completion/reorder failure rolls back and produces one
   notification; contextual create/date/delete/inspector failures remain inline
   without a duplicate toast.
-- Planner E2E: cross-list move shows persistent Undo, Undo restores the exact
-  list position, and compact notification gestures do not trigger day
-  navigation.
+- Planner E2E: picker, pointer, touch, and keyboard placement moves update the
+  exact destination without a success notification; failures still roll back
+  and notify once. Trash continues to offer Undo.
 - Planner E2E: a pricing-dialog checkout failure remains inside the modal
   accessibility tree and keyboard focus boundary; notifications from in-flight
   planner actions cannot appear after navigation leaves the planner.
@@ -220,10 +230,9 @@ rollback; it never grants access or changes mutation semantics.
 
 The user-supplied shadcn notification reference was reviewed on 2026-08-01
 against the existing Uredan Sonner implementation and Storybook coverage. The
-current action toast reserves a wide close-button column, places a 44 px Undo
-button beside wrapping copy, and wraps the action onto a second mobile row.
-That makes a simple reversible move look heavier than the task card it
-describes.
+action toast reserved a wide close-button column, placed a 44 px Undo button
+beside wrapping copy, and wrapped the action onto a second mobile row. That
+made a simple recoverable action look heavier than the task card it described.
 
 Action-bearing notifications now use one compact two-column composition:
 title and optional description at the left, with one small high-contrast action
@@ -238,5 +247,38 @@ Desktop action buttons use the compact shared-button height. At touch widths
 their effective target remains 44 px. Long copy wraps only in the content
 column, the action stays aligned, safe-area offsets remain unchanged, and
 reduced motion removes the close-affordance transition. Storybook covers
-keyboard entry, close and Undo focus, narrow layout, dark mode, and passive-error close behavior;
-Planner end-to-end coverage verifies the persistent action and exact Undo.
+keyboard entry, close and Undo focus, narrow layout, dark mode, and
+passive-error close behavior. Planner end-to-end coverage verifies persistent
+Trash recovery while successful placement moves create no notification.
+
+## Narrow follow-up: quiet successful placement moves
+
+Reviewed: 2026-08-02
+
+The user-provided 375 px task-details capture and the planner placement paths
+were rechecked. A successful day, Backlog, or Braindump move leaves a persistent
+action notification over the lower task-details fields even though the Plan for
+control and task destination already show the result. Placement is frequent;
+success should not obscure the next edit. The standard move remains open picker
+or drag, choose destination, save: no step or focus transition is added.
+
+Keeping the persistent Undo toast was rejected because it is the reported
+obstruction. Giving it a short timeout was rejected because a timed Undo becomes
+unreliable for keyboard and assistive-technology users while still duplicating
+the changed UI. Removing only its description was rejected because the action
+surface would remain. The chosen option omits the successful placement
+notification entirely, retains one polite status announcement, and uses the
+same placement picker or drag command as the reversal path. Trash Undo remains
+persistent because moving to Trash removes the task from active context.
+
+Picker, pointer, touch-hold, and keyboard moves share this feedback contract on
+desktop and mobile. Success never takes focus; the initiating view uses its
+existing fallback when it disappears. Loading, pending, read-only, offline,
+conflict, failure rollback, and contextual picker errors are unchanged. Failed
+moves still notify once. Reduced motion is not applicable because no success
+surface animates. Placement remains reversible and non-destructive, with no
+schema, ownership, entitlement, or browser/MCP capability change.
+
+Verification covers each move input mode, the polite destination announcement,
+absence of a success notification inside and outside task details, failure
+rollback, route cleanup, Trash Undo, accessibility, and mobile visual baselines.

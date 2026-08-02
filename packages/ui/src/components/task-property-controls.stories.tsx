@@ -49,7 +49,9 @@ export const NoPriority: Story = {
         name: "Priority for Prepare weekly review: No priority"
       })
     ).toBeVisible();
-    await expect(canvasElement.querySelector('[data-task-priority="none"]')).toBeVisible();
+    const indicator = canvasElement.querySelector('[data-task-priority="none"]');
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveClass("border-2", "border-muted-foreground", "bg-background");
   }
 };
 

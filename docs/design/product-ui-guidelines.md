@@ -78,7 +78,8 @@ Mobile planner:
   list surface as the selected planner day. Its composer and task rows retain
   their own compact elevation; do not wrap the complete mobile list in another
   rounded card.
-- Show each day's remaining planned minutes in the weekday strip. Do not repeat
+- Show remaining planned minutes for Backlog and each day in the mobile
+  planning-list row, including `0m` when a loaded list is empty. Do not repeat
   the selected date or its total in a second header above the task list.
 - A horizontal swipe that begins on non-interactive empty day space moves one
   day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
@@ -210,8 +211,9 @@ A compact task row contains:
 3. A second action row with a labelled **Complete** action and checkmark first;
    completed tasks expose **Reopen** with a reversal icon.
 4. An always-available clock and priority-circle control on writable rows. A
-   set duration adds its compact minute value; no priority uses an outlined
-   circle. Visible picker options and accessible names state priority in text.
+   set duration adds its compact minute value; no priority uses a clearly
+   visible two-pixel neutral ring. Visible picker options and accessible names
+   state priority in text.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
 6. A drag handle for execution placement and order on desktop.
@@ -371,7 +373,9 @@ User-facing date inputs must compose that Calendar rather than use a native
 `input[type="date"]`, so keyboard, touch, focus, and visual behavior stay
 consistent across browsers. Selecting a destination commits immediately,
 appends to that destination by default, keeps the user in the current view, and
-offers Undo. Exact ordering remains a separate drag or keyboard action.
+announces the new destination politely without a success notification. The
+same placement control reverses a move. Exact ordering remains a separate drag
+or keyboard action.
 
 The task-details dialog saves title, notes, planned minutes, priority, List,
 execution placement, due date/time, one reminder, recurrence, labels, and
@@ -615,10 +619,13 @@ the authoritative transition.
 Use the shared notification layer for asynchronous action feedback that is not
 tied to a field, open confirmation, failed list, or persistent system state.
 Examples include a failed completion or reorder, checkout or billing-portal
-launch failure, and the optional Undo for a successful cross-list move.
+launch failure, and recoverable destructive actions such as Move to Trash.
 
 - Keep routine task success quiet when the changed interface already confirms
   it.
+- Do not show a success notification for a task placement move. Confirm it
+  through the changed destination and one polite status announcement; the same
+  placement control remains available to reverse the move.
 - Show passive action failures for eight seconds and deduplicate repeated
   failures by operation.
 - Keep a notification with Undo or another unique recovery action present until
@@ -695,8 +702,9 @@ The complete interaction and recovery contract is recorded in
   success, cancellation, disappearance, and rollback.
 - If an initiating task instance disappears, focus its next row, previous row,
   or local add control, in that order. Never jump to another projection of the
-  same task. Undo restores the source instance and exact local order where
-  manual ordering applies.
+  same task. For operations that offer Undo, it restores the source instance
+  and exact local order where manual ordering applies; placement reversal uses
+  the same movement command.
 - Checklist item deletion focuses its next item, previous item, then Add item.
   Recurring completion uses the initiating task instance's fallback and never
   jumps to the new occurrence in another projection.
