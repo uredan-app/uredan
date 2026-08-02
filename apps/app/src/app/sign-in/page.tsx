@@ -1,4 +1,5 @@
 import { Logo } from "@uredan/brand";
+import { AlphaFlag } from "@uredan/ui";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -34,9 +35,16 @@ export default async function SignInPage({
       data-visual-theme="neutral"
     >
       <section className="w-full max-w-sm rounded-2xl border bg-card p-7 text-card-foreground shadow-[var(--uredan-shadow-overlay)] sm:p-9">
-        <Link href="/" aria-label="Uredan home" className="inline-flex">
-          <Logo appearance="day" size={36} variant="mark" title="Uredan" />
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/"
+            aria-label="Uredan home"
+            className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Logo appearance="day" size={36} variant="mark" title="Uredan" />
+          </Link>
+          <AlphaFlag />
+        </div>
         <h1 className="mt-7 text-2xl font-semibold tracking-tight">Make space for now.</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Sign in for free alpha access. There is no time limit until subscriptions launch.

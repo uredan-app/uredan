@@ -2,6 +2,8 @@
 
 Reviewed: 2026-07-31
 
+Amended: 2026-08-01
+
 ## User outcome and frequency
 
 Website visitors and authenticated alpha testers understand that Uredan is an
@@ -97,3 +99,90 @@ no time boundary while billing is disabled. Standard-flow step delta: zero.
   and stale-subscription isolation remain unchanged.
 - Run `pnpm mcp:check` to confirm browser and MCP capability parity, plus the
   relevant formatting, lint, type, unit, Storybook, build, and end-to-end gates.
+
+## Narrow follow-up: dismissible notice and persistent Alpha flag
+
+### User outcome and frequency
+
+Website visitors and authenticated users should be able to reclaim the vertical
+space occupied by the repeated alpha-access notice after reading it. Product
+maturity must remain visible through a compact Alpha flag beside the primary
+header identity. The notice is encountered on first use; dismissal is an
+occasional one-action preference.
+
+### Existing journey and regression surface
+
+The current notice was revalidated in `AlphaBanner`, its Storybook stories,
+the website root layout, Planner, Tasks, Settings, and their accessibility and
+layout end-to-end coverage. It is currently passive and repeated on every page
+and reload. Header logos do not carry product-maturity text.
+
+Before this follow-up, the standard journey is open a page -> read the notice
+-> continue. Afterward it is open a page -> optionally dismiss once -> continue,
+while the Alpha flag remains. Users who do not dismiss gain no standard-flow
+step. Adjacent regression surfaces are sticky-header height, safe areas,
+375 px wrapping, website/app navigation, cross-route persistence, keyboard
+focus, local-storage failure, reduced motion, and alpha entitlement copy.
+
+### Current pattern evidence
+
+This is a narrow amendment to the accepted inline notice pattern above. The
+existing quiet Stone surface, shared Button focus treatment, device-local
+appearance boot pattern, and header identity hierarchy already provide the
+required interaction and persistence primitives. The user supplied the product
+decision to make this exact notice dismissible and retain a logo-adjacent flag;
+additional external product research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. **Remove the notice and put the full sentence beside the logo.** Rejected
+   because it overloads the identity and does not let first-time visitors read
+   the access policy in context.
+2. **Dismiss only until navigation or refresh.** Rejected because the notice
+   would immediately return and the action would not behave like a meaningful
+   preference.
+3. **Persist dismissal in the account database.** Rejected because the website
+   also needs the behavior and product-status presentation does not justify a
+   user-data capability or MCP contract.
+4. **Persist per browser origin and retain a neutral header flag.** Chosen. It
+   avoids a server round trip, works before and after sign-in, and leaves the
+   explanatory notice and compact status with distinct jobs.
+5. **Modify the logo masters or app icons.** Rejected because alpha is temporary
+   product status, not permanent identity geometry.
+
+### Recommended integration and before/after steps
+
+- Before: open any covered page -> read the full notice -> continue.
+- After, first visit: open -> read the full notice -> optionally activate
+  **Dismiss alpha notice** -> focus returns to the header identity -> continue.
+- After dismissal: the pre-hydration boot state suppresses the notice without a
+  layout flash; the Alpha flag remains beside the identity.
+- Clearing site data restores the notice. Ending alpha removes the notice,
+  local key, and flag in the same release-boundary verification.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, and mobile retain the existing safe-area-aware wrapping.
+  The Close action remains at least 44 px on touch layouts and does not create
+  horizontal overflow.
+- Keyboard and assistive technology receive a labelled button. Dismissal is
+  immediate, announces no live alert, and returns focus to the local header
+  identity. Pointer dismissal does not force a visible focus ring.
+- Reduced motion: the notice disappears without animation.
+- Storage available: dismissal persists for that origin. Storage unavailable:
+  the current notice still dismisses for the mounted page, and a later page may
+  show it again rather than claiming persistence.
+- Loading, empty, error, read-only, rollback, destructive, billing, ownership,
+  task data, capability, and MCP states are unchanged. The Alpha flag remains
+  visible text in all themes and never changes access.
+
+### Verification plan
+
+- Shared UI: cover notice, flag, dismiss button, storage fallback, focus return,
+  default and narrow layouts, and accessibility in unit/Storybook tests.
+- End to end: dismiss and reload on website and app origins; verify the notice
+  stays absent, the Alpha flag remains, keyboard focus returns correctly, and
+  Planner, Tasks, Settings, safe-area, overflow, and axe checks remain green.
+- Builds and policy: run formatting, lint, typecheck, shared and app tests,
+  Storybook interactions/accessibility, architecture, MCP parity, app/web
+  builds, and responsive Chromium/WebKit coverage.

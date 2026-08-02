@@ -71,6 +71,13 @@ The horizontal lockup is preferred for sign-in, marketing navigation, and
 legal documents. The mark alone is preferred for app navigation, favicons,
 avatars, and compact mobile surfaces.
 
+During the accepted alpha-access period, the primary website and authenticated
+app header identity may place one compact neutral **Alpha** text flag after the
+complete mark or lockup with an 8 px gap. The flag is product-status chrome,
+not part of the logo: it must remain outside the mark's clear space and must not
+alter master geometry, gradients, wordmark spacing, favicons, installable icons,
+social artwork, or offline marks. Remove the flag when alpha access ends.
+
 ## Clear space and minimum size
 
 Clear space equals one quarter of the mark diameter on every side. Nothing

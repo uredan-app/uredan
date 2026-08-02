@@ -8,7 +8,7 @@ import "@uredan/ui/styles.css";
 import "./globals.css";
 
 import { Logo } from "@uredan/brand";
-import { AlphaBanner } from "@uredan/ui";
+import { AlphaFlag, AlphaNoticeBootScript, DismissibleAlphaBanner } from "@uredan/ui";
 
 import { WebsiteAppearanceControl, WebsiteThemeRuntime } from "@/components/website-theme";
 import { getWebsiteAppearanceBootScript } from "@/lib/website-appearance";
@@ -73,6 +73,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <head>
+        <AlphaNoticeBootScript />
         <script
           id="uredan-website-appearance"
           dangerouslySetInnerHTML={{ __html: getWebsiteAppearanceBootScript() }}
@@ -85,11 +86,22 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </a>
 
           <header className="site-header">
-            <AlphaBanner className="border-t-0" />
+            <DismissibleAlphaBanner
+              className="border-t-0"
+              focusTargetId="alpha-notice-focus-target"
+            />
             <div className="site-shell site-header__inner">
-              <Link aria-label="Uredan home" className="brand-link" href="/">
-                <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
-              </Link>
+              <div className="brand-identity">
+                <Link
+                  id="alpha-notice-focus-target"
+                  aria-label="Uredan home"
+                  className="brand-link"
+                  href="/"
+                >
+                  <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
+                </Link>
+                <AlphaFlag />
+              </div>
 
               <nav aria-label="Primary navigation" className="site-nav">
                 <Link href="/#how-it-works">How it works</Link>

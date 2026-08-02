@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { AlphaBanner } from "./alpha-banner";
+import {
+  ALPHA_NOTICE_STORAGE_KEY,
+  AlphaBanner,
+  AlphaFlag,
+  AlphaNoticeBootScript
+} from "./alpha-banner";
 import { getBraindumpCountLabel } from "./braindump-panel";
 import { calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
@@ -27,6 +32,18 @@ describe("shared product components", () => {
     expect(html).toContain("Uredan is in alpha.");
     expect(html).toContain("no time limit until subscriptions launch");
     expect(html).not.toContain("<button");
+  });
+
+  it("keeps the Alpha flag separate from the logo and boots persisted notice state", () => {
+    const flag = renderToStaticMarkup(<AlphaFlag />);
+    const script = renderToStaticMarkup(<AlphaNoticeBootScript />);
+
+    expect(flag).toContain('data-slot="alpha-flag"');
+    expect(flag).toContain('aria-label="Alpha version"');
+    expect(flag).toContain("Alpha");
+    expect(script).toContain('id="uredan-alpha-notice-state"');
+    expect(script).toContain(ALPHA_NOTICE_STORAGE_KEY);
+    expect(script).toContain("alphaNoticeDismissed");
   });
 
   it("describes task metadata for assistive and alternate presentations", () => {

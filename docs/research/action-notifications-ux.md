@@ -4,6 +4,8 @@ Status: implementation gate
 
 Reviewed: 2026-07-29
 
+Visual composition amended: 2026-08-01
+
 ## User outcome and frequency
 
 When a planner or account action fails away from a field that needs correction,
@@ -213,3 +215,28 @@ rollback; it never grants access or changes mutation semantics.
   and axe coverage.
 - Regression gates: format, architecture, lint, typecheck, UI/app tests,
   Storybook build/tests, app build, and relevant Playwright projects.
+
+## Narrow follow-up: compact shadcn action composition
+
+The user-supplied shadcn notification reference was reviewed on 2026-08-01
+against the existing Uredan Sonner implementation and Storybook coverage. The
+current action toast reserves a wide close-button column, places a 44 px Undo
+button beside wrapping copy, and wraps the action onto a second mobile row.
+That makes a simple reversible move look heavier than the task card it
+describes.
+
+Action-bearing notifications now use one compact two-column composition:
+title and optional description at the left, with one small high-contrast action
+aligned at the right. The action remains persistent, deduplicated, and polite.
+It does not steal focus. The permanent close-button column is removed from the
+resting action-notification layout; its labelled close action appears on hover
+or keyboard focus, touch keeps swipe dismissal, and route cleanup still removes
+stale actions. Passive failures keep their always-visible labelled close button
+and eight-second timeout.
+
+Desktop action buttons use the compact shared-button height. At touch widths
+their effective target remains 44 px. Long copy wraps only in the content
+column, the action stays aligned, safe-area offsets remain unchanged, and
+reduced motion removes the close-affordance transition. Storybook covers
+keyboard entry, close and Undo focus, narrow layout, dark mode, and passive-error close behavior;
+Planner end-to-end coverage verifies the persistent action and exact Undo.

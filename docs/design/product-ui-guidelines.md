@@ -144,13 +144,25 @@ offline, and server authority still governs entitlement and reconciliation.
 
 While the unlimited alpha access policy in
 [ADR 0015](../adr/0015-unlimited-alpha-access.md) is active, the website and
-authenticated product show one compact inline notice that names the alpha
-state and says access is free without a time limit until subscriptions launch.
-Use a quiet Stone surface, a visible `Alpha` label, and normal sentence case.
-The notice is not dismissible, interactive, urgent, or modal and adds no focus
-stop or standard-flow step. It wraps without horizontal scrolling at 375 px
-and remains inside safe-area content gutters. Do not use the identity gradient,
-a warning role, motion, or a badge without the explanatory sentence.
+authenticated product initially show one compact inline notice that names the
+alpha state and says access is free without a time limit until subscriptions
+launch. Use a quiet Stone surface, a visible `Alpha` label, normal sentence
+case, and one labelled Close action. Dismissal persists in device-local storage
+for the current origin and never changes entitlement.
+
+While visible, the Close action is the notice's only focus stop, has a 44 px
+effective touch target, and returns keyboard focus to the local header identity
+after dismissal. The notice is not urgent, modal, an alert, or a live region.
+It wraps without horizontal scrolling at 375 px and remains inside safe-area
+content gutters.
+
+Keep one compact neutral `Alpha` status flag immediately after the primary
+website and authenticated-app header identity whether or not the notice is
+visible. The flag is visible text, not color-only meaning, and is separate from
+the logo asset and its accessible name. Do not add it to favicons, installed
+icons, social artwork, or offline marks. Do not use the identity gradient,
+warning color, motion, or a status flag without the full explanatory sentence
+being available before dismissal.
 
 ## Surface and elevation
 
@@ -236,22 +248,24 @@ contextual guidance because its purpose is less evident than a dated day.
 
 Weekly Backlog uses the planner-column anatomy. It is scoped to the visible
 Monday–Sunday week and means "intend to place this week, day not chosen."
-Braindump is the organization home for every task not assigned to a List. A
-task may therefore render in weekly Backlog and Braindump at the same time.
-These are two projections of one task, not duplicate records. Do not merge the
-two concepts or add Weekly Backlog as a permanent navigation destination.
+Braindump is the capture and no-placement queue. Inside Planner, a task appears
+in exactly one of Braindump, one weekly Backlog, or one planned day. Planning a
+task removes its Braindump view; moving it to Braindump clears its planning
+placement. Lists remain independent, so the same task may also appear in its
+List or smart views. Do not add Weekly Backlog as a permanent navigation
+destination.
 
 Organization, execution placement, deadline, and lifecycle are independent:
 
-- Organization is one List or Braindump.
+- Organization is one optional List; no List means unlisted.
 - Execution placement is one planned day, one weekly Backlog, or neither.
 - Due date and optional due time do not move or organize a task.
 - Active, completed, and Trash lifecycle preserves the other task fields.
 
 Assigning a List never changes a planned day or Backlog week. Moving among a
 day, Backlog, and no placement never changes List membership or due fields.
-The same canonical task can appear in Planner, its List or Braindump, and one
-or more smart views.
+No placement renders in Braindump. The same canonical task can appear in its
+single Planner destination, its optional List, and one or more smart views.
 
 Within each planner column and List section, completed tasks are expanded by
 default behind a labelled disclosure with a visible count. Braindump is the
@@ -315,11 +329,12 @@ The placement control never changes List or Braindump organization. **Remove
 from plan** clears day or Backlog placement while preserving that independent
 membership.
 
-Dragging a Braindump task into a day or weekly Backlog is the direct-manipulation
-equivalent of that placement control. Crossing into a planning column changes
-execution placement while preserving the task's Braindump membership and
-organization order; dragging within Braindump changes only organization order.
-The same dedicated handle and keyboard drag contract cover both outcomes.
+Dragging among Braindump, a day, and weekly Backlog is the direct-manipulation
+equivalent of that placement control. Crossing destinations changes execution
+placement and moves the single Planner projection; it never changes List
+membership or due fields. Dragging within Braindump changes only its local
+no-placement order. The same dedicated handle and keyboard drag contract cover
+both outcomes.
 
 Use a dedicated handle so tapping a task still opens details. Require a brief
 hold before touch dragging. Pointer and keyboard reordering use the same atomic
@@ -599,41 +614,11 @@ launch failure, and the optional Undo for a successful cross-list move.
   failures by operation.
 - Keep a notification with Undo or another unique recovery action present until
   the user acts or dismisses it. Expose at most one action.
-- Do not move focus when a notification appears. Use the notification's polite
-  live region as the only announcement for that message.
-- Keep validation, retained-draft, popover, destructive-confirmation, and
-  auto-save errors beside their recovery control. Never duplicate the same
-  failure inline and in a notification.
-- Keep failed list/page loads and offline, delayed, rejected, conflict,
-  entitlement, and unsafe-storage states in their persistent contextual
-  surfaces.
-- Route notifications from an open modal through a scoped instance of the same
-  toaster mounted inside that modal. This keeps the message in the modal
-  accessibility tree and focus boundary; do not leave visually overlaid
-  feedback hidden outside it.
-- Dismiss route-owned notifications on navigation and prevent unresolved
-  actions from publishing new notifications after their originating route
-  unmounts.
-- Use semantic surface, foreground, border, status, and focus tokens. Position
-  compact notifications away from mobile navigation and safe-area edges, and
-  preserve reduced-motion behavior.
-
-The complete decision and verification contract is recorded in
-`docs/research/action-notifications-ux.md`.
-
-### Action notifications
-
-Use the shared notification layer for asynchronous action feedback that is not
-tied to a field, open confirmation, failed list, or persistent system state.
-Examples include a failed completion or reorder, checkout or billing-portal
-launch failure, and the optional Undo for a successful cross-list move.
-
-- Keep routine task success quiet when the changed interface already confirms
-  it.
-- Show passive action failures for eight seconds and deduplicate repeated
-  failures by operation.
-- Keep a notification with Undo or another unique recovery action present until
-  the user acts or dismisses it. Expose at most one action.
+- Compose an action notification as one compact two-column row: title and
+  optional description at the left, with one small high-contrast action at the
+  right. Do not reserve a second action row or permanent close-button column.
+  Its labelled close action appears on hover or keyboard focus, and touch keeps
+  swipe dismissal. Passive failures retain their always-visible close action.
 - Do not move focus when a notification appears. Use the notification's polite
   live region as the only announcement for that message.
 - Keep validation, retained-draft, popover, destructive-confirmation, and

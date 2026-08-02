@@ -115,10 +115,10 @@ Braindump destination, so panel collapse does not apply there.
 | Destructive        | Move to Trash remains the existing direct recoverable action. Its success closes details; permanent deletion is unchanged.                                                                        |
 | Data/parity        | No task semantic changes. Existing owner-scoped create, completion, organization, placement, due, priority, and duration contracts and MCP tools remain authoritative.                            |
 
-Completed-task lazy loading deduplicates by canonical task ID. A completed
-unlisted task already present for a visible planned day stays available in that
-day, but its Braindump projection remains behind the completed disclosure.
-Reopening a task moves it to the active Braindump sequence immediately.
+Completed-task lazy loading deduplicates by canonical task ID. A completed task
+with a visible planned day stays in that day's completed disclosure and is not
+loaded into Braindump. Reopening an unplanned completed task moves it to the
+active Braindump sequence immediately.
 
 ## Whole-journey verification plan
 

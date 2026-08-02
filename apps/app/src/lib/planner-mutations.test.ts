@@ -320,7 +320,7 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
-  it("reorders Braindump independently without clearing a task's planned day", () => {
+  it("reorders only no-placement work in Braindump", () => {
     const plannedUnassigned = {
       ...task("planned", dates[0]!),
       listId: null,
@@ -330,18 +330,23 @@ describe("planner optimistic mutation ledger", () => {
       ...task("capture", null),
       organizationSortKey: 2048
     };
-    let state = createPlannerMutationState([plannedUnassigned, capture], dates);
+    const laterCapture = {
+      ...task("later-capture", null),
+      organizationSortKey: 3072,
+      sortKey: 2048
+    };
+    let state = createPlannerMutationState([plannedUnassigned, capture, laterCapture], dates);
     state = beginPlannerMutation(state, {
       id: 1,
       keys: [plannerOrganizationKey()],
       change: {
         kind: "reorder-organization",
-        order: { taskIds: ["capture", "planned"] }
+        order: { taskIds: ["later-capture", "capture"] }
       }
     });
 
     const visible = materializePlannerMutations(state);
-    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["capture", "planned"]);
+    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["later-capture", "capture"]);
     expect(visible[dates[0]!]).toEqual([
       expect.objectContaining({
         id: "planned",
@@ -350,7 +355,7 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
-  it("keeps an unlisted task in Braindump when a planning reorder moves it to a day", () => {
+  it("moves a task exclusively from Braindump into a day", () => {
     const capture = {
       ...task("capture", null),
       organizationSortKey: 1024
@@ -377,7 +382,39 @@ describe("planner optimistic mutation ledger", () => {
     expect(visible[dates[0]!]).toEqual([
       expect.objectContaining({ id: "capture", plannedDate: dates[0] })
     ]);
-    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["capture", "later-capture"]);
+    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["later-capture"]);
+  });
+
+  it("moves a planned task back to Braindump without changing its List", () => {
+    const planned = {
+      ...task("planned", dates[0]!),
+      listId: "personal-list"
+    };
+    const capture = {
+      ...task("capture", null),
+      sortKey: 1024
+    };
+    let state = createPlannerMutationState([planned, capture], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerListKey(dates[0]!), plannerListKey(null)],
+      change: {
+        kind: "reorder",
+        lists: [
+          { plannedDate: dates[0]!, backlogWeekStart: null, taskIds: [] },
+          { plannedDate: null, backlogWeekStart: null, taskIds: ["capture", "planned"] }
+        ]
+      }
+    });
+
+    const visible = materializePlannerMutations(state);
+    expect(visible[dates[0]!]).toEqual([]);
+    expect(visible[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["capture", "planned"]);
+    expect(visible[BRAINDUMP_GROUP]![1]).toMatchObject({
+      listId: "personal-list",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
   });
 
   it("reconciles a temporary create ID with the authoritative ID", () => {

@@ -4,6 +4,11 @@ Status: implementation gate
 
 Reviewed: 2026-07-29
 
+Placement projection amended: 2026-08-01 by
+[ADR 0019](../adr/0019-exclusive-braindump-placement.md). Braindump now means
+no execution placement, so a task leaves Braindump when moved into Backlog or a
+day while any List assignment remains unchanged.
+
 ## User outcome and frequency
 
 The user can hold work they intend to address in a particular calendar week
@@ -11,12 +16,11 @@ without pretending that it already belongs to a specific day. This is a
 frequent weekly-planning action and a routine alternative to repeatedly moving
 an overcommitted task between days.
 
-Braindump remains the default capture and organization home for tasks not
-assigned to a List. A weekly backlog is an independent execution commitment
-with rough week-level intent. Success means a task can be created in, moved to,
-ordered within, and moved out of the visible week's backlog without opening
-task details, losing the current week, or changing its List or Braindump
-membership.
+Braindump remains the default capture and no-placement queue. A weekly backlog
+is an exclusive execution commitment with rough week-level intent. Success
+means a task can be created in, moved to, ordered within, and moved out of the
+visible week's backlog without opening task details, losing the current week,
+or changing its List membership.
 
 ## Existing journey and regression surface
 
@@ -87,7 +91,8 @@ top-level destination or blocking planning flow.
 The date picker remains the existing anchored popover. Its quick-move section
 becomes a short, single-line list for Today, Tomorrow, one week from today,
 the visible week's backlog, and **Remove from plan**. The last action clears
-execution placement without changing List or Braindump organization. The
+execution placement and returns the Planner view to Braindump without changing
+List organization. The
 current destination is omitted from that action list. A divider and the shared
 shadcn Calendar follow under the label "Choose a date." Descriptive duplicate
 date lines and one row for every visible day are removed.
@@ -101,10 +106,9 @@ rail. Mobile adds **Backlog** before the weekday buttons in the existing
 horizontal week strip and shows one planner column at a time.
 
 The visible behavior of Backlog does not change when Lists are added. A task
-assigned to a weekly Backlog also remains visible in its List, or in Braindump
-when it has no List. Those are view instances of one canonical task. Backlog
-ordering belongs only to the Backlog instance and does not reorder the List or
-Braindump instance.
+assigned to a weekly Backlog also remains visible in its optional List, but not
+in Braindump. Those are view instances of one canonical task. Backlog ordering
+belongs only to the Backlog instance and does not reorder the List instance.
 
 - Quick move before: open calendar action → choose a quick day or Braindump.
 - Quick move after: open calendar action → choose a quick day, weekly backlog,

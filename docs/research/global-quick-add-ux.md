@@ -123,10 +123,10 @@ Quick Add always starts with:
 
 Add details progressively exposes List, Plan, Due, Priority, Duration, and
 existing Labels.
-Choosing a planned day or weekly Backlog does not remove Braindump membership
-unless the user also chooses a List. Inline day, Backlog, List, and Braindump
-composers continue to inherit their visible destination; they are not
-reimplemented inside Quick Add.
+Choosing a planned day or weekly Backlog moves the new task out of the
+Braindump no-placement view while preserving the selected List. Inline day,
+Backlog, List, and Braindump composers continue to inherit their visible
+destination; they are not reimplemented inside Quick Add.
 
 Step counts:
 

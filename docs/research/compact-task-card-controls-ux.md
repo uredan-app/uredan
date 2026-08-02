@@ -30,7 +30,7 @@ contract; the resulting layout will be rechecked in the deterministic planner
 and Storybook browser surfaces.
 
 Adjacent regressions are title width, action-row wrapping, completion/reopen,
-remaining-minute totals, duplicate Planner/Braindump projections, inspector
+remaining-minute totals, exclusive Planner/Braindump placement, inspector
 editing, mobile placement, drag handles, day swipe exclusion, keyboard focus,
 read-only entitlement, pending saves, isolated rollback, and long or dense
 task metadata.
@@ -121,7 +121,7 @@ their accessible names continue to say the complete state.
 - Verify completed tasks render expanded initially and can still be collapsed
   in DayColumn and List sections; remaining-minute totals stay incomplete-only.
 - End-to-end test priority, duration, and due changes from a row, visible and
-  accessible due states, mobile ellipsis placement, duplicate projection
+  accessible due states, mobile ellipsis placement, exclusive placement
   updates, and failed property rollback.
 - Re-run completion/reopen, inspector editing, desktop and keyboard drag,
   mobile touch/day swipe, read-only, focus, layout, accessibility, Tasks views,
