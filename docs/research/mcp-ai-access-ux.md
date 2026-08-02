@@ -163,3 +163,57 @@ ID.
 - Against an isolated non-production environment, follow the documented Codex,
   Claude, and generic-client setup and verify all clients discover the same
   tools, scopes, and domain semantics.
+
+## Production OAuth completion payload correction
+
+Reviewed: 2026-08-02
+
+### User outcome and existing journey
+
+An already signed-in user can complete the accepted external-client OAuth
+journey instead of receiving the existing generic unavailable response after
+WorkOS returns from the Uredan login URI. This remains an occasional setup
+flow entered from the external client. The planner, Settings section, Google
+sign-in continuation, consent screen, cancellation path, and connection
+management remain unchanged, so the standard-flow step delta is zero.
+
+Production runtime evidence showed that the validated Neon session completed
+successfully and the subsequent WorkOS Standalone Connect completion request
+returned HTTP 400. The current
+[WorkOS Standalone Connect guide](https://workos.com/docs/authkit/connect/standalone)
+documents `id` and `email` as the required user identity and accepts optional
+`first_name`, `last_name`, and metadata fields; it does not document a `name`
+field.
+
+### Options and decision
+
+1. Keep sending the undocumented `name` property was rejected because the
+   provider rejects the completion request and the fail-closed UI cannot
+   recover.
+2. Split the existing display name into guessed first and last names was
+   rejected because name structure is not required for authorization and the
+   heuristic could misrepresent users.
+3. Omit the optional display name and continue sending only the server-validated
+   owner ID and email. This is the least disruptive option and preserves the
+   owner claim, OAuth scopes, consent, and local-grant contract.
+
+### State, accessibility, and data contract
+
+There is no rendered layout or interaction change, so desktop, 375 px mobile,
+keyboard, touch, focus, reduced motion, loading, empty, read-only, and
+destructive behavior remain as accepted above. Provider failure still returns
+the same generic unavailable response without exposing raw payloads or errors.
+The validated Neon session remains authoritative; client input still cannot
+provide an owner ID, email, or profile field. Rollback is the existing feature
+flag, and the correction adds no stored data or migration.
+
+### Verification plan
+
+- Assert the WorkOS completion request contains only the validated owner ID,
+  email, external authentication ID, and existing owner consent option.
+- Re-run the WorkOS adapter and `/auth/mcp` route tests, architecture, MCP
+  registry, lint, typecheck, formatting, and the app build.
+- After the protected production release, complete a real PKCE authorization
+  with read-only scopes and invoke authenticated task and preference reads.
+- Reconfirm unauthenticated `/mcp` remains fail-closed and that no token,
+  authorization code, raw provider body, or user content appears in logs.

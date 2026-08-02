@@ -38,7 +38,6 @@ describe("WorkOS Standalone Connect adapter", () => {
         {
           email: "person@example.com",
           externalAuthId: "ext_auth_123",
-          name: "Person",
           ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
         },
         request
@@ -51,8 +50,7 @@ describe("WorkOS Standalone Connect adapter", () => {
       external_auth_id: "ext_auth_123",
       user: {
         id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
-        email: "person@example.com",
-        name: "Person"
+        email: "person@example.com"
       },
       user_consent_options: [
         {
