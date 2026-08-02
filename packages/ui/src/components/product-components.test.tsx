@@ -183,6 +183,8 @@ describe("shared product components", () => {
     );
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html.indexOf(">Plan<")).toBeLessThan(html.indexOf(`Reorder ${task.title}`));
+    expect(html).toContain("px-2 pb-0 pt-2");
+    expect(html).toContain("flex-col justify-end");
   });
 
   it("uses labelled completion and reopening actions", () => {

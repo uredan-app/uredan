@@ -185,8 +185,10 @@ being available before dismissal.
   shadow and no strong default outline. Selection and focus may add their
   semantic border or ring. Drag hover uses a quiet insertion gap plus, when
   useful, a one-pixel inset destination boundary rather than a focus ring.
-- Planner task rows use the compact 8 px card inset. Keep effective control
-  targets accessible while avoiding empty padding around the two-row anatomy.
+- Planner task rows use an 8 px horizontal and top inset. Settle title and
+  optional notes toward the action row inside their existing target, and do
+  not add bottom padding after the action row. Keep effective control targets
+  accessible while avoiding empty padding around the two-row anatomy.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag

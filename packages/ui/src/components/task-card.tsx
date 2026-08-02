@@ -19,7 +19,7 @@ import { Button } from "./button";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 pb-1 pt-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 pb-0 pt-2 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
@@ -135,7 +135,7 @@ function TaskCard({
         aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
         aria-pressed={onEdit ? selected : undefined}
         onClick={() => onEdit?.(task)}
-        className="min-h-11 w-full min-w-0 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
+        className="flex min-h-11 w-full min-w-0 flex-col justify-end rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
       >
         <span
           className={cn(

@@ -85,6 +85,7 @@ export const Selected: Story = {
 };
 
 export const Minimal: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {
     task: {
       id: "task-2",
@@ -93,6 +94,24 @@ export const Minimal: Story = {
       completed: false,
       rolloverCount: 0
     }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const details = canvas.getByRole("button", { name: "View details for Book dentist" });
+    const completion = canvas.getByRole("button", { name: "Complete: Book dentist" });
+    const title = canvas.getByText("Book dentist", { exact: true });
+    const completionIcon = completion.querySelector("svg")!;
+    const cardBounds = card.getBoundingClientRect();
+    const detailsBounds = details.getBoundingClientRect();
+    const completionBounds = completion.getBoundingClientRect();
+    const titleBounds = title.getBoundingClientRect();
+    const completionIconBounds = completionIcon.getBoundingClientRect();
+
+    await expect(detailsBounds.height).toBeGreaterThanOrEqual(44);
+    await expect(completionBounds.height).toBeGreaterThanOrEqual(44);
+    await expect(completionIconBounds.top - titleBounds.bottom).toBeLessThanOrEqual(16);
+    await expect(cardBounds.bottom - completionIconBounds.bottom).toBeLessThanOrEqual(16);
   }
 };
 
