@@ -157,3 +157,65 @@ parity are unaffected.
 Verification covers the shared no-priority Storybook state and static component
 contract, task details at 375 px in light and dark modes, picker accessibility,
 and the existing priority save/rollback journeys.
+
+## Narrow follow-up: denser task-card vertical rhythm
+
+Reviewed: 2026-08-02
+
+### User outcome and frequency
+
+The user-provided 375 px Planner capture shows frequent task rows with more
+visible space than needed between a one-line title and its action controls, and
+again below those controls. Success means active and completed rows scan more
+densely without making any title, property, placement, completion, or drag
+target smaller. The entry point, completion path, and standard-flow step count
+remain unchanged.
+
+### Existing journey and regression surface
+
+`TaskCard` reserves a 44 px mobile target for its details body and a second
+44 px row for actions. The title content currently sits at the default button
+alignment inside the first target, while the surface adds another 4 px after
+the action row. The attached production capture, approved mobile and desktop
+Planner baselines, shared TaskCard story, static component test, and compact
+card guidance above were rechecked. The affected surface is the shared active,
+completed, notes, long-title, read-only, selected, planner, Braindump, and Tasks
+card presentation; task behavior and data are not affected.
+
+### Current pattern evidence
+
+The accepted compact-card decision above already requires a two-row anatomy,
+an 8 px compact inset, 44 px effective mobile targets, and minimal empty
+padding. That exact pattern remains applicable, so another external-product
+comparison would not alter this narrow spacing decision.
+
+### Options and rejected alternatives
+
+Reducing the title or action target below 44 px was rejected because it would
+trade density for worse touch access. Pulling the rows together with negative
+margins was rejected because their hit areas could overlap. Removing the title
+target or moving actions into another surface was rejected because it changes
+the established details and property journeys. The chosen option preserves
+both target boxes, aligns title and optional notes toward the action row within
+the first box, and removes only the redundant surface padding after the second
+box.
+
+### State, responsive, accessibility, and data contract
+
+The refinement applies to desktop and mobile TaskCard consumers in Planner,
+Braindump, and Tasks. Keyboard order, focus rings, 44 px touch targets, title
+truncation, note truncation, completed emphasis, read-only and disabled states,
+selected state, hover, loading, pending, error, rollback, drag, reduced motion,
+and destructive behavior remain unchanged. Empty lists and composers are
+outside this card-only change. No task field, persistence, ownership,
+entitlement, browser capability, or MCP contract changes.
+
+### Verification plan
+
+Storybook measures the one-line title-to-action and action-to-surface gaps
+while asserting that the title and completion targets remain at least 44 px at
+mobile width. Static component coverage pins the shared spacing classes.
+Approved Planner baselines are refreshed and visually inspected at 375 px and
+desktop widths. Existing card interactions, accessibility, layout, Planner,
+Braindump, Tasks, formatting, architecture, MCP parity, typecheck, tests,
+Storybook, and production builds are rerun.
