@@ -66,10 +66,11 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- Use a horizontally scrollable strip with the visible week's Backlog followed
-  by its weekdays, and bottom navigation in the fixed order Planner,
-  Braindump, Tasks. Keep Account in the authenticated header instead of
-  duplicating it in bottom navigation.
+- Keep the visible week's Backlog in a fixed segment beside an independently
+  scrollable Monday-Sunday strip. On mobile Planner entry and after date
+  navigation, bring the selected date into view without moving focus. Use
+  bottom navigation in the fixed order Planner, Braindump, Tasks. Keep Account
+  in the authenticated header instead of duplicating it in bottom navigation.
 - Mark the active bottom-navigation item with `aria-current="page"` and a
   visible semantic accent surface plus foreground contrast; do not rely on a
   subtle text-color change alone.

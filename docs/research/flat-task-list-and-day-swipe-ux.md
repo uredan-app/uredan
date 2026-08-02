@@ -407,3 +407,82 @@ would not change this presentation-only decision.
   desktop reference screenshots for quiet spacing and overflow.
 - Whole journey: run shared UI tests, Storybook interaction/accessibility
   tests, and focused Planner layout coverage.
+
+## Narrow follow-up: persistent mobile Backlog and selected-day alignment
+
+Reviewed: 2026-08-02
+
+### User outcome and frequency
+
+A mobile user should open Planner with the current selected day visible and
+should be able to open the visible week's Backlog without first scrolling back
+through the weekday list. Day selection and Backlog access are high-frequency
+planning actions. The standard journey remains open Planner, choose a date or
+Backlog, then scan or capture work; it gains no step or destination.
+
+### Existing journey and regression surface
+
+The user-provided production capture and the current `PlannerClient` mobile
+layout were inspected. Backlog and Monday-Sunday currently share one horizontal
+scroller. When the current day is late in the week, bringing it into view
+pushes Backlog off-screen; when the rail starts at Backlog, the current day can
+begin outside the viewport. The existing selected-day state, week arrows,
+Today action, empty-space swipe, date buttons, and week-scoped Backlog data are
+otherwise correct.
+
+Adjacent regression surfaces are week-boundary swipes, week arrows, the Today
+action, selected and Backlog `aria-current` states, keyboard focus, touch
+scrolling, remaining-minute labels, Braindump switching, narrow overflow,
+loading and error days, offline state, and read-only navigation.
+
+### Current pattern evidence
+
+The exact selected-day and redundant-navigation pattern is already accepted in
+this document and in [Continuous planner days UX](./continuous-planner-days-ux.md):
+mobile keeps one selected day, explicit weekday and Backlog controls, a swipe
+shortcut, and instant Today alignment that does not move focus. The supplied
+capture confirms an integration defect inside that pattern rather than a new
+workflow, so additional competitor research would not change the decision.
+
+### Options and rejected alternatives
+
+1. **Keep one scroller and always align Today.** Rejected because Today becomes
+   visible at the cost of hiding Backlog, preserving half of the defect.
+2. **Add Backlog to bottom navigation.** Rejected because Backlog is scoped to
+   the visible week and is not a top-level authenticated destination.
+3. **Stack Backlog on a separate full-width row.** Rejected because it consumes
+   scarce vertical space and overstates a secondary planning list.
+4. **Fix Backlog beside an independently scrollable weekday rail.** Chosen. It
+   retains one compact row, keeps Backlog one tap away, and lets selected-day
+   alignment operate only on dates.
+
+### State, responsive, accessibility, and data contract
+
+- **Responsive and touch:** below 768 px, Backlog occupies a fixed segment and
+  only Monday-Sunday scroll horizontally. The selected date is aligned on
+  initial Planner entry and after tap, swipe, week navigation, or Today return.
+  Desktop layout and empty-space day swiping are unchanged.
+- **Keyboard and focus:** buttons keep their existing accessible names and
+  `aria-current` values. Programmatic alignment is instant and scroll-only; it
+  never moves focus. Keyboard users can reach Backlog before the weekday rail
+  in DOM order.
+- **Loading, empty, error, disabled, read-only, and offline:** navigation
+  remains enabled and uses the existing per-list state. The change neither
+  adds nor suppresses content, retry, mutation, or entitlement behavior.
+- **Reduced motion:** alignment is immediate, with no animated transition.
+- **Rollback and destructive behavior:** not applicable; selecting or scrolling
+  a planning list changes no task, schema, ownership, or persisted data.
+- **Data and parity:** Weekly Backlog remains keyed by `backlog_week_start` and
+  date selection remains client presentation. Browser and MCP task capability
+  contracts are unchanged.
+
+### Verification plan
+
+- End to end at 375 px: assert Today is inside the weekday viewport on entry,
+  selected dates realign after navigation, Backlog remains in the viewport
+  while weekdays scroll, and their active states remain distinct.
+- Re-run adjacent-day and week-boundary swipe, week arrows, Today return,
+  Braindump switching, bottom navigation, narrow overflow, offline, read-only,
+  accessibility, and mobile screenshot coverage.
+- Run formatting, architecture, MCP parity, lint, typecheck, focused Planner
+  tests, and the authenticated app build.

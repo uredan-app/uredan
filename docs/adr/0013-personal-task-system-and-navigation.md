@@ -101,6 +101,12 @@ visibly marks the active item as the current page. **Account** remains in the
 authenticated header and is not duplicated in bottom navigation. `/tasks`
 replaces the sidebar with a compact labelled view selector.
 
+Within the mobile Planner, Weekly Backlog remains week-scoped but uses a fixed
+control beside an independently scrollable Monday-Sunday rail. The selected
+date is brought into view on initial entry and after date navigation. This
+keeps both the current planning day and Backlog directly reachable without
+turning Backlog into a primary destination.
+
 Smart views, individual Lists, Archived Lists, search, and Trash are not
 additional primary-navigation items. Their selected view, query, filters,
 sort, and pagination cursor are URL-addressable where applicable so browser
@@ -191,8 +197,9 @@ browser-specific behavior.
 
 - Uredan expands beyond the original planner-only MVP with one accepted Tasks
   destination while preserving the day-first Planner as the default surface.
-- Weekly Backlog keeps its current planner placement and mobile week-strip
-  behavior. It is no longer used to infer Braindump or List membership.
+- Weekly Backlog keeps its planner placement and week scope. On mobile it is
+  separated from weekday scrolling so it remains reachable from every selected
+  day. It is no longer used to infer Braindump or List membership.
 - Planner, Braindump, Lists, and smart views may show the same task
   simultaneously, so query, optimistic-state, accessibility, and focus logic
   must be projection-aware.

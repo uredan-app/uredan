@@ -1277,6 +1277,7 @@ export function PlannerClient({
   } | null>(null);
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
   const plannerScrollRef = useRef<HTMLDivElement>(null);
+  const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const braindumpRestoreRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useState(false);
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
@@ -1298,6 +1299,19 @@ export function PlannerClient({
     const railRect = pinnedRail?.getBoundingClientRect();
     const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
+  }, []);
+
+  const alignMobilePlannerDate = useCallback((date: string) => {
+    const container = mobileDayStripRef.current;
+    const target = container?.querySelector<HTMLElement>(`[data-mobile-planner-date="${date}"]`);
+    if (!container || !target) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const targetLeft = targetRect.left - containerRect.left + container.scrollLeft;
+    const centeredLeft = targetLeft - (container.clientWidth - targetRect.width) / 2;
+    const maximumLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+    container.scrollLeft = Math.min(maximumLeft, Math.max(0, centeredLeft));
   }, []);
 
   const today = initialToday;
@@ -1384,6 +1398,7 @@ export function PlannerClient({
       inspectedTask ? resolvePlannerTaskReference(groups, inspectedTask, resolvedTaskIds) : null,
     [groups, inspectedTask, resolvedTaskIds]
   );
+  const activeInspectedTaskId = activeInspectedTask?.id;
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
       mutationRevisionRef.current += 1;
@@ -1475,6 +1490,26 @@ export function PlannerClient({
       scrollRecycleLockedRef.current = false;
     });
   }, [alignPlannerDate, dateKey]);
+
+  useLayoutEffect(() => {
+    if (
+      !isNarrowViewport ||
+      mobileView !== "planner" ||
+      showWeeklyBacklog ||
+      activeInspectedTaskId
+    ) {
+      return;
+    }
+
+    alignMobilePlannerDate(selectedDate);
+  }, [
+    activeInspectedTaskId,
+    alignMobilePlannerDate,
+    isNarrowViewport,
+    mobileView,
+    selectedDate,
+    showWeeklyBacklog
+  ]);
 
   useEffect(() => {
     selectedDateRef.current = selectedDate;
@@ -4312,69 +4347,78 @@ export function PlannerClient({
           <nav
             aria-label="Choose a planning list"
             className={cn(
-              "scrollbar-none -mx-2 flex snap-x gap-1 overflow-x-auto border-y border-border bg-background px-2 py-2 md:hidden",
+              "-mx-2 flex border-y border-border bg-background md:hidden",
               (mobileView !== "planner" || activeInspectedTask) && "hidden"
             )}
           >
-            <button
-              type="button"
-              aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
-              aria-current={showWeeklyBacklog ? "page" : undefined}
-              onClick={() => {
-                setShowWeeklyBacklog(true);
-                setMobileView("planner");
-              }}
-              className={cn(
-                "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                showWeeklyBacklog
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-transparent text-muted-foreground hover:bg-accent"
-              )}
+            <div className="shrink-0 border-r border-border px-2 py-2">
+              <button
+                type="button"
+                aria-label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+                aria-current={showWeeklyBacklog ? "page" : undefined}
+                onClick={() => {
+                  setShowWeeklyBacklog(true);
+                  setMobileView("planner");
+                }}
+                className={cn(
+                  "w-[5.25rem] rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  showWeeklyBacklog
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-transparent text-muted-foreground hover:bg-accent"
+                )}
+              >
+                <span className="block text-xs font-semibold">Backlog</span>
+              </button>
+            </div>
+            <div
+              ref={mobileDayStripRef}
+              data-mobile-day-strip
+              className="scrollbar-none flex min-w-0 flex-1 snap-x gap-1 overflow-x-auto px-2 py-2"
             >
-              <span className="block text-xs font-semibold">Backlog</span>
-            </button>
-            {mobileDates.map((date) => {
-              const active = !showWeeklyBacklog && date === selectedDate;
-              const dateLoaded = mode !== "live" || loadedDates.has(date);
-              const remainingMinutes = dateLoaded
-                ? calculateRemainingMinutes(groups[date] ?? [])
-                : null;
-              return (
-                <button
-                  key={date}
-                  type="button"
-                  aria-label={dateLabels[date] ?? date}
-                  aria-description={
-                    remainingMinutes === null
-                      ? "Planned time loading"
-                      : `${remainingMinutes} remaining planned minutes`
-                  }
-                  aria-current={active ? "date" : undefined}
-                  onClick={() => {
-                    selectPlannerDate(date);
-                  }}
-                  className={cn(
-                    "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-transparent text-muted-foreground hover:bg-accent"
-                  )}
-                >
-                  <span className="block text-xs font-semibold">
-                    {getPlannerDayLabel(date, today)}
-                  </span>
-                  <span
-                    aria-hidden="true"
+              {mobileDates.map((date) => {
+                const active = !showWeeklyBacklog && date === selectedDate;
+                const dateLoaded = mode !== "live" || loadedDates.has(date);
+                const remainingMinutes = dateLoaded
+                  ? calculateRemainingMinutes(groups[date] ?? [])
+                  : null;
+                return (
+                  <button
+                    key={date}
+                    type="button"
+                    data-mobile-planner-date={date}
+                    aria-label={dateLabels[date] ?? date}
+                    aria-description={
+                      remainingMinutes === null
+                        ? "Planned time loading"
+                        : `${remainingMinutes} remaining planned minutes`
+                    }
+                    aria-current={active ? "date" : undefined}
+                    onClick={() => {
+                      selectPlannerDate(date);
+                    }}
                     className={cn(
-                      "mt-0.5 block text-[0.6875rem] tabular-nums",
-                      active ? "text-primary-foreground/75" : "text-muted-foreground"
+                      "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-transparent text-muted-foreground hover:bg-accent"
                     )}
                   >
-                    {remainingMinutes === null ? "—" : `${remainingMinutes}m`}
-                  </span>
-                </button>
-              );
-            })}
+                    <span className="block text-xs font-semibold">
+                      {getPlannerDayLabel(date, today)}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 block text-[0.6875rem] tabular-nums",
+                        active ? "text-primary-foreground/75" : "text-muted-foreground"
+                      )}
+                    >
+                      {remainingMinutes === null ? "—" : `${remainingMinutes}m`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
 
           <div
