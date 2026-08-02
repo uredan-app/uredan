@@ -4330,12 +4330,7 @@ export function PlannerClient({
               {braindumpCollapsed && !isNarrowViewport ? (
                 <div
                   data-planner-left-rail
-                  className={cn(
-                    "hidden h-[calc(100dvh-12rem)] min-h-0 items-start justify-center rounded-xl border border-border bg-background pt-2 md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:flex",
-                    entitlement.state === "active"
-                      ? "md:h-[calc(100dvh-7rem)]"
-                      : "md:h-[calc(100dvh-10rem)]"
-                  )}
+                  className="hidden size-12 self-start items-center justify-center rounded-xl border border-border bg-background md:sticky md:left-0 md:top-[5.75rem] md:z-10 md:flex"
                 >
                   <Button
                     ref={braindumpRestoreRef}

@@ -51,7 +51,9 @@ Desktop planner:
   month-and-day label such as `August 1`. The full date remains accessible.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. Its desktop header may collapse the panel, leaving one
-  compact labelled restore action at the same left edge.
+  compact labelled restore action at the same left edge. The collapsed state
+  keeps only that action sticky near the top; it does not retain an empty,
+  full-height rail surface.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
