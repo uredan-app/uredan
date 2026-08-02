@@ -122,6 +122,23 @@ and client/server package isolation.
 
 ## Rollout and rollback
 
+### Production configuration
+
+The production WorkOS environment uses `https://app.uredan.com/mcp` as its
+default resource indicator and `https://app.uredan.com/auth/mcp` as its
+external sign-in URI. Its AuthKit issuer origin is
+`https://comfortable-music-86.authkit.app`. Dynamic Client Registration and
+Client ID Metadata Document discovery are both enabled so standards-based MCP
+clients can negotiate OAuth without a Uredan-specific registration path.
+
+The `uredan-app` Vercel project keeps `WORKOS_API_KEY`,
+`WORKOS_AUTHKIT_DOMAIN`, `WORKOS_MCP_INTROSPECTION_CLIENT_ID`,
+`WORKOS_MCP_INTROSPECTION_CLIENT_SECRET`, `UREDAN_MCP_AUTH_MODE`,
+`UREDAN_MCP_RESOURCE_URL`, and `UREDAN_MCP_ENABLED` scoped to Production.
+WorkOS secrets are never shared with Preview or Development. Environment
+changes take effect only through a new protected production release; changing
+Vercel configuration alone does not activate the runtime.
+
 Keep the feature flag off until the complete root validation, disposable
 database contract suite, protected-resource discovery, OAuth failure paths,
 content-free telemetry, provider/rate-limit/audit outage behavior, and the same
