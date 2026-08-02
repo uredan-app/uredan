@@ -41,7 +41,6 @@ const authorizedApplicationsSchema = z
 export interface CompleteStandaloneConnectInput {
   readonly email: string;
   readonly externalAuthId: string;
-  readonly name?: string | null;
   readonly ownerId: string;
 }
 
@@ -96,7 +95,6 @@ export async function completeStandaloneConnect(
   const externalAuthId = externalAuthIdSchema.parse(input.externalAuthId);
   const ownerId = ownerIdSchema.parse(input.ownerId);
   const email = z.email().parse(input.email);
-  const name = input.name ? z.string().trim().min(1).max(200).parse(input.name) : undefined;
   const response = await workosRequest(
     config,
     "https://api.workos.com/authkit/oauth2/complete",
@@ -107,8 +105,7 @@ export async function completeStandaloneConnect(
         external_auth_id: externalAuthId,
         user: {
           id: ownerId,
-          email,
-          ...(name ? { name } : {})
+          email
         },
         user_consent_options: [
           {

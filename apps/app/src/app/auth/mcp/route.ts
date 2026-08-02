@@ -130,8 +130,7 @@ export async function GET(request: Request): Promise<Response> {
     const redirect = await completeStandaloneConnect(config, {
       externalAuthId,
       ownerId: session.user.id,
-      email: session.user.email,
-      name: session.user.name
+      email: session.user.email
     });
     return redirectResponse(redirect, clearMcpResumeCookie(config));
   } catch {

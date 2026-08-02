@@ -124,8 +124,7 @@ describe("WorkOS MCP completion route", () => {
     expect(authMcpMocks.completeStandaloneConnect).toHaveBeenCalledWith(config, {
       externalAuthId: "ext_auth_123",
       ownerId,
-      email: "person@example.com",
-      name: "Person"
+      email: "person@example.com"
     });
     expect(authMcpMocks.enforceAuthCompletionLimit).toHaveBeenCalledWith(
       expect.any(Request),
