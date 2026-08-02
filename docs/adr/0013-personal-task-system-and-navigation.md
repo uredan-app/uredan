@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-29
+- Amended: 2026-08-02
 - Partially superseded by:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
   [ADR 0016](./0016-continuous-desktop-planner.md),
@@ -94,9 +95,11 @@ Use one authenticated shell with these primary destinations:
 
 Desktop adds one **Tasks** link to the light authenticated header. It does not
 add a permanent planner sidebar or a second rail. Within `/tasks`, a local
-sidebar switches among smart views and Lists. Mobile bottom navigation has
-Planner, Braindump, Tasks, and Account; `/tasks` replaces the sidebar with a
-compact labelled view selector.
+sidebar switches among smart views and Lists. Mobile bottom navigation keeps
+the fixed order **Planner**, **Braindump**, **Tasks** on every destination and
+visibly marks the active item as the current page. **Account** remains in the
+authenticated header and is not duplicated in bottom navigation. `/tasks`
+replaces the sidebar with a compact labelled view selector.
 
 Smart views, individual Lists, Archived Lists, search, and Trash are not
 additional primary-navigation items. Their selected view, query, filters,
