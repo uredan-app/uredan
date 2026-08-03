@@ -4600,7 +4600,7 @@ export function PlannerClient({
                     placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
                   }
                   className={cn(
-                    "min-h-[calc(100dvh-12rem)] md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
+                    "md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
                     mobileView === "braindump" ? "block" : "hidden"
                   )}
                 >
@@ -4666,7 +4666,7 @@ export function PlannerClient({
                     composerDueOptions={quickAddDueOptions}
                     renderTask={renderBraindumpTask}
                     renderCompletedTask={renderBraindumpTask}
-                    className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
+                    className="h-full md:min-h-0"
                   />
                 </DropZone>
               )}
@@ -4678,7 +4678,7 @@ export function PlannerClient({
                   mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
                 )}
               >
-                <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
+                <div className="flex min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
                   <DropZone
                     id={backlogGroup}
                     label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
@@ -4777,7 +4777,7 @@ export function PlannerClient({
                           ) : null}
                         </Fragment>
                       )}
-                      className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
+                      className="h-full md:min-h-0"
                     >
                       {!backlogLoaded ? (
                         <div
@@ -4902,7 +4902,7 @@ export function PlannerClient({
                               ) : null}
                             </Fragment>
                           )}
-                          className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
+                          className="h-full md:min-h-0"
                         >
                           {!dateLoaded ? (
                             <div

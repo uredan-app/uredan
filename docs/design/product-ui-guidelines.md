@@ -95,6 +95,10 @@ Mobile planner:
   controls, and popovers never initiate day navigation.
 - Task details use the same modal focus boundary as desktop and fill the mobile
   viewport with an explicit Close action.
+- A sparse selected day or Braindump fills the available canvas without making
+  the document taller than the mobile viewport. Page-level vertical scrolling
+  begins only when visible content needs it; fixed bottom navigation and its
+  reserved safe-area clearance do not create empty scroll range.
 - Avoid page-level horizontal overflow.
 - Bottom controls respect safe-area insets.
 
