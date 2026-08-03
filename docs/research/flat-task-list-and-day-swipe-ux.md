@@ -576,3 +576,74 @@ and focus-return behavior are unchanged because no interaction is added.
 - Re-run the focused mobile layout tests in Chromium and WebKit, desktop layout
   coverage, formatting, architecture, MCP parity, lint, typecheck, app tests,
   and the authenticated app build.
+
+## Narrow follow-up: mark-only authenticated header
+
+Reviewed: 2026-08-03
+
+### User outcome and frequency
+
+A signed-in user should see a quieter main navigation header without the
+redundant visible `uredan` wordmark. This affects every Planner and Tasks visit.
+Success means the circular identity mark remains, while the separate wordmark
+is absent from both authenticated headers. No route, destination, control,
+modal, or standard-flow step is added or removed.
+
+### Existing journey and regression surface
+
+`PlannerClient`, `TasksClient`, the shared `Logo`, desktop navigation tests,
+and the accepted app-header guidance were inspected. Both authenticated
+headers render the mark followed by a separate wordmark at `sm` and wider;
+the wordmark is already hidden on compact mobile layouts. The mark keeps the
+accessible image name `Uredan`. The adjacent regression surface is the
+Planner and Tasks header layout, Alpha status and notice focus return, primary
+navigation, centered week controls, Account, Quick Add, desktop spacing, and
+mobile containment.
+
+### Current pattern evidence
+
+The brand guide already prefers the mark alone for app navigation, and this
+document's accepted header pattern keeps navigation icon-labelled and
+visually light. This is a narrow simplification of that exact pattern rather
+than a new workflow, so additional external product research would not change
+the decision.
+
+### Options and rejected alternatives
+
+1. Keep the mark and visible wordmark. Rejected because the wordmark is the
+   redundant header content identified for removal.
+2. Remove the complete identity. Rejected because the mark anchors the app
+   shell, carries the accessible product name, and remains the Alpha notice's
+   focus-return target.
+3. Keep the mark and remove only the separate wordmark. Chosen because it
+   follows the accepted app-navigation brand variant without changing any
+   destination or interaction.
+
+### Recommended integration and before/after steps
+
+Before and after, entering Planner or Tasks presents the same primary
+navigation and account actions with zero additional steps. After the change,
+the header begins with the mark and Alpha flag rather than mark, wordmark, and
+Alpha flag. Entry, activation, cancellation, navigation, and focus-return
+behavior stay unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and tablet remove the visible wordmark from Planner and Tasks;
+  compact mobile layouts are visually unchanged because it was already hidden.
+- The mark retains its `Uredan` accessible image name. Keyboard order, visible
+  focus, touch targets, Account, Quick Add, and Alpha notice focus return do not
+  change.
+- Loading, empty, error, disabled, read-only, offline, rollback, destructive,
+  and reduced-motion behavior are unaffected because no state or interaction
+  changes.
+- Shared UI exports, ownership, task data, server authority, billing,
+  capability contracts, and MCP parity are unchanged.
+
+### Verification plan
+
+- Add focused desktop Playwright assertions that Planner and Tasks headers
+  retain the named mark and omit the separate visible wordmark.
+- Re-run desktop header/navigation coverage and the mobile navigation
+  regression, plus formatting, architecture, MCP parity, lint, typecheck,
+  relevant app tests, and the authenticated app build.

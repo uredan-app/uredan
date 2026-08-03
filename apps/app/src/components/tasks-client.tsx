@@ -4337,9 +4337,6 @@ export function TasksClient({
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
-              <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
-                uredan
-              </span>
             </Link>
             <AlphaFlag />
           </span>

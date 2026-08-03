@@ -63,9 +63,11 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   );
   await gotoTasks(page);
 
-  const header = page.locator("header");
+  const header = page.getByRole("banner");
   await expect(header).toHaveClass(/bg-background\/80/);
   await expect(header).toHaveClass(/backdrop-blur-xl/);
+  await expect(header.getByRole("img", { name: "Uredan" })).toBeVisible();
+  expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
   await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);

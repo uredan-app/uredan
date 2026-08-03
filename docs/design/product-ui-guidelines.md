@@ -66,12 +66,13 @@ Desktop planner:
   rail. Keep the desktop planner shell at a definite viewport height so this
   scrollbar stays at the bottom inset; when a day is dense, scroll that day's
   content vertically inside its column instead of growing the document.
-- The header remains visually light and shows icon-labelled Planner and Tasks
-  links, seven-day previous/next navigation centered in the viewport, a
-  relative range label, and account controls. Its translucent semantic surface
-  and restrained backdrop blur let the ambient canvas remain visible without
-  weakening foreground contrast. Selecting the range label returns to Today
-  and left-aligns its day column.
+- The header remains visually light and shows the mark-only app identity,
+  icon-labelled Planner and Tasks links, seven-day previous/next navigation
+  centered in the viewport, a relative range label, and account controls. Do
+  not repeat the Uredan wordmark beside the mark in authenticated navigation.
+  Its translucent semantic surface and restrained backdrop blur let the
+  ambient canvas remain visible without weakening foreground contrast.
+  Selecting the range label returns to Today and left-aligns its day column.
 
 Mobile planner:
 
