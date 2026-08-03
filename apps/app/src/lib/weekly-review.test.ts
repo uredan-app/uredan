@@ -5,8 +5,9 @@ import {
   createWeeklyReviewSummary,
   formatPlannedMinutes,
   formatWeeklyReviewPeriod,
+  mockWeeklyReviewCompletion,
   shouldOfferWeeklyReview,
-  WEEKLY_REVIEW_COOKIE_NAME,
+  WEEKLY_REVIEW_MOCK_COOKIE_NAME,
   weeklyReviewPeriod
 } from "./weekly-review";
 import { collectWeeklyReviewSummary } from "./weekly-review-server";
@@ -46,12 +47,15 @@ describe("weekly review", () => {
   it("offers only the unacknowledged Monday in the saved local week", () => {
     expect(shouldOfferWeeklyReview("2026-08-03", null)).toBe(true);
     expect(shouldOfferWeeklyReview("2026-08-04", null)).toBe(false);
+    expect(shouldOfferWeeklyReview("2026-08-03", "2026-08-03")).toBe(false);
+    expect(shouldOfferWeeklyReview("2026-08-03", "2026-07-27")).toBe(true);
+  });
+
+  it("reads the mock-only completion adapter independently from account logic", () => {
     expect(
-      shouldOfferWeeklyReview("2026-08-03", `other=value; ${WEEKLY_REVIEW_COOKIE_NAME}=2026-08-03`)
-    ).toBe(false);
-    expect(shouldOfferWeeklyReview("2026-08-03", `${WEEKLY_REVIEW_COOKIE_NAME}=2026-07-27`)).toBe(
-      true
-    );
+      mockWeeklyReviewCompletion(`other=value; ${WEEKLY_REVIEW_MOCK_COOKIE_NAME}=2026-08-03`)
+    ).toBe("2026-08-03");
+    expect(mockWeeklyReviewCompletion(`${WEEKLY_REVIEW_MOCK_COOKIE_NAME}=not-a-date`)).toBeNull();
   });
 
   it("formats exact calendar ranges and planned estimates without calling them actual time", () => {

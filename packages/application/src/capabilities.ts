@@ -7,6 +7,10 @@ import {
   preferencesGetInputSchema,
   preferencesOutputSchema,
   preferencesUpdateInputSchema,
+  weeklyReviewCompleteInputSchema,
+  weeklyReviewCompleteOutputSchema,
+  weeklyReviewStatusInputSchema,
+  weeklyReviewStatusOutputSchema,
   taskCreateInputSchema,
   taskDeleteInputSchema,
   taskDeleteOutputSchema,
@@ -39,7 +43,9 @@ export const capabilityIds = [
   "tasks.reorder",
   "tasks.delete",
   "preferences.read",
-  "preferences.update"
+  "preferences.update",
+  "weeklyreview.status",
+  "weeklyreview.complete"
 ] as const;
 
 export type CapabilityId = (typeof capabilityIds)[number];
@@ -59,7 +65,11 @@ const schemaNames = [
   "taskDeleteOutput",
   "preferencesGetInput",
   "preferencesUpdateInput",
-  "preferencesOutput"
+  "preferencesOutput",
+  "weeklyReviewStatusInput",
+  "weeklyReviewStatusOutput",
+  "weeklyReviewCompleteInput",
+  "weeklyReviewCompleteOutput"
 ] as const;
 
 const toolAnnotationsSchema = z
@@ -192,6 +202,18 @@ export const capabilitySchemaBindings = {
     outputName: "preferencesOutput",
     input: preferencesUpdateInputSchema,
     output: preferencesOutputSchema
+  },
+  "weeklyreview.status": {
+    inputName: "weeklyReviewStatusInput",
+    outputName: "weeklyReviewStatusOutput",
+    input: weeklyReviewStatusInputSchema,
+    output: weeklyReviewStatusOutputSchema
+  },
+  "weeklyreview.complete": {
+    inputName: "weeklyReviewCompleteInput",
+    outputName: "weeklyReviewCompleteOutput",
+    input: weeklyReviewCompleteInputSchema,
+    output: weeklyReviewCompleteOutputSchema
   }
 } as const satisfies Record<
   CapabilityId,

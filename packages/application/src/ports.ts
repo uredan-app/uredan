@@ -42,6 +42,10 @@ export interface ApplicationAccountPort {
     subject: string,
     input: NormalizedPreferencesUpdateInput
   ): Promise<ApplicationPreferenceRecord>;
+
+  getWeeklyReviewCompletion(subject: string): Promise<string | null>;
+
+  completeWeeklyReview(subject: string, weekStart: string): Promise<string>;
 }
 
 export interface ApplicationTaskRecord {

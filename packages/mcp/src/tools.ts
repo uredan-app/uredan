@@ -78,7 +78,11 @@ const toolDescriptions = {
   "preferences.read":
     "Read the owner's saved IANA timezone, color mode, and visual theme. The saved timezone defines Today and automatic rollover.",
   "preferences.update":
-    "Update one or more saved timezone, color mode, or visual-theme preferences. Preference changes remain available when task mutations are read-only."
+    "Update one or more saved timezone, color mode, or visual-theme preferences. Preference changes remain available when task mutations are read-only.",
+  "weeklyreview.status":
+    "Read whether the browser-only weekly-review presentation has been completed for the current account week.",
+  "weeklyreview.complete":
+    "Complete the browser-only weekly-review presentation for the current account week."
 } as const satisfies Record<CapabilityId, string>;
 
 const MAX_TEXT_FALLBACK_CHARACTERS = 8 * 1_024 * 1_024;

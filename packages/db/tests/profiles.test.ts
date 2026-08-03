@@ -13,6 +13,7 @@ const existingProfile: Profile = {
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
   rolloverCheckpoint: "2026-07-27",
+  weeklyReviewCompletedWeekStart: null,
   createdAt: new Date("2026-07-27T08:00:00.000Z"),
   updatedAt: new Date("2026-07-27T08:00:00.000Z")
 };
@@ -149,6 +150,27 @@ describe("profile preferences", () => {
       visualTheme: "time",
       rolloverCheckpoint: "2026-07-27"
     });
+  });
+
+  it("validates and writes only a Monday weekly review completion", async () => {
+    const returning = vi.fn().mockResolvedValue([{ completedWeekStart: "2026-08-03" }]);
+    const where = vi.fn(() => ({ returning }));
+    let profileUpdate: Record<string, unknown> | undefined;
+    const set = vi.fn((update: Record<string, unknown>) => {
+      profileUpdate = update;
+      return { where };
+    });
+    const database = { update: vi.fn(() => ({ set })) } as unknown as Database;
+    const repository = createProfileRepository(database);
+
+    await expect(
+      repository.completeWeeklyReview(existingProfile.userId, "2026-08-03")
+    ).resolves.toBe("2026-08-03");
+    expect(profileUpdate).toMatchObject({ weeklyReviewCompletedWeekStart: "2026-08-03" });
+    await expect(
+      repository.completeWeeklyReview(existingProfile.userId, "2026-08-04")
+    ).rejects.toThrow();
+    expect(set).toHaveBeenCalledTimes(1);
   });
 });
 

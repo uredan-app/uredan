@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "weekly_review_completed_week_start" date;

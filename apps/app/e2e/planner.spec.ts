@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { WEEKLY_REVIEW_COOKIE_NAME } from "../src/lib/weekly-review";
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../src/lib/weekly-review";
 import {
   APP_URL,
   PLANNER_PATH,
@@ -32,21 +32,35 @@ test("reviews the previous week once before opening Monday Planner", async ({
   context
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
-  await context.clearCookies({ name: WEEKLY_REVIEW_COOKIE_NAME });
+  await context.clearCookies({ name: WEEKLY_REVIEW_MOCK_COOKIE_NAME });
 
   await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  const modal = page.getByRole("dialog", { name: "Last week in review" });
   const review = page.locator("[data-weekly-review-step]");
   const heading = review.getByRole("heading", { name: "Last week in review" });
+  await expect(modal).toBeVisible();
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(review.getByRole("button", { name: "Skip for now" })).toBeFocused();
   await expect(review.getByText("July 20–26, 2026")).toBeVisible();
   await expect(review.getByText("3", { exact: true })).toBeVisible();
   await expect(review.getByText("2h 15m", { exact: true })).toBeVisible();
   await expect(review.getByRole("list", { name: "Tasks completed last week" })).toContainText(
     "Draft the product brief"
   );
-  await expect(page.getByRole("button", { name: "New task" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Create a task" })).toHaveCount(0);
+  const plannerLayout = page.locator("[data-planner-layout]");
+  const layoutBeforeDismissal = await plannerLayout.boundingBox();
+  expect(layoutBeforeDismissal).not.toBeNull();
+  const modalBox = await modal.boundingBox();
+  expect(modalBox).toEqual({
+    x: 0,
+    y: 0,
+    width: page.viewportSize()!.width,
+    height: page.viewportSize()!.height
+  });
+  await expect(page.locator("#alpha-notice-focus-target")).toBeAttached();
+  await expect(page.locator("[data-quick-add-trigger]").first()).toBeAttached();
   await page.keyboard.press("q");
   await expect(page.getByRole("dialog", { name: "Quick Add" })).toHaveCount(0);
   await expectNoDocumentOverflow(page);
@@ -54,10 +68,27 @@ test("reviews the previous week once before opening Monday Planner", async ({
 
   await review.getByRole("button", { name: "Skip for now" }).click();
   await expect(plannerTask(page, "demo-focus")).toBeVisible();
+  expect(await plannerLayout.boundingBox()).toEqual(layoutBeforeDismissal);
   await page.reload();
   await expect(heading).toBeVisible();
 
+  await page.route(
+    "**/api/weekly-review",
+    (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }),
+    { times: 1 }
+  );
   await review.getByRole("button", { name: "Continue to planner" }).click();
+  await expect(
+    review.getByRole("alert").filter({ hasText: "This review was not saved" })
+  ).toBeVisible();
+  await expect(modal).toBeVisible();
+
+  const completionResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/weekly-review") && response.request().method() === "POST"
+  );
+  await review.getByRole("button", { name: "Continue to planner" }).click();
+  expect((await completionResponse).status()).toBe(200);
   await expect(plannerTask(page, "demo-focus")).toBeVisible();
   await expect(page.locator("#alpha-notice-focus-target")).toBeFocused();
   await page.reload();

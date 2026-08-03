@@ -5,18 +5,22 @@ import {
   formatWeeklyReviewPeriod,
   type WeeklyReviewPrompt
 } from "@/lib/weekly-review";
-import { Button, cn } from "@uredan/ui";
+import { Button, InlineError, cn } from "@uredan/ui";
 import { format, parseISO } from "date-fns";
 import { CheckCircle2Icon, Clock3Icon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 export function WeeklyReviewStep({
   prompt,
+  completionPending,
+  completionError,
   onContinue,
   onSkip,
   onRetry
 }: {
   prompt: WeeklyReviewPrompt;
+  completionPending: boolean;
+  completionError: string | null;
   onContinue(): void;
   onSkip(): void;
   onRetry(): void;
@@ -33,7 +37,7 @@ export function WeeklyReviewStep({
     <section
       data-weekly-review-step
       aria-labelledby="weekly-review-heading"
-      className="mx-auto flex w-full max-w-5xl flex-1 items-start py-4 sm:py-8 md:items-center"
+      className="mx-auto flex min-h-[100dvh] w-full max-w-5xl items-start px-[max(0.75rem,env(safe-area-inset-left))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-[max(1.5rem,env(safe-area-inset-left))] sm:py-[max(2rem,env(safe-area-inset-top))] md:items-center"
     >
       <div className="grid w-full gap-8 md:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)] md:gap-12">
         <div className="flex min-w-0 flex-col items-start">
@@ -86,18 +90,39 @@ export function WeeklyReviewStep({
 
           <div className="mt-8 flex w-full flex-col gap-2 sm:flex-row md:mt-10 md:flex-col">
             {prompt.status === "error" ? (
-              <Button type="button" className="w-full" onClick={onRetry}>
+              <Button
+                type="button"
+                className="w-full"
+                disabled={completionPending}
+                onClick={onRetry}
+              >
                 Try again
               </Button>
             ) : (
-              <Button type="button" className="w-full" onClick={onContinue}>
-                Continue to planner
+              <Button
+                type="button"
+                className="w-full"
+                disabled={completionPending}
+                onClick={onContinue}
+              >
+                {completionPending ? "Saving…" : "Continue to planner"}
               </Button>
             )}
-            <Button type="button" variant="ghost" className="w-full" onClick={onSkip}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              disabled={completionPending}
+              onClick={onSkip}
+            >
               Skip for now
             </Button>
           </div>
+          {completionError ? (
+            <InlineError className="mt-3" role="alert">
+              {completionError}
+            </InlineError>
+          ) : null}
         </div>
 
         <div className="min-w-0">

@@ -123,6 +123,7 @@ beforeEach(() => {
     locale: "en",
     colorMode: null,
     visualTheme: null,
+    weeklyReviewCompletedWeekStart: null,
     trialStartedAt: null,
     trialEndsAt: null,
     rolloverCheckpoint: null,
