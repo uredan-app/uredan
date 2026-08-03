@@ -284,6 +284,7 @@ describe("shared product components", () => {
 
     expect(html.indexOf('data-label-color="blue"')).toBeLessThan(html.indexOf("Deep work"));
     expect(html.indexOf('data-label-color="amber"')).toBeLessThan(html.indexOf("Waiting"));
+    expect(html.match(/data-label-indicator="tag"/g)).toHaveLength(2);
     expect(html).not.toContain("data-task-label-trigger");
   });
 

@@ -269,7 +269,7 @@ A compact task row contains:
    set duration adds its compact minute value; no priority uses a clearly
    visible two-pixel neutral ring. Visible picker options and accessible names
    state priority in text. The Labels action shows at most two assigned names
-   with their small curated token on the left plus a count; its anchored picker
+   with their small colored tag glyph on the left plus a count; its anchored picker
    retains visible names and checkbox semantics.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
@@ -502,7 +502,7 @@ chip, filter, and management row. Create and assign through a searchable
 multi-select; Quick Add reuses that multi-select for optional assignment
 without showing label controls in its title-first state. Planner rows do not
 show label chips or filters; their compact Labels action may show at most two
-assigned names with token marks and a count. Saved views store only validated task-library filters and
+assigned names with colored tag glyphs and a count. Saved views store only validated task-library filters and
 appear in Tasks local navigation. Every stored search, List, label, placement,
 due-state, absolute planned/due date, multi-priority, completion, and sort
 criterion is editable through the Tasks filter surface and executed by the

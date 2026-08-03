@@ -44,7 +44,9 @@ export const Create: Story = {
     await userEvent.click(canvas.getByRole("combobox", { name: "Label color" }));
     await userEvent.click(documentBody.getByRole("option", { name: "Rose" }));
     const colorTrigger = canvas.getByRole("combobox", { name: "Label color" });
-    await expect(colorTrigger.querySelector('[data-label-color="rose"]')).toBeInTheDocument();
+    await expect(
+      colorTrigger.querySelector('[data-label-color="rose"][data-label-indicator="tag"]')
+    ).toBeInTheDocument();
     await expect(colorTrigger).not.toHaveTextContent("Rose");
     await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Home");
     await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
@@ -68,7 +70,9 @@ export const ColorTokens: Story = {
       const name = `${colorToken[0]!.toUpperCase()}${colorToken.slice(1)} label`;
       await expect(canvas.getByText(name)).toBeVisible();
       await expect(
-        canvasElement.querySelector(`[data-label-color="${colorToken}"]`)
+        canvasElement.querySelector(
+          `[data-label-color="${colorToken}"][data-label-indicator="tag"]`
+        )
       ).toBeInTheDocument();
     }
   }
@@ -122,7 +126,9 @@ export const CompactTaskCardAction: Story = {
       name: "Labels for Prepare weekly review: Deep work"
     });
     await expect(trigger).toHaveTextContent("Deep work");
-    await expect(trigger.querySelector('[data-label-color="blue"]')).toBeInTheDocument();
+    await expect(
+      trigger.querySelector('[data-label-color="blue"][data-label-indicator="tag"]')
+    ).toBeInTheDocument();
     await userEvent.click(trigger);
     await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
     await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);

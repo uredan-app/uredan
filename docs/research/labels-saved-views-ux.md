@@ -224,6 +224,12 @@ label and configuring Tasks filters remain occasional. Success keeps the label
 name authoritative, preserves the current task context, and adds no modal,
 destination, filter surface, or recurring capture step.
 
+The 2026-08-03 visual follow-up changes the subordinate label-color mark from a
+generic circle to the existing tag glyph colored by the same curated token.
+This improves object recognition without changing any step, focus transition,
+state, responsive behavior, or data contract. Priority keeps its distinct
+priority-circle indicator.
+
 ### Existing journey and regression surface
 
 The authenticated production Planner capture supplied on 2026-08-03 shows
@@ -235,7 +241,9 @@ task rows already carry assigned label IDs and names, but task-card assignment
 still requires opening task details. Tasks label and priority filter triggers
 and options are text-only. Label creation selects a named color value to the
 right of the name field even though dropdown options already pair swatches and
-names.
+names. The shipped follow-up initially used generic circular swatches for label
+colors; the product decision is to reuse the existing label tag shape so the
+cue reads as label metadata rather than an unrelated status dot.
 
 The adjacent regression surface is compact action-row width, long and multiple
 labels, details clicks, card drag and mobile swipe exclusion, priority/duration/
@@ -264,8 +272,10 @@ another external-product comparison would not change the integration choice.
 3. Add a Planner label filter or management panel. Rejected because it changes
    the execution-first journey and duplicates Tasks.
 4. Use one compact anchored multi-select and make its assigned values carry
-   bounded swatch-plus-name cues. Selected because it reuses the canonical
+   bounded colored-tag-plus-name cues. Selected because it reuses the canonical
    picker and assignment capability without changing page context.
+5. Keep generic circular label swatches. Rejected because the same shape is
+   already used for priority and can read as status rather than label identity.
 
 ### Recommended integration and before/after steps
 
@@ -275,25 +285,26 @@ another external-product comparison would not change the integration choice.
 - Cancel: Escape or outside press closes the anchored picker and returns focus
   to the exact card trigger.
 - Label creation: the selected color trigger moves before the name and shows a
-  compact swatch; opening it still exposes the eight visible color names.
+  compact colored tag glyph; opening it still exposes the eight visible color
+  names with matching tag glyphs.
 - Tasks filtering: choosing a label or priority keeps the same two-step Select
-  flow and URL contract; selected single values gain only their subordinate
-  color marker.
+  flow and URL contract; selected labels gain the colored tag glyph while
+  priority retains its established circle.
 
 ### State, responsive, accessibility, and data contract
 
-| Concern            | Required behavior                                                                                                                                                    |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading            | Keep task rows stable; label actions are unavailable until the active catalog resolves, while assigned names remain visible.                                         |
-| Empty              | An empty card picker states that no active labels are available; no placeholder assignment is created.                                                               |
-| Error              | Keep the prior server-authoritative selection, attempted picker open, and show an inline retry-oriented error without changing another property.                     |
-| Disabled/read-only | Assigned names and swatches remain visible; selected, pending, offline, Trash, batch-selection, and read-only rows do not imply an available label mutation.         |
-| Rollback           | Restore only the failed assignment and retain newer priority, duration, due, placement, completion, and filter changes.                                              |
-| Desktop/mobile     | Use the existing compact row region and anchored popover; show at most two names plus a count, retain 44 px touch targets, and do not create page-level overflow.    |
-| Keyboard/focus     | One labelled trigger opens checkbox semantics; visible option text remains present, Escape returns focus, and interactive descendants do not initiate card movement. |
-| Touch/swipe        | The label trigger is excluded from card drag and mobile day swipe just like existing property controls.                                                              |
-| Reduced motion     | Picker and indicator changes use existing reduced-motion treatment; color changes do not animate.                                                                    |
-| Destructive        | Assignment is reversible and introduces no confirmation or deletion path.                                                                                            |
+| Concern            | Required behavior                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Keep task rows stable; label actions are unavailable until the active catalog resolves, while assigned names remain visible.                                           |
+| Empty              | An empty card picker states that no active labels are available; no placeholder assignment is created.                                                                 |
+| Error              | Keep the prior server-authoritative selection, attempted picker open, and show an inline retry-oriented error without changing another property.                       |
+| Disabled/read-only | Assigned names and colored tag glyphs remain visible; selected, pending, offline, Trash, batch-selection, and read-only rows do not imply an available label mutation. |
+| Rollback           | Restore only the failed assignment and retain newer priority, duration, due, placement, completion, and filter changes.                                                |
+| Desktop/mobile     | Use the existing compact row region and anchored popover; show at most two names plus a count, retain 44 px touch targets, and do not create page-level overflow.      |
+| Keyboard/focus     | One labelled trigger opens checkbox semantics; visible option text remains present, Escape returns focus, and interactive descendants do not initiate card movement.   |
+| Touch/swipe        | The label trigger is excluded from card drag and mobile day swipe just like existing property controls.                                                                |
+| Reduced motion     | Picker and indicator changes use existing reduced-motion treatment; color changes do not animate.                                                                      |
+| Destructive        | Assignment is reversible and introduces no confirmation or deletion path.                                                                                              |
 
 The Planner and Tasks browser adapters call the existing owner-scoped
 `labels.assign` capability with expected task version and idempotency key.
@@ -305,8 +316,8 @@ shape, capability versions, and MCP tools do not change.
 
 - Add shared Storybook interaction and static coverage for empty, assigned,
   multiple, long, read-only, pending, error, keyboard, and narrow task-label
-  triggers plus compact swatch-only color selection.
-- End-to-end test card assignment and removal, selected swatch/name rendering,
+  triggers plus compact tag-glyph-only color selection.
+- End-to-end test card assignment and removal, selected tag/name rendering,
   exact focus return, label/priority filter trigger and option indicators, URL
   persistence, and creation with a non-default token.
 - Re-run task details and Quick Add label assignment, card details, completion,

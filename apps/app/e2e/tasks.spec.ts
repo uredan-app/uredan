@@ -373,20 +373,28 @@ test("creates a colored label, assigns it from a task card, and preserves its li
 
   await page.getByRole("button", { name: "Create a label" }).click();
   const colorPicker = page.getByRole("combobox", { name: "Label color" });
-  await expect(colorPicker.locator('[data-label-color="stone"]')).toBeVisible();
+  await expect(
+    colorPicker.locator('[data-label-color="stone"][data-label-indicator="tag"]')
+  ).toBeVisible();
   await colorPicker.click();
   await page.getByRole("option", { name: "Rose" }).click();
-  await expect(colorPicker.locator('[data-label-color="rose"]')).toBeVisible();
+  await expect(
+    colorPicker.locator('[data-label-color="rose"][data-label-indicator="tag"]')
+  ).toBeVisible();
   await expect(colorPicker).not.toContainText("Rose");
   await page.getByRole("textbox", { name: "Label name" }).fill("Focus label");
   await page.getByRole("button", { name: "Create label", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus label", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
   const labelFilter = page.getByRole("combobox", { name: "Filter by label" });
-  await expect(labelFilter.locator('[data-label-color="rose"]')).toBeVisible();
+  await expect(
+    labelFilter.locator('[data-label-color="rose"][data-label-indicator="tag"]')
+  ).toBeVisible();
   await labelFilter.click();
   await expect(
-    page.getByRole("option", { name: "Focus label" }).locator('[data-label-color="rose"]')
+    page
+      .getByRole("option", { name: "Focus label" })
+      .locator('[data-label-color="rose"][data-label-indicator="tag"]')
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -421,7 +429,9 @@ test("creates a colored label, assigns it from a task card, and preserves its li
     name: "Labels for Review launch notes: Focus label"
   });
   await expect(selectedLabelsTrigger).toBeVisible();
-  await expect(selectedLabelsTrigger.locator('[data-label-color="rose"]')).toBeVisible();
+  await expect(
+    selectedLabelsTrigger.locator('[data-label-color="rose"][data-label-indicator="tag"]')
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(selectedLabelsTrigger).toBeFocused();
 
