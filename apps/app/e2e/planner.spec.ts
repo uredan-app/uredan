@@ -1536,6 +1536,53 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
   }
 });
 
+test("reorders the first task to the end through a visible pointer insertion gap", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Pointer insertion feedback runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const todayTasks = today.locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(todayTasks).toHaveCount(2);
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
+  const trailingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
+  const insertionBox = await trailingInsertion.boundingBox();
+  expect(insertionBox).not.toBeNull();
+
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(
+    insertionBox!.x + insertionBox!.width / 2,
+    insertionBox!.y + insertionBox!.height / 2,
+    { steps: 12 }
+  );
+
+  await expect(trailingInsertion).toHaveAttribute("data-drop-target", "true");
+  await expect(trailingInsertion).toHaveCSS("height", "12px");
+  await expect(trailingInsertion).toHaveCSS("margin-top", "0px");
+  await expect(trailingInsertion).toHaveCSS("margin-bottom", "0px");
+  await expect
+    .poll(() => trailingInsertion.evaluate((element) => getComputedStyle(element).backgroundColor))
+    .not.toBe("rgba(0, 0, 0, 0)");
+
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Moved Shape the day before it shapes you to Monday, July 27, 2026."
+  );
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+});
+
 test("moves a task across days with a pointer drag", async ({ page }, testInfo) => {
   test.skip(
     !testInfo.project.name.endsWith("desktop-1280"),

@@ -191,3 +191,79 @@ would not change this narrow parity repair.
   announcement and persisted placement.
 - Re-run Braindump-only, day-to-day, failed reorder, read-only, mobile touch,
   accessibility, layout, and build coverage.
+
+## Narrow follow-up: end-of-list pointer reordering
+
+### User outcome and frequency
+
+A user can drag the first task in a planner list to the end and see a quiet,
+unambiguous gap at the final insertion position before dropping. Reordering is
+a frequent direct-manipulation action in the primary Planner journey. Success
+means the visible target and the persisted exact order both place the task
+last, without adding a step, control, dialog, or destination.
+
+### Existing journey and regression surface
+
+The accepted drag contract already keeps the source under the pointer, opens a
+positional gap during hover, and persists only on drop. Repository inspection
+on August 3, 2026 found three adapter defects: dated planner insertion slots
+collapse to a zero-height collision target, rendered lists do not include an
+insertion slot after the last task, and same-list downward movement clamps the
+requested index before accounting for removal of the source task. Together
+these defects hide the intended drop position and turn a first-to-end request
+into placement before the last task.
+
+The regression surface is same-list and cross-list pointer ordering,
+Braindump ordering, empty destinations, keyboard movement, touch-hold drag,
+read-only and pending states, exact server-authoritative reorder payloads, and
+optimistic rollback. Loading, permissions, billing, deletion, task fields,
+MCP schemas, and navigation are unchanged.
+
+### Current pattern evidence
+
+This is a narrow repair of the exact interaction already accepted in this
+brief and the [Sunsama task workflow study](./sunsama-task-workflows.md). The
+existing evidence compares relative card placement in Sunsama, Trello, and
+Jira and chooses an inline insertion gap with a keyboard Move equivalent.
+Additional product research would not change the established pattern.
+
+### Options and rejected alternatives
+
+1. Rely only on collision with task cards. Rejected because it leaves no
+   addressable boundary after the final card and gives no visible insertion
+   feedback.
+2. Render the task inside its tentative destination on every hover. Rejected
+   because it visually implies completion before drop and reverses the
+   accepted source-under-pointer contract.
+3. Keep the source stable, give every insertion boundary a collapsed but
+   hittable area, render the trailing boundary, and correct same-list index
+   normalization. Chosen because it restores the accepted behavior with no
+   data or journey change.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry and completion:** pointer or touch-hold pickup remains on the card
+  surface. Hover opens only the targeted gap; drop persists the exact order.
+- **Cancellation and focus:** Escape cancels without mutation or focus loss.
+  The card-level keyboard Move control and live-region announcements remain
+  unchanged and continue to provide the non-pointer path.
+- **Responsive and motion:** desktop and the selected mobile list use the same
+  insertion boundaries. The gap transition is disabled under reduced motion.
+- **Loading, empty, disabled, and read-only:** empty columns remain whole-list
+  drop targets. Insertion slots stay disabled whenever placement is blocked,
+  loading is incomplete, a save is pending, or the planner is read-only.
+- **Error and rollback:** hover does not mutate application state. The existing
+  optimistic reorder and failure rollback remain server-authoritative.
+- **Destructive and data:** no destructive action or task-field change is
+  added. Browser and MCP reorder schemas, ownership, entitlement, and exact
+  list payloads remain unchanged.
+
+### Verification plan
+
+- Add a desktop pointer regression that drags the first task to the trailing
+  insertion slot, verifies the gap opens before release, and verifies the
+  first task persists as the last task.
+- Re-run keyboard reorder and failed-reorder rollback coverage, plus pointer
+  movement across planner lists and Braindump.
+- Recheck focused formatting, lint, typecheck, application tests, architecture,
+  MCP parity, the application build, and relevant desktop/mobile E2E coverage.
