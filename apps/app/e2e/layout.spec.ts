@@ -221,6 +221,9 @@ test("centers desktop week navigation and keeps planner controls compact", async
   expect(weekControlBox!.x + weekControlBox!.width / 2).toBeCloseTo(viewport!.width / 2, 0);
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("img", { name: "Uredan" })).toBeVisible();
+  expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   await expect(primaryNavigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(
     1
   );

@@ -4177,9 +4177,6 @@ export function PlannerClient({
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <Logo appearance={appearancePhase} size={30} title="Uredan" />
-              <span className="hidden text-xl font-semibold tracking-[-0.035em] sm:inline">
-                uredan
-              </span>
               <AlphaFlag />
             </span>
 
