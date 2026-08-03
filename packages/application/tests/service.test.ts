@@ -66,7 +66,9 @@ function ports(overrides: Partial<ApplicationPorts> = {}): ApplicationPorts {
           timezone: input.timezone ?? "Pacific/Auckland",
           colorMode: input.colorMode ?? null,
           visualTheme: input.visualTheme ?? null
-        }))
+        })),
+        getWeeklyReviewCompletion: vi.fn(async () => null),
+        completeWeeklyReview: vi.fn(async (_subject, weekStart) => weekStart)
       } satisfies ApplicationPorts["accounts"]),
     tasks:
       overrides.tasks ??
@@ -230,6 +232,64 @@ describe("application service", () => {
       visualTheme: "aurora"
     });
     expect(accountPorts.getAccess).not.toHaveBeenCalled();
+  });
+
+  it("shares the current weekly review completion across application instances", async () => {
+    let completedWeekStart: string | null = null;
+    const getWeeklyReviewCompletion = vi.fn(async () => completedWeekStart);
+    const completeWeeklyReview = vi.fn(async (_subject: string, weekStart: string) => {
+      completedWeekStart = weekStart;
+      return weekStart;
+    });
+    const accountPorts = {
+      ...ports().accounts,
+      getWeeklyReviewCompletion,
+      completeWeeklyReview
+    };
+    const monday = new Date("2026-08-02T12:30:00.000Z");
+    const firstDevice = createApplicationService(ports({ accounts: accountPorts }), {
+      now: () => monday
+    });
+    const secondDevice = createApplicationService(ports({ accounts: accountPorts }), {
+      now: () => monday
+    });
+
+    await expect(
+      firstDevice.getWeeklyReviewStatus(principal(["preferences:read"]), {})
+    ).resolves.toEqual({ currentWeekStart: "2026-08-03", completedWeekStart: null });
+    await expect(
+      firstDevice.completeWeeklyReview(principal(["preferences:write"]), {
+        reviewWeekStart: "2026-08-03"
+      })
+    ).resolves.toEqual({ completedWeekStart: "2026-08-03" });
+    await expect(
+      secondDevice.getWeeklyReviewStatus(principal(["preferences:read"]), {})
+    ).resolves.toEqual({
+      currentWeekStart: "2026-08-03",
+      completedWeekStart: "2026-08-03"
+    });
+    expect(completeWeeklyReview).toHaveBeenCalledWith(ownerId, "2026-08-03");
+    expect(accountPorts.getAccess).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale weekly review completion against the saved timezone", async () => {
+    const completeWeeklyReview = vi.fn(async (_subject: string, weekStart: string) => weekStart);
+    const service = createApplicationService(
+      ports({
+        accounts: {
+          ...ports().accounts,
+          completeWeeklyReview
+        }
+      }),
+      { now: () => new Date("2026-08-02T12:30:00.000Z") }
+    );
+
+    await expect(
+      service.completeWeeklyReview(principal(["preferences:write"]), {
+        reviewWeekStart: "2026-07-27"
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(completeWeeklyReview).not.toHaveBeenCalled();
   });
 
   it("enforces the capability scope before touching an adapter", async () => {

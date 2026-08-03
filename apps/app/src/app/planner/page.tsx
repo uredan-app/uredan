@@ -7,7 +7,12 @@ import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode } from "@/lib/runtime";
-import { shouldOfferWeeklyReview, weeklyReviewPeriod } from "@/lib/weekly-review";
+import {
+  mockWeeklyReviewCompletion,
+  shouldOfferWeeklyReview,
+  weeklyReviewPeriod
+} from "@/lib/weekly-review";
+import { getWeeklyReviewStatusForPlanner } from "@/lib/weekly-review-application";
 import { loadWeeklyReviewPrompt } from "@/lib/weekly-review-server";
 
 export const dynamic = "force-dynamic";
@@ -50,9 +55,15 @@ export default async function PlannerPage({
   const rawView = resolvedSearchParams.view;
   const requestedView = Array.isArray(rawView) ? rawView[0] : rawView;
   const reviewWeekStart = payload.today;
+  const completedReviewWeekStart =
+    payload.mode === "mock"
+      ? mockWeeklyReviewCompletion(requestHeaders.get("cookie"))
+      : await getWeeklyReviewStatusForPlanner(requestHeaders, payload.user.id).catch(
+          () => reviewWeekStart
+        );
   const initialWeeklyReview =
     requestedView !== "braindump" &&
-    shouldOfferWeeklyReview(reviewWeekStart, requestHeaders.get("cookie"))
+    shouldOfferWeeklyReview(reviewWeekStart, completedReviewWeekStart)
       ? await loadWeeklyReviewPrompt({
           mode: payload.mode,
           ownerId: payload.user.id,

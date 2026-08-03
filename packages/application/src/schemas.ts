@@ -270,6 +270,14 @@ export const preferencesUpdateInputSchema = z
     { message: "At least one preference must be supplied." }
   );
 
+export const weeklyReviewStatusInputSchema = z.object({}).strict();
+
+export const weeklyReviewCompleteInputSchema = z
+  .object({
+    reviewWeekStart: backlogWeekStartSchema
+  })
+  .strict();
+
 export const taskSchema = z
   .object({
     id: z.uuid(),
@@ -334,6 +342,19 @@ export const preferencesSchema = z
 
 export const preferencesOutputSchema = z.object({ preferences: preferencesSchema }).strict();
 
+export const weeklyReviewStatusOutputSchema = z
+  .object({
+    currentWeekStart: backlogWeekStartSchema,
+    completedWeekStart: backlogWeekStartSchema.nullable()
+  })
+  .strict();
+
+export const weeklyReviewCompleteOutputSchema = z
+  .object({
+    completedWeekStart: backlogWeekStartSchema
+  })
+  .strict();
+
 export type ApplicationScope = z.output<typeof applicationScopeSchema>;
 export type TaskPlacement = z.output<typeof taskPlacementSchema>;
 export type TaskPriority = z.output<typeof taskPrioritySchema>;
@@ -355,6 +376,8 @@ export type TaskDeleteInput = z.input<typeof taskDeleteInputSchema>;
 export type PreferencesGetInput = z.input<typeof preferencesGetInputSchema>;
 export type PreferencesUpdateInput = z.input<typeof preferencesUpdateInputSchema>;
 export type NormalizedPreferencesUpdateInput = z.output<typeof preferencesUpdateInputSchema>;
+export type WeeklyReviewStatusInput = z.input<typeof weeklyReviewStatusInputSchema>;
+export type WeeklyReviewCompleteInput = z.input<typeof weeklyReviewCompleteInputSchema>;
 export type Task = z.output<typeof taskSchema>;
 export type TasksListOutput = z.output<typeof tasksListOutputSchema>;
 export type TaskGetOutput = z.output<typeof taskGetOutputSchema>;
@@ -362,3 +385,5 @@ export type TaskMutationOutput = z.output<typeof taskMutationOutputSchema>;
 export type TaskDeleteOutput = z.output<typeof taskDeleteOutputSchema>;
 export type Preferences = z.output<typeof preferencesSchema>;
 export type PreferencesOutput = z.output<typeof preferencesOutputSchema>;
+export type WeeklyReviewStatusOutput = z.output<typeof weeklyReviewStatusOutputSchema>;
+export type WeeklyReviewCompleteOutput = z.output<typeof weeklyReviewCompleteOutputSchema>;

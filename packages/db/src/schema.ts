@@ -42,6 +42,9 @@ export const profiles = pgTable(
     locale: text("locale").notNull().default("en"),
     colorMode: text("color_mode"),
     visualTheme: text("visual_theme"),
+    weeklyReviewCompletedWeekStart: date("weekly_review_completed_week_start", {
+      mode: "string"
+    }),
     trialStartedAt: timestamp("trial_started_at", {
       withTimezone: true,
       mode: "date"

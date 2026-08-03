@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
-import { WEEKLY_REVIEW_COOKIE_NAME } from "../src/lib/weekly-review";
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../src/lib/weekly-review";
 
 const APP_PORT = process.env.UREDAN_E2E_APP_PORT ?? "3000";
 const WEB_PORT = process.env.UREDAN_E2E_WEB_PORT ?? "3001";
@@ -115,7 +115,7 @@ export async function gotoPlanner(
   if (options.failMutations) search.set("failMutations", "1");
   await page.context().addCookies([
     {
-      name: WEEKLY_REVIEW_COOKIE_NAME,
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
       value: "2026-07-27",
       url: APP_URL
     }

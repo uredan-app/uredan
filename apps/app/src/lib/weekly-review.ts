@@ -1,9 +1,9 @@
-import { addDays, format, parseISO } from "date-fns";
+import { addDays, format, isValid, parseISO } from "date-fns";
 
 import { getDateOnly, getPlannerWeekStart } from "./planner";
 
-export const WEEKLY_REVIEW_COOKIE_NAME = "uredan_weekly_reviewed";
-export const WEEKLY_REVIEW_COOKIE_MAX_AGE = 14 * 24 * 60 * 60;
+export const WEEKLY_REVIEW_MOCK_COOKIE_NAME = "uredan_mock_weekly_reviewed";
+export const WEEKLY_REVIEW_MOCK_COOKIE_MAX_AGE = 14 * 24 * 60 * 60;
 
 export type WeeklyReviewItem = {
   id: string;
@@ -63,12 +63,19 @@ export function weeklyReviewPeriod(reviewWeekStart: string): {
   };
 }
 
-export function shouldOfferWeeklyReview(today: string, cookieHeader: string | null): boolean {
+export function mockWeeklyReviewCompletion(cookieHeader: string | null): string | null {
+  const value = decodedCookie(cookieHeaderValue(cookieHeader, WEEKLY_REVIEW_MOCK_COOKIE_NAME));
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = parseISO(value);
+  return isValid(date) && getDateOnly(date) === value && getPlannerWeekStart(value) === value
+    ? value
+    : null;
+}
+
+export function shouldOfferWeeklyReview(today: string, completedWeekStart: string | null): boolean {
   const reviewWeekStart = getPlannerWeekStart(today);
   if (today !== reviewWeekStart) return false;
-  return (
-    decodedCookie(cookieHeaderValue(cookieHeader, WEEKLY_REVIEW_COOKIE_NAME)) !== reviewWeekStart
-  );
+  return completedWeekStart !== reviewWeekStart;
 }
 
 export function createWeeklyReviewSummary(

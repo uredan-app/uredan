@@ -11,7 +11,8 @@ pause once to see what they completed in the previous week before returning to
 the Planner. The outcome is a factual, nonjudgmental recap that makes finished
 work visible without claiming that Uredan tracked actual time.
 
-This is a weekly, first-visit interaction. Step one is summary only. A later
+This is a weekly, first-visit interaction synchronized to the authenticated
+account rather than one browser. Step one is summary only. A later
 step may plan work from the weekly Backlog, but no backlog selection, task
 mutation, objective, journal, calendar, actual-time field, or timeboxing flow is
 introduced by this change.
@@ -39,10 +40,10 @@ was available for direct workflow inspection. Uredan's current authenticated
 product could be traced through the mock product, code, and Playwright fixture;
 production customer data was neither needed nor accessed.
 
-The adjacent regression surface is the initial Planner entry, centered week
-controls, global Quick Add shortcut, mobile add action and bottom navigation,
-alpha and entitlement notices, offline restore, task-dialog history, and the
-focus target used after dismissing header notices.
+The adjacent regression surface is the initial Planner entry, full application
+geometry, modal focus and inertness, global Quick Add shortcut, mobile add
+action and bottom navigation, alpha and entitlement notices, offline restore,
+task-dialog history, and the focus target used after dismissing header notices.
 
 Before this change, an ordinary entry is:
 
@@ -90,51 +91,54 @@ clear continuation, and no mutation in the recap.
 1. Show a compact Monday banner that expands into the summary. Rejected because
    it makes the explicitly requested first step easy to miss and competes with
    alpha, entitlement, sync, and error notices.
-2. Open a modal over the Planner. Rejected because review is neither
-   irreversible nor externally interruptive, and a modal would obscure the
-   planning context while adding a focus trap.
+2. Open an opaque full-screen modal over the complete application. Selected by
+   explicit product direction after the initial in-route implementation proved
+   to push the application content and made the ritual feel structurally part
+   of the Planner instead of a temporary layer. The modal preserves the fully
+   laid-out Planner underneath, provides one bounded focus context, and closes
+   directly into the ready application.
 3. Add Weekly review to primary navigation. Rejected because it adds permanent
    chrome for a weekly action and conflicts with the accepted Planner,
    Braindump, Tasks mobile order.
 4. Replace the Planner body temporarily with one in-route review step.
-   Selected. It supplies the explicit weekly step without a modal or new
-   destination, preserves authenticated header and navigation escape paths,
-   and removes itself after one local acknowledgement.
+   Implemented first, then rejected after use because it displaced and pushed
+   the authenticated application instead of appearing above it.
 
 ## Recommended integration and before/after steps
 
 On a normal `/planner` entry, use the server-authoritative saved timezone to
-decide whether Today is Monday. If it is Monday and this device has not
-acknowledged the current week, render **Weekly review · Step 1** inside the
-Planner route. Keep the normal authenticated header, replace week paging with
-a quiet **Weekly review** label, and hide new-task controls while the recap is
-active.
+decide whether Today is Monday. If it is Monday and the authenticated account
+has not completed the current review week, render **Weekly review · Step 1**
+inside an opaque full-screen modal. Keep the entire normal Planner mounted and
+unchanged underneath the inert layer; do not alter its header, week paging,
+notices, navigation, controls, or layout to make room for the review.
 
 The page shows **Last week in review**, the exact previous Monday-Sunday date
 range, completed-task count, planned estimates on those completed tasks, and a
-read-only `Worked on` list. **Continue to planner** writes a short-lived,
-content-free device cookie for the current week, replaces the recap with the
-existing Planner, and moves focus to the authenticated header identity. **Skip
-for now** opens the Planner without writing the cookie. Navigation away does
-not acknowledge the review.
+read-only `Worked on` list. **Continue to planner** sends the displayed week to
+the authenticated application capability. The server compares it with the
+current saved-timezone week, writes the latest completed Monday to the owned
+profile idempotently, and only then closes the modal and moves focus to the
+authenticated header identity. **Skip for now**, Escape, and cancellation
+close without writing. A second device reads the same account value and does
+not present an already completed review.
 
-Step two is deliberately absent. The current continuation goes to Planner,
+Step two is deliberately absent. The current continuation closes into Planner,
 not to an empty placeholder or disabled backlog screen. When backlog planning
-is later accepted, it may become the second in-route step without changing the
-meaning or data contract of step one.
+is later accepted, it may become the second step in the same full-screen flow
+without changing the meaning or data contract of step one.
 
 ## State, responsive, accessibility, and data contract
 
-- **Desktop:** use a bounded two-column summary-and-list layout within the
-  existing Planner body. It does not introduce a second planner rail or nested
-  horizontal scrolling.
-- **Mobile and touch:** stack summary before the list at 375 px, retain safe
-  area spacing, keep 44 px actions, hide the floating add action, and preserve
-  the fixed three-item mobile navigation as an escape path.
-- **Keyboard and focus:** focus the review heading after entry without a trap.
-  Tab reaches the task-free controls in document order. Continue or Skip
-  returns focus to the header identity. Escape has no special behavior because
-  this is not an overlay.
+- **Desktop:** the modal fills the viewport with an opaque semantic surface and
+  centers a bounded two-column summary-and-list layout. The complete Planner
+  retains its original measurements underneath.
+- **Mobile and touch:** fill the visual viewport, stack summary before the list
+  at 375 px, retain safe-area spacing, and keep 44 px actions. The underlying
+  fixed three-item navigation remains mounted but inert and visually covered.
+- **Keyboard and focus:** the modal focuses the review heading, traps focus,
+  and exposes only review controls. Continue, Skip, or Escape returns focus to
+  the header identity. Escape has the same non-acknowledging meaning as Skip.
 - **Reduced motion:** the review and Planner replace one another immediately;
   no celebratory, chart, or step-transition animation is added.
 - **Loading:** the existing route loading skeleton remains authoritative while
@@ -143,17 +147,21 @@ meaning or data contract of step one.
 - **Empty:** state plainly that there are no completed tasks to review, retain
   the period and zero count, and keep the same continuation.
 - **Error:** retain the period, explain that the summary could not load, and
-  offer Retry plus **Skip for now**. Summary failure must not block Planner.
-- **Disabled:** no review control is disabled. New-task actions are absent
-  while reviewing rather than disabled without context.
+  offer Retry plus **Skip for now**. A completion-write error keeps the review
+  open, states that it was not saved, and permits retry or Skip. Failure to read
+  account completion state suppresses the modal rather than risking a repeat.
+- **Disabled:** while completion is pending, prevent duplicate Continue or Skip
+  actions and label the primary action **Saving…**. The underlying application
+  is inert rather than conditionally altered.
 - **Read-only:** recap remains readable and continuation opens the existing
   read-only Planner. No subscription action is inserted into the review.
 - **Offline:** the cached offline Planner opens directly. The review is offered
   on the next eligible online Monday entry because its bounded historical
   query is not added to the offline replica.
-- **Rollback and destructive behavior:** the recap performs no task mutation,
-  so optimistic rollback and destructive confirmation do not apply. A cookie
-  write failure merely allows the review to appear again.
+- **Rollback and destructive behavior:** the recap performs no task mutation
+  and completion is an idempotent, monotonic account write. There is no
+  optimistic dismissal: failure leaves the modal open, so rollback and
+  destructive confirmation do not apply.
 - **Long content and truncation:** task titles wrap; the list scrolls with the
   page. The server reads completed tasks newest first through bounded canonical
   pagination. If the safety bound is reached, the UI says the summary is
@@ -168,9 +176,11 @@ planned minutes reflect the current canonical task record. Planned estimates
 are never labelled actual or tracked time.
 
 Browser and MCP both retain the same canonical query semantics through
-`tasks.query` / `tasks_query`. The weekly screen and its content-free
-acknowledgement cookie are presentation behavior accepted by ADR 0021, not a
-new user-data mutation or browser-only task capability.
+`tasks.query` / `tasks_query`. Weekly-review status and completion pass through
+`@uredan/application` and store one date-only Monday on the owned profile. They
+are presentation capabilities exempted from MCP by ADR 0021 because they only
+control whether the browser ritual appears; they do not mutate tasks or add an
+external planning workflow.
 
 The brand guide was revalidated for this surface. It requires no new token,
 logo, gradient, illustration, chart color, or type treatment; the review uses
@@ -184,11 +194,14 @@ the existing Figtree, Stone, semantic card, focus, and motion system.
 - Unit-test acknowledgement parsing so only the exact current Monday suppresses
   the prompt.
 - End-to-end at 375 px and 1280 px: clear acknowledgement, open Monday Planner,
-  assert the step-one heading, range, metrics, task list, absent add controls,
-  no document overflow, and no accessibility violations.
-- Keyboard end to end: verify heading focus, Continue focus order, and focus
-  return to the header identity.
-- Continue, reload, and verify the ordinary Planner opens with no review.
+  assert the full-viewport modal, heading, range, metrics, task list, inert
+  application, unchanged underlying Planner geometry, no document overflow,
+  and no accessibility violations.
+- Keyboard end to end: verify heading focus, focus containment, Escape/Skip,
+  Continue focus order, and focus return to the header identity.
+- Continue through the server route, reload, and verify the ordinary Planner
+  opens with no review. Verify the same owner read from another session/device
+  sees the completed week.
 - Skip, reload, and verify the review is offered again.
 - Re-run existing Planner, Braindump, mobile navigation, Quick Add, read-only,
   offline, task-details, and rollback coverage with the review acknowledged.

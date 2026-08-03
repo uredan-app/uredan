@@ -150,10 +150,13 @@ Week and day labels:
 ### Start-of-week review
 
 On the first normal Planner entry on Monday in the saved timezone, the product
-may replace the Planner body once with the summary-only weekly review accepted
-by [ADR 0021](../adr/0021-start-of-week-review-step.md). Keep it in the Planner
-route with the existing authenticated header; do not add a modal, permanent
-navigation item, ritual sidebar, or settings surface.
+may present the summary-only weekly review accepted by
+[ADR 0021](../adr/0021-start-of-week-review-step.md) as an opaque full-screen
+modal above the complete authenticated application. Keep the underlying
+Planner header, notices, navigation, Braindump, and day rail mounted in their
+normal geometry and make them inert; the review must not replace, hide, or push
+application content. Do not add a permanent navigation item, ritual sidebar,
+or settings surface.
 
 Label the surface **Weekly review · Step 1** and **Last week in review**. Show
 the exact previous Monday-Sunday range, currently completed task count, planned
@@ -161,14 +164,16 @@ estimates on that completed work, and a read-only `Worked on` list. Never label
 planned estimates as actual or tracked time, and do not add a productivity
 score, chart, celebration, objective, reflection field, or backlog mutation.
 
-**Continue to planner** acknowledges the current week on the device and
-returns focus to the authenticated header identity. **Skip for now** opens the
-Planner without acknowledgement. Summary errors offer Retry and Skip; empty
+**Continue to planner** saves the current review week to the authenticated
+account before closing, then returns focus to the authenticated header
+identity. The completion is shared across devices. **Skip for now**, Escape,
+and cancellation close without acknowledgement. Summary errors offer Retry
+and Skip; completion errors keep the modal open with retry and Skip. Empty
 weeks keep the same factual range and continuation. Read-only access can view
-the recap, while offline restore opens the cached Planner directly. Hide task
-creation controls during the review and preserve mobile safe areas, the fixed
-Planner/Braindump/Tasks navigation, 44 px targets, wrapped task titles, and
-reduced-motion behavior.
+and complete the recap, while offline restore opens the cached Planner
+directly. The modal fills the visual viewport, traps focus, uses an opaque
+semantic canvas, respects safe areas, retains 44 px targets and wrapped task
+titles, and removes transform motion under reduced motion.
 
 Step two is not present until backlog planning receives its own reviewed
 interaction and data contract. Do not ship an empty, disabled, or implied next

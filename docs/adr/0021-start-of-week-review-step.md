@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-03
+- Amended: 2026-08-03
 - Extends: [ADR 0007](./0007-ux-safe-feature-integration.md)
 
 ## Context
@@ -23,9 +24,11 @@ instants, and planned estimates. The review must describe only those facts.
 ## Decision
 
 On the first normal authenticated Planner entry on Monday in the user's saved
-IANA timezone, show one in-route **Weekly review · Step 1** before the Planner
-body. Do not use a modal, add a top-level destination, alter the fixed mobile
-navigation, or add ritual settings in this iteration.
+IANA timezone, show **Weekly review · Step 1** in an opaque full-screen modal
+above the complete authenticated application. The Planner header, notices,
+navigation, Braindump, and day rail remain mounted in their normal geometry
+underneath the inert modal; the review must not replace, hide, or push any of
+them. Do not add a top-level destination or ritual settings in this iteration.
 
 Step one shows the previous Monday-Sunday range, the count of currently active
 tasks completed during that local period, the sum of current planned-minute
@@ -33,18 +36,24 @@ estimates on those tasks, and a read-only list of the matching task titles.
 Planned estimates are not actual time. Reopened, trashed, and permanently
 deleted tasks are not reconstructed as historical events.
 
-**Continue to planner** acknowledges the current week in a content-free,
-device-local cookie and opens the existing Planner. **Skip for now** opens the
-Planner without acknowledgement. Other days, subsequent acknowledged Monday
-entries, explicit Braindump entries, and offline restore add no step. Summary
-failure offers Retry and Skip and never blocks access to Planner.
+**Continue to planner** writes the current Monday as the authenticated owner's
+latest completed weekly-review week. The server validates it against the
+current week in the saved timezone and confirms the idempotent, owner-scoped
+write before closing the modal. Every device reads the same account state, so
+completion on one device suppresses the review on the others. **Skip for now**,
+Escape, and modal cancellation close the modal without acknowledgement. Other
+days, subsequent account-acknowledged Monday entries, explicit Braindump
+entries, and offline restore add no step. Summary failure offers Retry and
+Skip and never blocks access to Planner. Completion failure keeps the modal
+open with retry and Skip instead of claiming that the review was saved.
 
 The summary composes the existing provider-neutral `tasks.query` capability
 using its completed view and newest-completion ordering. Browser and MCP task
-semantics therefore remain shared. The in-route layout, Monday trigger, focus
-behavior, and acknowledgement cookie are accepted as a presentation exemption
-under ADR 0012: they store no task content, owner identifier, entitlement, or
-workflow mutation and do not require a separate MCP tool.
+semantics therefore remain shared. Reading and completing the weekly-review
+presentation state pass through `@uredan/application`, use the existing
+preference scopes internally, and are registered as presentation exemptions
+under ADR 0012. They store only one date-only Monday on the owned profile and
+do not expose task content, a new external planning command, or a new MCP tool.
 
 No placeholder for step two ships. A future backlog-planning step requires its
 own UX impact update and must preserve the weekly Backlog's accepted placement,
@@ -56,10 +65,15 @@ ownership, ordering, read-only, rollback, offline, and MCP semantics.
   all other standard entries retain their current step count.
 - Completed work becomes visible without adding analytics, objectives,
   journals, timers, charts, calendar integration, or actual-time fields.
-- Acknowledgement is device-local. Another device may offer the same weekly
-  recap, which is preferable to persisting a browser-only account mutation.
+- Acknowledgement is account-synced. A nullable date-only profile field stores
+  only the latest completed review week, and the additive migration remains
+  compatible with the previously deployed application. The automatic migration
+  performs no data backfill; an earlier device-local acknowledgement cannot be
+  inferred on another device, but all completions recorded after this amendment
+  use the canonical account state.
+- The full-screen modal owns focus and visual hierarchy while leaving the
+  underlying Planner layout unchanged and ready for immediate continuation.
 - The online summary uses bounded pagination and states when its safety bound
   makes the recap partial.
 - Existing Planner controls, mobile navigation, task mutations, entitlement,
-  ownership, offline replica, database schema, and stable MCP contracts do not
-  change.
+  ownership, offline replica, and stable MCP contracts do not change.

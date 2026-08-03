@@ -390,6 +390,14 @@ function createAccountPort(requestHeaders: Headers, requestDate: Date): Applicat
         colorMode: profile.colorMode,
         visualTheme: profile.visualTheme
       };
+    },
+
+    getWeeklyReviewCompletion(ownerId) {
+      return profiles.getWeeklyReviewCompletion(ownerId);
+    },
+
+    completeWeeklyReview(ownerId, weekStart) {
+      return profiles.completeWeeklyReview(ownerId, weekStart);
     }
   };
 }

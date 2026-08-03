@@ -25,6 +25,10 @@ import {
   preferencesOutputSchema,
   preferencesSchema,
   preferencesUpdateInputSchema,
+  weeklyReviewCompleteInputSchema,
+  weeklyReviewCompleteOutputSchema,
+  weeklyReviewStatusInputSchema,
+  weeklyReviewStatusOutputSchema,
   taskAtomicUpdateInputSchema,
   taskCreateInputSchema,
   taskDeleteInputSchema,
@@ -45,6 +49,10 @@ import {
   type PreferencesGetInput,
   type PreferencesOutput,
   type PreferencesUpdateInput,
+  type WeeklyReviewCompleteInput,
+  type WeeklyReviewCompleteOutput,
+  type WeeklyReviewStatusInput,
+  type WeeklyReviewStatusOutput,
   type Task,
   type TaskAtomicUpdateInput,
   type TaskCreateInput,
@@ -99,6 +107,8 @@ export interface CapabilityInputMap {
   "tasks.delete": TaskDeleteInput;
   "preferences.read": PreferencesGetInput;
   "preferences.update": PreferencesUpdateInput;
+  "weeklyreview.status": WeeklyReviewStatusInput;
+  "weeklyreview.complete": WeeklyReviewCompleteInput;
 }
 
 export interface CapabilityOutputMap {
@@ -112,6 +122,8 @@ export interface CapabilityOutputMap {
   "tasks.delete": TaskDeleteOutput;
   "preferences.read": PreferencesOutput;
   "preferences.update": PreferencesOutput;
+  "weeklyreview.status": WeeklyReviewStatusOutput;
+  "weeklyreview.complete": WeeklyReviewCompleteOutput;
 }
 
 export interface UredanApplicationService {
@@ -145,6 +157,14 @@ export interface UredanApplicationService {
     principal: ApplicationPrincipal,
     input: PreferencesUpdateInput
   ): Promise<PreferencesOutput>;
+  getWeeklyReviewStatus(
+    principal: ApplicationPrincipal,
+    input?: WeeklyReviewStatusInput
+  ): Promise<WeeklyReviewStatusOutput>;
+  completeWeeklyReview(
+    principal: ApplicationPrincipal,
+    input: WeeklyReviewCompleteInput
+  ): Promise<WeeklyReviewCompleteOutput>;
   execute<Id extends CapabilityId>(
     capabilityId: Id,
     principal: ApplicationPrincipal,
@@ -202,6 +222,12 @@ function addCalendarDays(value: string, days: number): string {
   const date = new Date(Date.UTC(year!, month! - 1, day));
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function plannerWeekStart(value: string): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return addCalendarDays(value, -daysSinceMonday);
 }
 
 function placementKey(placement: TaskPlacement): string {
@@ -299,6 +325,28 @@ export function createApplicationService(
   options: ApplicationServiceOptions = {}
 ): UredanApplicationService {
   const now = options.now ?? (() => new Date());
+
+  async function prepareWeeklyReviewContext(
+    principal: ApplicationPrincipal,
+    scope: "preferences:read" | "preferences:write"
+  ): Promise<{ currentWeekStart: string }> {
+    assertApplicationPrincipal(principal);
+    principal.requireScope(scope);
+    const requestNow = now();
+    if (!(requestNow instanceof Date) || Number.isNaN(requestNow.getTime())) {
+      throw new ApplicationError("INTERNAL", "The application clock returned an invalid instant.");
+    }
+    const preferences = await callPort(() => ports.accounts.getPreferences(principal.subject));
+    const timezone = ianaTimezoneSchema.safeParse(preferences.timezone);
+    if (!timezone.success) {
+      throw new ApplicationError("INTERNAL", "The saved timezone is invalid.", {
+        cause: timezone.error
+      });
+    }
+    return {
+      currentWeekStart: plannerWeekStart(localDate(requestNow, timezone.data))
+    };
+  }
 
   async function prepareTaskContext(
     principal: ApplicationPrincipal,
@@ -538,6 +586,32 @@ export function createApplicationService(
       });
     },
 
+    async getWeeklyReviewStatus(principal, input = {}) {
+      parseInput(weeklyReviewStatusInputSchema, input);
+      const { currentWeekStart } = await prepareWeeklyReviewContext(principal, "preferences:read");
+      const completedWeekStart = await callPort(() =>
+        ports.accounts.getWeeklyReviewCompletion(principal.subject)
+      );
+      return parseOutput(weeklyReviewStatusOutputSchema, {
+        currentWeekStart,
+        completedWeekStart
+      });
+    },
+
+    async completeWeeklyReview(principal, input) {
+      const parsed = parseInput(weeklyReviewCompleteInputSchema, input);
+      const { currentWeekStart } = await prepareWeeklyReviewContext(principal, "preferences:write");
+      if (parsed.reviewWeekStart !== currentWeekStart) {
+        throw conflictError("This weekly review belongs to another week. Reload Planner.");
+      }
+      const completedWeekStart = await callPort(() =>
+        ports.accounts.completeWeeklyReview(principal.subject, currentWeekStart)
+      );
+      return parseOutput(weeklyReviewCompleteOutputSchema, {
+        completedWeekStart
+      });
+    },
+
     async execute<Id extends CapabilityId>(
       capabilityId: Id,
       principal: ApplicationPrincipal,
@@ -593,6 +667,16 @@ export function createApplicationService(
           return (await service.updatePreferences(
             principal,
             input as PreferencesUpdateInput
+          )) as unknown as CapabilityOutputMap[Id];
+        case "weeklyreview.status":
+          return (await service.getWeeklyReviewStatus(
+            principal,
+            input as WeeklyReviewStatusInput
+          )) as unknown as CapabilityOutputMap[Id];
+        case "weeklyreview.complete":
+          return (await service.completeWeeklyReview(
+            principal,
+            input as WeeklyReviewCompleteInput
           )) as unknown as CapabilityOutputMap[Id];
       }
     }

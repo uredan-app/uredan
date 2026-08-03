@@ -672,6 +672,26 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     ).rejects.toBeInstanceOf(MutationReceiptConflictError);
   });
 
+  it("persists weekly review completion per account across repository instances", async () => {
+    await harness.seedAuthUsers([otherOwnerId]);
+    await createProfileRepository(harness.database).ensureWithTrial({
+      userId: otherOwnerId,
+      now: new Date("2026-08-10T08:00:00.000Z")
+    });
+    const firstDevice = createProfileRepository(harness.database);
+    const secondDevice = createProfileRepository(harness.database);
+
+    await expect(firstDevice.getWeeklyReviewCompletion(ownerId)).resolves.toBeNull();
+    await expect(firstDevice.completeWeeklyReview(ownerId, "2026-08-10")).resolves.toBe(
+      "2026-08-10"
+    );
+    await expect(secondDevice.getWeeklyReviewCompletion(ownerId)).resolves.toBe("2026-08-10");
+    await expect(secondDevice.getWeeklyReviewCompletion(otherOwnerId)).resolves.toBeNull();
+    await expect(secondDevice.completeWeeklyReview(ownerId, "2026-08-10")).resolves.toBe(
+      "2026-08-10"
+    );
+  });
+
   it("rollover excludes Trash, bumps active versions, and account deletion cascades", async () => {
     const taskRepository = createTaskRepository(harness.database);
     const listRepository = createTaskListRepository(harness.database);

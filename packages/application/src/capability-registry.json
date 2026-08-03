@@ -220,6 +220,36 @@
         }
       },
       "exemption": null
+    },
+    {
+      "id": "weeklyreview.status",
+      "useCase": "getWeeklyReviewStatus",
+      "inputSchema": "weeklyReviewStatusInput",
+      "outputSchema": "weeklyReviewStatusOutput",
+      "browser": {
+        "adapter": "apps/app/src/lib/weekly-review-application.ts",
+        "schemaVersion": 1
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "presentation",
+        "reason": "Reads one account-synced Monday used only to decide whether the browser should present the accepted weekly-review modal under ADR 0021."
+      }
+    },
+    {
+      "id": "weeklyreview.complete",
+      "useCase": "completeWeeklyReview",
+      "inputSchema": "weeklyReviewCompleteInput",
+      "outputSchema": "weeklyReviewCompleteOutput",
+      "browser": {
+        "adapter": "apps/app/src/app/api/weekly-review/route.ts",
+        "schemaVersion": 1
+      },
+      "mcp": null,
+      "exemption": {
+        "category": "presentation",
+        "reason": "Stores one owned Monday only to suppress an already completed browser ritual across devices; it does not change task or external planning semantics under ADR 0021."
+      }
     }
   ]
 }

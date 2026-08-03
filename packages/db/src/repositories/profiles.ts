@@ -17,6 +17,7 @@ import {
   reconcileOwnerTaskChanges,
   recordOwnerTaskChanges
 } from "../task-sync";
+import { backlogWeekStartSchema } from "../task-inputs";
 import { ianaTimezoneSchema } from "../timezone";
 import { createTrialWindow } from "../trial";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
@@ -97,6 +98,41 @@ export function createProfileRepository(database: Database = getDb()) {
         .limit(1);
 
       return profile ?? null;
+    },
+
+    async getWeeklyReviewCompletion(userId: string): Promise<string | null> {
+      const [profile] = await database
+        .select({
+          completedWeekStart: profiles.weeklyReviewCompletedWeekStart
+        })
+        .from(profiles)
+        .where(eq(profiles.userId, userId))
+        .limit(1);
+
+      if (!profile) {
+        throw new Error(`Profile ${userId} was not found.`);
+      }
+      return profile.completedWeekStart;
+    },
+
+    async completeWeeklyReview(userId: string, weekStart: string): Promise<string> {
+      const completedWeekStart = backlogWeekStartSchema.parse(weekStart);
+
+      const [profile] = await database
+        .update(profiles)
+        .set({
+          weeklyReviewCompletedWeekStart: completedWeekStart,
+          updatedAt: new Date()
+        })
+        .where(eq(profiles.userId, userId))
+        .returning({
+          completedWeekStart: profiles.weeklyReviewCompletedWeekStart
+        });
+
+      if (!profile?.completedWeekStart) {
+        throw new Error(`Profile ${userId} was not found.`);
+      }
+      return profile.completedWeekStart;
     },
 
     async updatePreferences(userId: string, preferences: ProfilePreferences): Promise<Profile> {

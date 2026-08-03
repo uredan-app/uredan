@@ -11,16 +11,21 @@ describe("capability registry", () => {
   it("contains every initial stable capability exactly once", () => {
     expect(capabilityRegistry.registryVersion).toBe(1);
     expect(capabilityRegistry.capabilities.map(({ id }) => id)).toEqual(capabilityIds);
-    expect(new Set(capabilityRegistry.capabilities.map(({ id }) => id)).size).toBe(10);
+    expect(new Set(capabilityRegistry.capabilities.map(({ id }) => id)).size).toBe(12);
   });
 
-  it("maps every capability to browser and versioned MCP adapters", () => {
+  it("maps stable workflows to MCP and exempts only the weekly review presentation state", () => {
     for (const entry of capabilityRegistry.capabilities) {
       expect(entry.browser.adapter).not.toBe("");
       expect(entry.browser.schemaVersion).toBe(1);
-      expect(entry.mcp).not.toBeNull();
-      expect(entry.mcp?.schemaVersion).toBe(1);
-      expect(entry.exemption).toBeNull();
+      if (entry.id.startsWith("weeklyreview.")) {
+        expect(entry.mcp).toBeNull();
+        expect(entry.exemption?.category).toBe("presentation");
+      } else {
+        expect(entry.mcp).not.toBeNull();
+        expect(entry.mcp?.schemaVersion).toBe(1);
+        expect(entry.exemption).toBeNull();
+      }
     }
 
     expect(mcpCapabilityRegistrations.map(({ name }) => name)).toEqual([
