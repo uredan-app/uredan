@@ -137,6 +137,33 @@ Week and day labels:
 - Keep the full weekday, month, day, and year in accessible names even when
   the visible label is relative.
 
+### Start-of-week review
+
+On the first normal Planner entry on Monday in the saved timezone, the product
+may replace the Planner body once with the summary-only weekly review accepted
+by [ADR 0021](../adr/0021-start-of-week-review-step.md). Keep it in the Planner
+route with the existing authenticated header; do not add a modal, permanent
+navigation item, ritual sidebar, or settings surface.
+
+Label the surface **Weekly review · Step 1** and **Last week in review**. Show
+the exact previous Monday-Sunday range, currently completed task count, planned
+estimates on that completed work, and a read-only `Worked on` list. Never label
+planned estimates as actual or tracked time, and do not add a productivity
+score, chart, celebration, objective, reflection field, or backlog mutation.
+
+**Continue to planner** acknowledges the current week on the device and
+returns focus to the authenticated header identity. **Skip for now** opens the
+Planner without acknowledgement. Summary errors offer Retry and Skip; empty
+weeks keep the same factual range and continuation. Read-only access can view
+the recap, while offline restore opens the cached Planner directly. Hide task
+creation controls during the review and preserve mobile safe areas, the fixed
+Planner/Braindump/Tasks navigation, 44 px targets, wrapped task titles, and
+reduced-motion behavior.
+
+Step two is not present until backlog planning receives its own reviewed
+interaction and data contract. Do not ship an empty, disabled, or implied next
+screen.
+
 ## Browser chrome and installed surfaces
 
 The website and app opt into `viewport-fit=cover`. Both resolve browser theme

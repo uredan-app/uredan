@@ -46,25 +46,26 @@ but are not necessary to test Uredan’s core promise.
 
 ## Uredan translation
 
-| Sunsama behavior                    | Uredan decision                                                        |
-| ----------------------------------- | ---------------------------------------------------------------------- |
-| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels           |
-| Backlog panel                       | Week-scoped execution Backlog plus an exclusive no-placement Braindump |
-| Drag between backlog and days       | Drag among weekly Backlog, visible days, and no execution placement    |
-| Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Remove from plan   |
-| Mobile backlog navigation           | Backlog stays in the planner strip; it is not a primary destination    |
-| Planned-time workload               | Each day header sums remaining planned minutes                         |
-| Unfinished-task review              | Incomplete past tasks roll to the local current day                    |
-| Rollover awareness                  | Task rows show a neutral rollover count                                |
-| Task ordering                       | Pointer, touch-hold, and keyboard reordering                           |
-| Overload reduction                  | Weekly Backlog holds rough intent; no placement removes intent         |
-| Projects or channels                | One-level Lists live in Tasks and do not compete with daily planning   |
-| Global task capture                 | App-global Quick Add defaults to Braindump; inline capture stays local |
-| Guided daily ritual                 | Deferred; the open planner itself is the planning surface              |
-| Calendar and live tool integrations | Deferred                                                               |
-| Uredan/Todoist file import          | Previewed secondary Tasks flow under ADR 0014                          |
-| Timers, actual time, and timeboxing | Deferred                                                               |
-| AI/voice Braindump                  | Deferred                                                               |
+| Sunsama behavior                    | Uredan decision                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| Ordered daily columns               | Monday–Sunday calendar week with relative current-day labels            |
+| Backlog panel                       | Week-scoped execution Backlog plus an exclusive no-placement Braindump  |
+| Drag between backlog and days       | Drag among weekly Backlog, visible days, and no execution placement     |
+| Date picker as a drag alternative   | Compact quick moves cover days, weekly Backlog, and Remove from plan    |
+| Mobile backlog navigation           | Backlog stays in the planner strip; it is not a primary destination     |
+| Planned-time workload               | Each day header sums remaining planned minutes                          |
+| Unfinished-task review              | Incomplete past tasks roll to the local current day                     |
+| Rollover awareness                  | Task rows show a neutral rollover count                                 |
+| Task ordering                       | Pointer, touch-hold, and keyboard reordering                            |
+| Overload reduction                  | Weekly Backlog holds rough intent; no placement removes intent          |
+| Projects or channels                | One-level Lists live in Tasks and do not compete with daily planning    |
+| Global task capture                 | App-global Quick Add defaults to Braindump; inline capture stays local  |
+| Guided daily ritual                 | Deferred; the open planner itself is the planning surface               |
+| Guided weekly review                | Summary-only first step accepted by ADR 0021; planning remains deferred |
+| Calendar and live tool integrations | Deferred                                                                |
+| Uredan/Todoist file import          | Previewed secondary Tasks flow under ADR 0014                           |
+| Timers, actual time, and timeboxing | Deferred                                                                |
+| AI/voice Braindump                  | Deferred                                                                |
 
 ## Interaction rules carried into implementation
 
@@ -105,6 +106,11 @@ and offline Quick Add additions are governed by
 [ADR 0014](../adr/0014-advanced-personal-task-workflows.md). Calendar and live
 tool integrations remain deferred.
 
+The bounded start-of-week recap is governed by
+[ADR 0021](../adr/0021-start-of-week-review-step.md) and
+[Weekly review step one UX](./weekly-review-ux.md). It does not accept a guided
+daily ritual or the later weekly Backlog-planning step.
+
 ## Primary references
 
 - [Sunsama: Tasks—the basics](https://help.sunsama.com/docs/getting-started/basics/task-basics/)
@@ -113,3 +119,5 @@ tool integrations remain deferred.
 - [Sunsama: Daily Planning](https://help.sunsama.com/docs/usage-guides/daily-planning/)
 - [Sunsama: Creating and importing tasks](https://help.sunsama.com/docs/getting-started/basics/importing-and-creating-tasks/)
 - [Sunsama: Task Priority](https://help.sunsama.com/docs/usage-guides/tasks/task-priority/)
+- [Sunsama: Weekly Planning](https://help.sunsama.com/docs/usage-guides/weekly-objectives/weekly-planning/)
+- [Akiflow: Rituals](https://product.akiflow.com/articles/0805246-rituals)
