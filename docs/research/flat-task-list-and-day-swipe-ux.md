@@ -486,3 +486,93 @@ workflow, so additional competitor research would not change the decision.
   accessibility, and mobile screenshot coverage.
 - Run formatting, architecture, MCP parity, lint, typecheck, focused Planner
   tests, and the authenticated app build.
+
+## Narrow follow-up: remove empty mobile document scrolling
+
+Reviewed: 2026-08-03
+
+### User outcome and frequency
+
+A mobile user should be able to scan a sparse selected day or Braindump without
+the page moving into blank space. This applies on every mobile Planner visit.
+Success means the document fits the 375 x 812 reference viewport when the
+visible content fits, while dense days still scroll far enough to reach every
+task. No control, route, destination, modal, or standard-flow step is added.
+
+### Existing journey and regression surface
+
+The supplied mobile capture, `PlannerClient`, `DayColumn`, the mobile layout
+tests, and the running mock-auth Planner at 375 x 812 were inspected. With the
+alpha notice dismissed, the 812 px viewport produced an 874 px document and 62
+px of blank scroll. With the notice visible, the document grew to 931 px and
+119 px of blank scroll. The mobile day wrapper and column each reserve
+`calc(100dvh - 12rem)` before the actual header, alpha notice, planning strip,
+content gaps, and 84 px bottom-navigation clearance are added around them.
+
+The adjacent regression surface is sparse and dense selected days, Weekly
+Backlog, Braindump, the optional alpha and sync notices, fixed bottom
+navigation, the floating add action, safe-area insets, empty-space swiping,
+keyboard focus, tablet and desktop planner geometry, loading, error, offline,
+and read-only states.
+
+### Current pattern evidence
+
+The exact mobile pattern is already accepted in this document: one selected
+flat day, a fixed mobile navigation surface, an open empty area for swipe and
+drop, and ordinary document scrolling when content is dense. ADR 0020 reserves
+definite viewport-height flex geometry and internal column scrolling for the
+desktop planner only. The rendered measurements confirm a responsive sizing
+defect inside that accepted pattern, not a new workflow, so additional product
+research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Hide document overflow on mobile. Rejected because dense days, loading and
+   error recovery, browser zoom, and software-keyboard states must remain
+   reachable.
+2. Replace the fixed subtraction with a larger hard-coded offset. Rejected
+   because alpha, sync, entitlement, and safe-area content vary in height.
+3. Make the entire mobile shell a fixed-height internal scroller. Rejected as
+   a broader scroll-ownership change that could disrupt browser position,
+   touch swiping, focus recovery, and software-keyboard behavior.
+4. Remove the duplicate mobile viewport minimums and retain the existing
+   `DayColumn` minimum plus the shell's `min-height: 100dvh`. Chosen because it
+   removes only the false height claim, keeps a usable open day surface, and
+   lets real content determine when the document scrolls.
+
+### Recommended integration and before/after steps
+
+Before: open Planner, scan or edit the selected day, then the document can move
+into blank space even when every visible task fits. After: the same zero-step
+journey remains, but a sparse day stops at the viewport edge and a dense day
+continues to use normal document scrolling. Entry, completion, cancellation,
+and focus-return behavior are unchanged because no interaction is added.
+
+### State, responsive, accessibility, and data contract
+
+- Below 768 px, sparse selected-day, Weekly Backlog, and Braindump surfaces use
+  their intrinsic content and existing 30rem column minimum. The outer shell
+  still fills at least `100dvh`; content taller than the viewport still grows
+  and scrolls. Tablet and desktop height ownership remain unchanged.
+- Touch swiping, pointer and keyboard drop targets, focus order, visible focus,
+  fixed bottom navigation, and the floating add action keep their current
+  geometry and behavior. No motion changes, including reduced motion.
+- Loading, error, disabled, read-only, offline, alpha, entitlement, and sync
+  notices remain in normal flow. Their real height can create scrolling when
+  necessary; they no longer compound a viewport-derived false minimum.
+- Empty state keeps the existing open day surface. Rollback and destructive
+  behavior do not apply because no task or preference mutation changes.
+- Brand, shared UI primitives, Storybook exports, ownership, schema, billing,
+  browser capability contracts, and MCP parity are unchanged.
+
+### Verification plan
+
+- Add a focused 375 x 812 Playwright assertion that the document has no
+  vertical overflow for sparse Planner and Braindump views, with the alpha
+  notice both visible and dismissed.
+- Confirm a deliberately dense mobile day remains document-scrollable and its
+  final task can be reached. Retain horizontal overflow, selected-date,
+  bottom-navigation, swipe, safe-area, read-only, offline, and error coverage.
+- Re-run the focused mobile layout tests in Chromium and WebKit, desktop layout
+  coverage, formatting, architecture, MCP parity, lint, typecheck, app tests,
+  and the authenticated app build.

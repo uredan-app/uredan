@@ -4,6 +4,7 @@ import {
   APP_URL,
   PLANNER_PATH,
   expectNoDocumentOverflow,
+  expectNoDocumentVerticalOverflow,
   gotoPlanner,
   gotoWebsite,
   isCompactLayout,
@@ -68,6 +69,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   await expectTranslucentBackdrop(page.locator("header").first());
 
   if (isCompactLayout(page)) {
+    await expectNoDocumentVerticalOverflow(page);
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
     await expect(mobileNavigation).toBeVisible();
     await mobileNavigation.getByRole("button", { name: "Braindump" }).click();
@@ -76,12 +78,14 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
     await expect(braindump).toHaveCSS("border-top-width", "0px");
     await expect(braindump).toHaveCSS("border-radius", "0px");
     await expect(braindump).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectNoDocumentVerticalOverflow(page);
 
     const planningLists = page.getByRole("navigation", { name: "Choose a planning list" });
     await mobileNavigation.getByRole("button", { name: "Planner" }).click();
     await expect(planningLists).toBeVisible();
     await expectTranslucentBackdrop(planningLists);
     await expectTranslucentBackdrop(mobileNavigation);
+    await expectNoDocumentVerticalOverflow(page);
   } else {
     const braindump = page.getByRole("complementary", { name: "Braindump" });
     const weeklyPlanner = page.getByRole("region", { name: "Weekly planner" });
@@ -163,7 +167,9 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
   await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
 
-  if (!isCompactLayout(page)) {
+  if (isCompactLayout(page)) {
+    await expectNoDocumentVerticalOverflow(page);
+  } else {
     const plannerBottomGap = await page
       .locator("[data-planner-scroll-container]")
       .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
@@ -721,6 +727,20 @@ test("keeps long titles, dense days, and empty days usable within the planner la
   }
 
   if (isCompactLayout(page)) {
+    const mobileDocumentMetrics = await page.evaluate(() => ({
+      viewportHeight: document.documentElement.clientHeight,
+      documentHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)
+    }));
+    expect(mobileDocumentMetrics.documentHeight).toBeGreaterThan(
+      mobileDocumentMetrics.viewportHeight
+    );
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const finalTaskBox = await dayTasks.last().boundingBox();
+    expect(finalTaskBox).not.toBeNull();
+    expect(finalTaskBox!.y + finalTaskBox!.height).toBeLessThanOrEqual(
+      (page.viewportSize()?.height ?? 0) + 1
+    );
+
     await page.getByRole("button", { name: "Thursday, July 30, 2026" }).click();
   }
   const emptyDay = page.locator('[data-task-group="2026-07-30"]');

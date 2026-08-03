@@ -165,6 +165,23 @@ export async function expectNoDocumentOverflow(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(measurements.viewportWidth + 1);
 }
 
+export async function expectNoDocumentVerticalOverflow(page: Page): Promise<void> {
+  await page.evaluate(async () => document.fonts.ready);
+  const measurements = await page.evaluate(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewportHeight: root.clientHeight,
+      documentHeight: Math.max(root.scrollHeight, body.scrollHeight)
+    };
+  });
+
+  expect(
+    measurements.documentHeight,
+    `Document height ${measurements.documentHeight}px exceeded the ${measurements.viewportHeight}px layout viewport.`
+  ).toBeLessThanOrEqual(measurements.viewportHeight + 1);
+}
+
 export async function expectReducedTransition(locator: Locator): Promise<void> {
   const motion = await locator.evaluate((element) => {
     const style = getComputedStyle(element);
