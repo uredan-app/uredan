@@ -264,13 +264,27 @@ describe("shared product components", () => {
         priorityControl={<button type="button">Priority control</button>}
         durationControl={<button type="button">Duration control</button>}
         dueControl={<button type="button">Due control</button>}
+        labelControl={<button type="button">Labels control</button>}
       />
     );
 
     expect(html.indexOf(">Priority control<")).toBeLessThan(html.indexOf(">Duration control<"));
     expect(html.indexOf(">Duration control<")).toBeLessThan(html.indexOf(">Due control<"));
+    expect(html.indexOf(">Due control<")).toBeLessThan(html.indexOf(">Labels control<"));
     expect(html).not.toContain("md:opacity-0");
     expect(html).not.toContain("md:pointer-events-none");
+  });
+
+  it("renders assigned label colors to the left of their visible names", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, labels: ["Deep work", "Waiting"], labelColorTokens: ["blue", "amber"] }}
+      />
+    );
+
+    expect(html.indexOf('data-label-color="blue"')).toBeLessThan(html.indexOf("Deep work"));
+    expect(html.indexOf('data-label-color="amber"')).toBeLessThan(html.indexOf("Waiting"));
+    expect(html).not.toContain("data-task-label-trigger");
   });
 
   it("renders recurrence as quiet accessible task metadata", () => {

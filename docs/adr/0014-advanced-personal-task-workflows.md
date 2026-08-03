@@ -4,6 +4,8 @@
 - Date: 2026-07-29
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
+- Partially superseded by:
+  [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md)
 
 ## Context
 

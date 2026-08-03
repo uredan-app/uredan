@@ -115,6 +115,7 @@ import {
   TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
+  TaskLabelPickerPopover,
   TaskPriorityPicker,
   TrialBanner,
   buttonVariants,
@@ -389,7 +390,12 @@ function formatAccessibleDate(date: string): string {
   return format(parseISO(date), "EEEE, MMMM d, yyyy");
 }
 
-function taskCardProjection(task: PlannerTask, today: string, listName?: string | null) {
+function taskCardProjection(
+  task: PlannerTask,
+  today: string,
+  listName?: string | null,
+  labelsById?: ReadonlyMap<string, TaskLabelOption>
+) {
   const dueState = task.dueDate
     ? task.dueDate < today
       ? ("overdue" as const)
@@ -400,6 +406,9 @@ function taskCardProjection(task: PlannerTask, today: string, listName?: string 
   return {
     ...task,
     listName: listName ?? null,
+    labelColorTokens: task.labelIds?.map(
+      (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
+    ),
     dueLabel: task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null,
     dueState,
     reminderLabel: task.reminder
@@ -1003,6 +1012,10 @@ type SortableTaskProps = {
   placementPending: boolean;
   dayOptions: TaskDayOption[];
   dueOptions: TaskDayOption[];
+  labelOptions: TaskLabelOption[];
+  labelsById: ReadonlyMap<string, TaskLabelOption>;
+  labelsLoading: boolean;
+  labelsOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
   onEdit: (task: PlannerTask) => void;
@@ -1011,6 +1024,11 @@ type SortableTaskProps = {
     task: PlannerTask,
     dueDate: string | null,
     dueTime: string | null
+  ) => void | Promise<void>;
+  onToggleLabel: (
+    task: PlannerTask,
+    label: TaskLabelOption,
+    selected: boolean
   ) => void | Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
 };
@@ -1026,11 +1044,16 @@ function SortableTask({
   placementPending,
   dayOptions,
   dueOptions,
+  labelOptions,
+  labelsById,
+  labelsLoading,
+  labelsOffline,
   instructionsId,
   onToggle,
   onEdit,
   onUpdate,
   onSetDue,
+  onToggleLabel,
   onMove
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
@@ -1047,6 +1070,25 @@ function SortableTask({
   const dueAccessibleValue = task.dueDate
     ? `${dueState === "overdue" ? "Overdue" : dueState === "today" ? "Due today" : "Due"}, ${formatAccessibleDate(task.dueDate)}`
     : "Not set";
+  const missingAssignedLabelOptions = (task.labelIds ?? []).flatMap((labelId, index) => {
+    if (labelsById.has(labelId)) return [];
+    const name = task.labels?.[index];
+    return name
+      ? [
+          {
+            id: labelId,
+            name,
+            version: 1,
+            colorToken: "stone" as const,
+            archived: true
+          }
+        ]
+      : [];
+  });
+  const resolvedLabelOptions =
+    missingAssignedLabelOptions.length > 0
+      ? [...labelOptions, ...missingAssignedLabelOptions]
+      : labelOptions;
   const { ref, handleRef, isDragging, isDropping } = useSortable({
     id: taskViewId(group, task.id),
     index,
@@ -1077,7 +1119,7 @@ function SortableTask({
       )}
     >
       <TaskCard
-        task={taskCardProjection(task, today, listName)}
+        task={taskCardProjection(task, today, listName, labelsById)}
         readOnly={readOnly}
         selected={selected}
         onToggle={() => onToggle(task)}
@@ -1122,6 +1164,19 @@ function SortableTask({
               onSelect={(dueDate) =>
                 onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
               }
+            />
+          )
+        }
+        labelControl={
+          inlinePropertiesDisabled ? undefined : (
+            <TaskLabelPickerPopover
+              taskTitle={task.title}
+              labels={resolvedLabelOptions}
+              selectedIds={task.labelIds ?? []}
+              loading={labelsLoading}
+              offline={labelsOffline}
+              allowCreate={false}
+              onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
             />
           )
         }
@@ -1284,6 +1339,10 @@ export function PlannerClient({
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [quickAddLists, setQuickAddLists] = useState<TaskOrganizationList[]>([]);
   const [quickAddLabels, setQuickAddLabels] = useState<TaskLabelOption[]>([]);
+  const quickAddLabelsById = useMemo(
+    () => new Map(quickAddLabels.map((label) => [label.id, label])),
+    [quickAddLabels]
+  );
   const [quickAddLabelsLoading, setQuickAddLabelsLoading] = useState(mode === "live");
   const [offlineDeleteUndo, setOfflineDeleteUndo] = useState<{
     id: string;
@@ -1583,7 +1642,9 @@ export function PlannerClient({
       .then(({ labels }) => setQuickAddLabels(labels.filter((label) => !label.archived)))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setNotice("Labels could not be loaded for Quick Add. Default capture is still available.");
+        setNotice(
+          "Labels could not be loaded. Task label actions are unavailable; capture still works."
+        );
       })
       .finally(() => setQuickAddLabelsLoading(false));
     return () => controller.abort();
@@ -2968,6 +3029,92 @@ export function PlannerClient({
     }
   }
 
+  async function toggleTaskLabel(
+    task: PlannerTask,
+    label: TaskLabelOption,
+    selected: boolean
+  ): Promise<void> {
+    if (!ensureWritable()) return;
+    if (quickAddOffline) {
+      throw new Error("Labels are unavailable while the planner is offline.");
+    }
+
+    const selectedTask = currentTask(task);
+    const currentLabelIds = selectedTask.labelIds ?? [];
+    const alreadySelected = currentLabelIds.includes(label.id);
+    if (alreadySelected === selected) return;
+    if (selected && label.archived) {
+      throw new Error("That label is no longer available.");
+    }
+
+    const nextLabelIds = selected
+      ? [...currentLabelIds, label.id]
+      : currentLabelIds.filter((labelId) => labelId !== label.id);
+    const currentNamesById = new Map(
+      currentLabelIds.flatMap((labelId, index) => {
+        const name = selectedTask.labels?.[index];
+        return name ? [[labelId, name] as const] : [];
+      })
+    );
+    const optimisticLabels = nextLabelIds.flatMap((labelId) => {
+      const name = quickAddLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
+      return name ? [name] : [];
+    });
+    const keys = [taskQueueKey(selectedTask.id)];
+    const mutationId = beginMutation(
+      {
+        kind: "update",
+        taskId: selectedTask.id,
+        values: { labelIds: nextLabelIds, labels: optimisticLabels }
+      },
+      keys
+    );
+
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        const persistedTaskId = resolveTaskId(selectedTask.id);
+        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+        if (mode !== "live") {
+          return {
+            ...persistedTask,
+            version: (persistedTask.version ?? 0) + 1,
+            labelIds: nextLabelIds,
+            labels: optimisticLabels
+          };
+        }
+        const payload = await readJson<{
+          taskId: string;
+          taskVersion: number;
+          labels: TaskLabelOption[];
+        }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(persistedTaskId)}/labels`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createTaskId(),
+              expectedTaskVersion: persistedTask.version ?? 0,
+              labelIds: nextLabelIds
+            })
+          })
+        );
+        return {
+          ...persistedTask,
+          version: payload.taskVersion,
+          labelIds: payload.labels.map(({ id }) => id),
+          labels: payload.labels.map(({ name }) => name)
+        };
+      });
+      confirmMutation(mutationId, [saved]);
+      setActionAnnouncement(
+        `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${selectedTask.title}.`
+      );
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
+      throw error instanceof Error ? error : new Error("Labels could not be changed.");
+    }
+  }
+
   async function assignTaskOrganization(task: PlannerTask, listId: string | null): Promise<void> {
     if (!ensureWritable()) return;
     const selectedTask = currentTask(task);
@@ -3945,12 +4092,17 @@ export function PlannerClient({
           placementPending={placementControlsDisabled}
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
+          labelOptions={quickAddLabels}
+          labelsById={quickAddLabelsById}
+          labelsLoading={quickAddLabelsLoading}
+          labelsOffline={quickAddOffline}
           instructionsId={instructionsId}
           onToggle={(selectedTask) => void toggleTask(selectedTask)}
           onEdit={(selectedTask) => openInspectTask(selectedTask, BRAINDUMP_GROUP)}
           onMove={moveTaskToGroup}
           onUpdate={updateTask}
           onSetDue={setTaskDue}
+          onToggleLabel={toggleTaskLabel}
         />
         {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
           <PlanningInsertionSlot
@@ -4592,6 +4744,10 @@ export function PlannerClient({
                             placementPending={placementControlsDisabled}
                             dayOptions={taskDayOptions}
                             dueOptions={quickAddDueOptions}
+                            labelOptions={quickAddLabels}
+                            labelsById={quickAddLabelsById}
+                            labelsLoading={quickAddLabelsLoading}
+                            labelsOffline={quickAddOffline}
                             instructionsId={instructionsId}
                             onToggle={(selectedTask) =>
                               void toggleTask(selectedTask as PlannerTask)
@@ -4604,6 +4760,9 @@ export function PlannerClient({
                             }
                             onUpdate={(selectedTask, values) =>
                               updateTask(selectedTask as PlannerTask, values)
+                            }
+                            onToggleLabel={(selectedTask, label, isSelected) =>
+                              toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
                             }
                             onSetDue={(selectedTask, dueDate, dueTime) =>
                               setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
@@ -4710,6 +4869,10 @@ export function PlannerClient({
                                 placementPending={placementControlsDisabled}
                                 dayOptions={taskDayOptions}
                                 dueOptions={quickAddDueOptions}
+                                labelOptions={quickAddLabels}
+                                labelsById={quickAddLabelsById}
+                                labelsLoading={quickAddLabelsLoading}
+                                labelsOffline={quickAddOffline}
                                 instructionsId={instructionsId}
                                 onToggle={(selectedTask) =>
                                   void toggleTask(selectedTask as PlannerTask)
@@ -4722,6 +4885,9 @@ export function PlannerClient({
                                 }
                                 onUpdate={(selectedTask, values) =>
                                   updateTask(selectedTask as PlannerTask, values)
+                                }
+                                onToggleLabel={(selectedTask, label, isSelected) =>
+                                  toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
                                 }
                                 onSetDue={(selectedTask, dueDate, dueTime) =>
                                   setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)

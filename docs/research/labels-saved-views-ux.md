@@ -207,3 +207,109 @@ adapter representation, not a second query language.
 - Re-run title-only capture, task placement, List/Braindump organization,
   smart views, search, completed/Trash, inspector, planner density,
   entitlement, offline, and projection-update journeys.
+
+## Follow-up: compact card assignment and selected color cues
+
+Reviewed: 2026-08-03
+
+Decision:
+[ADR 0021](../adr/0021-compact-task-label-actions-and-color-cues.md)
+
+### User outcome and frequency
+
+A user can apply or remove a familiar label directly from a task row and can
+recognize selected labels and priorities by their existing small color cues.
+Card-level assignment may be frequent during planning; creating or recoloring a
+label and configuring Tasks filters remain occasional. Success keeps the label
+name authoritative, preserves the current task context, and adds no modal,
+destination, filter surface, or recurring capture step.
+
+### Existing journey and regression surface
+
+The authenticated production Planner capture supplied on 2026-08-03 shows
+assigned label names after the due-date action with one neutral tag icon. The
+shared `TaskCard`, `TaskLabelPicker`, compact property controls, Planner and
+Tasks clients, Storybook stories, and responsive end-to-end tests were
+revalidated. Planner already loads the active label catalog for Quick Add and
+task rows already carry assigned label IDs and names, but task-card assignment
+still requires opening task details. Tasks label and priority filter triggers
+and options are text-only. Label creation selects a named color value to the
+right of the name field even though dropdown options already pair swatches and
+names.
+
+The adjacent regression surface is compact action-row width, long and multiple
+labels, details clicks, card drag and mobile swipe exclusion, priority/duration/
+due actions, duplicate task projections, filter URL state, Quick Add and task-
+details assignment, label creation/recoloring, read-only and offline rendering,
+focus return, isolated rollback, and task-version conflicts.
+
+### Current pattern evidence
+
+The accepted product comparison above was revalidated against the current
+implementation on 2026-08-03. Todoist, Things, TickTick, and Asana already
+established flat many-to-many metadata, named labels, bounded optional colors,
+and task-context assignment. The accepted compact-task-control research also
+establishes icon/value triggers with anchored editors for frequent row-level
+properties. This is a narrow composition of those exact reviewed patterns, so
+another external-product comparison would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Keep assignment only in task details. Rejected because the already visible
+   card metadata remains non-interactive while adjacent frequent properties are
+   directly editable.
+2. Turn each visible label into a separate action. Rejected because multiple
+   focus stops, overlapping removal semantics, and long names would destabilize
+   compact rows.
+3. Add a Planner label filter or management panel. Rejected because it changes
+   the execution-first journey and duplicates Tasks.
+4. Use one compact anchored multi-select and make its assigned values carry
+   bounded swatch-plus-name cues. Selected because it reuses the canonical
+   picker and assignment capability without changing page context.
+
+### Recommended integration and before/after steps
+
+- Apply or remove an existing label: open details -> open Labels -> choose ->
+  close details becomes Labels action -> choose, reducing the frequent path by
+  two steps without changing task placement or navigation.
+- Cancel: Escape or outside press closes the anchored picker and returns focus
+  to the exact card trigger.
+- Label creation: the selected color trigger moves before the name and shows a
+  compact swatch; opening it still exposes the eight visible color names.
+- Tasks filtering: choosing a label or priority keeps the same two-step Select
+  flow and URL contract; selected single values gain only their subordinate
+  color marker.
+
+### State, responsive, accessibility, and data contract
+
+| Concern            | Required behavior                                                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Keep task rows stable; label actions are unavailable until the active catalog resolves, while assigned names remain visible.                                         |
+| Empty              | An empty card picker states that no active labels are available; no placeholder assignment is created.                                                               |
+| Error              | Keep the prior server-authoritative selection, attempted picker open, and show an inline retry-oriented error without changing another property.                     |
+| Disabled/read-only | Assigned names and swatches remain visible; selected, pending, offline, Trash, batch-selection, and read-only rows do not imply an available label mutation.         |
+| Rollback           | Restore only the failed assignment and retain newer priority, duration, due, placement, completion, and filter changes.                                              |
+| Desktop/mobile     | Use the existing compact row region and anchored popover; show at most two names plus a count, retain 44 px touch targets, and do not create page-level overflow.    |
+| Keyboard/focus     | One labelled trigger opens checkbox semantics; visible option text remains present, Escape returns focus, and interactive descendants do not initiate card movement. |
+| Touch/swipe        | The label trigger is excluded from card drag and mobile day swipe just like existing property controls.                                                              |
+| Reduced motion     | Picker and indicator changes use existing reduced-motion treatment; color changes do not animate.                                                                    |
+| Destructive        | Assignment is reversible and introduces no confirmation or deletion path.                                                                                            |
+
+The Planner and Tasks browser adapters call the existing owner-scoped
+`labels.assign` capability with expected task version and idempotency key.
+The assignment response is authoritative. The already loaded active label
+catalog supplies presentational color tokens, so task query schemas, database
+shape, capability versions, and MCP tools do not change.
+
+### Verification plan
+
+- Add shared Storybook interaction and static coverage for empty, assigned,
+  multiple, long, read-only, pending, error, keyboard, and narrow task-label
+  triggers plus compact swatch-only color selection.
+- End-to-end test card assignment and removal, selected swatch/name rendering,
+  exact focus return, label/priority filter trigger and option indicators, URL
+  persistence, and creation with a non-default token.
+- Re-run task details and Quick Add label assignment, card details, completion,
+  priority, duration, due, movement, mobile swipe, dense Planner/Tasks layout,
+  read-only/offline behavior, filter clearing, accessibility, and MCP registry
+  checks.
