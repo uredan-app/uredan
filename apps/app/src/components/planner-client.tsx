@@ -4571,7 +4571,7 @@ export function PlannerClient({
                 <div
                   data-planner-left-rail
                   data-planner-ambient-mask
-                  className="hidden size-12 self-start rounded-xl md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block"
+                  className="hidden size-12 self-start rounded-xl md:sticky md:left-0 md:z-30 md:block"
                 >
                   <div
                     data-planner-ambient-surface

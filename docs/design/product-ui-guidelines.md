@@ -53,8 +53,11 @@ Desktop planner:
   mobile destination. Its desktop header may collapse the panel, leaving one
   compact labelled restore action at the same left edge. The collapsed state
   keeps only that action sticky near the top; it does not retain an empty,
-  full-height rail surface. Recreate the ambient canvas directly beneath the
-  pinned translucent rail so scrolled planner cards never show through it.
+  full-height rail surface. Align its 48 px container with the planner's list
+  header row and pin it only along the horizontal scrolling axis; do not lower
+  it beside a composer or task row with a vertical sticky inset. Recreate the
+  ambient canvas directly beneath the pinned translucent rail so scrolled
+  planner cards never show through it.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.

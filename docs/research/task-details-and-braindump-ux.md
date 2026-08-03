@@ -41,12 +41,14 @@ offline replica, keyboard drag, and end-to-end coverage. The composer reference
 confirms a compact raised surface with a title-first draft and submit action.
 
 The collapsed desktop state was rechecked on 2026-08-03 using the supplied
-production Planner capture, `PlannerClient`, the existing desktop collapse
-end-to-end test, and the accepted product UI guidance. The restore button keeps
-the correct left-edge entry point and focus behavior, but its wrapper applies a
-viewport-height calculation plus the expanded panel's border and background.
-This produces a tall empty rail even though the restore action is its only
-content.
+production Planner captures, `PlannerClient`, `DayColumn`, the existing desktop
+collapse end-to-end test, and the accepted product UI guidance. Replacing the
+viewport-height wrapper with a 48 px restore surface removed the empty rail and
+preserved focus. The follow-up production capture shows that the remaining
+`top: 5.75rem` sticky inset lowers that surface beside the composer and task
+rows, while every Backlog and day column begins with a 48 px list header. The
+restore action therefore looks detached even though it already occupies the
+correct first grid column.
 
 Adjacent regressions are same-document Back and Forward, focus return, dialog
 dismissal, destructive task removal, inline save errors, picker focus, desktop
@@ -94,8 +96,11 @@ rejected as undiscoverable. The chosen desktop state leaves a compact labelled
 restore control in the same left-edge position. Retaining the expanded panel's
 full-height bordered surface around that single control was rejected because it
 creates empty visual weight and contradicts the compact restore state. The
-restore action alone remains sticky near the top. Mobile has a dedicated
-Braindump destination, so panel collapse does not apply there.
+restore action alone remains horizontally sticky and aligns with the planner's
+list-header row. Retaining a separate vertical sticky inset was rejected because
+it lowers the action beside list content and makes its position appear
+arbitrary. Mobile has a dedicated Braindump destination, so panel collapse does
+not apply there.
 
 ## Before and after flow
 
@@ -109,28 +114,29 @@ Braindump destination, so panel collapse does not apply there.
   retry → completed rows.
 - Composer options: type title → submit becomes type title → optional property
   controls appear → submit. Ignoring the options adds no step.
-- Braindump collapse: activate **Collapse Braindump** → full-height empty rail
-  with restore action becomes activate **Collapse Braindump** → compact sticky
-  restore action. Step delta: zero; activation restores the same panel and focus
-  target.
+- Braindump collapse: activate **Collapse Braindump** → compact restore action
+  inset beside list content becomes activate **Collapse Braindump** → compact
+  restore action aligned with the Backlog/day headers. Step delta: zero;
+  horizontal planner scrolling keeps the action pinned, and activation restores
+  the same panel and focus target.
 
 ## State, responsive, accessibility, and data contract
 
-| Dimension          | Contract                                                                                                                                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop            | Dialog is centered, bounded, and scrolls internally. Planner and Tasks geometry remain unchanged beneath an inert backdrop. A collapsed Braindump leaves only its compact sticky restore action at the left edge. |
-| Mobile/touch       | Dialog fills the viewport and safe areas. All writable card controls remain visible; Braindump panel collapse is not added.                                                                                       |
-| Keyboard           | Opening traps focus in details. Escape and the labelled Close action dismiss. Pickers return focus to their trigger. Composer Enter submits and Control/Command+Enter submits then opens details.                 |
-| Focus              | Close, outside dismissal, and browser Back return to the originating task instance, then next row, previous row, or composer. Opening and closing never focus or scroll the day rail.                             |
-| Loading            | Completed Braindump keeps its disclosure and panel geometry, announces loading, and disables duplicate requests. Details preserve the task form while individual saves run.                                       |
-| Empty              | An opened completed section with no rows says `No completed thoughts yet.` Active Braindump retains its existing empty guidance.                                                                                  |
-| Error              | Completed loading shows an inline Retry action. Composer and picker failures retain every attempted value. Details field failures remain beside their form.                                                       |
-| Disabled/read-only | Details remain dismissible. Pickers render current values without mutation. Completed history can still be read. Collapse and expand remain presentation-only.                                                    |
-| Hover/focus        | Unset duration and due controls may hide visually only on hover-capable desktop. `focus-within` reveals them before keyboard use; set values and priority remain visible.                                         |
-| Reduced motion     | Dialog entry and disclosure changes use the shared reduced-motion treatment; rail collapse does not slide.                                                                                                        |
-| Rollback           | No presentation disclosure needs rollback. Task create and property mutations keep existing field-scoped optimistic rollback and server authority.                                                                |
-| Destructive        | Move to Trash remains the existing direct recoverable action. Its success closes details; permanent deletion is unchanged.                                                                                        |
-| Data/parity        | No task semantic changes. Existing owner-scoped create, completion, organization, placement, due, priority, and duration contracts and MCP tools remain authoritative.                                            |
+| Dimension          | Contract                                                                                                                                                                                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop            | Dialog is centered, bounded, and scrolls internally. Planner and Tasks geometry remain unchanged beneath an inert backdrop. A collapsed Braindump leaves only its compact, horizontally pinned restore action aligned with the list-header row at the left edge. |
+| Mobile/touch       | Dialog fills the viewport and safe areas. All writable card controls remain visible; Braindump panel collapse is not added.                                                                                                                                      |
+| Keyboard           | Opening traps focus in details. Escape and the labelled Close action dismiss. Pickers return focus to their trigger. Composer Enter submits and Control/Command+Enter submits then opens details.                                                                |
+| Focus              | Close, outside dismissal, and browser Back return to the originating task instance, then next row, previous row, or composer. Opening and closing never focus or scroll the day rail.                                                                            |
+| Loading            | Completed Braindump keeps its disclosure and panel geometry, announces loading, and disables duplicate requests. Details preserve the task form while individual saves run.                                                                                      |
+| Empty              | An opened completed section with no rows says `No completed thoughts yet.` Active Braindump retains its existing empty guidance.                                                                                                                                 |
+| Error              | Completed loading shows an inline Retry action. Composer and picker failures retain every attempted value. Details field failures remain beside their form.                                                                                                      |
+| Disabled/read-only | Details remain dismissible. Pickers render current values without mutation. Completed history can still be read. Collapse and expand remain presentation-only.                                                                                                   |
+| Hover/focus        | Unset duration and due controls may hide visually only on hover-capable desktop. `focus-within` reveals them before keyboard use; set values and priority remain visible.                                                                                        |
+| Reduced motion     | Dialog entry and disclosure changes use the shared reduced-motion treatment; rail collapse does not slide.                                                                                                                                                       |
+| Rollback           | No presentation disclosure needs rollback. Task create and property mutations keep existing field-scoped optimistic rollback and server authority.                                                                                                               |
+| Destructive        | Move to Trash remains the existing direct recoverable action. Its success closes details; permanent deletion is unchanged.                                                                                                                                       |
+| Data/parity        | No task semantic changes. Existing owner-scoped create, completion, organization, placement, due, priority, and duration contracts and MCP tools remain authoritative.                                                                                           |
 
 Completed-task lazy loading deduplicates by canonical task ID. A completed task
 with a visible planned day stays in that day's completed disclosure and is not
@@ -151,8 +157,8 @@ active Braindump sequence immediately.
 - End-to-end test Planner and Tasks details on desktop and mobile, browser
   Back/Forward, outside/Escape/Close dismissal, focus return, TaskInspector
   pickers, unchanged horizontal scroll, panel collapse/restore, compact
-  collapsed-control geometry, deferred completed loading, reopening, card
-  hover/focus controls, and composer options.
+  collapsed-control geometry and list-header alignment, deferred completed
+  loading, reopening, card hover/focus controls, and composer options.
 - Re-run continuous-day loading and recycling, pointer/keyboard drag, duplicate
   projections, pagination guards, offline replica, read-only entitlement,
   accessibility, 200% zoom, touch targets, formatting, architecture, MCP

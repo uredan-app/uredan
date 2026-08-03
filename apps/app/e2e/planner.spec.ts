@@ -391,11 +391,22 @@ test("collapses and restores the desktop Braindump without moving the day rail",
   await page.getByRole("button", { name: "Collapse Braindump" }).click();
   const restore = page.getByRole("button", { name: "Show Braindump" });
   const collapsedRail = page.locator("[data-planner-left-rail]");
+  const firstListHeader = page.locator('[data-slot="day-column"] > header').first();
   await expect(restore).toBeFocused();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
   await expect(collapsedRail).toHaveAttribute("data-planner-ambient-mask", "true");
   await expect(collapsedRail).toHaveCSS("height", "48px");
   await expect(collapsedRail).toHaveCSS("align-self", "flex-start");
+  await expect
+    .poll(async () => {
+      const [collapsedRailBox, firstListHeaderBox] = await Promise.all([
+        collapsedRail.boundingBox(),
+        firstListHeader.boundingBox()
+      ]);
+      if (!collapsedRailBox || !firstListHeaderBox) return null;
+      return Math.abs(collapsedRailBox.y - firstListHeaderBox.y);
+    })
+    .toBeLessThanOrEqual(1);
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 
   await restore.click();
