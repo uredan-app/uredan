@@ -259,13 +259,17 @@ describe.skipIf(!enabled).sequential("locked migration runner", () => {
     const journalPath = join(migrationsDirectory, "meta", "_journal.json");
     const journal = JSON.parse(await readFile(journalPath, "utf8"));
     const appliedMigrationCount = journal.entries.length;
+    const latestMigrationTimestamp = journal.entries.at(-1)?.when;
+    if (!Number.isSafeInteger(latestMigrationTimestamp)) {
+      throw new Error("The migration journal has no valid latest timestamp.");
+    }
     const probeTag = `${String(appliedMigrationCount).padStart(4, "0")}_rollback_probe`;
     journal.entries.push({
       breakpoints: true,
       idx: appliedMigrationCount,
       tag: probeTag,
       version: "7",
-      when: 1_785_340_800_000
+      when: latestMigrationTimestamp + 1
     });
     await writeFile(journalPath, JSON.stringify(journal, null, 2));
     await writeFile(
