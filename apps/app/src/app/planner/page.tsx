@@ -7,6 +7,8 @@ import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode } from "@/lib/runtime";
+import { shouldOfferWeeklyReview, weeklyReviewPeriod } from "@/lib/weekly-review";
+import { loadWeeklyReviewPrompt } from "@/lib/weekly-review-server";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +33,8 @@ export default async function PlannerPage({
   const parsedStart = dateOnlySchema.safeParse(candidate);
   const startDate = parsedStart.success ? parsedStart.data : undefined;
 
-  const payload = await loadPlanner(new Headers(await headers()), startDate).catch((error) => {
+  const requestHeaders = new Headers(await headers());
+  const payload = await loadPlanner(requestHeaders, startDate).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {
       redirect("/sign-in?returnTo=/planner");
     }
@@ -46,6 +49,25 @@ export default async function PlannerPage({
     (Array.isArray(rawFailMutations) ? rawFailMutations[0] : rawFailMutations) === "1";
   const rawView = resolvedSearchParams.view;
   const requestedView = Array.isArray(rawView) ? rawView[0] : rawView;
+  const reviewWeekStart = payload.today;
+  const initialWeeklyReview =
+    requestedView !== "braindump" &&
+    shouldOfferWeeklyReview(reviewWeekStart, requestHeaders.get("cookie"))
+      ? await loadWeeklyReviewPrompt({
+          mode: payload.mode,
+          ownerId: payload.user.id,
+          reviewWeekStart,
+          timeZone: payload.timezone
+        }).catch(() => {
+          const { periodStart, periodEnd } = weeklyReviewPeriod(reviewWeekStart);
+          return {
+            status: "error" as const,
+            reviewWeekStart,
+            periodStart,
+            periodEnd
+          };
+        })
+      : null;
 
   return (
     <PlannerClient
@@ -54,6 +76,7 @@ export default async function PlannerPage({
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialToday={payload.today}
+      initialWeeklyReview={initialWeeklyReview}
       appearance={payload.appearance}
       offlineAccessEndsAt={payload.offlineAccessEndsAt}
       syncScopeToken={

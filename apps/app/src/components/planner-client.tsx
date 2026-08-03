@@ -77,6 +77,7 @@ import {
   taskSystemConflictTask
 } from "@/lib/task-system-request";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
+import { WEEKLY_REVIEW_COOKIE_MAX_AGE, WEEKLY_REVIEW_COOKIE_NAME } from "@/lib/weekly-review";
 import { move } from "@dnd-kit/helpers";
 import {
   DragDropProvider,
@@ -168,6 +169,7 @@ import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
 import { TaskInspector } from "./task-inspector";
 import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
+import { WeeklyReviewStep } from "./weekly-review-step";
 
 type TaskGroups = PlannerTaskGroups;
 type MobileView = "planner" | "braindump";
@@ -1158,6 +1160,7 @@ export function PlannerClient({
   initialNextCursor = null,
   initialStartDate,
   initialToday,
+  initialWeeklyReview = null,
   appearance,
   offlineAccessEndsAt,
   syncScopeToken,
@@ -1237,6 +1240,7 @@ export function PlannerClient({
   const enqueueMutationRef = useRef(createPlannerMutationQueue());
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const [mobileView, setMobileView] = useState<MobileView>(initialMobileView);
+  const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(initialWeeklyReview !== null);
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
   const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
   const [inspectedTaskViewGroup, setInspectedTaskViewGroup] = useState<string | null>(null);
@@ -1594,6 +1598,7 @@ export function PlannerClient({
         event.altKey ||
         event.shiftKey ||
         event.defaultPrevented ||
+        weeklyReviewOpen ||
         quickAddReadOnly ||
         placementPendingRef.current ||
         dragGroupsRef.current ||
@@ -1611,7 +1616,7 @@ export function PlannerClient({
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [quickAddReadOnly]);
+  }, [quickAddReadOnly, weeklyReviewOpen]);
 
   useEffect(() => {
     if (offlineRestore) return;
@@ -3862,12 +3867,24 @@ export function PlannerClient({
     focusTaskComposer(mobileView === "planner" ? selectedPlannerGroup : null);
   }
 
+  function leaveWeeklyReview(acknowledge: boolean) {
+    if (!initialWeeklyReview) return;
+    if (acknowledge) {
+      const secure = window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${WEEKLY_REVIEW_COOKIE_NAME}=${encodeURIComponent(initialWeeklyReview.reviewWeekStart)}; Path=/; Max-Age=${WEEKLY_REVIEW_COOKIE_MAX_AGE}; SameSite=Lax${secure}`;
+    }
+    setWeeklyReviewOpen(false);
+    requestAnimationFrame(() => document.getElementById("alpha-notice-focus-target")?.focus());
+  }
+
   function showPlannerMobileView() {
+    if (weeklyReviewOpen) leaveWeeklyReview(false);
     setInspectedTask(null);
     setMobileView("planner");
   }
 
   function showBraindumpMobileView() {
+    if (weeklyReviewOpen) leaveWeeklyReview(false);
     setInspectedTask(null);
     setMobileView("braindump");
   }
@@ -4020,6 +4037,11 @@ export function PlannerClient({
               <Link
                 href="/planner"
                 aria-current="page"
+                onClick={(event) => {
+                  if (!weeklyReviewOpen) return;
+                  event.preventDefault();
+                  leaveWeeklyReview(false);
+                }}
                 className={buttonVariants({ variant: "secondary", size: "sm" })}
               >
                 <CalendarDaysIcon aria-hidden="true" />
@@ -4035,37 +4057,45 @@ export function PlannerClient({
             </nav>
 
             <div className="flex min-w-0 flex-1 items-center justify-center gap-1 lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Go to previous week"
-                onClick={() => shiftWeek(-1)}
-              >
-                <ChevronLeftIcon />
-              </Button>
-              <button
-                data-planner-range-control
-                type="button"
-                onClick={returnToToday}
-                title="Return to this week and Today"
-                className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
-              >
-                <span className="block truncate text-sm font-semibold">{weekLabel}</span>
-              </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Go to next week"
-                onClick={() => shiftWeek(1)}
-              >
-                <ChevronRightIcon />
-              </Button>
+              {weeklyReviewOpen ? (
+                <span className="rounded-md px-3 py-2 text-center text-sm font-semibold">
+                  Weekly review
+                </span>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Go to previous week"
+                    onClick={() => shiftWeek(-1)}
+                  >
+                    <ChevronLeftIcon />
+                  </Button>
+                  <button
+                    data-planner-range-control
+                    type="button"
+                    onClick={returnToToday}
+                    title="Return to this week and Today"
+                    className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
+                  >
+                    <span className="block truncate text-sm font-semibold">{weekLabel}</span>
+                  </button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Go to next week"
+                    onClick={() => shiftWeek(1)}
+                  >
+                    <ChevronRightIcon />
+                  </Button>
+                </>
+              )}
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-3">
-              {offlineCaptureEnabled ? (
+              {!weeklyReviewOpen && offlineCaptureEnabled ? (
                 <OfflineCaptureStatus
                   items={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
                     id,
@@ -4081,18 +4111,20 @@ export function PlannerClient({
                 />
               ) : null}
 
-              <Button
-                data-quick-add-trigger
-                type="button"
-                size="sm"
-                onClick={openSelectedTaskComposer}
-                disabled={readOnly || !selectedPlannerGroupLoaded}
-                className="hidden sm:inline-flex"
-              >
-                <PlusIcon />
-                New task
-                <span className="text-[0.625rem] opacity-70">Q</span>
-              </Button>
+              {!weeklyReviewOpen ? (
+                <Button
+                  data-quick-add-trigger
+                  type="button"
+                  size="sm"
+                  onClick={openSelectedTaskComposer}
+                  disabled={readOnly || !selectedPlannerGroupLoaded}
+                  className="hidden sm:inline-flex"
+                >
+                  <PlusIcon />
+                  New task
+                  <span className="text-[0.625rem] opacity-70">Q</span>
+                </Button>
+              ) : null}
 
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -4130,7 +4162,7 @@ export function PlannerClient({
 
         <DismissibleAlphaBanner className="border-t-0" focusTargetId="alpha-notice-focus-target" />
 
-        {quickAddOpen ? (
+        {quickAddOpen && !weeklyReviewOpen ? (
           <div
             role="dialog"
             aria-label="Quick Add"
@@ -4264,11 +4296,21 @@ export function PlannerClient({
             </InlineError>
           ) : null}
 
+          {weeklyReviewOpen && initialWeeklyReview ? (
+            <WeeklyReviewStep
+              prompt={initialWeeklyReview}
+              onContinue={() => leaveWeeklyReview(true)}
+              onSkip={() => leaveWeeklyReview(false)}
+              onRetry={() => window.location.reload()}
+            />
+          ) : null}
+
           <nav
             aria-label="Choose a planning list"
             className={cn(
               "-mx-2 flex border-y border-border bg-background/80 backdrop-blur-xl md:hidden",
-              (mobileView !== "planner" || activeInspectedTask) && "hidden"
+              (mobileView !== "planner" || activeInspectedTask) && "hidden",
+              weeklyReviewOpen && "hidden"
             )}
           >
             <div className="shrink-0 border-r border-border px-2 py-2">
@@ -4359,7 +4401,10 @@ export function PlannerClient({
             data-planner-scroll-container
             ref={plannerScrollRef}
             onScroll={handlePlannerScroll}
-            className="-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:flex md:min-h-0 md:flex-1 md:flex-col"
+            className={cn(
+              "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:flex md:min-h-0 md:flex-1 md:flex-col",
+              weeklyReviewOpen && "hidden"
+            )}
           >
             <div
               data-planner-layout
@@ -4807,7 +4852,7 @@ export function PlannerClient({
           </nav>
         ) : null}
 
-        {!activeInspectedTask ? (
+        {!activeInspectedTask && !weeklyReviewOpen ? (
           <Button
             data-quick-add-trigger
             type="button"
@@ -4821,7 +4866,7 @@ export function PlannerClient({
           </Button>
         ) : null}
 
-        {readOnly && !activeInspectedTask ? (
+        {readOnly && !activeInspectedTask && !weeklyReviewOpen ? (
           <button
             type="button"
             onClick={openPricing}

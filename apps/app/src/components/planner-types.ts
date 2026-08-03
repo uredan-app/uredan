@@ -1,5 +1,6 @@
 import type { EntitlementView, PlannerTask, TaskPriority } from "@/lib/planner";
 import type { BillingMode } from "@/lib/billing-mode";
+import type { WeeklyReviewPrompt } from "@/lib/weekly-review";
 import type { AppearancePreferences } from "@uredan/brand";
 import type { PricingPlanKey } from "@uredan/ui";
 
@@ -67,6 +68,8 @@ export type PlannerClientProps = {
   initialNextCursor?: string | null;
   initialStartDate: string;
   initialToday: string;
+  /** Optional first-Monday review state prepared by the authenticated server route. */
+  initialWeeklyReview?: WeeklyReviewPrompt | null;
   /**
    * Server-authoritative appearance for online renders. The offline restore
    * shell omits it and uses ThemeRuntime's validated cookie-backed value.

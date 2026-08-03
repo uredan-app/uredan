@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { WEEKLY_REVIEW_COOKIE_NAME } from "../src/lib/weekly-review";
 import {
   APP_URL,
+  PLANNER_PATH,
   appNotification,
   expectNoAxeViolations,
   expectNoDocumentOverflow,
@@ -24,6 +26,44 @@ test.use({ serviceWorkers: "block" });
 
 const taskCardInteractiveSelector =
   'a[href], button:not([data-task-card-details]), input, textarea, select, summary, [role="button"], [role="link"], [contenteditable="true"]';
+
+test("reviews the previous week once before opening Monday Planner", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await context.clearCookies({ name: WEEKLY_REVIEW_COOKIE_NAME });
+
+  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  const review = page.locator("[data-weekly-review-step]");
+  const heading = review.getByRole("heading", { name: "Last week in review" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(review.getByText("July 20–26, 2026")).toBeVisible();
+  await expect(review.getByText("3", { exact: true })).toBeVisible();
+  await expect(review.getByText("2h 15m", { exact: true })).toBeVisible();
+  await expect(review.getByRole("list", { name: "Tasks completed last week" })).toContainText(
+    "Draft the product brief"
+  );
+  await expect(page.getByRole("button", { name: "New task" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create a task" })).toHaveCount(0);
+  await page.keyboard.press("q");
+  await expect(page.getByRole("dialog", { name: "Quick Add" })).toHaveCount(0);
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page, "[data-weekly-review-step]");
+
+  await review.getByRole("button", { name: "Skip for now" }).click();
+  await expect(plannerTask(page, "demo-focus")).toBeVisible();
+  await page.reload();
+  await expect(heading).toBeVisible();
+
+  await review.getByRole("button", { name: "Continue to planner" }).click();
+  await expect(plannerTask(page, "demo-focus")).toBeVisible();
+  await expect(page.locator("#alpha-notice-focus-target")).toBeFocused();
+  await page.reload();
+  await expect(review).toHaveCount(0);
+  await expect(plannerTask(page, "demo-focus")).toBeVisible();
+});
 
 async function nonInteractiveTaskCardPoint(
   page: Page,
