@@ -65,6 +65,8 @@ import {
   TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
+  TaskLabelPickerPopover,
+  TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_TOKENS,
@@ -1303,6 +1305,7 @@ export function TasksClient({
       : archivedSavedViews;
   }, [archivedSavedViews, query]);
   const activeLabels = useMemo(() => labels.filter((label) => !label.archived), [labels]);
+  const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const archivedLabels = useMemo(() => labels.filter((label) => label.archived), [labels]);
   const visibleArchivedLabels = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -2176,6 +2179,7 @@ export function TasksClient({
       : savedViews.find((view) => view.id === activeSavedViewId && !view.archived);
   const selectedLabel =
     labelIds.length === 1 ? activeLabels.find((label) => label.id === labelIds[0]) : undefined;
+  const selectedPriorityFilter = priorityFilters.length === 1 ? priorityFilters[0] : undefined;
   const viewCopy = selectedSavedView
     ? {
         title: selectedSavedView.name,
@@ -3665,6 +3669,64 @@ export function TasksClient({
     }
   }
 
+  async function toggleTaskCardLabel(
+    task: PlannerTask,
+    label: TaskLibraryLabel,
+    selected: boolean
+  ): Promise<void> {
+    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("Labels are unavailable while Tasks is read-only or offline.");
+    }
+    const currentTask = tasks.find((candidate) => candidate.id === task.id) ?? task;
+    const currentLabelIds = currentTask.labelIds ?? [];
+    const alreadySelected = currentLabelIds.includes(label.id);
+    if (alreadySelected === selected) return;
+    if (selected && label.archived) throw new Error("That label is no longer available.");
+
+    const nextLabelIds = selected
+      ? [...currentLabelIds, label.id]
+      : currentLabelIds.filter((labelId) => labelId !== label.id);
+    try {
+      const result =
+        mode === "mock"
+          ? {
+              taskVersion: (currentTask.version ?? 0) + 1,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = labelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            }
+          : await readJson<{
+              taskId: string;
+              taskVersion: number;
+              labels: TaskLibraryLabel[];
+            }>(
+              await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  idempotencyKey: createMutationId(),
+                  expectedTaskVersion: currentTask.version ?? 0,
+                  labelIds: nextLabelIds
+                })
+              })
+            );
+      updateTaskMetadata(currentTask.id, {
+        version: result.taskVersion,
+        labelIds: result.labels.map(({ id }) => id),
+        labels: result.labels.map(({ name }) => name)
+      });
+      setError(null);
+      setStatusMessage(
+        `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${currentTask.title}.`
+      );
+      if (mode === "live") setRefreshRevision((current) => current + 1);
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
   async function moveInspectedTask(task: PlannerTask, destination: string | null): Promise<void> {
     if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
       throw new Error("Task planning is unavailable while Tasks is read-only or offline.");
@@ -4510,8 +4572,35 @@ export function TasksClient({
       {labelComposerOpen ? (
         <form
           onSubmit={createLabel}
-          className="mx-auto mt-3 grid max-w-4xl gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
+          className="mx-auto mt-3 grid max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-end gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
         >
+          <div className="grid gap-1 text-xs font-medium">
+            <span id="new-label-color-label">Label color</span>
+            <Select
+              value={labelColorToken}
+              onValueChange={(value) => {
+                if (isTaskLabelColorToken(value)) setLabelColorToken(value);
+              }}
+              disabled={labelChangesDisabled}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-labelledby="new-label-color-label"
+                className="min-w-8 px-2"
+              >
+                <SelectValue className="inline-flex items-center">
+                  <LabelColorSwatch colorToken={labelColorToken} />
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                  <SelectItem key={colorToken} value={colorToken}>
+                    <LabelColorOption colorToken={colorToken} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Label name
             <Input
@@ -4525,38 +4614,19 @@ export function TasksClient({
               }}
             />
           </label>
-          <div className="grid gap-1 text-xs font-medium">
-            <span id="new-label-color-label">Label color</span>
-            <Select
-              value={labelColorToken}
-              onValueChange={(value) => {
-                if (isTaskLabelColorToken(value)) setLabelColorToken(value);
-              }}
-              disabled={labelChangesDisabled}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-labelledby="new-label-color-label"
-                className="w-full sm:w-36"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
-                  <SelectItem key={colorToken} value={colorToken}>
-                    <LabelColorOption colorToken={colorToken} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelName.trim()}>
+          <Button
+            type="submit"
+            size="sm"
+            className="max-sm:col-span-2"
+            disabled={labelChangesDisabled || !labelName.trim()}
+          >
             {labelSaving ? "Creating…" : "Create label"}
           </Button>
           <Button
             type="button"
             size="sm"
             variant="ghost"
+            className="max-sm:col-span-2"
             disabled={labelSaving}
             onClick={() => {
               setLabelComposerOpen(false);
@@ -4621,9 +4691,11 @@ export function TasksClient({
                 autoFocus
                 size="sm"
                 aria-labelledby="selected-label-color-label"
-                className="w-full sm:w-40"
+                className="min-w-8 px-2"
               >
-                <SelectValue />
+                <SelectValue className="inline-flex items-center">
+                  <LabelColorSwatch colorToken={labelRecolorToken} />
+                </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
                 {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
@@ -4992,11 +5064,16 @@ export function TasksClient({
                   }}
                 >
                   <SelectTrigger size="sm" aria-label="Filter by priority" className="min-w-28">
-                    <SelectValue>
-                      Priority:{" "}
-                      {priorityFilters.length > 1
-                        ? `${priorityFilters.length} selected`
-                        : PRIORITY_FILTER_VALUE_LABELS[priorityFilters[0] ?? "any"]}
+                    <SelectValue className="inline-flex items-center gap-1.5">
+                      {selectedPriorityFilter ? (
+                        <TaskPriorityIndicator priority={selectedPriorityFilter} decorative />
+                      ) : null}
+                      <span>
+                        Priority:{" "}
+                        {priorityFilters.length > 1
+                          ? `${priorityFilters.length} selected`
+                          : PRIORITY_FILTER_VALUE_LABELS[priorityFilters[0] ?? "any"]}
+                      </span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -5006,10 +5083,16 @@ export function TasksClient({
                         {priorityFilters.length} priorities
                       </SelectItem>
                     ) : null}
-                    <SelectItem value="none">No priority</SelectItem>
-                    <SelectItem value="low">Low priority</SelectItem>
-                    <SelectItem value="medium">Medium priority</SelectItem>
-                    <SelectItem value="high">High priority</SelectItem>
+                    {(["none", "low", "medium", "high"] as const).map((priority) => (
+                      <SelectItem key={priority} value={priority}>
+                        <span className="flex items-center gap-2">
+                          <TaskPriorityIndicator priority={priority} decorative />
+                          {priority === "none"
+                            ? "No priority"
+                            : `${PRIORITY_FILTER_VALUE_LABELS[priority]} priority`}
+                        </span>
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 <Select
@@ -5066,13 +5149,18 @@ export function TasksClient({
                     className="min-w-28"
                     disabled={metadataLoading}
                   >
-                    <SelectValue>
-                      Label:{" "}
-                      {labelIds.length === 0
-                        ? "Any"
-                        : labelIds.length > 1
-                          ? `${labelIds.length} selected`
-                          : (labels.find(({ id }) => id === labelIds[0])?.name ?? "Unavailable")}
+                    <SelectValue className="inline-flex items-center gap-1.5">
+                      {selectedLabel ? (
+                        <LabelColorSwatch colorToken={selectedLabel.colorToken} />
+                      ) : null}
+                      <span>
+                        Label:{" "}
+                        {labelIds.length === 0
+                          ? "Any"
+                          : labelIds.length > 1
+                            ? `${labelIds.length} selected`
+                            : (labels.find(({ id }) => id === labelIds[0])?.name ?? "Unavailable")}
+                      </span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -5084,7 +5172,10 @@ export function TasksClient({
                     ) : null}
                     {activeLabels.map((label) => (
                       <SelectItem key={label.id} value={label.id}>
-                        {label.name}
+                        <span className="flex items-center gap-2">
+                          <LabelColorSwatch colorToken={label.colorToken} />
+                          {label.name}
+                        </span>
                       </SelectItem>
                     ))}
                     {unavailableLabelIds.map((labelId) => (
@@ -5201,6 +5292,7 @@ export function TasksClient({
                                 });
                               }}
                             />
+                            <TaskPriorityIndicator priority={priority} decorative />
                             <span className="capitalize">
                               {priority === "none" ? "No priority" : priority}
                             </span>
@@ -5284,6 +5376,7 @@ export function TasksClient({
                                   changeLabelCriteria(nextLabelIds, labelMatch);
                                 }}
                               />
+                              <LabelColorSwatch colorToken={label.colorToken} />
                               <span className="min-w-0 truncate">{label.name}</span>
                             </label>
                           ))
@@ -5603,6 +5696,9 @@ export function TasksClient({
                                   dueLabel: due?.label ?? null,
                                   dueState: due?.state ?? null,
                                   labels: task.labels,
+                                  labelColorTokens: task.labelIds?.map(
+                                    (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
+                                  ),
                                   reminderLabel: task.reminder
                                     ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
                                     : null,
@@ -5658,6 +5754,27 @@ export function TasksClient({
                                           dueDate ? (task.dueTime ?? null) : null
                                         )
                                       }
+                                    />
+                                  )
+                                }
+                                labelControl={
+                                  taskCardReadOnly ? undefined : (
+                                    <TaskLabelPickerPopover
+                                      taskTitle={task.title}
+                                      labels={labels}
+                                      selectedIds={task.labelIds ?? []}
+                                      loading={metadataLoading}
+                                      offline={mode === "live" && !offlineQuickAdd.online}
+                                      allowCreate={false}
+                                      onToggle={(option, isSelected) => {
+                                        const label = labelsById.get(option.id);
+                                        if (!label) {
+                                          return Promise.reject(
+                                            new Error("That label is no longer available.")
+                                          );
+                                        }
+                                        return toggleTaskCardLabel(task, label, isSelected);
+                                      }}
                                     />
                                   )
                                 }

@@ -8,13 +8,13 @@ import {
   ListChecksIcon,
   ListIcon,
   Repeat2Icon,
-  RotateCcwIcon,
-  TagIcon
+  RotateCcwIcon
 } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { LabelColorSwatch, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
@@ -35,6 +35,7 @@ export type TaskCardTask = {
   dueState?: "overdue" | "today" | "upcoming" | null;
   checklistProgress?: { completed: number; total: number } | null;
   labels?: string[];
+  labelColorTokens?: TaskLabelColorToken[];
   recurrenceStatus?: "active" | "paused" | null;
   reminderLabel?: string | null;
   reminderStatus?: "scheduled" | "suspended" | null;
@@ -48,6 +49,7 @@ export type TaskCardProps = {
   durationControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
+  labelControl?: React.ReactNode;
   planningControl?: React.ReactNode;
   selected?: boolean;
   readOnly?: boolean;
@@ -99,6 +101,7 @@ function TaskCard({
   durationControl,
   priorityControl,
   dueControl,
+  labelControl,
   planningControl,
   selected = false,
   readOnly = false,
@@ -225,6 +228,11 @@ function TaskCard({
                 </span>
               ) : null)}
           </span>
+          {labelControl ? (
+            <span data-task-card-optional-control="labels" className="inline-flex min-w-0">
+              {labelControl}
+            </span>
+          ) : null}
           {task.recurrenceStatus ? (
             <span
               role="img"
@@ -261,16 +269,18 @@ function TaskCard({
               {task.checklistProgress.completed}/{task.checklistProgress.total}
             </span>
           ) : null}
-          {task.labels?.slice(0, 2).map((label) => (
-            <span
-              key={label}
-              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
-            >
-              <TagIcon className="size-3" aria-hidden="true" />
-              {label}
-            </span>
-          ))}
-          {(task.labels?.length ?? 0) > 2 ? (
+          {!labelControl
+            ? task.labels?.slice(0, 2).map((label, index) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+                >
+                  <LabelColorSwatch colorToken={task.labelColorTokens?.[index] ?? "stone"} />
+                  {label}
+                </span>
+              ))
+            : null}
+          {!labelControl && (task.labels?.length ?? 0) > 2 ? (
             <span
               className="text-[0.6875rem] text-muted-foreground"
               aria-label={`${task.labels!.length - 2} more labels`}

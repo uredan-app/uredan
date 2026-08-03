@@ -256,10 +256,13 @@ A compact task row contains:
 3. A second action row with an icon-only checkmark first. Its accessible name
    is **Complete** or **Reopen** plus the task title; completed state uses the
    semantic green foreground as well as the struck title.
-4. An always-available clock and priority-circle control on writable rows. A
+4. Always-available clock, priority-circle, and Labels controls on writable
+   rows. A
    set duration adds its compact minute value; no priority uses a clearly
    visible two-pixel neutral ring. Visible picker options and accessible names
-   state priority in text.
+   state priority in text. The Labels action shows at most two assigned names
+   with their small curated token on the left plus a count; its anchored picker
+   retains visible names and checkbox semantics.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
 6. Card-surface pointer drag from the title surface or non-interactive space for
@@ -270,9 +273,9 @@ A compact task row contains:
    actions when needed.
 
 Optional List, repeat, reminder, checklist progress, and label metadata share
-one quiet metadata region. Planner rows omit label chips and show only the most
-decision-relevant values. Task-library rows show at most two neutral label
-chips plus a count. A compact due control may communicate overdue or due-today
+one quiet metadata region. Planner rows omit label chips but may use the compact
+named Labels action accepted by ADR 0021. Task-library rows show at most two
+neutral label names plus a count. A compact due control may communicate overdue or due-today
 state with restrained semantic text color while keeping the full state in its
 accessible name, task details, and applicable task-library group heading; do not
 repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
@@ -490,7 +493,8 @@ token as a subordinate recognition aid; text remains present in every picker,
 chip, filter, and management row. Create and assign through a searchable
 multi-select; Quick Add reuses that multi-select for optional assignment
 without showing label controls in its title-first state. Planner rows do not
-show label chips. Saved views store only validated task-library filters and
+show label chips or filters; their compact Labels action may show at most two
+assigned names with token marks and a count. Saved views store only validated task-library filters and
 appear in Tasks local navigation. Every stored search, List, label, placement,
 due-state, absolute planned/due date, multi-priority, completion, and sort
 criterion is editable through the Tasks filter surface and executed by the

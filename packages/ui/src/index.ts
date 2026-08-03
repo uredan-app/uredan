@@ -22,6 +22,7 @@ export * from "./components/sheet";
 export * from "./components/task-card";
 export {
   TaskDurationPicker,
+  TaskPriorityIndicator,
   TaskPriorityPicker,
   type TaskDurationPickerProps,
   type TaskPriorityPickerProps

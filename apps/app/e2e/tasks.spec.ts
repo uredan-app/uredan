@@ -144,12 +144,19 @@ test("keeps library filters URL-addressable across views and clears them togethe
   await expect(page.getByRole("combobox", { name: "Sort tasks" })).toContainText("Sort: Default");
 
   await page.getByRole("combobox", { name: "Filter by priority" }).click();
-  await page.getByRole("option", { name: "High priority" }).click();
+  const highPriorityOption = page.getByRole("option", { name: "High priority" });
+  await expect(highPriorityOption.locator('[data-task-priority="high"]')).toBeVisible();
+  await highPriorityOption.click();
 
   await expect(page).toHaveURL(/\/tasks\/today\?priority=high$/);
   await expect(page.getByRole("combobox", { name: "Filter by priority" })).toContainText(
     "Priority: High"
   );
+  await expect(
+    page
+      .getByRole("combobox", { name: "Filter by priority" })
+      .locator('[data-task-priority="high"]')
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "View details for Shape the day before it shapes you" })
   ).toBeVisible();
@@ -356,17 +363,67 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
 });
 
-test("creates, renames, archives, undoes, and restores a neutral label", async ({
+test("creates a colored label, assigns it from a task card, and preserves its lifecycle", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
   await page.getByRole("button", { name: "Create a label" }).click();
+  const colorPicker = page.getByRole("combobox", { name: "Label color" });
+  await expect(colorPicker.locator('[data-label-color="stone"]')).toBeVisible();
+  await colorPicker.click();
+  await page.getByRole("option", { name: "Rose" }).click();
+  await expect(colorPicker.locator('[data-label-color="rose"]')).toBeVisible();
+  await expect(colorPicker).not.toContainText("Rose");
   await page.getByRole("textbox", { name: "Label name" }).fill("Focus label");
   await page.getByRole("button", { name: "Create label", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus label", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
+  const labelFilter = page.getByRole("combobox", { name: "Filter by label" });
+  await expect(labelFilter.locator('[data-label-color="rose"]')).toBeVisible();
+  await labelFilter.click();
+  await expect(
+    page.getByRole("option", { name: "Focus label" }).locator('[data-label-color="rose"]')
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  const labelsTrigger = page.getByRole("button", {
+    name: "Labels for Review launch notes: No labels"
+  });
+  const positioned = await labelsTrigger.evaluate((element) => {
+    const library = element.closest('[data-slot="task-library"]');
+    const stickyControls = Array.from(library?.querySelectorAll("div") ?? []).find(
+      (candidate) =>
+        getComputedStyle(candidate).position === "sticky" &&
+        candidate.getBoundingClientRect().height > 0
+    );
+    const mobileNavigation = document.querySelector<HTMLElement>(
+      'nav[aria-label="Mobile navigation"]'
+    );
+    if (!stickyControls || !mobileNavigation) return true;
+
+    const controlBox = element.getBoundingClientRect();
+    const availableTop = stickyControls.getBoundingClientRect().bottom + 12;
+    const availableBottom = mobileNavigation.getBoundingClientRect().top - 12;
+    const targetTop = availableTop + (availableBottom - availableTop - controlBox.height) / 2;
+    window.scrollBy(0, controlBox.top - targetTop);
+    return true;
+  });
+  expect(positioned).toBe(true);
+  await labelsTrigger.click();
+  const focusLabel = page.getByRole("checkbox", { name: "Apply Focus label" });
+  await focusLabel.click();
+  const selectedLabelsTrigger = page.getByRole("button", {
+    name: "Labels for Review launch notes: Focus label"
+  });
+  await expect(selectedLabelsTrigger).toBeVisible();
+  await expect(selectedLabelsTrigger.locator('[data-label-color="rose"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(selectedLabelsTrigger).toBeFocused();
+
+  await selectTaskView(page, "Focus label");
 
   await page.getByRole("button", { name: "Rename Focus label" }).click();
   await page.getByRole("textbox", { name: "Rename label" }).fill("Deep work");

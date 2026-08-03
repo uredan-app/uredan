@@ -1,13 +1,14 @@
 "use client";
 
-import { PlusIcon, TagsIcon, XIcon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
+import { type FormEvent, useId, useMemo, useState } from "react";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { Checkbox } from "./checkbox";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 export const TASK_LABEL_COLOR_TOKENS = [
@@ -34,7 +35,7 @@ const colorTokenClassNames: Record<TaskLabelColorToken, string> = {
   violet: "bg-[var(--uredan-label-violet)]"
 };
 
-const colorTokenNames: Record<TaskLabelColorToken, string> = {
+export const TASK_LABEL_COLOR_NAMES: Record<TaskLabelColorToken, string> = {
   stone: "Stone",
   blue: "Blue",
   teal: "Teal",
@@ -49,14 +50,21 @@ function isTaskLabelColorToken(value: string | null): value is TaskLabelColorTok
   return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
 }
 
-function LabelColorSwatch({ colorToken }: { colorToken: TaskLabelColorToken }) {
+function LabelColorSwatch({
+  colorToken,
+  className
+}: {
+  colorToken: TaskLabelColorToken;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden="true"
       data-label-color={colorToken}
       className={cn(
         "size-2.5 shrink-0 rounded-full border border-black/10 ring-1 ring-background/60",
-        colorTokenClassNames[colorToken]
+        colorTokenClassNames[colorToken],
+        className
       )}
     />
   );
@@ -220,7 +228,33 @@ function TaskLabelPicker({
 
       {allowCreate && creating ? (
         <form onSubmit={createLabel} className="grid gap-2 rounded-md border p-2">
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+            <div className="grid gap-1 text-xs font-medium">
+              <span>Label color</span>
+              <Select
+                value={colorToken}
+                disabled={disabled}
+                onValueChange={(value) => {
+                  if (isTaskLabelColorToken(value)) setColorToken(value);
+                }}
+              >
+                <SelectTrigger aria-label="Label color" className="min-w-9 px-2">
+                  <SelectValue className="inline-flex items-center">
+                    <LabelColorSwatch colorToken={colorToken} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {TASK_LABEL_COLOR_TOKENS.map((token) => (
+                    <SelectItem key={token} value={token}>
+                      <span className="flex items-center gap-2">
+                        <LabelColorSwatch colorToken={token} />
+                        {TASK_LABEL_COLOR_NAMES[token]}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <label className="grid min-w-0 gap-1 text-xs font-medium">
               Label name
               <Input
@@ -231,30 +265,6 @@ function TaskLabelPicker({
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             </label>
-            <div className="grid gap-1 text-xs font-medium">
-              <span>Label color</span>
-              <Select
-                value={colorToken}
-                disabled={disabled}
-                onValueChange={(value) => {
-                  if (isTaskLabelColorToken(value)) setColorToken(value);
-                }}
-              >
-                <SelectTrigger aria-label="Label color" className="w-full sm:w-36">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {TASK_LABEL_COLOR_TOKENS.map((token) => (
-                    <SelectItem key={token} value={token}>
-                      <span className="flex items-center gap-2">
-                        <LabelColorSwatch colorToken={token} />
-                        {colorTokenNames[token]}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
           </div>
           <div className="flex items-center justify-end gap-2">
             <Button type="submit" size="sm" disabled={disabled || !name.trim()}>
@@ -288,4 +298,120 @@ function TaskLabelPicker({
   );
 }
 
-export { TaskLabelPicker };
+export type TaskLabelPickerPopoverProps = TaskLabelPickerProps & {
+  taskTitle: string;
+};
+
+function TaskLabelPickerPopover({
+  taskTitle,
+  labels,
+  selectedIds,
+  loading = false,
+  pending = false,
+  readOnly = false,
+  offline = false,
+  error,
+  onToggle,
+  onCreate,
+  allowCreate = false,
+  className
+}: TaskLabelPickerPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const [actionPending, setActionPending] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
+  const selectedLabels = selectedIds.flatMap((labelId) => {
+    const label = labelsById.get(labelId);
+    return label ? [label] : [];
+  });
+  const selectedNames = selectedLabels.map(({ name }) => name);
+  const triggerLabel = `Labels for ${taskTitle}: ${
+    selectedNames.length > 0 ? selectedNames.join(", ") : "No labels"
+  }`;
+  const unavailable = loading || readOnly || offline;
+
+  async function toggleLabel(label: TaskLabelOption, selected: boolean) {
+    setActionPending(true);
+    setActionError(null);
+    try {
+      await onToggle(label, selected);
+    } catch {
+      setActionError("Labels could not be changed. Try again.");
+      throw new Error("Label assignment failed");
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  async function createLabel(name: string, colorToken: TaskLabelColorToken) {
+    if (!onCreate) return;
+    setActionPending(true);
+    setActionError(null);
+    try {
+      await onCreate(name, colorToken);
+    } catch {
+      setActionError("The label could not be created and applied. Try again.");
+      throw new Error("Label creation failed");
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (actionPending) return;
+        setOpen(nextOpen);
+        if (!nextOpen) setActionError(null);
+      }}
+    >
+      <PopoverTrigger
+        disabled={unavailable}
+        aria-label={triggerLabel}
+        data-task-label-trigger
+        className={cn(
+          buttonVariants({ variant: "ghost", size: selectedLabels.length > 0 ? "sm" : "icon-sm" }),
+          "min-w-0 gap-1 px-2 text-muted-foreground",
+          className
+        )}
+      >
+        {selectedLabels.length === 0 ? (
+          <TagIcon aria-hidden="true" />
+        ) : (
+          <>
+            {selectedLabels.slice(0, 2).map((label) => (
+              <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
+                <LabelColorSwatch colorToken={label.colorToken ?? "stone"} />
+                <span className="max-w-20 truncate text-[0.6875rem]">{label.name}</span>
+              </span>
+            ))}
+            {selectedLabels.length > 2 ? (
+              <span className="text-[0.6875rem]">+{selectedLabels.length - 2}</span>
+            ) : null}
+          </>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={`Labels for ${taskTitle}`}
+        className="w-[min(20rem,calc(100vw-2rem))] p-3"
+      >
+        <TaskLabelPicker
+          labels={labels}
+          selectedIds={selectedIds}
+          loading={loading}
+          pending={pending || actionPending}
+          readOnly={readOnly}
+          offline={offline}
+          error={actionError ?? error}
+          onToggle={toggleLabel}
+          onCreate={onCreate ? createLabel : undefined}
+          allowCreate={allowCreate}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export { LabelColorSwatch, TaskLabelPicker, TaskLabelPickerPopover };

@@ -4,6 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import {
   TASK_LABEL_COLOR_TOKENS,
   TaskLabelPicker,
+  TaskLabelPickerPopover,
   type TaskLabelOption
 } from "./task-label-picker";
 
@@ -42,6 +43,9 @@ export const Create: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
     await userEvent.click(canvas.getByRole("combobox", { name: "Label color" }));
     await userEvent.click(documentBody.getByRole("option", { name: "Rose" }));
+    const colorTrigger = canvas.getByRole("combobox", { name: "Label color" });
+    await expect(colorTrigger.querySelector('[data-label-color="rose"]')).toBeInTheDocument();
+    await expect(colorTrigger).not.toHaveTextContent("Rose");
     await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Home");
     await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
     await expect(args.onCreate).toHaveBeenCalledWith("Home", "rose");
@@ -103,4 +107,24 @@ export const Offline: Story = {
 
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+export const CompactTaskCardAction: Story = {
+  render: (args) => (
+    <div className="flex min-h-64 w-[20rem] items-start p-8">
+      <TaskLabelPickerPopover {...args} taskTitle="Prepare weekly review" allowCreate={false} />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Labels for Prepare weekly review: Deep work"
+    });
+    await expect(trigger).toHaveTextContent("Deep work");
+    await expect(trigger.querySelector('[data-label-color="blue"]')).toBeInTheDocument();
+    await userEvent.click(trigger);
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+  }
 };

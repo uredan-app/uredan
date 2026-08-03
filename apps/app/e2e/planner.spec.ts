@@ -1178,6 +1178,12 @@ test("edits compact task properties without badges or task details", async ({ pa
   });
   await expect(due).toHaveText("Jul 28");
 
+  const labels = task.getByRole("button", { name: `Labels for ${title}: No labels` });
+  await labels.click();
+  await expect(page.getByText("No active labels are available.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(labels).toBeFocused();
+
   const mobilePlanning = task.getByRole("button", {
     name: `More actions for ${title}. Change planned date`
   });
@@ -1380,6 +1386,11 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
     })
   ).toHaveCount(0);
   await expect(taskCard.getByRole("img", { name: "High priority" })).toBeVisible();
+  await expect(
+    taskCard.getByRole("button", {
+      name: "Labels for Shape the day before it shapes you: No labels"
+    })
+  ).toHaveCount(0);
   const keyboardMoveControl = taskCard.locator("[data-task-keyboard-move-control]");
   await expect(keyboardMoveControl).toHaveAccessibleName(/Current list: Monday, July 27, 2026/);
   await expect(keyboardMoveControl).toBeDisabled();

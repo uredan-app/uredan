@@ -4,6 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskDayPicker } from "./task-day-picker";
+import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 
 const task = {
@@ -19,6 +20,11 @@ const planTask = fn();
 const updateDuration = fn();
 const updatePriority = fn();
 const updateDue = fn();
+const updateLabels = fn();
+const labels = [
+  { id: "label-1", name: "Calls", version: 1, colorToken: "rose" as const },
+  { id: "label-2", name: "Waiting", version: 1, colorToken: "amber" as const }
+];
 
 const meta = {
   title: "Product/TaskCard",
@@ -123,6 +129,7 @@ export const PersonalTaskMetadata: Story = {
       dueState: "today",
       checklistProgress: { completed: 2, total: 5 },
       labels: ["Calls"],
+      labelColorTokens: ["rose"],
       recurrenceStatus: "active",
       reminderLabel: "Jul 30 · 09:00",
       reminderStatus: "scheduled",
@@ -213,6 +220,14 @@ export const InlineControls: Story = {
         triggerLabel={`Due date for ${task.title}: Due today, Saturday, August 1, 2026`}
         title="Due date"
         onSelect={updateDue}
+      />
+    ),
+    labelControl: (
+      <TaskLabelPickerPopover
+        taskTitle={task.title}
+        labels={labels}
+        selectedIds={["label-1"]}
+        onToggle={updateLabels}
       />
     )
   }

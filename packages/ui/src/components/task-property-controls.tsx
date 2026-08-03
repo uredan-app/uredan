@@ -36,13 +36,19 @@ const durationPresets = [15, 30, 45, 60] as const;
 type TaskPriorityIndicatorProps = {
   priority: TaskPriority;
   className?: string;
+  decorative?: boolean;
 };
 
-function TaskPriorityIndicator({ priority, className }: TaskPriorityIndicatorProps) {
+function TaskPriorityIndicator({
+  priority,
+  className,
+  decorative = false
+}: TaskPriorityIndicatorProps) {
   return (
     <span
-      role="img"
-      aria-label={priorityLabels[priority]}
+      role={decorative ? undefined : "img"}
+      aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : priorityLabels[priority]}
       data-task-priority={priority}
       style={priority === "none" ? { borderColor: "currentColor" } : undefined}
       className={cn(
