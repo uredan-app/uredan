@@ -65,10 +65,12 @@ import {
   TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
+  LabelColorIcon,
   TaskLabelPickerPopover,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskLibrary,
+  TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
   buttonVariants,
   type QuickAddDraftOperation,
@@ -407,37 +409,15 @@ const VIEW_COPY: Record<
   }
 };
 
-const LABEL_COLOR_NAMES = {
-  stone: "Stone",
-  blue: "Blue",
-  teal: "Teal",
-  green: "Green",
-  amber: "Amber",
-  orange: "Orange",
-  rose: "Rose",
-  violet: "Violet"
-} as const satisfies Record<TaskLabelColorToken, string>;
-
 function isTaskLabelColorToken(value: string | null): value is TaskLabelColorToken {
   return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
-}
-
-function LabelColorSwatch({ colorToken }: { colorToken: TaskLabelColorToken }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-label-color={colorToken}
-      className="size-2.5 shrink-0 rounded-full border border-black/10 ring-1 ring-background/60"
-      style={{ backgroundColor: `var(--uredan-label-${colorToken})` }}
-    />
-  );
 }
 
 function LabelColorOption({ colorToken }: { colorToken: TaskLabelColorToken }) {
   return (
     <span className="flex items-center gap-2">
-      <LabelColorSwatch colorToken={colorToken} />
-      {LABEL_COLOR_NAMES[colorToken]}
+      <LabelColorIcon colorToken={colorToken} />
+      {TASK_LABEL_COLOR_NAMES[colorToken]}
     </span>
   );
 }
@@ -3119,7 +3099,9 @@ export function TasksClient({
       });
       setLabelColorOpen(false);
       setError(null);
-      setStatusMessage(`Changed ${selectedLabel.name} to ${LABEL_COLOR_NAMES[labelRecolorToken]}.`);
+      setStatusMessage(
+        `Changed ${selectedLabel.name} to ${TASK_LABEL_COLOR_NAMES[labelRecolorToken]}.`
+      );
     } catch (colorError) {
       setError(
         colorError instanceof Error ? colorError.message : "The label color could not be changed."
@@ -4140,7 +4122,7 @@ export function TasksClient({
               setLabelRenameOpen(false);
             }}
           >
-            <LabelColorSwatch colorToken={selectedLabel.colorToken} />
+            <LabelColorIcon colorToken={selectedLabel.colorToken} />
             Color
           </Button>
           <Button
@@ -4586,7 +4568,7 @@ export function TasksClient({
                 className="min-w-8 px-2"
               >
                 <SelectValue className="inline-flex items-center">
-                  <LabelColorSwatch colorToken={labelColorToken} />
+                  <LabelColorIcon colorToken={labelColorToken} />
                 </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
@@ -4691,7 +4673,7 @@ export function TasksClient({
                 className="min-w-8 px-2"
               >
                 <SelectValue className="inline-flex items-center">
-                  <LabelColorSwatch colorToken={labelRecolorToken} />
+                  <LabelColorIcon colorToken={labelRecolorToken} />
                 </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
@@ -5148,7 +5130,7 @@ export function TasksClient({
                   >
                     <SelectValue className="inline-flex items-center gap-1.5">
                       {selectedLabel ? (
-                        <LabelColorSwatch colorToken={selectedLabel.colorToken} />
+                        <LabelColorIcon colorToken={selectedLabel.colorToken} />
                       ) : null}
                       <span>
                         Label:{" "}
@@ -5170,7 +5152,7 @@ export function TasksClient({
                     {activeLabels.map((label) => (
                       <SelectItem key={label.id} value={label.id}>
                         <span className="flex items-center gap-2">
-                          <LabelColorSwatch colorToken={label.colorToken} />
+                          <LabelColorIcon colorToken={label.colorToken} />
                           {label.name}
                         </span>
                       </SelectItem>
@@ -5373,7 +5355,7 @@ export function TasksClient({
                                   changeLabelCriteria(nextLabelIds, labelMatch);
                                 }}
                               />
-                              <LabelColorSwatch colorToken={label.colorToken} />
+                              <LabelColorIcon colorToken={label.colorToken} />
                               <span className="min-w-0 truncate">{label.name}</span>
                             </label>
                           ))
@@ -5542,7 +5524,7 @@ export function TasksClient({
                       className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 sm:flex-row sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                        <LabelColorSwatch colorToken={label.colorToken} />
+                        <LabelColorIcon colorToken={label.colorToken} />
                         <span className="truncate">{label.name}</span>
                       </span>
                       <span className="grid shrink-0 gap-2 sm:flex sm:items-center">

@@ -33,23 +33,24 @@ Escape or dismissal. It does not add label filtering, saved-view controls,
 navigation, chips, or a new modal to Planner.
 
 The compact trigger shows no-label state with a named tag icon. When labels are
-assigned, it shows at most two visible names with each label's small curated
-color token on the left, followed by a count for additional labels. The full
+assigned, it shows at most two visible names with each label's small colored
+tag glyph on the left, followed by a count for additional labels. The full
 selected set remains in the accessible name. Read-only, offline, selected, or
 otherwise mutation-disabled rows retain the same named color metadata without
 presenting an available save action.
 
-Tasks label and priority filter triggers show the selected value's existing
-small color indicator on the left when exactly one value is selected. Their
-dropdown and multi-select options pair the same indicator with visible text.
+Tasks label filter triggers show the selected value's colored tag glyph on the
+left when exactly one value is selected. Priority filters retain the existing
+priority-circle indicator. Their dropdown and multi-select options pair the
+same indicator with visible text.
 Any and multiple-selection summaries remain textual. Priority and label
 meaning never depends on color alone.
 
 Label creation and recoloring keep the eight-token allowlist. The selected
-color trigger is a compact swatch placed immediately to the left of the label
-name or related field; the dropdown retains the visible color names and
-swatches. No arbitrary color value, new semantic palette, or general accent
-system is introduced.
+color trigger is a compact colored tag glyph placed immediately to the left of
+the label name or related field; the dropdown retains the visible color names
+and matching tag glyphs. No arbitrary color value, new semantic palette, or
+general accent system is introduced.
 
 Task-card assignment reuses the active label catalog already loaded for Planner
 and Tasks. Browser adapters continue to call the same provider-neutral label

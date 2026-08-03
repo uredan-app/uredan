@@ -14,7 +14,7 @@ import type * as React from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
-import { LabelColorSwatch, type TaskLabelColorToken } from "./task-label-picker";
+import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
@@ -275,7 +275,7 @@ function TaskCard({
                   key={label}
                   className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
                 >
-                  <LabelColorSwatch colorToken={task.labelColorTokens?.[index] ?? "stone"} />
+                  <LabelColorIcon colorToken={task.labelColorTokens?.[index] ?? "stone"} />
                   {label}
                 </span>
               ))

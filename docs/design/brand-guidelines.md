@@ -175,7 +175,7 @@ label tokens never appear in the logo.
 
 Quick Add may expose existing labels inside its optional details region. Label
 selection uses the same neutral checkbox and text treatment as task details;
-an optional token dot remains subordinate to the visible label name. It does
+an optional colored tag glyph remains subordinate to the visible label name. It does
 not add chips to the title-first state or another capture step.
 
 Keep task-library hierarchy quiet:
@@ -187,7 +187,7 @@ Keep task-library hierarchy quiet:
   action text;
 - distinguish List, planned date, weekly Backlog, due date, completion, and
   Trash with labels and structure rather than reusing label colors as status;
-- render labels as named text chips with at most one small curated token mark,
+- render labels as named text chips with at most one small colored tag glyph,
   and checklist progress as quiet metadata;
   never assign user meaning through color alone;
 - say `Saved on this device — waiting to sync` for local captures and reserve

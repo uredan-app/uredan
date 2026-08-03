@@ -25,14 +25,14 @@ export const TASK_LABEL_COLOR_TOKENS = [
 export type TaskLabelColorToken = (typeof TASK_LABEL_COLOR_TOKENS)[number];
 
 const colorTokenClassNames: Record<TaskLabelColorToken, string> = {
-  stone: "bg-[var(--uredan-label-stone)]",
-  blue: "bg-[var(--uredan-label-blue)]",
-  teal: "bg-[var(--uredan-label-teal)]",
-  green: "bg-[var(--uredan-label-green)]",
-  amber: "bg-[var(--uredan-label-amber)]",
-  orange: "bg-[var(--uredan-label-orange)]",
-  rose: "bg-[var(--uredan-label-rose)]",
-  violet: "bg-[var(--uredan-label-violet)]"
+  stone: "text-[var(--uredan-label-stone)]",
+  blue: "text-[var(--uredan-label-blue)]",
+  teal: "text-[var(--uredan-label-teal)]",
+  green: "text-[var(--uredan-label-green)]",
+  amber: "text-[var(--uredan-label-amber)]",
+  orange: "text-[var(--uredan-label-orange)]",
+  rose: "text-[var(--uredan-label-rose)]",
+  violet: "text-[var(--uredan-label-violet)]"
 };
 
 export const TASK_LABEL_COLOR_NAMES: Record<TaskLabelColorToken, string> = {
@@ -50,7 +50,7 @@ function isTaskLabelColorToken(value: string | null): value is TaskLabelColorTok
   return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
 }
 
-function LabelColorSwatch({
+function LabelColorIcon({
   colorToken,
   className
 }: {
@@ -58,14 +58,12 @@ function LabelColorSwatch({
   className?: string;
 }) {
   return (
-    <span
+    <TagIcon
       aria-hidden="true"
       data-label-color={colorToken}
-      className={cn(
-        "size-2.5 shrink-0 rounded-full border border-black/10 ring-1 ring-background/60",
-        colorTokenClassNames[colorToken],
-        className
-      )}
+      data-label-indicator="tag"
+      strokeWidth={2.5}
+      className={cn("size-3 shrink-0", colorTokenClassNames[colorToken], className)}
     />
   );
 }
@@ -206,7 +204,7 @@ function TaskLabelPicker({
                   void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
                 }}
               />
-              <LabelColorSwatch colorToken={label.colorToken ?? "stone"} />
+              <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
               <span className="min-w-0 truncate">
                 <span className="sr-only">Apply </span>
                 {label.name}
@@ -240,14 +238,14 @@ function TaskLabelPicker({
               >
                 <SelectTrigger aria-label="Label color" className="min-w-9 px-2">
                   <SelectValue className="inline-flex items-center">
-                    <LabelColorSwatch colorToken={colorToken} />
+                    <LabelColorIcon colorToken={colorToken} />
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   {TASK_LABEL_COLOR_TOKENS.map((token) => (
                     <SelectItem key={token} value={token}>
                       <span className="flex items-center gap-2">
-                        <LabelColorSwatch colorToken={token} />
+                        <LabelColorIcon colorToken={token} />
                         {TASK_LABEL_COLOR_NAMES[token]}
                       </span>
                     </SelectItem>
@@ -382,7 +380,7 @@ function TaskLabelPickerPopover({
           <>
             {selectedLabels.slice(0, 2).map((label) => (
               <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
-                <LabelColorSwatch colorToken={label.colorToken ?? "stone"} />
+                <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
                 <span className="max-w-20 truncate text-[0.6875rem]">{label.name}</span>
               </span>
             ))}
@@ -414,4 +412,4 @@ function TaskLabelPickerPopover({
   );
 }
 
-export { LabelColorSwatch, TaskLabelPicker, TaskLabelPickerPopover };
+export { LabelColorIcon, TaskLabelPicker, TaskLabelPickerPopover };
