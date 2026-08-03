@@ -229,9 +229,15 @@ const TASK_DRAG_INTERACTIVE_SELECTOR =
 
 function createLivePointerCollisionDetector(
   priority: number,
-  options: { keyboardLeftTarget?: boolean; ignoreSourceGroup?: string } = {}
+  options: {
+    keyboardLeftTarget?: boolean;
+    ignoreSourceGroup?: string;
+    pointerOnly?: boolean;
+    verticalHitSlop?: number;
+  } = {}
 ): DroppableCollisionDetector {
   return ({ dragOperation, droppable }) => {
+    if (options.pointerOnly && dragOperation.activatorEvent instanceof KeyboardEvent) return null;
     const point = dragOperation.position.current;
     const sourceData = dragOperation.source?.data;
     const sourceGroup =
@@ -252,11 +258,12 @@ function createLivePointerCollisionDetector(
     if (!point || !element) return null;
 
     const rectangle = element.getBoundingClientRect();
+    const hitSlop = options.verticalHitSlop ?? 0;
     const insideRectangle =
       point.x >= rectangle.left &&
       point.x <= rectangle.right &&
-      point.y >= rectangle.top &&
-      point.y <= rectangle.bottom;
+      point.y >= rectangle.top - hitSlop &&
+      point.y <= rectangle.bottom + hitSlop;
     const keyboardMovingLeft =
       options.keyboardLeftTarget === true &&
       dragOperation.activatorEvent instanceof KeyboardEvent &&
@@ -287,7 +294,10 @@ const leftRailCollisionDetector = createLivePointerCollisionDetector(20, {
   keyboardLeftTarget: true,
   ignoreSourceGroup: BRAINDUMP_GROUP
 });
-const leftRailInsertionCollisionDetector = createLivePointerCollisionDetector(22);
+const planningInsertionCollisionDetector = createLivePointerCollisionDetector(22, {
+  pointerOnly: true,
+  verticalHitSlop: 6
+});
 
 function plannerRangeKey(startDate: string, days: number): string {
   return `${startDate}:${days}`;
@@ -697,18 +707,17 @@ function placeTaskInGroup(
     ])
   ) as TaskGroups;
   const destinationTasks = [...(next[destinationGroup] ?? [])];
-  let insertionIndex =
-    requestedIndex === undefined
-      ? destinationTasks.length
-      : Math.max(0, Math.min(requestedIndex, destinationTasks.length));
-  if (
+  const adjustedRequestedIndex =
     requestedIndex !== undefined &&
     sourceGroup === destinationGroup &&
     sourceIndex >= 0 &&
     sourceIndex < requestedIndex
-  ) {
-    insertionIndex = Math.max(0, insertionIndex - 1);
-  }
+      ? requestedIndex - 1
+      : requestedIndex;
+  const insertionIndex =
+    adjustedRequestedIndex === undefined
+      ? destinationTasks.length
+      : Math.max(0, Math.min(adjustedRequestedIndex, destinationTasks.length));
 
   destinationTasks.splice(insertionIndex, 0, {
     ...task,
@@ -960,7 +969,7 @@ function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInser
     id: `planning-insertion:${group}:${index}`,
     type: "task-group",
     accept: taskDragType("planning"),
-    collisionDetector: group === BRAINDUMP_GROUP ? leftRailInsertionCollisionDetector : undefined,
+    collisionDetector: planningInsertionCollisionDetector,
     disabled,
     data: { group, dimension: "planning", insertionIndex: index }
   });
@@ -975,7 +984,7 @@ function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInser
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         group === BRAINDUMP_GROUP
           ? "-my-1.5 h-3 data-[drop-target]:my-0"
-          : "-my-1.5 h-0 data-[drop-target]:h-3"
+          : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
       )}
     />
   );
@@ -3926,6 +3935,13 @@ export function PlannerClient({
           onUpdate={updateTask}
           onSetDue={setTaskDue}
         />
+        {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
+          <PlanningInsertionSlot
+            group={BRAINDUMP_GROUP}
+            index={taskIndex + 1}
+            disabled={placementControlsDisabled}
+          />
+        ) : null}
       </Fragment>
     );
   };
@@ -4548,6 +4564,13 @@ export function PlannerClient({
                               setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                             }
                           />
+                          {index === backlogTasks.length - 1 ? (
+                            <PlanningInsertionSlot
+                              group={backlogGroup}
+                              index={backlogTasks.length}
+                              disabled={placementControlsDisabled || !backlogLoaded}
+                            />
+                          ) : null}
                         </Fragment>
                       )}
                       className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
@@ -4659,6 +4682,13 @@ export function PlannerClient({
                                   setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                                 }
                               />
+                              {index === dayTasks.length - 1 ? (
+                                <PlanningInsertionSlot
+                                  group={date}
+                                  index={dayTasks.length}
+                                  disabled={placementControlsDisabled || !dateLoaded}
+                                />
+                              ) : null}
                             </Fragment>
                           )}
                           className="h-full min-h-[calc(100dvh-12rem)] md:min-h-0"
