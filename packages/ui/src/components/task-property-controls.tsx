@@ -33,6 +33,33 @@ const priorityDotClasses: Record<TaskPriority, string> = {
 
 const durationPresets = [15, 30, 45, 60] as const;
 
+export type PlannedDurationFormat = "compact" | "long";
+
+function formatPlannedDuration(minutes: number, format: PlannedDurationFormat = "compact"): string {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (format === "long") {
+    const parts: string[] = [];
+    if (hours > 0) parts.push(`${hours} ${hours === 1 ? "hour" : "hours"}`);
+    if (remainingMinutes > 0 || hours === 0) {
+      parts.push(`${remainingMinutes} ${remainingMinutes === 1 ? "minute" : "minutes"}`);
+    }
+    return parts.join(" ");
+  }
+
+  if (hours === 0) return `${remainingMinutes}m`;
+  return remainingMinutes === 0 ? `${hours}h` : `${hours}h ${remainingMinutes}m`;
+}
+
+function durationDraft(value?: number | null): { hours: string; minutes: string } {
+  if (!value) return { hours: "", minutes: "" };
+  return {
+    hours: String(Math.floor(value / 60)),
+    minutes: String(value % 60)
+  };
+}
+
 type TaskPriorityIndicatorProps = {
   priority: TaskPriority;
   className?: string;
@@ -191,14 +218,18 @@ function TaskDurationPicker({
   trigger = "compact",
   className
 }: TaskDurationPickerProps) {
-  const inputId = useId();
+  const hoursInputId = useId();
+  const minutesInputId = useId();
+  const errorId = useId();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value ? String(value) : "");
+  const initialDraft = durationDraft(value);
+  const [draftHours, setDraftHours] = useState(initialDraft.hours);
+  const [draftMinutes, setDraftMinutes] = useState(initialDraft.minutes);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const label = taskTitle
-    ? `Planned time for ${taskTitle}: ${value ? `${value} minutes` : "Not set"}`
-    : `Planned time: ${value ? `${value} minutes` : "Not set"}`;
+    ? `Planned time for ${taskTitle}: ${value ? formatPlannedDuration(value, "long") : "Not set"}`
+    : `Planned time: ${value ? formatPlannedDuration(value, "long") : "Not set"}`;
 
   async function saveMinutes(minutes: number | null) {
     if (disabled || busy) return;
@@ -221,18 +252,37 @@ function TaskDurationPicker({
 
   function submitCustomMinutes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalized = draft.trim();
-    if (!normalized) {
+    const normalizedHours = draftHours.trim();
+    const normalizedMinutes = draftMinutes.trim();
+    if (!normalizedHours && !normalizedMinutes) {
       void saveMinutes(null);
       return;
     }
 
-    const minutes = Number(normalized);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
-      setError("Enter a whole number from 1 to 1440 minutes.");
+    const hours = normalizedHours ? Number(normalizedHours) : 0;
+    const minutes = normalizedMinutes ? Number(normalizedMinutes) : 0;
+    if (
+      !Number.isInteger(hours) ||
+      hours < 0 ||
+      hours > 24 ||
+      !Number.isInteger(minutes) ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      setError("Enter whole hours from 0 to 24 and minutes from 0 to 59.");
       return;
     }
-    void saveMinutes(minutes);
+
+    const totalMinutes = hours * 60 + minutes;
+    if (totalMinutes < 1) {
+      setError("Enter at least 1 minute, or leave both fields empty to clear planned time.");
+      return;
+    }
+    if (totalMinutes > 1440) {
+      setError("Planned time cannot be longer than 24 hours.");
+      return;
+    }
+    void saveMinutes(totalMinutes);
   }
 
   return (
@@ -241,7 +291,9 @@ function TaskDurationPicker({
       onOpenChange={(nextOpen) => {
         if (!busy) {
           setOpen(nextOpen);
-          setDraft(value ? String(value) : "");
+          const nextDraft = durationDraft(value);
+          setDraftHours(nextDraft.hours);
+          setDraftMinutes(nextDraft.minutes);
           if (!nextOpen) setError(null);
         }
       }}
@@ -265,18 +317,18 @@ function TaskDurationPicker({
         {trigger === "field" ? (
           <>
             <span className="min-w-0 flex-1 truncate text-left">
-              {value ? `${value} minutes` : "No planned time"}
+              {value ? formatPlannedDuration(value, "long") : "No planned time"}
             </span>
             <ChevronDownIcon className="text-muted-foreground" aria-hidden="true" />
           </>
         ) : value ? (
-          <span className="text-[0.6875rem] tabular-nums">{value}m</span>
+          <span className="text-[0.6875rem] tabular-nums">{formatPlannedDuration(value)}</span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
         <PopoverHeader>
           <PopoverTitle>Planned time</PopoverTitle>
-          <PopoverDescription>Estimate this task in minutes.</PopoverDescription>
+          <PopoverDescription>Estimate this task in hours and minutes.</PopoverDescription>
         </PopoverHeader>
         <div className="grid grid-cols-4 gap-1" aria-label="Planned time presets">
           {durationPresets.map((minutes) => (
@@ -293,28 +345,50 @@ function TaskDurationPicker({
           ))}
         </div>
         <form className="mt-3 grid gap-2" onSubmit={submitCustomMinutes}>
-          <label htmlFor={inputId} className="text-xs font-medium">
-            Custom minutes
-          </label>
-          <div className="flex gap-2">
-            <Input
-              id={inputId}
-              type="number"
-              min={1}
-              max={1440}
-              step={1}
-              inputMode="numeric"
-              value={draft}
-              disabled={busy}
-              onChange={(event) => {
-                setDraft(event.currentTarget.value);
-                setError(null);
-              }}
-            />
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </div>
+          <fieldset className="grid grid-cols-2 gap-2">
+            <legend className="sr-only">Custom planned time</legend>
+            <label htmlFor={hoursInputId} className="grid min-w-0 gap-1 text-xs font-medium">
+              Hours
+              <Input
+                id={hoursInputId}
+                type="number"
+                min={0}
+                max={24}
+                step={1}
+                inputMode="numeric"
+                value={draftHours}
+                disabled={busy}
+                aria-invalid={Boolean(error) || undefined}
+                aria-describedby={error ? errorId : undefined}
+                onChange={(event) => {
+                  setDraftHours(event.currentTarget.value);
+                  setError(null);
+                }}
+              />
+            </label>
+            <label htmlFor={minutesInputId} className="grid min-w-0 gap-1 text-xs font-medium">
+              Minutes
+              <Input
+                id={minutesInputId}
+                type="number"
+                min={0}
+                max={59}
+                step={1}
+                inputMode="numeric"
+                value={draftMinutes}
+                disabled={busy}
+                aria-invalid={Boolean(error) || undefined}
+                aria-describedby={error ? errorId : undefined}
+                onChange={(event) => {
+                  setDraftMinutes(event.currentTarget.value);
+                  setError(null);
+                }}
+              />
+            </label>
+          </fieldset>
+          <Button type="submit" size="sm" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </Button>
           {value ? (
             <Button
               type="button"
@@ -327,11 +401,15 @@ function TaskDurationPicker({
               Clear planned time
             </Button>
           ) : null}
-          {error ? <InlineError className="text-xs">{error}</InlineError> : null}
+          {error ? (
+            <InlineError id={errorId} className="text-xs">
+              {error}
+            </InlineError>
+          ) : null}
         </form>
       </PopoverContent>
     </Popover>
   );
 }
 
-export { TaskDurationPicker, TaskPriorityIndicator, TaskPriorityPicker };
+export { formatPlannedDuration, TaskDurationPicker, TaskPriorityIndicator, TaskPriorityPicker };

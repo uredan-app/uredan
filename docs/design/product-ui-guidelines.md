@@ -91,9 +91,11 @@ Mobile planner:
   list surface as the selected planner day. Its composer and task rows retain
   their own compact elevation; do not wrap the complete mobile list in another
   rounded card.
-- Show remaining planned minutes for Backlog and each day in the mobile
-  planning-list row, including `0m` when a loaded list is empty. Do not repeat
-  the selected date or its total in a second header above the task list.
+- Show remaining planned time for Backlog and each day in the mobile
+  planning-list row, including `0m` when a loaded list is empty. Values below
+  one hour use minutes; values of one hour or more use compact hours and
+  minutes, such as `1h`, `1h 10m`, or `6h 45m`. Do not repeat the selected date
+  or its total in a second header above the task list.
 - A horizontal swipe that begins on non-interactive empty day space moves one
   day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
   controls, and popovers never initiate day navigation.
@@ -265,12 +267,12 @@ A compact task row contains:
    is **Complete** or **Reopen** plus the task title; completed state uses the
    semantic green foreground as well as the struck title.
 4. Always-available clock, priority-circle, and Labels controls on writable
-   rows. A
-   set duration adds its compact minute value; no priority uses a clearly
-   visible two-pixel neutral ring. Visible picker options and accessible names
-   state priority in text. The Labels action shows at most two assigned names
-   with their small colored tag glyph on the left plus a count; its anchored picker
-   retains visible names and checkbox semantics.
+   rows. A set duration adds a compact planned-time value: minutes below one
+   hour and hours plus any remaining minutes from one hour onward. No priority
+   uses a clearly visible two-pixel neutral ring. Visible picker options and
+   accessible names state priority in text. The Labels action shows at most two
+   assigned names with their small colored tag glyph on the left plus a count;
+   its anchored picker retains visible names and checkbox semantics.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
 6. Card-surface pointer drag from the title surface or non-interactive space for
@@ -449,8 +451,11 @@ checklist items as independent field changes. Title saves on Enter or blur and
 reverts on Escape. Notes and minutes save on blur; discrete choices save
 immediately. Due uses a labelled anchored picker with short relative choices
 and the shared Calendar. Optional Time appears only after a due date exists.
-Planned time and priority reuse the same anchored controls as task cards. Show
-saving and inline failure state inside the dialog without replacing the form.
+Planned time and priority reuse the same anchored controls as task cards. The
+planned-time editor exposes separate Hours and Minutes fields so multi-hour
+estimates never require mental conversion to minutes; it still persists one
+bounded total-minute value. Show saving and inline failure state inside the
+dialog without replacing the form.
 
 ## Task details dialog and Back behavior
 

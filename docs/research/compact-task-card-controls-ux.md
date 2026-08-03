@@ -348,3 +348,97 @@ would not change the choice.
   within the intended 16 px viewport inset. Run accessibility, Chromium and
   WebKit layout, visual baselines, formatting, architecture, MCP parity, lint,
   typecheck, unit tests, Storybook, and product builds.
+
+## Narrow follow-up: hours-and-minutes duration display and entry
+
+Reviewed: 2026-08-03
+
+### User outcome and frequency
+
+A user can read multi-hour task estimates and day totals without converting a
+large minute count, and can enter a larger estimate such as five hours directly.
+Duration is a frequent planning property on task cards, contextual composers,
+Quick Add, and task details. Success keeps the same clock trigger and anchored
+editor while showing `6h 45m` instead of `405m` and accepting separate Hours and
+Minutes values.
+
+### Existing journey and regression surface
+
+The user-provided 375 px production Planner capture, shared
+`TaskDurationPicker`, task-card fallback metadata, mobile planning strip,
+Quick Add details, Storybook interactions, and Planner end-to-end coverage were
+inspected. The current flow is clock -> anchored editor -> preset or custom
+minutes -> Save. It returns focus to the clock on cancellation, closes after a
+successful save, and retains an attempted value with inline error on failure.
+
+Adjacent regressions are compact action-row width, mobile day-strip width,
+popover fit at 375 px, preset selection, task-detail and composer reuse, Quick
+Add Escape handling, read-only presentation, pending/error behavior, remaining
+time totals, and the existing 1-1,440 minute persistence boundary.
+
+### Current pattern evidence
+
+The accepted planned-time pattern in this document and ADR 0017 was revalidated
+against the supplied production capture on 2026-08-03. It already chooses a
+compact clock trigger, anchored editor, bounded custom value, keyboard focus
+return, and property-scoped rollback. This request is a narrow representation
+and input refinement inside that exact workflow, so additional external-product
+research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Keep minute-only display and entry. Rejected because values such as 300,
+   360, and 405 impose avoidable mental arithmetic.
+2. Accept one free-form string such as `5h 30m`. Rejected because parsing,
+   partial input, mobile keyboards, and error guidance become less predictable.
+3. Keep the existing picker and presets, format values as compact hours and
+   minutes, and replace Custom minutes with separate numeric Hours and Minutes
+   fields. Chosen because a user can enter `5` hours directly while validation,
+   focus, persistence, and the anchored context remain explicit.
+
+### Recommended integration and before/after steps
+
+- Scan a multi-hour value: interpret `405m` becomes read `6h 45m`; no action or
+  focus step is added.
+- Enter five hours: open clock -> calculate and enter `300` -> Save becomes open
+  clock -> enter Hours `5` -> Save, with the same three interaction steps.
+- Presets remain 15m, 30m, 45m, and 1h. Existing smaller estimates remain
+  minute-based. Exact-hour values omit a redundant `0m`.
+- Task cards, field triggers, read-only metadata, mobile Backlog/day totals, and
+  Quick Add use the same formatting and hours/minutes entry model.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry, completion, cancellation, and focus:** the existing clock or field
+  trigger opens the same anchored popover. Save combines the two fields;
+  successful saves close, Escape cancels, and focus returns to the trigger.
+- **Desktop, mobile, keyboard, and touch:** Hours and Minutes are separately
+  labelled numeric fields with bounded whole-number input. They fit side by
+  side inside the existing popover at 375 px and keep the existing 44 px
+  triggers and actions. No motion is added.
+- **Loading, empty, disabled, and read-only:** an unset writable value keeps the
+  clock. Empty custom fields clear an existing estimate; zero or invalid totals
+  receive inline guidance. Pending disables only this editor. Read-only rows
+  show the formatted value without a mutation control.
+- **Error, rollback, and destructive:** invalid input never calls persistence.
+  A failed save keeps both attempted fields and the inline error while the
+  authoritative value remains visible on the trigger. No destructive state is
+  introduced.
+- **Data and parity:** the browser continues to persist one integer
+  `planned_minutes` value from 1 through 1,440. Ownership, entitlement,
+  optimistic rollback, capability schemas, and MCP minute semantics do not
+  change.
+
+### Verification plan
+
+- Add formatter coverage below one hour, exact hours, hours plus minutes,
+  pluralized accessible text, and the 1,440-minute boundary.
+- Add Storybook interactions for a multi-hour compact value, prefilled Hours
+  and Minutes, custom save, invalid input, pending/error, field trigger, and
+  375 px layout.
+- Extend Planner end-to-end coverage to enter a multi-hour value without minute
+  conversion and verify the task trigger plus mobile day total formatting.
+- Re-run Quick Add, composer, task details, task-card, remaining-total,
+  read-only, rollback, keyboard/Escape, responsive, accessibility, formatting,
+  architecture, MCP parity, lint, typecheck, unit, Storybook, and app build
+  checks.
