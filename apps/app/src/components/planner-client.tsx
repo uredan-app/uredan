@@ -110,6 +110,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   InlineError,
+  formatPlannedDuration,
   OfflineCaptureStatus,
   QuickAddPanel,
   TaskCard,
@@ -4469,7 +4470,7 @@ export function PlannerClient({
                 aria-description={
                   backlogRemainingMinutes === null
                     ? "Planned time loading"
-                    : `${backlogRemainingMinutes} remaining planned minutes`
+                    : `${formatPlannedDuration(backlogRemainingMinutes, "long")} remaining planned time`
                 }
                 aria-current={showWeeklyBacklog ? "page" : undefined}
                 onClick={() => {
@@ -4491,7 +4492,9 @@ export function PlannerClient({
                     showWeeklyBacklog ? "text-primary-foreground/75" : "text-muted-foreground"
                   )}
                 >
-                  {backlogRemainingMinutes === null ? "—" : `${backlogRemainingMinutes}m`}
+                  {backlogRemainingMinutes === null
+                    ? "—"
+                    : formatPlannedDuration(backlogRemainingMinutes)}
                 </span>
               </button>
             </div>
@@ -4515,7 +4518,7 @@ export function PlannerClient({
                     aria-description={
                       remainingMinutes === null
                         ? "Planned time loading"
-                        : `${remainingMinutes} remaining planned minutes`
+                        : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
                     }
                     aria-current={active ? "date" : undefined}
                     onClick={() => {
@@ -4538,7 +4541,7 @@ export function PlannerClient({
                         active ? "text-primary-foreground/75" : "text-muted-foreground"
                       )}
                     >
-                      {remainingMinutes === null ? "—" : `${remainingMinutes}m`}
+                      {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
                     </span>
                   </button>
                 );

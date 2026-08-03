@@ -15,7 +15,7 @@ import type * as React from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
-import { TaskPriorityIndicator } from "./task-property-controls";
+import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
@@ -65,7 +65,7 @@ const priorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
 function getTaskMetadata(task: TaskCardTask): string[] {
   const values: string[] = [];
   if (task.plannedMinutes) {
-    values.push(`${task.plannedMinutes} min`);
+    values.push(formatPlannedDuration(task.plannedMinutes, "long"));
   }
   if (task.priority !== "none") {
     values.push(`${priorityLabels[task.priority]} priority`);
@@ -185,7 +185,7 @@ function TaskCard({
               (task.plannedMinutes ? (
                 <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                   <Clock3Icon className="size-3" aria-hidden="true" />
-                  {task.plannedMinutes}m
+                  {formatPlannedDuration(task.plannedMinutes)}
                 </span>
               ) : null)}
           </span>

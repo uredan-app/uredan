@@ -119,7 +119,8 @@ export const ProgressiveDetails: Story = {
     await expect(canvas.getByText("List")).toBeVisible();
     await expect(canvas.getByText("Planned")).toBeVisible();
     await expect(canvas.getByText("Due")).toBeVisible();
-    await expect(canvas.getByText("Duration in minutes")).toBeVisible();
+    await expect(canvas.getByText("Planned time")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Labels" })).toBeVisible();
     await userEvent.type(canvas.getByRole("searchbox", { name: "Search labels" }), "Focus{enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();

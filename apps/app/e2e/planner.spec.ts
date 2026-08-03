@@ -159,7 +159,7 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
     await expect(page.getByRole("heading", { name: "Today" })).toBeHidden();
     await expect(
       page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
-    ).toContainText("70m");
+    ).toContainText("1h 10m");
     await expect(
       page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
     ).toContainText("Tomorrow");
@@ -291,7 +291,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
 
   await expect(backlog).toBeInViewport();
   await expect(backlog.locator("span").nth(1)).toHaveText("20m");
-  await expect(backlog).toHaveAttribute("aria-description", "20 remaining planned minutes");
+  await expect(backlog).toHaveAttribute("aria-description", "20 minutes remaining planned time");
   await expect(today).toHaveAttribute("aria-current", "date");
   await expect(today).toBeInViewport();
 
@@ -984,7 +984,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
     const backlogButton = page
       .getByRole("navigation", { name: "Choose a planning list" })
       .getByRole("button", { name: /Weekly backlog for July 27, 2026/ });
-    await expect(backlogButton.locator("span").nth(1)).toHaveText("65m");
+    await expect(backlogButton.locator("span").nth(1)).toHaveText("1h 5m");
     await backlogButton.click();
   }
   await expect(plannerTask(page, "demo-focus", firstWeekBacklog)).toBeVisible();
@@ -997,7 +997,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
     await expect(nextWeekBacklogButton.locator("span").nth(1)).toHaveText("0m");
     await expect(nextWeekBacklogButton).toHaveAttribute(
       "aria-description",
-      "0 remaining planned minutes"
+      "0 minutes remaining planned time"
     );
     await nextWeekBacklogButton.click();
   }
@@ -1169,6 +1169,21 @@ test("edits compact task properties without badges or task details", async ({ pa
   await expect(
     task.getByRole("button", { name: `Planned time for ${title}: 30 minutes` })
   ).toBeVisible();
+
+  await task.getByRole("button", { name: `Planned time for ${title}: 30 minutes` }).click();
+  const durationEditor = page.getByRole("dialog", { name: "Planned time" });
+  await durationEditor.getByLabel("Hours").fill("5");
+  await durationEditor.getByLabel("Minutes").fill("30");
+  await durationEditor.getByRole("button", { name: "Save" }).click();
+  const multiHourDuration = task.getByRole("button", {
+    name: `Planned time for ${title}: 5 hours 30 minutes`
+  });
+  await expect(multiHourDuration).toHaveText("5h 30m");
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+    ).toContainText("5h 55m");
+  }
 
   await task.getByRole("button", { name: `Priority for ${title}: High priority` }).click();
   await page

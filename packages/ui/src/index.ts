@@ -21,9 +21,11 @@ export * from "./components/separator";
 export * from "./components/sheet";
 export * from "./components/task-card";
 export {
+  formatPlannedDuration,
   TaskDurationPicker,
   TaskPriorityIndicator,
   TaskPriorityPicker,
+  type PlannedDurationFormat,
   type TaskDurationPickerProps,
   type TaskPriorityPickerProps
 } from "./components/task-property-controls";

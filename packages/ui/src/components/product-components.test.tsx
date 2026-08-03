@@ -13,6 +13,7 @@ import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer } from "./task-composer";
+import { formatPlannedDuration } from "./task-property-controls";
 import { getTrialTimeRemaining } from "./trial-banner";
 
 const task: TaskCardTask = {
@@ -48,11 +49,22 @@ describe("shared product components", () => {
 
   it("describes task metadata for assistive and alternate presentations", () => {
     expect(getTaskMetadata({ ...task, recurrenceStatus: "paused" })).toEqual([
-      "45 min",
+      "45 minutes",
       "High priority",
       "Rolled over 2 times",
       "Repeating paused"
     ]);
+  });
+
+  it("formats planned time as hours and minutes from one hour onward", () => {
+    expect(formatPlannedDuration(45)).toBe("45m");
+    expect(formatPlannedDuration(60)).toBe("1h");
+    expect(formatPlannedDuration(61)).toBe("1h 1m");
+    expect(formatPlannedDuration(360)).toBe("6h");
+    expect(formatPlannedDuration(405)).toBe("6h 45m");
+    expect(formatPlannedDuration(1440)).toBe("24h");
+    expect(formatPlannedDuration(61, "long")).toBe("1 hour 1 minute");
+    expect(formatPlannedDuration(405, "long")).toBe("6 hours 45 minutes");
   });
 
   it("totals only incomplete planned minutes", () => {
@@ -255,6 +267,14 @@ describe("shared product components", () => {
     expect(html).toContain('aria-label="Overdue: Jul 26"');
     expect(html).toContain('aria-hidden="true">Jul 26</span>');
     expect(html).not.toContain('data-slot="badge"');
+  });
+
+  it("uses compact hours and minutes for multi-hour task metadata", () => {
+    const html = renderToStaticMarkup(<TaskCard task={{ ...task, plannedMinutes: 405 }} />);
+
+    expect(html).toContain("6h 45m");
+    expect(getTaskMetadata({ ...task, plannedMinutes: 405 })).toContain("6 hours 45 minutes");
+    expect(html).not.toContain("405m");
   });
 
   it("keeps unset duration and due controls visible in their stable property order", () => {

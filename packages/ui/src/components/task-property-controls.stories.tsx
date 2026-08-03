@@ -71,7 +71,93 @@ export const Duration: Story = {
     });
     await expect(trigger).toHaveTextContent("45m");
     await userEvent.click(trigger);
-    await expect(body.getByLabelText("Custom minutes")).toHaveValue(45);
+    await expect(body.getByLabelText("Hours")).toHaveValue(0);
+    await expect(body.getByLabelText("Minutes")).toHaveValue(45);
+  }
+};
+
+const updateLongDuration = fn();
+
+export const LongDuration: Story = {
+  render: () => (
+    <TaskDurationPicker
+      value={405}
+      taskTitle="Prepare weekly review"
+      onSelect={updateLongDuration}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    updateLongDuration.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
+    });
+    await expect(trigger).toHaveTextContent("6h 45m");
+    await userEvent.click(trigger);
+    const hours = body.getByLabelText("Hours");
+    const minutes = body.getByLabelText("Minutes");
+    await expect(hours).toHaveValue(6);
+    await expect(minutes).toHaveValue(45);
+    await userEvent.clear(hours);
+    await userEvent.type(hours, "5");
+    await userEvent.clear(minutes);
+    await userEvent.type(minutes, "30");
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+    await expect(updateLongDuration).toHaveBeenCalledWith(330);
+    await waitFor(async () => {
+      await expect(body.queryByRole("dialog", { name: "Planned time" })).not.toBeInTheDocument();
+    });
+  }
+};
+
+const invalidDurationUpdate = fn();
+
+export const InvalidDuration: Story = {
+  render: () => <TaskDurationPicker value={null} onSelect={invalidDurationUpdate} />,
+  play: async ({ canvasElement }) => {
+    invalidDurationUpdate.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Planned time: Not set" }));
+    await userEvent.type(body.getByLabelText("Hours"), "24");
+    await userEvent.type(body.getByLabelText("Minutes"), "1");
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+    const error = body.getByRole("alert");
+    await expect(error).toHaveTextContent("Planned time cannot be longer than 24 hours.");
+    await expect(body.getByLabelText("Hours")).toHaveAttribute(
+      "aria-describedby",
+      error.getAttribute("id")
+    );
+    await expect(invalidDurationUpdate).not.toHaveBeenCalled();
+  }
+};
+
+const rejectedDurationUpdate = fn(async () => {
+  throw new Error("save failed");
+});
+
+export const DurationSaveError: Story = {
+  render: () => <TaskDurationPicker value={45} onSelect={rejectedDurationUpdate} />,
+  play: async ({ canvasElement }) => {
+    rejectedDurationUpdate.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "Planned time: 45 minutes" });
+    await userEvent.click(trigger);
+    const hours = body.getByLabelText("Hours");
+    const minutes = body.getByLabelText("Minutes");
+    await userEvent.clear(hours);
+    await userEvent.type(hours, "5");
+    await userEvent.clear(minutes);
+    await userEvent.type(minutes, "30");
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+    await expect(body.getByRole("alert")).toHaveTextContent(
+      "Planned time could not be changed. Try again."
+    );
+    await expect(hours).toHaveValue(5);
+    await expect(minutes).toHaveValue(30);
+    await expect(trigger).toHaveTextContent("45m");
   }
 };
 
@@ -99,7 +185,7 @@ export const FieldTriggers: Story = {
         onSelect={fn()}
       />
       <TaskDurationPicker
-        value={45}
+        value={405}
         trigger="field"
         taskTitle="Prepare weekly review"
         onSelect={fn()}
@@ -115,9 +201,9 @@ export const FieldTriggers: Story = {
     ).toHaveTextContent("High priority");
     await expect(
       canvas.getByRole("button", {
-        name: "Planned time for Prepare weekly review: 45 minutes"
+        name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
       })
-    ).toHaveTextContent("45 minutes");
+    ).toHaveTextContent("6 hours 45 minutes");
   }
 };
 

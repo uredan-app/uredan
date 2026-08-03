@@ -10,6 +10,7 @@ import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
+import { TaskDurationPicker } from "./task-property-controls";
 
 export type QuickAddListOption = {
   id: string;
@@ -376,24 +377,17 @@ function QuickAddPanel({
               </label>
             ) : null}
 
-            <label className="grid gap-1.5 text-xs font-medium">
-              Duration in minutes
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={1440}
-                value={value.plannedMinutes ?? ""}
+            <div className="grid gap-1.5 text-xs font-medium">
+              Planned time
+              <TaskDurationPicker
+                trigger="field"
+                value={value.plannedMinutes}
                 disabled={readOnly || submitting}
-                onChange={(event) => {
-                  const nextValue = event.currentTarget.valueAsNumber;
-                  setValue((current) => ({
-                    ...current,
-                    plannedMinutes: Number.isFinite(nextValue) ? nextValue : null
-                  }));
-                }}
+                onSelect={(plannedMinutes) =>
+                  setValue((current) => ({ ...current, plannedMinutes }))
+                }
               />
-            </label>
+            </div>
 
             <TaskLabelPicker
               className="rounded-md border border-border bg-background p-2 sm:col-span-2"
