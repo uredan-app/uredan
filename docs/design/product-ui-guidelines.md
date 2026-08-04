@@ -526,8 +526,13 @@ the section action. Deletion removes assignments without deleting tasks.
 Saved views keep a deleted stable label ID as a visible invalid criterion;
 never remove that filter or run a broadened result implicitly.
 
-List creation and renaming are inline. List archive, restore, assignment, and
-empty-List removal are direct and offer Undo. Removing a non-empty List uses
+Create saved views, Lists, and labels from quiet actions in their matching
+Tasks local-navigation sections. Show the existing colored tag glyph beside
+every label name in that navigation. Creation, rename, and recolor use a
+contextual non-modal editor that overlays rather than shifts the task results;
+Escape and Cancel return focus to the exact trigger. On mobile, put equivalent
+actions beside the labelled Tasks selector because the local sidebar is not
+rendered. List archive, restore, assignment, and empty-List removal are direct and offer Undo. Removing a non-empty List uses
 one named confirmation and returns its tasks to Braindump while preserving
 their execution placement and due fields. Archived-List tasks remain eligible
 for date- and priority-derived smart views; the List leaves active navigation

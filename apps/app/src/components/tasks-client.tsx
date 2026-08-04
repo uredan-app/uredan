@@ -55,6 +55,7 @@ import {
   DismissibleAlphaBanner,
   EmptyState,
   Input,
+  InlineError,
   OfflineCaptureStatus,
   QuickAddPanel,
   Select,
@@ -104,7 +105,15 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
@@ -171,6 +180,9 @@ const COMPLETION_FILTER_VALUE_LABELS: Record<TaskLibraryCompletionFilter, string
   active: "Active",
   completed: "Completed"
 };
+
+const TASK_LIBRARY_EDITOR_CLASS_NAME =
+  "fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto grid max-h-[min(32rem,calc(100dvh-7rem))] w-auto max-w-md gap-3 overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 md:inset-x-auto md:bottom-auto md:right-5 md:top-[calc(5rem+env(safe-area-inset-top))] md:w-[24rem]";
 
 type TaskLoadRequest = {
   key: string;
@@ -1037,6 +1049,7 @@ export function TasksClient({
 }: TasksClientProps) {
   const router = useRouter();
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
+  const managementTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
   const inspectorFocusSnapshotRef = useRef<BackgroundRefreshFocusSnapshot | null>(null);
@@ -1147,6 +1160,7 @@ export function TasksClient({
   const [savedViewRename, setSavedViewRename] = useState("");
   const [savedViewSaving, setSavedViewSaving] = useState(false);
   const [savedViewUndo, setSavedViewUndo] = useState<TaskLibrarySavedView | null>(null);
+  const [managementError, setManagementError] = useState<string | null>(null);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
@@ -1168,6 +1182,37 @@ export function TasksClient({
     title: string;
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
+
+  function closeManagementEditors(restoreFocus = true) {
+    setListComposerOpen(false);
+    setListRenameOpen(false);
+    setLabelComposerOpen(false);
+    setLabelRenameOpen(false);
+    setLabelColorOpen(false);
+    setSavedViewComposerOpen(false);
+    setSavedViewRenameOpen(false);
+    setManagementError(null);
+    if (restoreFocus) {
+      const trigger = managementTriggerRef.current;
+      requestAnimationFrame(() => {
+        if (trigger?.isConnected) trigger.focus();
+      });
+    }
+  }
+
+  function openManagementEditor(trigger: HTMLButtonElement, openEditor: () => void) {
+    closeManagementEditors(false);
+    managementTriggerRef.current = trigger;
+    setManagementError(null);
+    openEditor();
+  }
+
+  function handleManagementEditorKeyDown(event: ReactKeyboardEvent<HTMLFormElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeManagementEditors();
+  }
   const setInspectedTask = useCallback((value: SetStateAction<PlannerTask | null>) => {
     if (typeof value === "function") {
       setInspectedTaskValue((current) => {
@@ -2110,46 +2155,6 @@ export function TasksClient({
     };
   }, [mode, requestTasksRevalidation]);
 
-  const sections = useMemo<TaskLibraryNavigationSection[]>(
-    () => [
-      {
-        id: "smart",
-        label: "Smart views",
-        items: SMART_VIEW_ITEMS
-      },
-      {
-        id: "saved",
-        label: "Saved views",
-        items: activeSavedViews.map((view) => ({
-          id: `saved:${view.id}`,
-          label: view.name
-        }))
-      },
-      {
-        id: "lists",
-        label: "Lists",
-        items: activeLists.map((list) => ({ id: `list:${list.id}`, label: list.name }))
-      },
-      {
-        id: "labels",
-        label: "Labels",
-        items: activeLabels.map((label) => ({
-          id: `label:${label.id}`,
-          label: label.name
-        }))
-      },
-      {
-        id: "manage",
-        label: "Manage",
-        items: [
-          { id: "archived", label: "Archived items" },
-          { id: "trash", label: "Trash" }
-        ]
-      }
-    ],
-    [activeLabels, activeLists, activeSavedViews]
-  );
-
   const selectedList = selectedView.startsWith("list:")
     ? lists.find((list) => list.id === selectedView.slice("list:".length))
     : undefined;
@@ -2223,6 +2228,7 @@ export function TasksClient({
     setSelectedTaskIds(new Set());
     setCompletedGroupExpanded(true);
     setInspectedTask(null);
+    closeManagementEditors(false);
     if (nextId.startsWith("label:")) {
       const labelId = nextId.slice("label:".length);
       const label = activeLabels.find((candidate) => candidate.id === labelId);
@@ -2241,9 +2247,6 @@ export function TasksClient({
       setFiltersOpen(true);
       setActiveSavedViewId(null);
       resetTaskPageWindow();
-      setListRenameOpen(false);
-      setSavedViewRenameOpen(false);
-      setLabelRenameOpen(false);
       setError(null);
       pushLibraryUrl(taskLibraryUrl("all", state));
       return;
@@ -2285,9 +2288,6 @@ export function TasksClient({
       hydratedSavedViewIdRef.current = savedView.id;
       setActiveSavedViewId(savedView.id);
       resetTaskPageWindow();
-      setListRenameOpen(false);
-      setSavedViewRenameOpen(false);
-      setLabelRenameOpen(false);
       setError(null);
       pushLibraryUrl(taskLibraryUrl(resolved.view, resolved.state));
       return;
@@ -2296,9 +2296,6 @@ export function TasksClient({
     setSelectedView(nextView);
     setActiveSavedViewId(null);
     resetTaskPageWindow();
-    setListRenameOpen(false);
-    setSavedViewRenameOpen(false);
-    setLabelRenameOpen(false);
     pushLibraryUrl(taskLibraryUrl(nextView, currentUrlState({ savedViewId: null })));
   }
 
@@ -2448,9 +2445,11 @@ export function TasksClient({
         navigateToView(`list:${list.id}`);
       }
       setListName("");
-      setListComposerOpen(false);
+      closeManagementEditors();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "The List could not be created.");
+      setManagementError(
+        saveError instanceof Error ? saveError.message : "The List could not be created."
+      );
     } finally {
       setListSaving(false);
     }
@@ -2508,10 +2507,10 @@ export function TasksClient({
     setListSaving(true);
     try {
       await mutateList(selectedList, "rename", name);
-      setListRenameOpen(false);
+      closeManagementEditors();
       setError(null);
     } catch (renameError) {
-      setError(
+      setManagementError(
         renameError instanceof Error ? renameError.message : "The List could not be renamed."
       );
     } finally {
@@ -3035,7 +3034,7 @@ export function TasksClient({
       });
       setLabelName("");
       setLabelColorToken("stone");
-      setLabelComposerOpen(false);
+      closeManagementEditors();
       setSelectedView("all");
       setLabelIds([label.id]);
       setLabelMatch("any");
@@ -3053,7 +3052,9 @@ export function TasksClient({
         )
       );
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "The label could not be created.");
+      setManagementError(
+        saveError instanceof Error ? saveError.message : "The label could not be created."
+      );
     } finally {
       setLabelSaving(false);
     }
@@ -3072,10 +3073,10 @@ export function TasksClient({
         expectedVersion: selectedLabel.version,
         name
       });
-      setLabelRenameOpen(false);
+      closeManagementEditors();
       setError(null);
     } catch (renameError) {
-      setError(
+      setManagementError(
         renameError instanceof Error ? renameError.message : "The label could not be renamed."
       );
     } finally {
@@ -3097,13 +3098,13 @@ export function TasksClient({
         expectedVersion: selectedLabel.version,
         colorToken: labelRecolorToken
       });
-      setLabelColorOpen(false);
+      closeManagementEditors();
       setError(null);
       setStatusMessage(
         `Changed ${selectedLabel.name} to ${TASK_LABEL_COLOR_NAMES[labelRecolorToken]}.`
       );
     } catch (colorError) {
-      setError(
+      setManagementError(
         colorError instanceof Error ? colorError.message : "The label color could not be changed."
       );
     } finally {
@@ -3335,12 +3336,12 @@ export function TasksClient({
         definition
       });
       setSavedViewName("");
-      setSavedViewComposerOpen(false);
+      closeManagementEditors();
       setActiveSavedViewId(view.id);
       setError(null);
       replaceLibraryUrl(taskLibraryUrl(selectedView, currentUrlState({ savedViewId: view.id })));
     } catch (saveError) {
-      setError(
+      setManagementError(
         saveError instanceof Error ? saveError.message : "The saved view could not be created."
       );
     } finally {
@@ -3361,10 +3362,10 @@ export function TasksClient({
         expectedVersion: selectedSavedView.version,
         name
       });
-      setSavedViewRenameOpen(false);
+      closeManagementEditors();
       setError(null);
     } catch (renameError) {
-      setError(
+      setManagementError(
         renameError instanceof Error ? renameError.message : "The saved view could not be renamed."
       );
     } finally {
@@ -3997,18 +3998,28 @@ export function TasksClient({
   const selectedListIndex = selectedList
     ? activeLists.findIndex((list) => list.id === selectedList.id)
     : -1;
-  const listActions = readOnly ? null : (
+  const listCreateAction = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="px-2 md:size-8 md:px-0"
+      aria-label="Create a List"
+      title={readOnly ? "Lists are read-only" : "Create a List"}
+      disabled={readOnly || listSaving}
+      onClick={(event) => {
+        openManagementEditor(event.currentTarget, () => {
+          setListName("");
+          setListComposerOpen(true);
+        });
+      }}
+    >
+      <ListPlusIcon />
+      <span className="md:hidden">List</span>
+    </Button>
+  );
+  const listActions = (
     <div className="flex shrink-0 items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Create a List"
-        disabled={listSaving}
-        onClick={() => setListComposerOpen(true)}
-      >
-        <ListPlusIcon />
-      </Button>
       {selectedList && !selectedList.archivedAt ? (
         <>
           <Button
@@ -4017,9 +4028,11 @@ export function TasksClient({
             size="icon-sm"
             aria-label={`Rename ${selectedList.name}`}
             disabled={readOnly || listSaving}
-            onClick={() => {
-              setListRename(selectedList.name);
-              setListRenameOpen(true);
+            onClick={(event) => {
+              openManagementEditor(event.currentTarget, () => {
+                setListRename(selectedList.name);
+                setListRenameOpen(true);
+              });
             }}
           >
             <PencilIcon />
@@ -4076,24 +4089,29 @@ export function TasksClient({
   const selectedSavedViewIndex = selectedSavedView
     ? activeSavedViews.findIndex((view) => view.id === selectedSavedView.id)
     : -1;
-  const labelActions = (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Create a label"
-        disabled={labelChangesDisabled}
-        onClick={() => {
+  const labelCreateAction = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="px-2 md:size-8 md:px-0"
+      aria-label="Create a label"
+      title={labelChangesDisabled ? "Labels are unavailable for editing" : "Create a label"}
+      disabled={labelChangesDisabled}
+      onClick={(event) => {
+        openManagementEditor(event.currentTarget, () => {
           setLabelName("");
           setLabelColorToken("stone");
           setLabelComposerOpen(true);
-          setLabelRenameOpen(false);
-          setLabelColorOpen(false);
-        }}
-      >
-        <PlusIcon />
-      </Button>
+        });
+      }}
+    >
+      <PlusIcon />
+      <span className="md:hidden">Label</span>
+    </Button>
+  );
+  const labelActions = (
+    <div className="flex shrink-0 items-center gap-1">
       {selectedLabel ? (
         <>
           <Button
@@ -4102,10 +4120,11 @@ export function TasksClient({
             size="icon-sm"
             aria-label={`Rename ${selectedLabel.name}`}
             disabled={labelChangesDisabled}
-            onClick={() => {
-              setLabelRename(selectedLabel.name);
-              setLabelRenameOpen(true);
-              setLabelColorOpen(false);
+            onClick={(event) => {
+              openManagementEditor(event.currentTarget, () => {
+                setLabelRename(selectedLabel.name);
+                setLabelRenameOpen(true);
+              });
             }}
           >
             <PencilIcon />
@@ -4116,10 +4135,11 @@ export function TasksClient({
             size="sm"
             aria-label={`Change ${selectedLabel.name} color`}
             disabled={labelChangesDisabled}
-            onClick={() => {
-              setLabelRecolorToken(selectedLabel.colorToken);
-              setLabelColorOpen(true);
-              setLabelRenameOpen(false);
+            onClick={(event) => {
+              openManagementEditor(event.currentTarget, () => {
+                setLabelRecolorToken(selectedLabel.colorToken);
+                setLabelColorOpen(true);
+              });
             }}
           >
             <LabelColorIcon colorToken={selectedLabel.colorToken} />
@@ -4139,6 +4159,32 @@ export function TasksClient({
       ) : null}
     </div>
   );
+  const savedViewCreateAction = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="px-2 md:size-8 md:px-0"
+      aria-label="Save view"
+      title={
+        activeSavedViewId !== null
+          ? "This view is already saved"
+          : canSaveCurrentView
+            ? "Save the current filters as a view"
+            : "Configure a filter or sort option before saving a view"
+      }
+      disabled={savedViewChangesDisabled || activeSavedViewId !== null || !canSaveCurrentView}
+      onClick={(event) => {
+        openManagementEditor(event.currentTarget, () => {
+          setSavedViewName("");
+          setSavedViewComposerOpen(true);
+        });
+      }}
+    >
+      <BookmarkPlusIcon />
+      <span className="md:hidden">Save view</span>
+    </Button>
+  );
   const savedViewActions = selectedSavedView ? (
     <div className="flex shrink-0 items-center gap-1">
       <Button
@@ -4147,9 +4193,11 @@ export function TasksClient({
         size="icon-sm"
         aria-label={`Rename ${selectedSavedView.name}`}
         disabled={savedViewChangesDisabled}
-        onClick={() => {
-          setSavedViewRename(selectedSavedView.name);
-          setSavedViewRenameOpen(true);
+        onClick={(event) => {
+          openManagementEditor(event.currentTarget, () => {
+            setSavedViewRename(selectedSavedView.name);
+            setSavedViewRenameOpen(true);
+          });
         }}
       >
         <PencilIcon />
@@ -4190,6 +4238,46 @@ export function TasksClient({
       </Button>
     </div>
   ) : null;
+  const sections: TaskLibraryNavigationSection[] = [
+    {
+      id: "smart",
+      label: "Smart views",
+      items: SMART_VIEW_ITEMS
+    },
+    {
+      id: "saved",
+      label: "Saved views",
+      items: activeSavedViews.map((view) => ({
+        id: `saved:${view.id}`,
+        label: view.name
+      })),
+      action: savedViewCreateAction
+    },
+    {
+      id: "lists",
+      label: "Lists",
+      items: activeLists.map((list) => ({ id: `list:${list.id}`, label: list.name })),
+      action: listCreateAction
+    },
+    {
+      id: "labels",
+      label: "Labels",
+      items: activeLabels.map((label) => ({
+        id: `label:${label.id}`,
+        label: label.name,
+        visual: <LabelColorIcon colorToken={label.colorToken} />
+      })),
+      action: labelCreateAction
+    },
+    {
+      id: "manage",
+      label: "Manage",
+      items: [
+        { id: "archived", label: "Archived items" },
+        { id: "trash", label: "Trash" }
+      ]
+    }
+  ];
   const taskLibraryActions = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -4285,18 +4373,6 @@ export function TasksClient({
             Select
           </Button>
         )
-      ) : null}
-      {activeSavedViewId === null && canSaveCurrentView ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={savedViewChangesDisabled}
-          onClick={() => setSavedViewComposerOpen(true)}
-        >
-          <BookmarkPlusIcon />
-          Save view
-        </Button>
       ) : null}
       {savedViewActions}
       {labelActions}
@@ -4468,9 +4544,14 @@ export function TasksClient({
 
       {listComposerOpen ? (
         <form
+          role="dialog"
+          aria-label="Create a List"
           onSubmit={createList}
-          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <h2 className="text-sm font-semibold">New List</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             List name
             <Input
@@ -4481,26 +4562,33 @@ export function TasksClient({
               onChange={(event) => setListName(event.currentTarget.value)}
             />
           </label>
-          <Button type="submit" size="sm" disabled={listSaving || !listName.trim()}>
-            {listSaving ? "Creating…" : "Create List"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={listSaving}
-            onClick={() => setListComposerOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={listSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={listSaving || !listName.trim()}>
+              {listSaving ? "Creating…" : "Create List"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
       {listRenameOpen && selectedList ? (
         <form
+          role="dialog"
+          aria-label={`Rename ${selectedList.name}`}
           onSubmit={renameSelectedList}
-          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <h2 className="text-sm font-semibold">Rename List</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Rename List
             <Input
@@ -4511,19 +4599,21 @@ export function TasksClient({
               onChange={(event) => setListRename(event.currentTarget.value)}
             />
           </label>
-          <Button type="submit" size="sm" disabled={listSaving || !listRename.trim()}>
-            <CheckIcon />
-            {listSaving ? "Saving…" : "Save"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={listSaving}
-            onClick={() => setListRenameOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={listSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={listSaving || !listRename.trim()}>
+              <CheckIcon />
+              {listSaving ? "Saving…" : "Save"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
@@ -4550,79 +4640,84 @@ export function TasksClient({
 
       {labelComposerOpen ? (
         <form
+          role="dialog"
+          aria-label="Create a label"
           onSubmit={createLabel}
-          className="mx-auto mt-3 grid max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-end gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
-          <div className="grid gap-1 text-xs font-medium">
-            <span id="new-label-color-label">Label color</span>
-            <Select
-              value={labelColorToken}
-              onValueChange={(value) => {
-                if (isTaskLabelColorToken(value)) setLabelColorToken(value);
-              }}
-              disabled={labelChangesDisabled}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-labelledby="new-label-color-label"
-                className="min-w-8 px-2"
+          <h2 className="text-sm font-semibold">New label</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+            <div className="grid gap-1 text-xs font-medium">
+              <span id="new-label-color-label">Label color</span>
+              <Select
+                value={labelColorToken}
+                onValueChange={(value) => {
+                  if (isTaskLabelColorToken(value)) setLabelColorToken(value);
+                }}
+                disabled={labelChangesDisabled}
               >
-                <SelectValue className="inline-flex items-center">
-                  <LabelColorIcon colorToken={labelColorToken} />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent align="start">
-                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
-                  <SelectItem key={colorToken} value={colorToken}>
-                    <LabelColorOption colorToken={colorToken} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  size="sm"
+                  aria-labelledby="new-label-color-label"
+                  className="min-w-8 px-2"
+                >
+                  <SelectValue className="inline-flex items-center">
+                    <LabelColorIcon colorToken={labelColorToken} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                    <SelectItem key={colorToken} value={colorToken}>
+                      <LabelColorOption colorToken={colorToken} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+              Label name
+              <Input
+                autoFocus
+                value={labelName}
+                maxLength={100}
+                disabled={labelChangesDisabled}
+                onChange={(event) => setLabelName(event.currentTarget.value)}
+              />
+            </label>
           </div>
-          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
-            Label name
-            <Input
-              autoFocus
-              value={labelName}
-              maxLength={100}
-              disabled={labelChangesDisabled}
-              onChange={(event) => setLabelName(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setLabelComposerOpen(false);
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={labelSaving}
+              onClick={() => {
+                setLabelName("");
+                setLabelColorToken("stone");
+                closeManagementEditors();
               }}
-            />
-          </label>
-          <Button
-            type="submit"
-            size="sm"
-            className="max-sm:col-span-2"
-            disabled={labelChangesDisabled || !labelName.trim()}
-          >
-            {labelSaving ? "Creating…" : "Create label"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="max-sm:col-span-2"
-            disabled={labelSaving}
-            onClick={() => {
-              setLabelComposerOpen(false);
-              setLabelName("");
-              setLabelColorToken("stone");
-            }}
-          >
-            Cancel
-          </Button>
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelName.trim()}>
+              {labelSaving ? "Creating…" : "Create label"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
       {labelRenameOpen && selectedLabel ? (
         <form
+          role="dialog"
+          aria-label={`Rename ${selectedLabel.name}`}
           onSubmit={renameSelectedLabel}
-          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <h2 className="text-sm font-semibold">Rename label</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Rename label
             <Input
@@ -4631,32 +4726,36 @@ export function TasksClient({
               maxLength={100}
               disabled={labelChangesDisabled}
               onChange={(event) => setLabelRename(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setLabelRenameOpen(false);
-              }}
             />
           </label>
-          <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelRename.trim()}>
-            <CheckIcon />
-            {labelSaving ? "Saving…" : "Save"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={labelSaving}
-            onClick={() => setLabelRenameOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={labelSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelRename.trim()}>
+              <CheckIcon />
+              {labelSaving ? "Saving…" : "Save"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
       {labelColorOpen && selectedLabel ? (
         <form
+          role="dialog"
+          aria-label={`Change ${selectedLabel.name} color`}
           onSubmit={recolorSelectedLabel}
-          className="mx-auto mt-3 grid max-w-4xl gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <h2 className="text-sm font-semibold">Label color</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <div className="grid gap-1 text-xs font-medium">
             <span id="selected-label-color-label">Color for {selectedLabel.name}</span>
             <Select
@@ -4685,23 +4784,25 @@ export function TasksClient({
               </SelectContent>
             </Select>
           </div>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={labelChangesDisabled || labelRecolorToken === selectedLabel.colorToken}
-          >
-            <CheckIcon />
-            {labelSaving ? "Saving…" : "Save color"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={labelSaving}
-            onClick={() => setLabelColorOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={labelSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={labelChangesDisabled || labelRecolorToken === selectedLabel.colorToken}
+            >
+              <CheckIcon />
+              {labelSaving ? "Saving…" : "Save color"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
@@ -4725,9 +4826,19 @@ export function TasksClient({
 
       {savedViewComposerOpen ? (
         <form
+          role="dialog"
+          aria-label="Save view"
           onSubmit={createSavedView}
-          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <div>
+            <h2 className="text-sm font-semibold">Save current view</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Reopen these filters and sorting from the Tasks sidebar.
+            </p>
+          </div>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Saved view name
             <Input
@@ -4736,35 +4847,39 @@ export function TasksClient({
               maxLength={100}
               disabled={savedViewChangesDisabled}
               onChange={(event) => setSavedViewName(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSavedViewComposerOpen(false);
-              }}
             />
           </label>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={savedViewChangesDisabled || !savedViewName.trim()}
-          >
-            {savedViewSaving ? "Saving…" : "Save view"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={savedViewSaving}
-            onClick={() => setSavedViewComposerOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={savedViewSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={savedViewChangesDisabled || !savedViewName.trim()}
+            >
+              {savedViewSaving ? "Saving…" : "Save view"}
+            </Button>
+          </div>
         </form>
       ) : null}
 
       {savedViewRenameOpen && selectedSavedView ? (
         <form
+          role="dialog"
+          aria-label={`Rename ${selectedSavedView.name}`}
           onSubmit={renameSelectedSavedView}
-          className="mx-auto mt-3 flex max-w-4xl items-end gap-2 rounded-lg border border-border bg-background p-3"
+          onKeyDown={handleManagementEditorKeyDown}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
+          <h2 className="text-sm font-semibold">Rename saved view</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Rename saved view
             <Input
@@ -4773,28 +4888,27 @@ export function TasksClient({
               maxLength={100}
               disabled={savedViewChangesDisabled}
               onChange={(event) => setSavedViewRename(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSavedViewRenameOpen(false);
-              }}
             />
           </label>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={savedViewChangesDisabled || !savedViewRename.trim()}
-          >
-            <CheckIcon />
-            {savedViewSaving ? "Saving…" : "Save"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={savedViewSaving}
-            onClick={() => setSavedViewRenameOpen(false)}
-          >
-            Cancel
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={savedViewSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={savedViewChangesDisabled || !savedViewRename.trim()}
+            >
+              <CheckIcon />
+              {savedViewSaving ? "Saving…" : "Save"}
+            </Button>
+          </div>
         </form>
       ) : null}
 

@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { BookmarkPlusIcon, ListPlusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Button } from "./button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { TaskCard } from "./task-card";
+import { LabelColorIcon } from "./task-label-picker";
 import {
   TaskLibrary,
   type TaskLibraryNavigationSection,
@@ -25,6 +27,17 @@ const sections: TaskLibraryNavigationSection[] = [
     ]
   },
   {
+    id: "saved",
+    label: "Saved views",
+    items: [],
+    action: (
+      <Button type="button" variant="ghost" size="sm" aria-label="Save view" disabled>
+        <BookmarkPlusIcon />
+        <span className="md:hidden">Save view</span>
+      </Button>
+    )
+  },
+  {
     id: "lists",
     label: "Lists",
     items: [
@@ -33,8 +46,26 @@ const sections: TaskLibraryNavigationSection[] = [
       { id: "list:home", label: "Home", count: 4 }
     ],
     action: (
-      <Button type="button" variant="ghost" size="sm">
-        New
+      <Button type="button" variant="ghost" size="sm" aria-label="Create a List">
+        <ListPlusIcon />
+        <span className="md:hidden">List</span>
+      </Button>
+    )
+  },
+  {
+    id: "labels",
+    label: "Labels",
+    items: [
+      {
+        id: "label:focus",
+        label: "Focus",
+        visual: <LabelColorIcon colorToken="rose" />
+      }
+    ],
+    action: (
+      <Button type="button" variant="ghost" size="sm" aria-label="Create a label">
+        <PlusIcon />
+        <span className="md:hidden">Label</span>
       </Button>
     )
   },
@@ -145,6 +176,13 @@ export const Default: Story = {
 
     await userEvent.click(canvas.getByRole("button", { name: "Upcoming 8" }));
     await expect(args.onSelectedIdChange).toHaveBeenCalledWith("upcoming");
+    await expect(
+      canvas
+        .getByRole("button", { name: "Focus" })
+        .querySelector('[data-label-color="rose"][data-label-indicator="tag"]')
+    ).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Create a List" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Create a label" })).toBeVisible();
 
     await expect(canvas.queryByRole("searchbox", { name: "Search tasks" })).not.toBeInTheDocument();
     const filters = canvas.getByRole("button", { name: "Filters" });

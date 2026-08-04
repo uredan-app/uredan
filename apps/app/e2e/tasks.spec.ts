@@ -371,7 +371,19 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
-  await page.getByRole("button", { name: "Create a label" }).click();
+  const taskLibrary = page.locator('[data-slot="task-library"]');
+  const initialLibraryTop = await taskLibrary.evaluate(
+    (element) => element.getBoundingClientRect().top
+  );
+  const createLabelButton = page.getByRole("button", { name: "Create a label" });
+  await createLabelButton.click();
+  await expect(page.getByRole("dialog", { name: "Create a label" })).toBeVisible();
+  await expect
+    .poll(() => taskLibrary.evaluate((element) => element.getBoundingClientRect().top))
+    .toBe(initialLibraryTop);
+  await page.keyboard.press("Escape");
+  await expect(createLabelButton).toBeFocused();
+  await createLabelButton.click();
   const colorPicker = page.getByRole("combobox", { name: "Label color" });
   await expect(
     colorPicker.locator('[data-label-color="stone"][data-label-indicator="tag"]')
@@ -386,6 +398,14 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   await page.getByRole("button", { name: "Create label", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus label", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
+  if (!isCompactLayout(page)) {
+    await expect(
+      page
+        .getByRole("navigation", { name: "Task views" })
+        .getByRole("button", { name: "Focus label" })
+        .locator('[data-label-color="rose"][data-label-indicator="tag"]')
+    ).toBeVisible();
+  }
   const labelFilter = page.getByRole("combobox", { name: "Filter by label" });
   await expect(
     labelFilter.locator('[data-label-color="rose"][data-label-indicator="tag"]')
