@@ -324,3 +324,103 @@ shape, capability versions, and MCP tools do not change.
   priority, duration, due, movement, mobile swipe, dense Planner/Tasks layout,
   read-only/offline behavior, filter clearing, accessibility, and MCP registry
   checks.
+
+## Follow-up: contextual Tasks sidebar management
+
+Reviewed: 2026-08-04
+
+Decision: narrow extension of [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
+
+### User outcome and frequency
+
+A user can recognize labels by their existing curated color cue and start
+creating a saved view, List, or label from the matching Tasks sidebar section.
+Creation is occasional, while recognizing and opening these destinations may
+be daily. Success keeps the current task results in place, removes layout
+shift from management controls, and does not add a destination or recurring
+step.
+
+### Existing journey and regression surface
+
+The desktop Tasks sidebar already groups Saved views, Lists, and Labels, but
+its section headings have no creation actions and label rows omit the color
+cue shown in task cards, filters, and pickers. Creation, rename, and recolor
+actions currently insert a form above the entire task library, shifting both
+the sticky controls and result pane. Mobile replaces the sidebar with the
+accepted labelled view selector, so it still needs a compact equivalent entry.
+
+The 2026-08-04 implementation review covered `TaskLibrary`, the Tasks client,
+its Storybook stories, and the responsive Tasks end-to-end suite. The accepted
+Todoist, Things, TickTick, and Asana evidence above still applies: this change
+only completes the already accepted local-navigation and anchored-editor
+pattern, so another external-product comparison would not alter the decision.
+
+Adjacent regressions include navigation selection, saved-filter eligibility,
+empty sections, mobile view selection, focus return, sticky control geometry,
+read-only/offline state, name validation, label color naming, mutation errors,
+Undo, and URL restoration.
+
+### Options and rejected alternatives
+
+1. Keep creation in the result-pane toolbar. Rejected because it is detached
+   from the section it changes and leaves empty sidebar sections inert.
+2. Add a separate management destination or modal. Rejected because these are
+   small reversible edits that should preserve Tasks context.
+3. Expand management forms in document flow. Rejected because every open or
+   close shifts the task results and sticky controls.
+4. Put quiet add actions in the matching section headers and use one
+   contextual floating editor. Selected because it makes ownership clear,
+   keeps results stable, and reuses the current controls and mutations.
+
+### Recommended integration and before/after steps
+
+- Desktop section headings expose named add actions for Saved views, Lists,
+  and Labels. Mobile exposes the same actions beside the compact view selector.
+- Saving a view remains available only when the current structured query
+  differs from its base view; the unavailable action explains that filters
+  must be configured first.
+- Label navigation rows show the existing colored tag glyph before the visible
+  name. Color remains decorative and never replaces text.
+- Create, rename, and recolor open a non-modal contextual editor above the
+  unchanged result pane. Escape or Cancel closes it and returns focus to the
+  exact trigger. Submitting successfully closes it; a validation or request
+  error keeps the draft and editor open.
+- Opening one editor closes any other management editor. Destructive List and
+  label confirmations retain their existing dedicated confirmation behavior.
+
+| Journey                                       | Before | After | Delta |
+| --------------------------------------------- | -----: | ----: | ----: |
+| Open a saved view, List, or label             |      1 |     1 |     0 |
+| Start creating a List or label from sidebar   |      2 |     1 |    -1 |
+| Start saving the configured view from sidebar |      2 |     1 |    -1 |
+| Rename or recolor a selected item             |      1 |     1 |     0 |
+
+### State, responsive, accessibility, and data contract
+
+| Concern            | Required behavior                                                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Keep navigation and task results mounted; disable metadata creation until the catalog resolves.                                        |
+| Empty              | Keep the named section and add action visible when it has no items.                                                                    |
+| Error              | Preserve the draft, selected color, current navigation, and result list; expose the existing request error without closing the editor. |
+| Disabled/read-only | Keep names and label cues visible; add and edit actions are disabled with an explanatory accessible name or description.               |
+| Rollback           | Existing server-authoritative mutations and isolated rollback remain unchanged.                                                        |
+| Desktop            | Use the matching sidebar section action and a floating editor; opening it never changes document height or sticky-control position.    |
+| Mobile/touch       | Put equivalent 44 px actions beside the labelled selector; the editor clears bottom navigation and safe areas.                         |
+| Keyboard/focus     | Actions have explicit names; Escape and Cancel return focus to the exact trigger; color options retain visible names and tag glyphs.   |
+| Reduced motion     | The editor uses the existing short opacity/scale treatment and removes it under reduced motion.                                        |
+| Destructive        | No destructive behavior moves into the editor; existing named confirmations and Undo paths remain unchanged.                           |
+
+This changes presentation only. Owner-scoped label, List, saved-view, task,
+URL, capability, version, and MCP contracts remain unchanged.
+
+### Verification plan
+
+- Add shared TaskLibrary Storybook coverage for colored navigation items,
+  empty-section add actions, mobile actions, keyboard activation, and disabled
+  saved-view creation.
+- End-to-end test sidebar label color, section creation entry, no result-pane
+  layout shift, Escape focus return, successful create/rename/recolor, and the
+  compact mobile equivalent.
+- Re-run Tasks navigation, filters, saved-view URL/history, List and label
+  lifecycle, archived items, task-card label assignment, read-only/offline,
+  accessibility, narrow viewport, reduced motion, and MCP registry checks.

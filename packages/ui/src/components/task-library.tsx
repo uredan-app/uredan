@@ -22,6 +22,7 @@ export type TaskLibraryNavigationItem = {
   id: string;
   label: string;
   count?: number;
+  visual?: ReactNode;
 };
 
 export type TaskLibraryNavigationSection = {
@@ -122,6 +123,7 @@ function TaskLibrary({
   const selectedItem = sections
     .flatMap((section) => section.items)
     .find((item) => item.id === selectedId);
+  const sectionActions = sections.filter((section) => section.action);
 
   return (
     <section
@@ -155,7 +157,14 @@ function TaskLibrary({
                         selectedId === item.id && "bg-accent font-medium text-accent-foreground"
                       )}
                     >
-                      <span className="truncate">{item.label}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        {item.visual ? (
+                          <span className="grid shrink-0 place-items-center" aria-hidden="true">
+                            {item.visual}
+                          </span>
+                        ) : null}
+                        <span className="truncate">{item.label}</span>
+                      </span>
                       {item.count !== undefined ? (
                         <span className="tabular-nums text-xs text-muted-foreground">
                           {item.count}
@@ -226,7 +235,14 @@ function TaskLibrary({
                 }}
               >
                 <SelectTrigger className="w-full">
-                  <SelectValue>{selectedItem?.label ?? title}</SelectValue>
+                  <SelectValue className="inline-flex items-center gap-2">
+                    {selectedItem?.visual ? (
+                      <span className="grid shrink-0 place-items-center" aria-hidden="true">
+                        {selectedItem.visual}
+                      </span>
+                    ) : null}
+                    <span>{selectedItem?.label ?? title}</span>
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   {sections.map((section) => (
@@ -234,8 +250,17 @@ function TaskLibrary({
                       <SelectLabel>{section.label}</SelectLabel>
                       {section.items.map((item) => (
                         <SelectItem key={item.id} value={item.id}>
-                          {item.label}
-                          {item.count !== undefined ? ` (${item.count})` : ""}
+                          <span className="flex items-center gap-2">
+                            {item.visual ? (
+                              <span className="grid shrink-0 place-items-center" aria-hidden="true">
+                                {item.visual}
+                              </span>
+                            ) : null}
+                            <span>
+                              {item.label}
+                              {item.count !== undefined ? ` (${item.count})` : ""}
+                            </span>
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -243,6 +268,18 @@ function TaskLibrary({
                 </SelectContent>
               </Select>
             </label>
+            {sectionActions.length > 0 ? (
+              <div
+                aria-label="Create task organization"
+                className="mt-2 flex min-h-11 items-center gap-1 overflow-x-auto"
+              >
+                {sectionActions.map((section) => (
+                  <div key={section.id} className="shrink-0">
+                    {section.action}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {filtersOpen ? (
