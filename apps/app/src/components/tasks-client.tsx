@@ -44,7 +44,7 @@ import {
 } from "@/lib/task-library-views";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaFlag,
+  AlphaIdentity,
   BraindumpPanel,
   BraindumpToggle,
   Button,
@@ -4820,29 +4820,31 @@ export function TasksClient({
             tabIndex={-1}
             className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            <Link
-              href="/planner"
-              className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-            >
-              <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
-            </Link>
-            <BraindumpToggle
-              ref={braindumpToggleRef}
-              expanded={!braindumpCollapsed}
-              panelId="tasks-desktop-braindump"
-              className="hidden md:inline-flex"
-              identity={
-                <Logo
-                  appearance="auto"
-                  timeZone={timeZone}
-                  size={30}
-                  title="Uredan"
-                  className="!size-[30px]"
-                />
-              }
-              onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
-            />
-            <AlphaFlag />
+            <AlphaIdentity flagClassName="md:right-auto md:left-9 md:-translate-x-1/2">
+              <Link
+                href="/planner"
+                data-alpha-identity-anchor
+                className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+              >
+                <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
+              </Link>
+              <BraindumpToggle
+                ref={braindumpToggleRef}
+                expanded={!braindumpCollapsed}
+                panelId="tasks-desktop-braindump"
+                className="hidden md:inline-flex"
+                identity={
+                  <Logo
+                    appearance="auto"
+                    timeZone={timeZone}
+                    size={30}
+                    title="Uredan"
+                    className="!size-[30px]"
+                  />
+                }
+                onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
+              />
+            </AlphaIdentity>
           </span>
           <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">

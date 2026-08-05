@@ -37,6 +37,29 @@ function AlphaFlag({
   );
 }
 
+export type AlphaIdentityProps = React.ComponentProps<"span"> & {
+  flagClassName?: string;
+};
+
+function AlphaIdentity({ children, className, flagClassName, ...props }: AlphaIdentityProps) {
+  return (
+    <span
+      data-slot="alpha-identity"
+      className={cn("relative inline-flex w-fit shrink-0 align-middle", className)}
+      {...props}
+    >
+      {children}
+      <AlphaFlag
+        data-alpha-identity-flag
+        className={cn(
+          "pointer-events-none absolute top-0 right-0 z-10 h-4 min-w-0 translate-x-1/2 -translate-y-1/2 px-1 text-[0.5rem] leading-3 shadow-sm",
+          flagClassName
+        )}
+      />
+    </span>
+  );
+}
+
 function AlphaNoticeBootScript() {
   return (
     <script
@@ -73,4 +96,4 @@ function AlphaBanner({ className, dismissAction, ...props }: AlphaBannerProps) {
   );
 }
 
-export { ALPHA_NOTICE_STORAGE_KEY, AlphaBanner, AlphaFlag, AlphaNoticeBootScript };
+export { ALPHA_NOTICE_STORAGE_KEY, AlphaBanner, AlphaFlag, AlphaIdentity, AlphaNoticeBootScript };

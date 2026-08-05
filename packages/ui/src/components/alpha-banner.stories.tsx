@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { AlphaBanner, AlphaFlag, AlphaNoticeBootScript } from "./alpha-banner";
+import { AlphaBanner, AlphaIdentity, AlphaNoticeBootScript } from "./alpha-banner";
 
 const meta = {
   title: "Product/AlphaBanner",
@@ -23,13 +23,23 @@ export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
 };
 
-export const HeaderFlag: Story = {
+export const HeaderIdentityOverlay: Story = {
   render: () => (
-    <div className="flex items-center gap-2">
-      <span className="text-xl font-semibold">uredan</span>
-      <AlphaFlag />
-    </div>
+    <AlphaIdentity>
+      <span
+        role="img"
+        aria-label="Example product identity"
+        className="grid size-9 place-items-center rounded-full bg-foreground text-sm font-semibold text-background"
+      >
+        U
+      </span>
+    </AlphaIdentity>
   )
+};
+
+export const HeaderIdentityOverlayNarrow: Story = {
+  ...HeaderIdentityOverlay,
+  parameters: { viewport: { defaultViewport: "mobile1" } }
 };
 
 export const BootScript: Story = {

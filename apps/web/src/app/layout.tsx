@@ -9,7 +9,7 @@ import "@uredan/ui/styles.css";
 import "./globals.css";
 
 import { Logo } from "@uredan/brand";
-import { AlphaFlag, AlphaNoticeBootScript, DismissibleAlphaBanner } from "@uredan/ui";
+import { AlphaIdentity, AlphaNoticeBootScript, DismissibleAlphaBanner } from "@uredan/ui";
 
 import { WebsiteAppearanceControl, WebsiteThemeRuntime } from "@/components/website-theme";
 import { getWebsiteAppearanceBootScript } from "@/lib/website-appearance";
@@ -101,15 +101,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             />
             <div className="site-shell site-header__inner">
               <div className="brand-identity">
-                <Link
-                  id="alpha-notice-focus-target"
-                  aria-label="Uredan home"
-                  className="brand-link"
-                  href="/"
-                >
-                  <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
-                </Link>
-                <AlphaFlag />
+                <AlphaIdentity>
+                  <Link
+                    id="alpha-notice-focus-target"
+                    aria-label="Uredan home"
+                    className="brand-link"
+                    href="/"
+                  >
+                    <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
+                  </Link>
+                </AlphaIdentity>
               </div>
 
               <nav aria-label="Primary navigation" className="site-nav">

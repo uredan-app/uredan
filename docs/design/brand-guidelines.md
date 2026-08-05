@@ -82,16 +82,20 @@ both expanded and collapsed states; generic control icon sizing must not
 shrink, mask, or replace it.
 
 During the accepted alpha-access period, the primary website and authenticated
-app header identity may place one compact neutral **Alpha** text flag after the
-complete mark or lockup with an 8 px gap. The flag is product-status chrome,
-not part of the logo: it must remain outside the mark's clear space and must not
-alter master geometry, gradients, wordmark spacing, favicons, installable icons,
-social artwork, or offline marks. Remove the flag when alpha access ends.
+app header identity may place one compact neutral **Alpha** text flag over the
+upper-right edge of the complete mark or lockup. Position the flag as a separate
+CSS layer whose wrapper keeps the identity's intrinsic width; it must not take
+up adjacent header space or become part of the identity's interactive hit area.
+The flag is product-status chrome, not part of the logo: it must not alter
+master geometry, gradients, wordmark spacing, favicons, installable icons,
+social artwork, or offline marks. Keep enough of the mark and wordmark visible
+for immediate recognition, and remove the flag when alpha access ends.
 
 ## Clear space and minimum size
 
 Clear space equals one quarter of the mark diameter on every side. Nothing
-except the wordmark in the supplied lockup may enter this area.
+except the wordmark in the supplied lockup and the temporary Alpha status
+overlay defined above may enter this area.
 
 - Digital mark minimum: 20 × 20 px.
 - Digital lockup minimum height: 24 px.
