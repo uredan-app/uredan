@@ -104,6 +104,82 @@ test("keeps the desktop Braindump familiar and the New List editor anchored", as
   await expect(createList).toBeFocused();
 });
 
+test("shares the header Braindump toggle across Tasks and Planner without reserving space", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared Braindump rail state and geometry."
+  );
+  await gotoTasks(page);
+
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  const taskViews = page.getByRole("navigation", { name: "Task views" });
+  const taskLibrary = page.locator('[data-slot="task-library"]');
+  const hideToggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
+  const logo = hideToggle.getByRole("img", { name: "Uredan" });
+  const toggleIcon = hideToggle.locator("[data-braindump-toggle-icon]");
+  await expect(logo).toBeVisible();
+  await expect(toggleIcon).toBeVisible();
+  await expect(hideToggle).toHaveAttribute("aria-expanded", "true");
+  const [logoBox, toggleIconBox] = await Promise.all([
+    logo.boundingBox(),
+    toggleIcon.boundingBox()
+  ]);
+  expect(logoBox).not.toBeNull();
+  expect(toggleIconBox).not.toBeNull();
+  expect(logoBox!.width).toBeGreaterThanOrEqual(29);
+  expect(toggleIconBox!.x).toBeGreaterThanOrEqual(logoBox!.x + logoBox!.width);
+  await expect
+    .poll(async () => {
+      const [braindumpBox, taskViewsBox] = await Promise.all([
+        braindump.boundingBox(),
+        taskViews.boundingBox()
+      ]);
+      if (!braindumpBox || !taskViewsBox) return null;
+      return Math.abs(braindumpBox.y - taskViewsBox.y);
+    })
+    .toBeLessThanOrEqual(1);
+
+  const taskLibraryBefore = await taskLibrary.boundingBox();
+  expect(taskLibraryBefore).not.toBeNull();
+  await braindump.getByRole("button", { name: "Collapse Braindump" }).click();
+
+  const showToggle = page.getByRole("button", { name: "Uredan Show Braindump" });
+  await expect(showToggle).toBeFocused();
+  await expect(showToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(braindump).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const taskLibraryAfter = await taskLibrary.boundingBox();
+      if (!taskLibraryAfter || !taskLibraryBefore) return null;
+      return taskLibraryAfter.width - taskLibraryBefore.width;
+    })
+    .toBeGreaterThan(300);
+
+  await gotoTasks(page);
+  await expect(page.getByRole("button", { name: "Uredan Show Braindump" })).toHaveAttribute(
+    "aria-expanded",
+    "false"
+  );
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+
+  await page
+    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("link", {
+      name: "Planner"
+    })
+    .click();
+  await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
+  const plannerShowToggle = page.getByRole("button", { name: "Uredan Show Braindump" });
+  await expect(plannerShowToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
+
+  await plannerShowToggle.click();
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Uredan Hide Braindump" })).toBeFocused();
+});
+
 test("navigates URL-addressable task views and searches titles and notes", async ({
   page
 }, testInfo) => {

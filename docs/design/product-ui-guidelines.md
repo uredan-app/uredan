@@ -50,14 +50,13 @@ Desktop planner:
 - Each visible desktop column shows the relative day or weekday, then a quiet
   month-and-day label such as `August 1`. The full date remains accessible.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
-  mobile destination. Its desktop header may collapse the panel, leaving one
-  compact labelled restore action at the same left edge. The collapsed state
-  keeps only that action sticky near the top; it does not retain an empty,
-  full-height rail surface. Align its 48 px container with the planner's list
-  header row and pin it only along the horizontal scrolling axis; do not lower
-  it beside a composer or task row with a vertical sticky inset. Recreate the
-  ambient canvas directly beneath the pinned translucent rail so scrolled
-  planner cards never show through it.
+  mobile destination. The authenticated desktop header identity toggles that
+  rail on Planner and Tasks. Keep the brand mark unmodified and pair it with a
+  separate Inbox glyph inside the same labelled control so the behavior is
+  visible. Collapsing removes the rail and its grid column completely; it does
+  not leave a restore strip or empty full-height surface. Preserve the state
+  while navigating between Planner and Tasks, keep focus on the header toggle,
+  and pin the expanded rail only along the horizontal scrolling axis.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
@@ -121,6 +120,10 @@ Authenticated navigation and Tasks:
   keep the Braindump work rail first, then the local task-library sidebar and
   one result pane. The Braindump rail is absent below 768 px, where the existing
   dedicated mobile destination owns capture.
+- Align the expanded Braindump panel's top edge with the Tasks local-navigation
+  content beginning at **Smart views**. Its header identity toggle shares the
+  Planner collapse state; closing the rail returns the full 320 px plus gutter
+  to the task library without hiding or relocating local navigation.
 - Mobile exposes Tasks in bottom navigation and uses a compact labelled view
   selector instead of compressing a sidebar.
 - Smart and saved views, individual Lists, labels, search, Import, Archived

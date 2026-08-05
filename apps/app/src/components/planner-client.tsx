@@ -1,6 +1,7 @@
 "use client";
 
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
+import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
@@ -92,6 +93,7 @@ import { Logo } from "@uredan/brand";
 import {
   AlphaFlag,
   BraindumpPanel,
+  BraindumpToggle,
   Button,
   calculateRemainingMinutes,
   DayColumn,
@@ -148,7 +150,6 @@ import {
   ListTodoIcon,
   ListIcon,
   LogOutIcon,
-  PanelLeftOpenIcon,
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
@@ -1429,8 +1430,8 @@ export function PlannerClient({
   const plannerScrollRef = useRef<HTMLDivElement>(null);
   const plannerScrollLeftRef = useRef(0);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
-  const braindumpRestoreRef = useRef<HTMLButtonElement>(null);
-  const [braindumpCollapsed, setBraindumpCollapsed] = useState(false);
+  const braindumpToggleRef = useRef<HTMLButtonElement>(null);
+  const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
     useState<BraindumpCompletedStatus>(() =>
       mode === "mock" || offlineRestore ? "loaded" : "idle"
@@ -2733,14 +2734,7 @@ export function PlannerClient({
 
   function collapseBraindump() {
     setBraindumpCollapsed(true);
-    requestAnimationFrame(() => braindumpRestoreRef.current?.focus());
-  }
-
-  function restoreBraindump() {
-    setBraindumpCollapsed(false);
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('[aria-label="Collapse Braindump"]')?.focus();
-    });
+    requestAnimationFrame(() => braindumpToggleRef.current?.focus());
   }
 
   async function createQuickTask(
@@ -4220,6 +4214,7 @@ export function PlannerClient({
       </Fragment>
     );
   };
+  const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
 
   return (
     <DragDropProvider
@@ -4284,7 +4279,24 @@ export function PlannerClient({
               tabIndex={-1}
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <Logo appearance={appearancePhase} size={30} title="Uredan" />
+              <span className="md:hidden">
+                <Logo appearance={appearancePhase} size={30} title="Uredan" />
+              </span>
+              <BraindumpToggle
+                ref={braindumpToggleRef}
+                expanded={!desktopBraindumpCollapsed}
+                panelId="planner-desktop-braindump"
+                className="hidden md:inline-flex"
+                identity={
+                  <Logo
+                    appearance={appearancePhase}
+                    size={30}
+                    title="Uredan"
+                    className="!size-[30px]"
+                  />
+                }
+                onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
+              />
               <AlphaFlag />
             </span>
 
@@ -4641,35 +4653,12 @@ export function PlannerClient({
               data-planner-layout
               className={cn(
                 "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max",
-                braindumpCollapsed
-                  ? "md:grid-cols-[3rem_max-content]"
+                desktopBraindumpCollapsed
+                  ? "md:grid-cols-[max-content]"
                   : "md:grid-cols-[20rem_max-content]"
               )}
             >
-              {braindumpCollapsed && !isNarrowViewport ? (
-                <div
-                  data-planner-left-rail
-                  data-planner-ambient-mask
-                  className="hidden size-12 self-start rounded-xl md:sticky md:left-0 md:z-30 md:block"
-                >
-                  <div
-                    data-planner-ambient-surface
-                    className="flex size-full items-center justify-center rounded-xl border border-border bg-background/80 backdrop-blur-xl"
-                  >
-                    <Button
-                      ref={braindumpRestoreRef}
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Show Braindump"
-                      className="bg-background/40 backdrop-blur-sm hover:bg-accent/80"
-                      onClick={restoreBraindump}
-                    >
-                      <PanelLeftOpenIcon aria-hidden="true" />
-                    </Button>
-                  </div>
-                </div>
-              ) : (
+              {!desktopBraindumpCollapsed ? (
                 <DropZone
                   id={BRAINDUMP_GROUP}
                   label="Braindump"
@@ -4684,6 +4673,7 @@ export function PlannerClient({
                   )}
                 >
                   <BraindumpPanel
+                    id="planner-desktop-braindump"
                     destinationId={BRAINDUMP_GROUP}
                     tasks={activeBraindumpTasks.map((task) =>
                       taskCardProjection(task, today, listNamesById.get(task.listId ?? ""))
@@ -4748,7 +4738,7 @@ export function PlannerClient({
                     className="h-full md:min-h-0"
                   />
                 </DropZone>
-              )}
+              ) : null}
 
               <section
                 aria-label="Weekly planner"

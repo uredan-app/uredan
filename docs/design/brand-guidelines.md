@@ -71,6 +71,13 @@ The horizontal lockup is preferred for sign-in, marketing navigation, and
 legal documents. The mark alone is preferred for app navigation, favicons,
 avatars, and compact mobile surfaces.
 
+On the authenticated Planner and Tasks desktop surfaces, the mark may be the
+leading part of the persistent **Show/Hide Braindump** control. Place one
+separate neutral Inbox glyph after the mark inside that control to identify the
+behavior. Do not overlay the glyph, enter the mark's clear space, modify its
+geometry, or make the gradient communicate expanded state. Mobile and
+administration-only routes retain their existing identity navigation.
+
 During the accepted alpha-access period, the primary website and authenticated
 app header identity may place one compact neutral **Alpha** text flag after the
 complete mark or lockup with an 8 px gap. The flag is product-status chrome,

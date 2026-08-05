@@ -2,6 +2,7 @@ export * from "./components/alpha-banner";
 export * from "./components/dismissible-alpha-banner";
 export * from "./components/badge";
 export * from "./components/braindump-panel";
+export * from "./components/braindump-toggle";
 export * from "./components/button";
 export * from "./components/calendar";
 export * from "./components/checkbox";

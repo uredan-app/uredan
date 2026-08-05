@@ -32,6 +32,7 @@ import {
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createPlannerReplica } from "@/lib/planner-replica";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
+import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import {
   taskLibraryPageCount,
   TASK_LIBRARY_VIEWS,
@@ -45,6 +46,7 @@ import { Logo } from "@uredan/brand";
 import {
   AlphaFlag,
   BraindumpPanel,
+  BraindumpToggle,
   Button,
   Checkbox,
   Dialog,
@@ -79,6 +81,7 @@ import {
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
   buttonVariants,
+  cn,
   type QuickAddDraftOperation,
   type QuickAddFollowUp,
   type QuickAddOperationKeys,
@@ -1071,6 +1074,8 @@ export function TasksClient({
 }: TasksClientProps) {
   const router = useRouter();
   const alphaNoticeFocusTargetId = useId();
+  const braindumpToggleRef = useRef<HTMLButtonElement>(null);
+  const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const managementTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
@@ -1240,6 +1245,11 @@ export function TasksClient({
         if (trigger?.isConnected) trigger.focus();
       });
     }
+  }
+
+  function collapseDesktopBraindump() {
+    setBraindumpCollapsed(true);
+    requestAnimationFrame(() => braindumpToggleRef.current?.focus());
   }
 
   function openManagementEditor(trigger: HTMLButtonElement, openEditor: () => void) {
@@ -4803,15 +4813,34 @@ export function TasksClient({
     >
       <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
-          <span className="flex items-center gap-2">
+          <span
+            id={alphaNoticeFocusTargetId}
+            data-alpha-notice-focus-target
+            tabIndex={-1}
+            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
             <Link
-              id={alphaNoticeFocusTargetId}
-              data-alpha-notice-focus-target
               href="/planner"
-              className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
             >
               <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
             </Link>
+            <BraindumpToggle
+              ref={braindumpToggleRef}
+              expanded={!braindumpCollapsed}
+              panelId="tasks-desktop-braindump"
+              className="hidden md:inline-flex"
+              identity={
+                <Logo
+                  appearance="auto"
+                  timeZone={timeZone}
+                  size={30}
+                  title="Uredan"
+                  className="!size-[30px]"
+                />
+              }
+              onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
+            />
             <AlphaFlag />
           </span>
           <div className="hidden h-6 w-px bg-border sm:block" />
@@ -5496,46 +5525,57 @@ export function TasksClient({
         </DialogContent>
       </Dialog>
 
-      <div className="min-w-0 md:grid md:grid-cols-[20rem_minmax(0,1fr)] md:items-start md:gap-3 md:p-3">
-        <div className="hidden md:sticky md:top-[5.75rem] md:block md:h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] md:min-h-0">
-          <BraindumpPanel
-            destinationId={BRAINDUMP_GROUP}
-            tasks={braindumpTasks}
-            completedTasks={completedBraindumpTasks}
-            completedStatus={completedBraindumpStatus}
-            onLoadCompleted={loadCompletedDesktopBraindump}
-            onAddTask={createDesktopBraindumpTask}
-            composerDueOptions={dueOptions}
-            renderTask={renderDesktopBraindumpTask}
-            renderCompletedTask={renderDesktopBraindumpTask}
-            readOnly={quickAddReadOnly}
-            className="h-full min-h-0"
-            footer={
-              braindumpError ? (
-                <div className="space-y-2 px-1 py-1">
-                  {braindumpTasks.length > 0 ? <InlineError>{braindumpError}</InlineError> : null}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              ) : undefined
-            }
-          >
-            {braindumpLoading && braindumpTasks.length === 0 ? (
-              <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
-                Loading Braindump…
-              </p>
-            ) : braindumpError && braindumpTasks.length === 0 ? (
-              <InlineError>{braindumpError}</InlineError>
-            ) : undefined}
-          </BraindumpPanel>
-        </div>
+      <div
+        className={cn(
+          "min-w-0 md:grid md:items-start md:p-3",
+          braindumpCollapsed
+            ? "md:grid-cols-[minmax(0,1fr)]"
+            : "md:grid-cols-[20rem_minmax(0,1fr)] md:gap-3"
+        )}
+      >
+        {!braindumpCollapsed ? (
+          <div className="hidden md:sticky md:top-20 md:mt-3 md:block md:h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] md:min-h-0">
+            <BraindumpPanel
+              id="tasks-desktop-braindump"
+              destinationId={BRAINDUMP_GROUP}
+              tasks={braindumpTasks}
+              completedTasks={completedBraindumpTasks}
+              completedStatus={completedBraindumpStatus}
+              onLoadCompleted={loadCompletedDesktopBraindump}
+              onAddTask={createDesktopBraindumpTask}
+              composerDueOptions={dueOptions}
+              renderTask={renderDesktopBraindumpTask}
+              renderCompletedTask={renderDesktopBraindumpTask}
+              onClose={collapseDesktopBraindump}
+              readOnly={quickAddReadOnly}
+              className="h-full min-h-0"
+              footer={
+                braindumpError ? (
+                  <div className="space-y-2 px-1 py-1">
+                    {braindumpTasks.length > 0 ? <InlineError>{braindumpError}</InlineError> : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            >
+              {braindumpLoading && braindumpTasks.length === 0 ? (
+                <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
+                  Loading Braindump…
+                </p>
+              ) : braindumpError && braindumpTasks.length === 0 ? (
+                <InlineError>{braindumpError}</InlineError>
+              ) : undefined}
+            </BraindumpPanel>
+          </div>
+        ) : null}
         <TaskLibrary
           sections={sections}
           selectedId={
