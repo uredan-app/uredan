@@ -22,6 +22,15 @@ the same control identifies the behavior without altering the mark. Closing
 Braindump removes its entire rail column, and reopening remains available from
 the same header position after route navigation.
 
+A later production capture on the same date exposed three presentation
+regressions in the Tasks composition: the selected ambient theme was absent,
+the header control reserved logo geometry without visibly painting the mark,
+and the local navigation and result pane read as one opaque edge-bound sheet.
+The repair keeps the accepted information architecture and behavior, but makes
+Tasks use the Planner theme scope, protects the 30 px mark from generic icon
+sizing, and renders the desktop local navigation and result pane as aligned
+floating semantic surfaces.
+
 ## Existing journey and regression surface
 
 The supplied authenticated production captures from 2026-08-05 were inspected
@@ -60,6 +69,15 @@ Planner leaves a 48 px restore column after collapse. Those states retain
 horizontal cost or create inconsistent alignment even though the authenticated
 header is stable on both routes.
 
+The later production capture shows a second, narrower inconsistency after the
+collapse path shipped: Tasks carries the canvas class without the theme-scope
+attribute that paints the selected ambient gradient, while opaque task-library
+children cover the remaining canvas. Hidden mobile and visible desktop marks
+also reuse the same SVG paint identifiers, and the shared button applies a
+generic descendant-icon rule; geometry-only checks can therefore pass while
+the visible brand circle resolves no paint or is resized. These are
+presentation defects in the accepted journey, not a new workflow.
+
 ## Current pattern evidence
 
 The accepted [exclusive Braindump placement](./exclusive-braindump-placement-ux.md),
@@ -97,6 +115,12 @@ external product comparison would not alter the integration decision.
 8. Use the existing desktop identity as the shared toggle, preserving the
    unmodified mark and adding an adjacent Inbox cue. Chosen because collapse
    becomes zero-width, route-stable, and available at one predictable point.
+9. Keep Tasks as one opaque edge-bound sheet. Rejected because it hides the
+   selected theme and conflicts with the Planner's open-gutter composition.
+10. Give the Tasks root the same theme scope as Planner and present the desktop
+    local navigation and result pane as separate aligned translucent surfaces.
+    Chosen because it restores an existing shell rule without changing
+    navigation, task density, or the mobile hierarchy.
 
 ## Recommended integration and before/after steps
 
@@ -127,10 +151,11 @@ external product comparison would not alter the integration decision.
 ## State, responsive, accessibility, and data contract
 
 - **Desktop:** Planner and Tasks show the 320 px Braindump rail by default.
-  Tasks keeps its 240 px local sidebar and flexible result pane. The expanded
-  panel aligns with the **Smart views** navigation start. The header mark plus
-  separate Inbox glyph exposes `aria-expanded`; collapse removes the rail and
-  gutter completely while the result pane reflows.
+  Tasks keeps its 240 px local sidebar and flexible result pane. Braindump,
+  local navigation, and results align as sibling floating surfaces over the
+  selected ambient theme with 12 px gutters. The header mark plus separate
+  Inbox glyph exposes `aria-expanded`; collapse removes the Braindump rail and
+  its gutter completely while the other two surfaces reflow.
 - **Mobile/touch:** no simultaneous rail is added below 768 px. Existing bottom
   navigation, touch targets, task-details List field, and non-drag placement
   controls remain unchanged. Touch drag retains its hold delay and source
@@ -166,12 +191,15 @@ external product comparison would not alter the integration decision.
   optimistic-before-persistence and rollback sequence.
 - Storybook-test the Braindump header icon, inset focus treatment, Planner List
   control, and drag source ghost where the shared surface owns the state.
+- Storybook-cover the Task Library's desktop floating navigation/result
+  surfaces and its unchanged flat narrow layout.
 - End-to-end test desktop Tasks with the Braindump rail, anchored New List
   editor geometry/focus, List navigation plus Back/Forward, task-details List
   copy, immediate label checkbox/count/card updates, and error rollback.
 - End-to-end test the shared header toggle on Planner and Tasks, complete rail
-  width removal, route-state continuity, panel-close focus transfer, Tasks
-  **Smart views** top alignment, and unchanged mobile identity/navigation.
+  width removal, route-state continuity, panel-close focus transfer, visible
+  30 px mark paint, Tasks theme canvas and sibling-surface alignment, and
+  unchanged mobile identity/navigation.
 - Update the two-task pointer test to drag below the second card, assert the
   source ghost and visible trailing gap, then confirm exact final order.
 - Re-run Planner pointer/keyboard/touch movement, task details, Tasks list CRUD,

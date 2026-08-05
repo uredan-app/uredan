@@ -64,9 +64,22 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   await gotoTasks(page);
 
   const header = page.getByRole("banner");
+  const tasksShell = page.locator("[data-tasks-shell]");
   await expect(header).toHaveClass(/bg-background\/80/);
   await expect(header).toHaveClass(/backdrop-blur-xl/);
-  await expect(header.getByRole("img", { name: "Uredan" })).toBeVisible();
+  await expect(tasksShell).toHaveAttribute("data-uredan-theme-scope");
+  await page.evaluate(() => {
+    document.documentElement.dataset.visualTheme = "ocean";
+  });
+  await expect(tasksShell).toHaveCSS("background-image", /gradient/);
+  const logo = header.getByRole("img", { name: "Uredan" });
+  await expect(logo).toBeVisible();
+  const [gradientId, circleFill] = await Promise.all([
+    logo.locator("linearGradient").getAttribute("id"),
+    logo.locator("circle").first().getAttribute("fill")
+  ]);
+  expect(gradientId).toBeTruthy();
+  expect(circleFill).toBe(`url(#${gradientId})`);
   expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
@@ -116,6 +129,8 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
   const braindump = page.getByRole("complementary", { name: "Braindump" });
   const taskViews = page.getByRole("navigation", { name: "Task views" });
   const taskLibrary = page.locator('[data-slot="task-library"]');
+  const taskLibraryNavigation = taskLibrary.locator('[data-slot="task-library-navigation"]');
+  const taskLibraryContent = taskLibrary.locator('[data-slot="task-library-content"]');
   const hideToggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
   const logo = hideToggle.getByRole("img", { name: "Uredan" });
   const toggleIcon = hideToggle.locator("[data-braindump-toggle-icon]");
@@ -130,16 +145,23 @@ test("shares the header Braindump toggle across Tasks and Planner without reserv
   expect(toggleIconBox).not.toBeNull();
   expect(logoBox!.width).toBeGreaterThanOrEqual(29);
   expect(toggleIconBox!.x).toBeGreaterThanOrEqual(logoBox!.x + logoBox!.width);
-  await expect
-    .poll(async () => {
-      const [braindumpBox, taskViewsBox] = await Promise.all([
-        braindump.boundingBox(),
-        taskViews.boundingBox()
-      ]);
-      if (!braindumpBox || !taskViewsBox) return null;
-      return Math.abs(braindumpBox.y - taskViewsBox.y);
-    })
-    .toBeLessThanOrEqual(1);
+  await expect(taskLibraryNavigation).toBeVisible();
+  await expect(taskLibraryContent).toBeVisible();
+  await expect(taskViews).toBeVisible();
+  const [braindumpBox, navigationBox, contentBox] = await Promise.all([
+    braindump.boundingBox(),
+    taskLibraryNavigation.boundingBox(),
+    taskLibraryContent.boundingBox()
+  ]);
+  expect(braindumpBox).not.toBeNull();
+  expect(navigationBox).not.toBeNull();
+  expect(contentBox).not.toBeNull();
+  expect(Math.abs(braindumpBox!.y - navigationBox!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(navigationBox!.y - contentBox!.y)).toBeLessThanOrEqual(1);
+  expect(navigationBox!.x - (braindumpBox!.x + braindumpBox!.width)).toBe(12);
+  expect(contentBox!.x - (navigationBox!.x + navigationBox!.width)).toBe(12);
+  await expect(taskLibraryNavigation).toHaveCSS("border-top-width", "1px");
+  await expect(taskLibraryContent).toHaveCSS("border-top-width", "1px");
 
   const taskLibraryBefore = await taskLibrary.boundingBox();
   expect(taskLibraryBefore).not.toBeNull();

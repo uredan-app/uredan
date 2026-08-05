@@ -142,11 +142,14 @@ function TaskLibrary({
       data-slot="task-library"
       data-read-only={readOnly || undefined}
       className={cn(
-        "grid min-h-[calc(100dvh-5rem)] min-w-0 grid-cols-1 bg-transparent md:grid-cols-[15rem_minmax(0,1fr)]",
+        "grid min-h-[calc(100dvh-5rem)] min-w-0 grid-cols-1 bg-transparent md:min-h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] md:grid-cols-[15rem_minmax(0,1fr)] md:gap-3",
         className
       )}
     >
-      <aside className="hidden border-r border-border bg-background p-3 md:block">
+      <aside
+        data-slot="task-library-navigation"
+        className="hidden p-3 md:block md:rounded-xl md:border md:border-border md:bg-background/80 md:backdrop-blur-xl"
+      >
         <nav aria-label="Task views" className="sticky top-20 grid gap-5">
           {sections.map((section) => (
             <div key={section.id}>
@@ -190,7 +193,10 @@ function TaskLibrary({
         </nav>
       </aside>
 
-      <div className="min-w-0">
+      <div
+        data-slot="task-library-content"
+        className="min-w-0 md:overflow-clip md:rounded-xl md:border md:border-border md:bg-background/80 md:backdrop-blur-xl"
+      >
         <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 border-b border-border bg-background/95 px-3 py-3 backdrop-blur md:px-6">
           <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
             <div className="min-w-0">

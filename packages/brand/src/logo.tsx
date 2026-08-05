@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 import { brandTokens } from "./tokens";
 import { getLogoPhase, type LogoPhase } from "./phase";
@@ -45,10 +45,10 @@ const aspectRatios = {
   lockup: 226 / 64
 } as const;
 
-function GradientMark({ phase }: { phase: LogoPhase }) {
+function GradientMark({ instanceId, phase }: { instanceId: string; phase: LogoPhase }) {
   const stops = brandTokens.gradient[phase];
-  const gradientId = `uredan-${phase}-gradient`;
-  const highlightId = `uredan-${phase}-highlight`;
+  const gradientId = `uredan-${phase}-${instanceId}-gradient`;
+  const highlightId = `uredan-${phase}-${instanceId}-highlight`;
 
   return (
     <>
@@ -100,6 +100,8 @@ export function Logo({
   variant = "mark",
   ...svgProps
 }: LogoProps) {
+  const instanceId = useId().replaceAll(":", "");
+
   if (appearance === "auto" && !timeZone) {
     throw new RangeError("timeZone is required when Logo appearance is auto");
   }
@@ -134,7 +136,7 @@ export function Logo({
       {resolvedAppearance === "mono-black" || resolvedAppearance === "mono-white" ? (
         <MonochromeMark appearance={resolvedAppearance} />
       ) : (
-        <GradientMark phase={resolvedAppearance} />
+        <GradientMark instanceId={instanceId} phase={resolvedAppearance} />
       )}
       {variant === "lockup" ? (
         <text

@@ -173,6 +173,11 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    const navigationSurface = canvasElement.querySelector('[data-slot="task-library-navigation"]');
+    const contentSurface = canvasElement.querySelector('[data-slot="task-library-content"]');
+
+    await expect(navigationSurface).toBeVisible();
+    await expect(contentSurface).toBeVisible();
 
     await userEvent.click(canvas.getByRole("button", { name: "Upcoming 8" }));
     await expect(args.onSelectedIdChange).toHaveBeenCalledWith("upcoming");
@@ -256,5 +261,11 @@ export const ReadOnly: Story = {
 };
 
 export const Narrow: Story = {
-  parameters: { viewport: { defaultViewport: "mobile1" } }
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-slot="task-library-navigation"]')
+    ).not.toBeVisible();
+    await expect(canvasElement.querySelector('[data-slot="task-library-content"]')).toBeVisible();
+  }
 };

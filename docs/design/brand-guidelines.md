@@ -76,7 +76,10 @@ leading part of the persistent **Show/Hide Braindump** control. Place one
 separate neutral Inbox glyph after the mark inside that control to identify the
 behavior. Do not overlay the glyph, enter the mark's clear space, modify its
 geometry, or make the gradient communicate expanded state. Mobile and
-administration-only routes retain their existing identity navigation.
+administration-only routes retain their existing identity navigation. Keep the
+full time-adaptive mark visibly rendered at its standard 30 px product size in
+both expanded and collapsed states; generic control icon sizing must not
+shrink, mask, or replace it.
 
 During the accepted alpha-access period, the primary website and authenticated
 app header identity may place one compact neutral **Alpha** text flag after the
