@@ -6,9 +6,6 @@ import {
 } from "@/lib/task-system-server";
 import { z } from "zod";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 type RouteContext = {
   params: Promise<{ listId: string }>;
 };

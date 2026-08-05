@@ -2,6 +2,8 @@ import { createTrustedBrowserPrincipal } from "@uredan/application";
 import { normalizeAppearancePreferences } from "@uredan/brand";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
 import { createApplicationServerRuntime } from "@/lib/application-server";
 import {
@@ -17,9 +19,8 @@ import {
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
+import SettingsLoading from "./loading";
 import { SettingsClient } from "./settings-client";
-
-export const dynamic = "force-dynamic";
 
 async function settingsMcpAccess(input: {
   mockAuth: boolean;
@@ -51,13 +52,22 @@ async function settingsMcpAccess(input: {
   };
 }
 
-export default async function SettingsPage({
-  searchParams
-}: {
+type SettingsPageProps = {
   searchParams: Promise<{ resumeMcp?: string | string[] }>;
-}) {
+};
+
+export default function SettingsPage(props: SettingsPageProps) {
+  return (
+    <Suspense fallback={<SettingsLoading />}>
+      <SettingsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SettingsPageContent({ searchParams }: SettingsPageProps) {
   const rawResumeMcp = (await searchParams).resumeMcp;
   const resumeMcp = (Array.isArray(rawResumeMcp) ? rawResumeMcp[0] : rawResumeMcp) === "1";
+  await connection();
   const requestHeaders = new Headers(await headers());
   const session = await getViewerSession(requestHeaders);
   if (!session) redirect("/sign-in?returnTo=/settings");
@@ -77,6 +87,7 @@ export default async function SettingsPage({
     ]);
     return (
       <SettingsClient
+        key={`${appearance.colorMode}:${appearance.visualTheme}:${timezone}`}
         appearance={appearance}
         billingMode={billingMode}
         mcpAccess={mcpAccess}
@@ -127,6 +138,7 @@ export default async function SettingsPage({
   );
   return (
     <SettingsClient
+      key={`${appearance.colorMode}:${appearance.visualTheme}:${preferences.timezone}`}
       appearance={appearance}
       billingMode={billingMode}
       mcpAccess={mcpAccess}

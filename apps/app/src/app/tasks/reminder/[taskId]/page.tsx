@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { z } from "zod";
 
 import { RouteQuickAdd, type RouteQuickAddProps } from "@/components/route-quick-add";
@@ -19,7 +21,7 @@ import {
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
+import TasksLoading from "../../loading";
 
 export const metadata: Metadata = {
   title: "Reminder",
@@ -70,13 +72,22 @@ async function loadQuickAdd(requestHeaders: Headers): Promise<RouteQuickAddProps
   };
 }
 
-export default async function ReminderTaskPage({
-  params
-}: {
+type ReminderTaskPageProps = {
   params: Promise<{ taskId: string }>;
-}) {
+};
+
+export default function ReminderTaskPage(props: ReminderTaskPageProps) {
+  return (
+    <Suspense fallback={<TasksLoading />}>
+      <ReminderTaskPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ReminderTaskPageContent({ params }: ReminderTaskPageProps) {
   const parsedTaskId = z.uuid().safeParse((await params).taskId);
   if (!parsedTaskId.success) redirect("/tasks/today");
+  await connection();
   const requestHeaders = new Headers(await headers());
   const [task, quickAdd] = await Promise.all([
     isMockAuthMode() ? Promise.resolve(null) : findCurrentTask(requestHeaders, parsedTaskId.data),

@@ -68,6 +68,8 @@ export type PlannerClientProps = {
   initialNextCursor?: string | null;
   initialStartDate: string;
   initialToday: string;
+  /** Selects a specific day on first render while preserving the real local-day marker. */
+  initialSelectedDate?: string;
   /** Optional first-Monday review state prepared by the authenticated server route. */
   initialWeeklyReview?: WeeklyReviewPrompt | null;
   /**

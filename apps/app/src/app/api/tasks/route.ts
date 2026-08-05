@@ -21,9 +21,6 @@ import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { taskSystemRouteError } from "@/lib/task-system-server";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const createBrowserTaskSchema = z
   .object({
     title: z.string().trim().min(1).max(240),

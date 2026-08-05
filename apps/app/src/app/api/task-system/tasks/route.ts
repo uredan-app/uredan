@@ -11,9 +11,6 @@ import {
   taskSystemRouteError
 } from "@/lib/task-system-server";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 function structuredQueryFilters(parameters: URLSearchParams): unknown[] {
   const filters: unknown[] = [];
   const query = parameters.get("query")?.trim();

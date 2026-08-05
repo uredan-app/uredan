@@ -4,9 +4,6 @@ import {
 } from "@/lib/task-application-server";
 import { assignOrganizationMutationSchema, taskSystemRouteError } from "@/lib/task-system-server";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 export async function PUT(request: Request): Promise<Response> {
   try {
     const browser = await prepareBrowserTaskApplicationMutation(request);

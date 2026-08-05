@@ -4,9 +4,6 @@ import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const liveHandlers = getNeonAuth().handler();
 
 async function mockHandler(request: Request): Promise<Response> {

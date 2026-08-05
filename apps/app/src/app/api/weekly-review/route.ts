@@ -13,9 +13,6 @@ import {
   WEEKLY_REVIEW_MOCK_COOKIE_NAME
 } from "@/lib/weekly-review";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 function invalidReviewResponse(): Response {
   return Response.json(
     { error: "Reload Planner to continue the current weekly review." },

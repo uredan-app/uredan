@@ -6,7 +6,6 @@ import { PREFERENCE_COOKIE_NAMES } from "@/lib/preference-cookies";
 export const metadata: Metadata = {
   title: "Offline"
 };
-export const dynamic = "force-static";
 
 const offlineColorModeScript = `
 (() => {

@@ -13,9 +13,6 @@ import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const deletionRequestSchema = z
   .object({
     scopeToken: z.string().regex(/^[a-f0-9]{64}$/)

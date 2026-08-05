@@ -82,7 +82,7 @@ export default defineConfig({
   webServer: [
     {
       command: useDevelopmentServers
-        ? `pnpm --filter @uredan/app exec next dev --turbopack --port ${APP_PORT}`
+        ? `pnpm --filter @uredan/app exec next dev --port ${APP_PORT}`
         : `pnpm --filter @uredan/app exec next start --port ${APP_PORT}`,
       url: `${APP_URL}/planner?start=2026-07-27`,
       reuseExistingServer: !process.env.CI,
@@ -98,7 +98,7 @@ export default defineConfig({
     },
     {
       command: useDevelopmentServers
-        ? `pnpm --filter @uredan/web exec next dev --turbopack --port ${WEB_PORT}`
+        ? `pnpm --filter @uredan/web exec next dev --port ${WEB_PORT}`
         : `pnpm --filter @uredan/web exec next start --port ${WEB_PORT}`,
       url: WEB_URL,
       reuseExistingServer: !process.env.CI,

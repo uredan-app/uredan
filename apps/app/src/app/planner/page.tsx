@@ -2,6 +2,8 @@ import { dateOnlySchema } from "@uredan/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
 import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
@@ -15,29 +17,38 @@ import {
 import { getWeeklyReviewStatusForPlanner } from "@/lib/weekly-review-application";
 import { loadWeeklyReviewPrompt } from "@/lib/weekly-review-server";
 
-export const dynamic = "force-dynamic";
+import PlannerLoading from "./loading";
 
 export const metadata: Metadata = {
   title: "Planner",
   description: "Plan across upcoming days and keep everything else in your Braindump."
 };
 
-export default async function PlannerPage({
-  searchParams
-}: {
+type PlannerPageProps = {
   searchParams: Promise<{
     start?: string | string[];
     readOnly?: string | string[];
     failMutations?: string | string[];
     view?: string | string[];
   }>;
-}) {
+};
+
+export default function PlannerPage(props: PlannerPageProps) {
+  return (
+    <Suspense fallback={<PlannerLoading />}>
+      <PlannerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function PlannerPageContent({ searchParams }: PlannerPageProps) {
   const resolvedSearchParams = await searchParams;
   const rawStart = resolvedSearchParams.start;
   const candidate = Array.isArray(rawStart) ? rawStart[0] : rawStart;
   const parsedStart = dateOnlySchema.safeParse(candidate);
   const startDate = parsedStart.success ? parsedStart.data : undefined;
 
+  await connection();
   const requestHeaders = new Headers(await headers());
   const payload = await loadPlanner(requestHeaders, startDate).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {

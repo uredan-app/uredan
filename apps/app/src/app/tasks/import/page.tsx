@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
 import { TaskImportClient } from "@/components/task-import-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
-export const dynamic = "force-dynamic";
+import TasksLoading from "../loading";
 
 export const metadata: Metadata = {
   title: "Import tasks",
@@ -20,12 +22,21 @@ function firstValue(value: string | string[] | undefined): string | null {
   return candidate && UUID_PATTERN.test(candidate) ? candidate : null;
 }
 
-export default async function TaskImportPage({
-  searchParams
-}: {
+type TaskImportPageProps = {
   searchParams: Promise<{ batch?: string | string[] }>;
-}) {
+};
+
+export default function TaskImportPage(props: TaskImportPageProps) {
+  return (
+    <Suspense fallback={<TasksLoading />}>
+      <TaskImportPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TaskImportPageContent({ searchParams }: TaskImportPageProps) {
   const [{ batch }, requestHeaders] = await Promise.all([searchParams, headers()]);
+  await connection();
   const payload = await loadPlanner(new Headers(requestHeaders)).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {
       redirect("/sign-in?returnTo=%2Ftasks%2Fimport");

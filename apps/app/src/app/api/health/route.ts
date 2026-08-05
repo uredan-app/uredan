@@ -1,8 +1,5 @@
 import { checkDatabaseHealth } from "@uredan/db";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const noStoreHeaders = {
   "Cache-Control": "no-store"
 };

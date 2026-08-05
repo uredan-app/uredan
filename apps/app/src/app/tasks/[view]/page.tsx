@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
 
 import { TasksClient } from "@/components/tasks-client";
 import {
@@ -15,7 +17,7 @@ import {
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
-export const dynamic = "force-dynamic";
+import TasksLoading from "../loading";
 
 export const metadata: Metadata = {
   title: "Tasks",
@@ -99,13 +101,20 @@ function dateCriterion(
   };
 }
 
-export default async function TasksPage({
-  params,
-  searchParams
-}: {
+type TasksPageProps = {
   params: Promise<{ view: string }>;
   searchParams: Promise<TaskLibrarySearchParams>;
-}) {
+};
+
+export default function TasksPage(props: TasksPageProps) {
+  return (
+    <Suspense fallback={<TasksLoading />}>
+      <TasksPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TasksPageContent({ params, searchParams }: TasksPageProps) {
   const [{ view: rawView }, resolvedSearchParams] = await Promise.all([params, searchParams]);
   const view = parseView(rawView);
   if (!view) redirect("/tasks/today");
@@ -180,6 +189,7 @@ export default async function TasksPage({
   const savedViewId =
     savedViewCandidate && UUID_PATTERN.test(savedViewCandidate) ? savedViewCandidate : undefined;
   const initialPageCount = taskLibraryPageCount(firstValue(resolvedSearchParams.pages));
+  await connection();
   const payload = await loadPlanner(new Headers(await headers())).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {
       redirect(`/sign-in?returnTo=${encodeURIComponent(`/tasks/${view}`)}`);

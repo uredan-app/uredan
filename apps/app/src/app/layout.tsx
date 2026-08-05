@@ -1,20 +1,19 @@
 import "@fontsource-variable/figtree";
 import "./globals.css";
 
-import {
-  getLogoPhase,
-  normalizeAppearancePreferences,
-  type AppearancePreferences
-} from "@uredan/brand";
+import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import { AlphaNoticeBootScript } from "@uredan/ui";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppNotificationToaster } from "@/components/app-notification-toaster";
 import { PwaRegistration } from "@/components/pwa-registration";
-import { ThemeRuntime } from "@/components/theme-runtime";
+import { ThemePreferenceSync, ThemeRuntime } from "@/components/theme-runtime";
 import { readPreferenceCookieStore } from "@/lib/preference-cookies";
+
+const DEFAULT_APPEARANCE = normalizeAppearancePreferences({});
+const DEFAULT_PHASE = "day" as const;
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
@@ -70,41 +69,33 @@ async function renderPreferences(): Promise<{
   };
 }
 
-export async function generateViewport(): Promise<Viewport> {
-  const { appearance } = await renderPreferences();
-  const themeColor =
-    appearance.colorMode === "light"
-      ? "#fafaf9"
-      : appearance.colorMode === "dark"
-        ? "#1c1917"
-        : [
-            { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
-            { media: "(prefers-color-scheme: dark)", color: "#1c1917" }
-          ];
+export const viewport: Viewport = {
+  colorScheme: "light dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fafaf9" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1917" }
+  ],
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover"
+};
 
-  return {
-    colorScheme: appearance.colorMode === "system" ? "light dark" : appearance.colorMode,
-    themeColor,
-    width: "device-width",
-    initialScale: 1,
-    viewportFit: "cover"
-  };
+async function PersonalizedThemeSync() {
+  const { appearance, timeZone } = await renderPreferences();
+  return <ThemePreferenceSync appearance={appearance} timeZone={timeZone} skipWhenOfflineShell />;
 }
 
-export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const { appearance, timeZone } = await renderPreferences();
-  const phase = getLogoPhase(new Date(), timeZone);
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const appearance = DEFAULT_APPEARANCE;
 
   return (
     <html
       lang="en"
-      className={`font-sans${appearance.colorMode === "dark" ? " dark" : ""}`}
+      className="font-sans"
       data-color-mode={appearance.colorMode}
-      data-resolved-color-mode={
-        appearance.colorMode === "system" ? undefined : appearance.colorMode
-      }
+      data-resolved-color-mode={undefined}
       data-visual-theme={appearance.visualTheme}
-      data-logo-phase={phase}
+      data-logo-phase={DEFAULT_PHASE}
       suppressHydrationWarning
     >
       <head>
@@ -113,9 +104,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body className="bg-background text-foreground antialiased">
         <ThemeRuntime
           initialAppearance={appearance}
-          initialPhase={phase}
-          initialTimeZone={timeZone}
+          initialPhase={DEFAULT_PHASE}
+          initialTimeZone="UTC"
         >
+          <Suspense fallback={null}>
+            <PersonalizedThemeSync />
+          </Suspense>
           <PwaRegistration />
           {children}
           <AppNotificationToaster />

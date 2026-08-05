@@ -151,7 +151,7 @@ test("dismisses alpha notices per origin while keeping the header status visible
   );
 
   await gotoPlanner(page);
-  const appIdentity = page.locator("#alpha-notice-focus-target");
+  const appIdentity = page.locator("[data-alpha-notice-focus-target]:visible");
   await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
 
   const appNotice = page.getByRole("complementary", { name: "Alpha notice" });
@@ -171,7 +171,7 @@ test("dismisses alpha notices per origin while keeping the header status visible
     await expectNoDocumentVerticalOverflow(page);
   } else {
     const plannerBottomGap = await page
-      .locator("[data-planner-scroll-container]")
+      .locator("[data-planner-scroll-container]:visible")
       .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
     expect(plannerBottomGap).toBeGreaterThanOrEqual(-1);
     expect(plannerBottomGap).toBeLessThanOrEqual(20);
@@ -180,7 +180,7 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
-  await expect(page.locator('[data-slot="alpha-flag"]')).toBeVisible();
+  await expect(page.locator('[data-slot="alpha-flag"]:visible')).toBeVisible();
 
   await page.goto(`${APP_URL}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();

@@ -5,9 +5,6 @@ import {
 import { createListMutationSchema, taskSystemRouteError } from "@/lib/task-system-server";
 import { z } from "zod";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const listQuerySchema = z
   .object({
     archived: z.enum(["true", "false"]).default("false")

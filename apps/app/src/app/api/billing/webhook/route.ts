@@ -13,9 +13,6 @@ import { BillingUnavailableError, routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getBillingMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 export async function POST(request: Request): Promise<Response> {
   try {
     await enforceRateLimit({
