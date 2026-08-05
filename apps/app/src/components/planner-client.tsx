@@ -91,7 +91,7 @@ import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dn
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaFlag,
+  AlphaIdentity,
   BraindumpPanel,
   BraindumpToggle,
   Button,
@@ -4279,25 +4279,26 @@ export function PlannerClient({
               tabIndex={-1}
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <span className="md:hidden">
-                <Logo appearance={appearancePhase} size={30} title="Uredan" />
-              </span>
-              <BraindumpToggle
-                ref={braindumpToggleRef}
-                expanded={!desktopBraindumpCollapsed}
-                panelId="planner-desktop-braindump"
-                className="hidden md:inline-flex"
-                identity={
-                  <Logo
-                    appearance={appearancePhase}
-                    size={30}
-                    title="Uredan"
-                    className="!size-[30px]"
-                  />
-                }
-                onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
-              />
-              <AlphaFlag />
+              <AlphaIdentity flagClassName="md:right-auto md:left-9 md:-translate-x-1/2">
+                <span data-alpha-identity-anchor className="md:hidden">
+                  <Logo appearance={appearancePhase} size={30} title="Uredan" />
+                </span>
+                <BraindumpToggle
+                  ref={braindumpToggleRef}
+                  expanded={!desktopBraindumpCollapsed}
+                  panelId="planner-desktop-braindump"
+                  className="hidden md:inline-flex"
+                  identity={
+                    <Logo
+                      appearance={appearancePhase}
+                      size={30}
+                      title="Uredan"
+                      className="!size-[30px]"
+                    />
+                  }
+                  onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
+                />
+              </AlphaIdentity>
             </span>
 
             <div className="hidden h-6 w-px bg-border sm:block" />

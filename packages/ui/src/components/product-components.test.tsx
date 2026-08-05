@@ -5,6 +5,7 @@ import {
   ALPHA_NOTICE_STORAGE_KEY,
   AlphaBanner,
   AlphaFlag,
+  AlphaIdentity,
   AlphaNoticeBootScript
 } from "./alpha-banner";
 import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
@@ -35,13 +36,22 @@ describe("shared product components", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("keeps the Alpha flag separate from the logo and boots persisted notice state", () => {
+  it("overlays the Alpha flag without making it part of the identity control", () => {
     const flag = renderToStaticMarkup(<AlphaFlag />);
+    const identity = renderToStaticMarkup(
+      <AlphaIdentity>
+        <a href="/">Uredan</a>
+      </AlphaIdentity>
+    );
     const script = renderToStaticMarkup(<AlphaNoticeBootScript />);
 
     expect(flag).toContain('data-slot="alpha-flag"');
     expect(flag).toContain('aria-label="Alpha version"');
     expect(flag).toContain("Alpha");
+    expect(identity).toContain('data-slot="alpha-identity"');
+    expect(identity).toContain("relative inline-flex w-fit");
+    expect(identity).toContain("pointer-events-none absolute");
+    expect(identity).toContain('<a href="/">Uredan</a><span');
     expect(script).toContain('id="uredan-alpha-notice-state"');
     expect(script).toContain(ALPHA_NOTICE_STORAGE_KEY);
     expect(script).toContain("alphaNoticeDismissed");

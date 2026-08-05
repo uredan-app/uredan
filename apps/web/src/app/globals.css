@@ -83,7 +83,6 @@ summary {
 .brand-identity {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
 }
 
 .brand-link:focus-visible,

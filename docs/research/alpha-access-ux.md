@@ -2,7 +2,7 @@
 
 Reviewed: 2026-07-31
 
-Amended: 2026-08-01
+Amended: 2026-08-05
 
 ## User outcome and frequency
 
@@ -186,3 +186,73 @@ additional external product research would not change the integration choice.
 - Builds and policy: run formatting, lint, typecheck, shared and app tests,
   Storybook interactions/accessibility, architecture, MCP parity, app/web
   builds, and responsive Chromium/WebKit coverage.
+
+## Narrow follow-up: Alpha flag over the identity
+
+### User outcome and frequency
+
+The logo remains the compact, immediate product identity on every visit while
+the temporary Alpha state stays visible without claiming permanent horizontal
+space. This is passive header chrome seen on every website, sign-in, Planner,
+and Tasks visit; it introduces no user action.
+
+### Existing journey and regression surface
+
+The accepted follow-up above places a shared `AlphaFlag` after each primary
+identity with an 8 px flex gap. Current code and layout coverage confirm that
+arrangement in the website lockup, sign-in mark, and responsive Planner and
+Tasks header identities. The badge is already non-interactive and the full
+notice remains available before dismissal.
+
+Before: open a covered page -> see the logo -> see an adjacent Alpha flag ->
+continue. After: open a covered page -> see the logo with a compact upper-right
+Alpha overlay -> continue. Standard-flow step delta: zero. Adjacent regression
+surfaces are logo recognition, header density, narrow-width overflow, sticky
+header height, Braindump toggle semantics, link and toggle hit targets, focus
+rings, notice-dismissal focus return, and light/dark theme contrast.
+
+This is an exact visual-density amendment to Uredan's accepted identity and
+status pattern. The product decision is supplied directly for the established
+surfaces, so additional external workflow research would not change the
+integration choice.
+
+### Options and decision
+
+1. Keep the separate flex item. Rejected because it continues to reserve
+   horizontal header space and visually competes with the identity.
+2. Edit the logo SVGs or master lockup. Rejected because Alpha is temporary
+   product status, not permanent identity geometry.
+3. Put the flag inside each identity link or button. Rejected because it could
+   enlarge the hit target or change the accessible name of the existing Home or
+   Braindump control.
+4. Wrap each identity in one shared positioned presenter and overlay a compact,
+   pointer-transparent flag at the upper-right edge. Chosen because it preserves
+   intrinsic width, control semantics, focus order, and a single implementation
+   across mark and lockup variants.
+
+### State, responsive, accessibility, and rollback
+
+- Desktop and mobile use the same overlay geometry. The flag may extend beyond
+  the identity wrapper visually but never contributes to document width or
+  creates page overflow.
+- Keyboard, touch, and focus behavior are unchanged. The flag has no pointer
+  handling or focus stop, remains outside the nested link or button, and the
+  existing identity continues to receive notice-dismissal focus.
+- Screen readers retain the separate `Alpha version` status text without
+  changing the logo, Home link, or Braindump toggle accessible name.
+- Loading, empty, error, disabled, read-only, reduced-motion, destructive,
+  billing, task-data, ownership, capability, and MCP behavior do not apply or
+  remain unchanged because the presenter is static and client-state-free.
+- Rollback restores the adjacent flag layout; no persisted data or migration is
+  involved.
+
+### Verification plan
+
+- Add shared unit and Storybook coverage for the mark overlay, intrinsic-width
+  wrapper, visible text, pointer transparency, and narrow viewport.
+- Assert in end-to-end layout coverage that website, sign-in, Planner, and Tasks
+  use the shared identity wrapper, that the flag overlaps the identity's
+  upper-right edge, and that the wrapper width still matches its interactive
+  child.
+- Re-run responsive overflow, accessibility, notice-dismissal focus, app/web
+  builds, Storybook, architecture, MCP, formatting, lint, and type gates.

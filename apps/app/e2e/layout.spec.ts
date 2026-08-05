@@ -59,6 +59,37 @@ async function expectTranslucentBackdrop(locator: Locator) {
   expect(surface.backdropFilter).toContain("blur(");
 }
 
+async function expectAlphaIdentityOverlay(identity: Locator) {
+  await expect(identity).toBeVisible();
+  const interactiveIdentity = identity.locator(":scope > :not([data-alpha-identity-flag]):visible");
+  const explicitAnchor = identity.locator(
+    "[data-alpha-identity-anchor]:visible, [data-braindump-toggle-identity]:visible"
+  );
+  const visualIdentity =
+    (await explicitAnchor.count()) > 0 ? explicitAnchor.first() : interactiveIdentity;
+  const flag = identity.locator(":scope > [data-alpha-identity-flag]");
+  await expect(interactiveIdentity).toBeVisible();
+  await expect(visualIdentity).toBeVisible();
+  await expect(flag).toBeVisible();
+  await expect(flag).toHaveCSS("pointer-events", "none");
+
+  const [wrapperBox, interactiveBox, identityBox, flagBox] = await Promise.all([
+    identity.boundingBox(),
+    interactiveIdentity.boundingBox(),
+    visualIdentity.boundingBox(),
+    flag.boundingBox()
+  ]);
+  expect(wrapperBox).not.toBeNull();
+  expect(interactiveBox).not.toBeNull();
+  expect(identityBox).not.toBeNull();
+  expect(flagBox).not.toBeNull();
+  expect(Math.abs(wrapperBox!.width - interactiveBox!.width)).toBeLessThanOrEqual(1);
+  expect(flagBox!.x).toBeLessThan(identityBox!.x + identityBox!.width);
+  expect(flagBox!.x + flagBox!.width).toBeGreaterThan(identityBox!.x + identityBox!.width);
+  expect(flagBox!.y).toBeLessThan(identityBox!.y);
+  expect(flagBox!.y + flagBox!.height).toBeGreaterThan(identityBox!.y);
+}
+
 test("planner contains mobile overflow and uses full-page desktop scrolling", async ({
   page
 }, testInfo) => {
@@ -146,13 +177,19 @@ test("dismisses alpha notices per origin while keeping the header status visible
   page
 }, testInfo) => {
   test.skip(
-    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
-    "One mobile and desktop engine reference cover persistence, focus, and responsive layout."
+    ![
+      "chromium-mobile-375",
+      "chromium-desktop-1280",
+      "webkit-mobile-375",
+      "webkit-desktop-1280"
+    ].includes(testInfo.project.name),
+    "One mobile and desktop reference per engine covers persistence, focus, and responsive layout."
   );
 
   await gotoPlanner(page);
   const appIdentity = page.locator("[data-alpha-notice-focus-target]:visible");
   await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+  await expectAlphaIdentityOverlay(appIdentity.locator('[data-slot="alpha-identity"]'));
 
   const appNotice = page.getByRole("complementary", { name: "Alpha notice" });
   const appDismiss = appNotice.getByRole("button", { name: "Dismiss alpha notice" });
@@ -180,17 +217,22 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
-  await expect(page.locator('[data-slot="alpha-flag"]:visible')).toBeVisible();
+  await expectAlphaIdentityOverlay(page.locator('[data-slot="alpha-identity"]:visible'));
 
   await page.goto(`${APP_URL}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+
+  await page.goto(`${APP_URL}/sign-in?returnTo=%2Fplanner`);
+  await expect(page.getByRole("heading", { name: "Make space for now." })).toBeVisible();
+  await expectAlphaIdentityOverlay(page.locator('[data-slot="alpha-identity"]'));
 
   await gotoWebsite(page);
   const websiteNotice = page.getByRole("complementary", { name: "Alpha notice" });
   const websiteIdentity = page.locator(".brand-identity");
   await expect(websiteNotice).toBeVisible();
   await expect(websiteIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+  await expectAlphaIdentityOverlay(websiteIdentity.locator('[data-slot="alpha-identity"]'));
 
   const websiteDismiss = websiteNotice.getByRole("button", { name: "Dismiss alpha notice" });
   await websiteDismiss.focus();

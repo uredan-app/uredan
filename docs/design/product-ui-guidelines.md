@@ -237,13 +237,15 @@ after dismissal. The notice is not urgent, modal, an alert, or a live region.
 It wraps without horizontal scrolling at 375 px and remains inside safe-area
 content gutters.
 
-Keep one compact neutral `Alpha` status flag immediately after the primary
-website and authenticated-app header identity whether or not the notice is
-visible. The flag is visible text, not color-only meaning, and is separate from
-the logo asset and its accessible name. Do not add it to favicons, installed
-icons, social artwork, or offline marks. Do not use the identity gradient,
-warning color, motion, or a status flag without the full explanatory sentence
-being available before dismissal.
+Keep one compact neutral `Alpha` status flag over the upper-right edge of the
+primary website and authenticated-app header identity whether or not the notice
+is visible. The flag is visible text, not color-only meaning, and is a
+non-interactive layer separate from the logo asset and its accessible name. It
+must not consume layout width, enlarge the identity hit target, or obscure the
+identity's recognition. Do not add it to favicons, installed icons, social
+artwork, or offline marks. Do not use the identity gradient, warning color,
+motion, or a status flag without the full explanatory sentence being available
+before dismissal.
 
 ## Surface and elevation
 
