@@ -75,6 +75,17 @@ export const Monochrome: Story = {
   )
 };
 
+export const MultipleInstances: Story = {
+  render: () => (
+    <div>
+      <div hidden>
+        <Logo appearance="day" size={30} title="Hidden Uredan" />
+      </div>
+      <Logo appearance="day" size={30} title="Visible Uredan" />
+    </div>
+  )
+};
+
 export const AutomaticZagrebDawn: Story = {
   args: {
     appearance: "auto",

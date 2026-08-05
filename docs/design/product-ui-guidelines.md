@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-03
+Last updated: 2026-08-05
 
 ## Product principle
 
@@ -120,10 +120,17 @@ Authenticated navigation and Tasks:
   keep the Braindump work rail first, then the local task-library sidebar and
   one result pane. The Braindump rail is absent below 768 px, where the existing
   dedicated mobile destination owns capture.
+- Treat Tasks as the same ambient authenticated canvas as Planner. On desktop,
+  render the Braindump rail, local task-library sidebar, and result pane as
+  aligned sibling surfaces with rounded borders, near-translucent semantic
+  backgrounds, restrained backdrop blur, and open 12 px gutters between them.
+  Do not let an opaque full-height sidebar or result wrapper cover the selected
+  theme. Below 768 px, keep the task-library view flat and borderless rather
+  than wrapping the whole mobile destination in a card.
 - Align the expanded Braindump panel's top edge with the Tasks local-navigation
-  content beginning at **Smart views**. Its header identity toggle shares the
-  Planner collapse state; closing the rail returns the full 320 px plus gutter
-  to the task library without hiding or relocating local navigation.
+  surface. Its header identity toggle shares the Planner collapse state;
+  closing the rail returns the full 320 px plus gutter to the task library
+  without hiding or relocating local navigation.
 - Mobile exposes Tasks in bottom navigation and uses a compact labelled view
   selector instead of compressing a sidebar.
 - Smart and saved views, individual Lists, labels, search, Import, Archived

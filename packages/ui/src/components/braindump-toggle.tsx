@@ -33,7 +33,12 @@ const BraindumpToggle = forwardRef<HTMLButtonElement, BraindumpToggleProps>(
         title={action}
         className={cn("h-9 min-h-9 min-w-0 gap-2 px-1.5", className)}
       >
-        {identity}
+        <span
+          data-braindump-toggle-identity
+          className="grid size-[30px] shrink-0 place-items-center [&_svg]:!size-[30px]"
+        >
+          {identity}
+        </span>
         <span
           data-braindump-toggle-icon
           className={cn(
