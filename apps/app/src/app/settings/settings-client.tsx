@@ -57,11 +57,11 @@ import {
   Trash2Icon
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore
@@ -205,7 +205,11 @@ export function SettingsClient({
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
-  const router = useRouter();
+  const alphaNoticeFocusTargetId = useId();
+  const colorModeRadioName = useId();
+  const colorModeDescriptionId = useId();
+  const visualThemeRadioName = useId();
+  const visualThemeDescriptionId = useId();
   const themeRuntime = useThemeRuntime();
   const appearancePhase = themeRuntime.phase;
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
@@ -475,7 +479,6 @@ export function SettingsClient({
       setTimezoneMessage(`Time zone updated to ${payload.timezone}.`);
       setMismatchDismissed(false);
       themeRuntime.commitAppearance(canonicalAppearance, payload.timezone);
-      router.refresh();
     } catch (timezoneUpdateError) {
       setTimezoneError(
         timezoneUpdateError instanceof Error
@@ -545,7 +548,6 @@ export function SettingsClient({
           ? `${colorModeOptions.find((option) => option.value === canonical.colorMode)?.label ?? "Appearance"} mode selected.`
           : `${visualThemeOptions.find((option) => option.value === canonical.visualTheme)?.label ?? "Theme"} selected.`
       );
-      router.refresh();
     } catch (appearanceUpdateError) {
       setAppearanceSelection(previous);
       themeRuntime.previewAppearance(previous, savedTimezone);
@@ -572,7 +574,8 @@ export function SettingsClient({
       <div className="mx-auto max-w-5xl pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between gap-3">
           <Link
-            id="alpha-notice-focus-target"
+            id={alphaNoticeFocusTargetId}
+            data-alpha-notice-focus-target
             href="/planner"
             className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}
           >
@@ -584,7 +587,7 @@ export function SettingsClient({
 
         <DismissibleAlphaBanner
           className="mt-6 rounded-lg border"
-          focusTargetId="alpha-notice-focus-target"
+          focusTargetId={alphaNoticeFocusTargetId}
         />
 
         <header className="mt-6">
@@ -746,7 +749,7 @@ export function SettingsClient({
 
           <fieldset className="mt-5" aria-busy={preferencePending}>
             <legend className="text-sm font-medium">Color mode</legend>
-            <p id="color-mode-description" className="mt-1 text-sm text-muted-foreground">
+            <p id={colorModeDescriptionId} className="mt-1 text-sm text-muted-foreground">
               System follows this device and updates automatically.
             </p>
             <div className="mt-3 grid gap-2 sm:grid-cols-3">
@@ -768,11 +771,11 @@ export function SettingsClient({
                     <input
                       className="sr-only"
                       type="radio"
-                      name="color-mode"
+                      name={colorModeRadioName}
                       value={option.value}
                       checked={selected}
                       disabled={preferencePending && !selected}
-                      aria-describedby="color-mode-description"
+                      aria-describedby={colorModeDescriptionId}
                       onChange={() => void saveAppearance("colorMode", option.value)}
                     />
                     <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -791,7 +794,7 @@ export function SettingsClient({
 
           <fieldset className="mt-6 border-t pt-5" aria-busy={preferencePending}>
             <legend className="text-sm font-medium">Theme</legend>
-            <p id="visual-theme-description" className="mt-1 text-sm text-muted-foreground">
+            <p id={visualThemeDescriptionId} className="mt-1 text-sm text-muted-foreground">
               Ambient color appears behind Uredan surfaces. Time of day uses your saved time zone.
             </p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -812,11 +815,11 @@ export function SettingsClient({
                     <input
                       className="sr-only"
                       type="radio"
-                      name="visual-theme"
+                      name={visualThemeRadioName}
                       value={option.value}
                       checked={selected}
                       disabled={preferencePending && !selected}
-                      aria-describedby="visual-theme-description"
+                      aria-describedby={visualThemeDescriptionId}
                       onChange={() => void saveAppearance("visualTheme", option.value)}
                     />
                     <span

@@ -5,9 +5,6 @@ import { PlannerAuthenticationError } from "@/lib/planner-server";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const requestSchema = z
   .object({
     scopeToken: z.string().regex(/^[a-f0-9]{64}$/)

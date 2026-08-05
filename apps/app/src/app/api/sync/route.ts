@@ -13,9 +13,6 @@ import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 function noStore(response: Response): Response {
   response.headers.set("Cache-Control", "no-store");
   return response;

@@ -110,6 +110,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState
@@ -1048,6 +1049,7 @@ export function TasksClient({
   offlineReplicaSessionBinding
 }: TasksClientProps) {
   const router = useRouter();
+  const alphaNoticeFocusTargetId = useId();
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const managementTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
@@ -4390,7 +4392,8 @@ export function TasksClient({
         <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
           <span className="flex items-center gap-2">
             <Link
-              id="alpha-notice-focus-target"
+              id={alphaNoticeFocusTargetId}
+              data-alpha-notice-focus-target
               href="/planner"
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -4453,7 +4456,7 @@ export function TasksClient({
         </div>
       </header>
 
-      <DismissibleAlphaBanner className="border-t-0" focusTargetId="alpha-notice-focus-target" />
+      <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
 
       {quickAddOpen ? (
         <div

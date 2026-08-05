@@ -193,17 +193,26 @@ export function ThemeRuntime({
 
 export function ThemePreferenceSync({
   appearance,
-  timeZone
+  timeZone,
+  skipWhenOfflineShell = false
 }: {
   appearance: AppearancePreferences;
   timeZone: string;
+  skipWhenOfflineShell?: boolean;
 }) {
   const { commitAppearance } = useThemeRuntime();
   const { colorMode, visualTheme } = appearance;
+  const syncKey = `${colorMode}:${visualTheme}:${timeZone}`;
+  const lastSyncKeyRef = useRef<string | null>(null);
 
   useLayoutEffect(() => {
+    if (skipWhenOfflineShell && document.documentElement.dataset.uredanOfflineShell === "true") {
+      return;
+    }
+    if (lastSyncKeyRef.current === syncKey) return;
+    lastSyncKeyRef.current = syncKey;
     commitAppearance({ colorMode, visualTheme }, timeZone);
-  }, [colorMode, commitAppearance, timeZone, visualTheme]);
+  }, [colorMode, commitAppearance, skipWhenOfflineShell, syncKey, timeZone, visualTheme]);
 
   return null;
 }

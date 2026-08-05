@@ -4,8 +4,6 @@ import { createTaskImportRepository } from "@uredan/db";
 
 import { routeError } from "@/lib/http";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const DAILY_PURGE_LIMIT = 100;

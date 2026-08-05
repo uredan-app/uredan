@@ -5,9 +5,6 @@ import {
   readAdvancedTaskJsonObject
 } from "@/lib/advanced-task-system-server";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 type RouteContext = {
   params: Promise<{ labelId: string }>;
 };

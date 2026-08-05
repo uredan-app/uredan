@@ -12,9 +12,6 @@ import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 import { getWebPushAvailability } from "@/lib/web-push-config";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const endpointInputSchema = z.object({ endpoint: z.url().max(4096) }).strict();
 
 async function viewer(request: Request) {

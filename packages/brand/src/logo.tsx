@@ -91,7 +91,7 @@ function MonochromeMark({ appearance }: { appearance: "mono-black" | "mono-white
 
 export function Logo({
   appearance = "day",
-  at = new Date(),
+  at,
   className,
   size = 32,
   style,
@@ -104,7 +104,8 @@ export function Logo({
     throw new RangeError("timeZone is required when Logo appearance is auto");
   }
 
-  const resolvedAppearance = appearance === "auto" ? getLogoPhase(at, timeZone) : appearance;
+  const resolvedAppearance =
+    appearance === "auto" ? getLogoPhase(at ?? new Date(), timeZone) : appearance;
   const width = size * aspectRatios[variant];
 
   return (

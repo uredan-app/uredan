@@ -23,8 +23,6 @@ type ComparisonPageProps = {
   params: Promise<{ slug: string }>;
 };
 
-export const dynamicParams = false;
-
 export function generateStaticParams() {
   return comparisonSlugs.map((slug) => ({ slug }));
 }

@@ -5,9 +5,6 @@ import {
   readAdvancedTaskJsonObject
 } from "@/lib/advanced-task-system-server";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 export async function GET(request: Request): Promise<Response> {
   try {
     const browser = await getReadableAdvancedBrowserTaskApplication(request.headers);

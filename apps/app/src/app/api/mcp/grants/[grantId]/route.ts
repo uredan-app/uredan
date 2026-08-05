@@ -15,9 +15,6 @@ import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 import { assertMcpSettingsRequest } from "../request";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 type RouteContext = {
   params: Promise<{ grantId: string }>;
 };

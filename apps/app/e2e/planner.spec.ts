@@ -59,7 +59,7 @@ test("reviews the previous week once before opening Monday Planner", async ({
     width: page.viewportSize()!.width,
     height: page.viewportSize()!.height
   });
-  await expect(page.locator("#alpha-notice-focus-target")).toBeAttached();
+  await expect(page.locator("[data-alpha-notice-focus-target]:visible")).toBeAttached();
   await expect(page.locator("[data-quick-add-trigger]").first()).toBeAttached();
   await page.keyboard.press("q");
   await expect(page.getByRole("dialog", { name: "Quick Add" })).toHaveCount(0);
@@ -90,7 +90,7 @@ test("reviews the previous week once before opening Monday Planner", async ({
   await review.getByRole("button", { name: "Continue to planner" }).click();
   expect((await completionResponse).status()).toBe(200);
   await expect(plannerTask(page, "demo-focus")).toBeVisible();
-  await expect(page.locator("#alpha-notice-focus-target")).toBeFocused();
+  await expect(page.locator("[data-alpha-notice-focus-target]:visible")).toBeFocused();
   await page.reload();
   await expect(review).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus")).toBeVisible();

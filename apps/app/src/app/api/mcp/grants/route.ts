@@ -12,9 +12,6 @@ import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 import { assertMcpSettingsRequest } from "./request";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 function noStore(response: Response): Response {
   response.headers.set("Cache-Control", "no-store");
   return response;

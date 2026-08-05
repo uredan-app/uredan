@@ -17,9 +17,6 @@ import { PlannerAuthenticationError } from "@/lib/planner-server";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 const updateBrowserTaskSchema = z
   .object({
     title: z.string().trim().min(1).max(240).optional(),

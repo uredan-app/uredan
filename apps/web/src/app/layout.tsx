@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cacheLife } from "next/cache";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -61,12 +62,20 @@ export const viewport: Viewport = {
   viewportFit: "cover"
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+async function getCopyrightYear(): Promise<number> {
+  "use cache";
+  cacheLife("days");
+  return new Date().getUTCFullYear();
+}
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
   const appUrl = getAppUrl();
+  const copyrightYear = await getCopyrightYear();
 
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       data-color-mode="system"
       data-logo-phase="day"
       data-visual-theme="neutral"
@@ -156,7 +165,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </div>
 
             <div className="site-shell site-footer__bottom">
-              <p>© {new Date().getUTCFullYear()} Uredan. All rights reserved.</p>
+              <p>© {copyrightYear} Uredan. All rights reserved.</p>
               <p>Designed for a calmer day.</p>
             </div>
           </footer>

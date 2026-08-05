@@ -25,6 +25,7 @@ type OfflinePlannerState =
 const offlinePlannerAppearanceScript = `
 (() => {
   const root = document.documentElement;
+  root.dataset.uredanOfflineShell = "true";
   const cookieNames = ${JSON.stringify(PREFERENCE_COOKIE_NAMES)};
   const readCookie = (name) => {
     const prefix = name + "=";
@@ -261,6 +262,7 @@ export function OfflinePlanner() {
       initialTasks={[]}
       initialStartDate={startDate}
       initialToday={today}
+      initialSelectedDate={startDate}
       offlineAccessEndsAt={bootstrap.offlineAccessEndsAt}
       mode={bootstrap.mode}
       offlineEnabled

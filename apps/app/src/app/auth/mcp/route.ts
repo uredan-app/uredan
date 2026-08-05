@@ -19,9 +19,6 @@ import {
 } from "@/lib/mcp-server";
 import { getViewerSession } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 type McpCompletionFlow =
   { readonly kind: "start"; readonly externalAuthId: string } | { readonly kind: "resume" };
 

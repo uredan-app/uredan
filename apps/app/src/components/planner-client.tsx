@@ -157,6 +157,7 @@ import {
   type UIEvent,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -1215,6 +1216,7 @@ export function PlannerClient({
   initialNextCursor = null,
   initialStartDate,
   initialToday,
+  initialSelectedDate,
   initialWeeklyReview = null,
   appearance,
   offlineAccessEndsAt,
@@ -1231,8 +1233,10 @@ export function PlannerClient({
   persistenceKey
 }: PlannerClientProps) {
   const router = useRouter();
+  const alphaNoticeFocusTargetId = useId();
+  const alphaNoticeFocusTargetRef = useRef<HTMLSpanElement>(null);
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
-  const plannerAppearance = appearance ?? runtimeAppearance;
+  const plannerAppearance = runtimeAppearance;
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
@@ -1242,9 +1246,12 @@ export function PlannerClient({
     [initialWeekStart]
   );
   const [startDate, setStartDate] = useState(initialWeekStart);
-  const [selectedDate, setSelectedDate] = useState(() =>
-    initialDates.includes(initialToday) ? initialToday : initialWeekStart
-  );
+  const [selectedDate, setSelectedDate] = useState(() => {
+    if (initialSelectedDate && initialDates.includes(initialSelectedDate)) {
+      return initialSelectedDate;
+    }
+    return initialDates.includes(initialToday) ? initialToday : initialWeekStart;
+  });
   const selectedDateRef = useRef(selectedDate);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
@@ -4019,7 +4026,7 @@ export function PlannerClient({
   }
 
   function focusPlannerAfterWeeklyReview() {
-    requestAnimationFrame(() => document.getElementById("alpha-notice-focus-target")?.focus());
+    requestAnimationFrame(() => alphaNoticeFocusTargetRef.current?.focus());
   }
 
   function skipWeeklyReview() {
@@ -4202,7 +4209,9 @@ export function PlannerClient({
         <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
           <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
             <span
-              id="alpha-notice-focus-target"
+              ref={alphaNoticeFocusTargetRef}
+              id={alphaNoticeFocusTargetId}
+              data-alpha-notice-focus-target
               tabIndex={-1}
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
@@ -4324,7 +4333,7 @@ export function PlannerClient({
           </div>
         </header>
 
-        <DismissibleAlphaBanner className="border-t-0" focusTargetId="alpha-notice-focus-target" />
+        <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
 
         {quickAddOpen ? (
           <div

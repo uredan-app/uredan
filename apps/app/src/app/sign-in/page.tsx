@@ -3,6 +3,7 @@ import { AlphaFlag } from "@uredan/ui";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { getViewerSession } from "@/lib/runtime";
 import { isMockAuthMode } from "@/lib/runtime";
@@ -10,13 +11,33 @@ import { isMockAuthMode } from "@/lib/runtime";
 import { safeSignInReturnTo } from "./safe-return-to";
 import { SignInClient } from "./sign-in-client";
 
-export const dynamic = "force-dynamic";
-
 export const metadata: Metadata = {
   title: "Sign in"
 };
 
-export default async function SignInPage({
+function SignInLoading() {
+  return (
+    <main
+      className="uredan-app-canvas grid min-h-dvh place-items-center pb-[max(3rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-[max(3rem,env(safe-area-inset-top))]"
+      data-uredan-theme-scope
+      data-visual-theme="neutral"
+      aria-label="Loading sign in"
+    >
+      <section
+        className="w-full max-w-sm rounded-2xl border bg-card p-7 shadow-[var(--uredan-shadow-overlay)] sm:p-9"
+        role="status"
+      >
+        <span className="sr-only">Loading sign in…</span>
+        <div className="h-9 w-24 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+        <div className="mt-7 h-8 w-56 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+        <div className="mt-3 h-12 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+        <div className="mt-6 h-11 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+      </section>
+    </main>
+  );
+}
+
+async function SignInContent({
   searchParams
 }: {
   searchParams: Promise<{ returnTo?: string | string[] }>;
@@ -63,5 +84,17 @@ export default async function SignInPage({
         </p>
       </section>
     </main>
+  );
+}
+
+export default function SignInPage({
+  searchParams
+}: {
+  searchParams: Promise<{ returnTo?: string | string[] }>;
+}) {
+  return (
+    <Suspense fallback={<SignInLoading />}>
+      <SignInContent searchParams={searchParams} />
+    </Suspense>
   );
 }

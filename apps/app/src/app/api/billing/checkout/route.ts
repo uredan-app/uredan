@@ -5,9 +5,6 @@ import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/pla
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getApplicationUrl, getBillingMode, getViewerSession } from "@/lib/runtime";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-
 export async function POST(request: Request): Promise<Response> {
   try {
     assertSameOrigin(request);

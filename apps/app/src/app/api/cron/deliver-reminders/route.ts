@@ -5,8 +5,6 @@ import { deliverDueReminders } from "@/lib/reminder-delivery";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getWebPushAvailability } from "@/lib/web-push-config";
 
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 function authorized(request: Request): boolean {
