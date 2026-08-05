@@ -50,6 +50,7 @@ export type TaskCardProps = {
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
   labelControl?: React.ReactNode;
+  listControl?: React.ReactNode;
   planningControl?: React.ReactNode;
   selected?: boolean;
   readOnly?: boolean;
@@ -102,6 +103,7 @@ function TaskCard({
   priorityControl,
   dueControl,
   labelControl,
+  listControl,
   planningControl,
   selected = false,
   readOnly = false,
@@ -198,7 +200,11 @@ function TaskCard({
               {task.rolloverCount}
             </span>
           ) : null}
-          {task.listName ? (
+          {listControl ? (
+            <span data-task-card-optional-control="list" className="inline-flex min-w-0">
+              {listControl}
+            </span>
+          ) : task.listName ? (
             <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
               <ListIcon className="size-3" aria-hidden="true" />
               {task.listName}

@@ -1,6 +1,7 @@
 "use client";
 
 import type { PlannerTask } from "@/lib/planner";
+import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -286,12 +287,12 @@ function TaskAdvancedProperties({
   );
 
   const commitTaskLabels = useCallback(
-    (nextLabels: LabelPayload[], version: number) => {
+    (nextLabels: LabelPayload[], version?: number) => {
       taskLabelsRef.current = nextLabels;
       setTaskLabels(nextLabels);
-      updateTaskVersion(version);
+      if (version !== undefined) updateTaskVersion(version);
       onTaskMetadataChange(task.id, {
-        version,
+        ...(version === undefined ? {} : { version }),
         labels: nextLabels.map((label) => label.name),
         labelIds: nextLabels.map((label) => label.id)
       });
@@ -1080,26 +1081,39 @@ function TaskAdvancedProperties({
 
   async function assignTaskLabels(nextLabelIds: string[]) {
     if (!beginSectionMutation("labels")) return;
+    const previousLabels = taskLabelsRef.current;
+    const previousVersion = expectedTaskVersion();
+    const labelsById = new Map(
+      [...labels, ...previousLabels].map((label) => [label.id, label] as const)
+    );
+    const optimisticLabels = nextLabelIds.flatMap((labelId) => {
+      const label = labelsById.get(labelId);
+      return label ? [label] : [];
+    });
     try {
-      if (mode === "mock") {
-        commitTaskLabels(
-          labels.filter((label) => nextLabelIds.includes(label.id)),
-          expectedTaskVersion() + 1
-        );
-        return;
-      }
-      const payload = await readJson<TaskLabelsPayload>(
-        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            idempotencyKey: createUuid(),
-            expectedTaskVersion: expectedTaskVersion(),
-            labelIds: nextLabelIds
-          })
-        })
-      );
-      commitTaskLabels(payload.labels, payload.taskVersion);
+      await runOptimisticMutation<TaskLabelsPayload>({
+        applyOptimistic: () => commitTaskLabels(optimisticLabels),
+        persist: async () =>
+          mode === "mock"
+            ? {
+                taskId: task.id,
+                taskVersion: previousVersion + 1,
+                labels: optimisticLabels
+              }
+            : readJson<TaskLabelsPayload>(
+                await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+                  method: "PUT",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: createUuid(),
+                    expectedTaskVersion: expectedTaskVersion(),
+                    labelIds: nextLabelIds
+                  })
+                })
+              ),
+        applyAuthoritative: (payload) => commitTaskLabels(payload.labels, payload.taskVersion),
+        rollback: () => commitTaskLabels(previousLabels, previousVersion)
+      });
     } catch (error) {
       await handleAdvancedFailure("labels", error, "Labels could not be applied. Try again.");
       throw error;
@@ -1117,6 +1131,8 @@ function TaskAdvancedProperties({
 
   async function createAndApplyLabel(name: string, colorToken: TaskLabelColorToken) {
     if (!beginSectionMutation("labels")) return;
+    const previousLabels = taskLabelsRef.current;
+    const previousVersion = expectedTaskVersion();
     try {
       const newLabel: LabelPayload =
         mode === "mock"
@@ -1147,23 +1163,30 @@ function TaskAdvancedProperties({
               )
             ).label;
       setLabels((current) => [...current, newLabel]);
-
-      if (mode === "mock") {
-        commitTaskLabels([...taskLabelsRef.current, newLabel], expectedTaskVersion() + 1);
-      } else {
-        const payload = await readJson<TaskLabelsPayload>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              idempotencyKey: createUuid(),
-              expectedTaskVersion: expectedTaskVersion(),
-              labelIds: [...taskLabels.map((label) => label.id), newLabel.id]
-            })
-          })
-        );
-        commitTaskLabels(payload.labels, payload.taskVersion);
-      }
+      const optimisticLabels = [...previousLabels, newLabel];
+      await runOptimisticMutation<TaskLabelsPayload>({
+        applyOptimistic: () => commitTaskLabels(optimisticLabels),
+        persist: async () =>
+          mode === "mock"
+            ? {
+                taskId: task.id,
+                taskVersion: previousVersion + 1,
+                labels: optimisticLabels
+              }
+            : readJson<TaskLabelsPayload>(
+                await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+                  method: "PUT",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: createUuid(),
+                    expectedTaskVersion: expectedTaskVersion(),
+                    labelIds: optimisticLabels.map((label) => label.id)
+                  })
+                })
+              ),
+        applyAuthoritative: (payload) => commitTaskLabels(payload.labels, payload.taskVersion),
+        rollback: () => commitTaskLabels(previousLabels, previousVersion)
+      });
     } catch (error) {
       await handleAdvancedFailure(
         "labels",

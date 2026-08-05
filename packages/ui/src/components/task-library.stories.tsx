@@ -244,6 +244,13 @@ export const ActiveFilters: Story = {
   }
 };
 
+export const StackedFilters: Story = {
+  args: {
+    filtersOpen: true,
+    filterLayout: "stacked"
+  }
+};
+
 export const ReadOnly: Story = {
   args: { readOnly: true }
 };

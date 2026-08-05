@@ -30,3 +30,22 @@ export type TaskLibrarySort =
   | "priority_desc"
   | "completed_desc"
   | "created_desc";
+
+const TASK_LIBRARY_LIST_VIEW_PATTERN =
+  /^list:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function parseTaskLibraryView(value: string): TaskLibraryView | null {
+  let decodedValue: string;
+  try {
+    decodedValue = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+
+  if (TASK_LIBRARY_VIEWS.includes(decodedValue as (typeof TASK_LIBRARY_VIEWS)[number])) {
+    return decodedValue as TaskLibraryView;
+  }
+  return TASK_LIBRARY_LIST_VIEW_PATTERN.test(decodedValue)
+    ? (decodedValue as TaskLibraryView)
+    : null;
+}

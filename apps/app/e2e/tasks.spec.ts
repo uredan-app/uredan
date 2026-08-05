@@ -73,6 +73,37 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);
 });
 
+test("keeps the desktop Braindump familiar and the New List editor anchored", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Desktop placement and anchored geometry need one stable viewport reference."
+  );
+  await gotoTasks(page);
+
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  await expect(braindump).toBeVisible();
+  await expect(braindump.locator("[data-braindump-panel-icon]")).toBeVisible();
+
+  const createList = page.getByRole("button", { name: "Create a List" });
+  await createList.click();
+  const editor = page.locator('[data-slot="popover-content"][aria-label="Create a List"]');
+  await expect(editor).toBeVisible();
+  const [triggerBox, editorBox] = await Promise.all([
+    createList.boundingBox(),
+    editor.boundingBox()
+  ]);
+  expect(triggerBox).not.toBeNull();
+  expect(editorBox).not.toBeNull();
+  expect(Math.abs(editorBox!.x - triggerBox!.x)).toBeLessThanOrEqual(8);
+  expect(editorBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(createList).toBeFocused();
+});
+
 test("navigates URL-addressable task views and searches titles and notes", async ({
   page
 }, testInfo) => {
@@ -110,6 +141,12 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await expect(
     page.getByRole("dialog", { name: "Task details for Review launch notes" })
   ).toHaveAttribute("aria-modal", "true");
+  await expect(inspector.getByText("List", { exact: true }).first()).toBeVisible();
+  await expect(inspector.getByText("Organization", { exact: true })).toHaveCount(0);
+  const taskList = inspector.getByRole("combobox", { name: "Task List" });
+  await taskList.click();
+  await expect(page.getByRole("option", { name: "Braindump" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
   await title.fill("Review launch plan");
   await title.blur();
@@ -204,7 +241,9 @@ test("groups Today, sorts by title, and links to import", async ({ page }, testI
   await page.getByRole("combobox", { name: "Sort tasks" }).click();
   await page.getByRole("option", { name: "Title A–Z" }).click();
   await expect(page).toHaveURL(/sort=title_asc/);
-  const taskTitles = page.locator('[data-slot="task-card"] button[aria-label^="View details"]');
+  const taskTitles = page
+    .locator("[data-task-library-results]")
+    .locator('[data-slot="task-card"] button[aria-label^="View details"]');
   await expect(taskTitles.nth(0)).toHaveAttribute(
     "aria-label",
     "View details for Review launch notes"
@@ -230,6 +269,7 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
   await expect(page.getByText("2 selected")).toHaveCount(0);
 
   await selectTaskView(page, "Work");
+  await expect(page).toHaveURL(/\/tasks\/list%3A[0-9a-f-]+$/i);
   await expect(page.getByRole("heading", { name: /Active/ })).toContainText("2");
   await page.getByRole("button", { name: "Remove Work" }).click();
   const removal = page.getByRole("alertdialog", { name: "Remove this List?" });
@@ -294,7 +334,9 @@ test("captures from Tasks with Q and keeps the safe Braindump default", async ({
 
   await selectTaskView(page, "All");
   await expect(
-    page.getByRole("button", { name: "View details for Library capture" })
+    page
+      .locator("[data-task-library-results]")
+      .getByRole("button", { name: "View details for Library capture" })
   ).toBeVisible();
 });
 

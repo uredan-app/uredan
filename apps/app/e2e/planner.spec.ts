@@ -773,6 +773,40 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(taskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("keeps the focused composer outline inside the day and exposes List assignment", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The desktop reference covers day clipping and inline List controls."
+  );
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const dayContent = today.locator('[data-slot="day-column-content"]');
+  const composer = today.locator('[data-task-composer="2026-07-27"]');
+  await composer.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" }).focus();
+  const [contentBox, composerBox] = await Promise.all([
+    dayContent.boundingBox(),
+    composer.boundingBox()
+  ]);
+  expect(contentBox).not.toBeNull();
+  expect(composerBox).not.toBeNull();
+  expect(composerBox!.x - contentBox!.x).toBeGreaterThanOrEqual(4);
+  expect(
+    contentBox!.x + contentBox!.width - composerBox!.x - composerBox!.width
+  ).toBeGreaterThanOrEqual(4);
+
+  const listControl = plannerTask(page, "demo-focus", "2026-07-27").getByRole("combobox", {
+    name: "List for Shape the day before it shapes you: Braindump"
+  });
+  await expect(listControl).toBeVisible();
+  await listControl.click();
+  await expect(page.getByRole("option", { name: "Braindump" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(listControl).toBeFocused();
+});
+
 test("browser Back closes task details before leaving the planner", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/offline`);
@@ -1660,17 +1694,19 @@ test("reorders the first task to the end through a visible pointer insertion gap
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
 
   const source = plannerTask(page, "demo-focus", "2026-07-27");
+  const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
   const trailingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
-  const insertionBox = await trailingInsertion.boundingBox();
-  expect(insertionBox).not.toBeNull();
+  const destinationBox = await destinationTask.boundingBox();
+  expect(destinationBox).not.toBeNull();
 
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
-    insertionBox!.x + insertionBox!.width / 2,
-    insertionBox!.y + insertionBox!.height / 2,
+    destinationBox!.x + destinationBox!.width / 2,
+    destinationBox!.y + destinationBox!.height + 8,
     { steps: 12 }
   );
 

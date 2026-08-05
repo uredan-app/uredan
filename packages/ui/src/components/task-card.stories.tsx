@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, ListIcon } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
+import { Button } from "./button";
 import { TaskDayPicker } from "./task-day-picker";
 import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
@@ -229,7 +230,19 @@ export const InlineControls: Story = {
         selectedIds={["label-1"]}
         onToggle={updateLabels}
       />
+    ),
+    listControl: (
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="List for task: Braindump">
+        <ListIcon />
+      </Button>
     )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "List for task: Braindump" })).toBeVisible();
+    await expect(
+      canvasElement.querySelector('[data-task-card-optional-control="list"]')
+    ).toBeInTheDocument();
   }
 };
 

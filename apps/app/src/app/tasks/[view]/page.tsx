@@ -6,13 +6,12 @@ import { Suspense } from "react";
 
 import { TasksClient } from "@/components/tasks-client";
 import {
+  parseTaskLibraryView,
   taskLibraryPageCount,
-  TASK_LIBRARY_VIEWS,
   type TaskLibraryDueFilter,
   type TaskLibraryPlacementFilter,
   type TaskLibraryPriorityFilter,
-  type TaskLibrarySort,
-  type TaskLibraryView
+  type TaskLibrarySort
 } from "@/lib/task-library-views";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -23,18 +22,6 @@ export const metadata: Metadata = {
   title: "Tasks",
   description: "Find, organize, and recover every Uredan task."
 };
-
-function parseView(value: string): TaskLibraryView | null {
-  if (TASK_LIBRARY_VIEWS.includes(value as (typeof TASK_LIBRARY_VIEWS)[number])) {
-    return value as TaskLibraryView;
-  }
-  if (
-    /^list:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-  ) {
-    return value as TaskLibraryView;
-  }
-  return null;
-}
 
 type TaskLibrarySearchParams = {
   query?: string | string[];
@@ -116,7 +103,7 @@ export default function TasksPage(props: TasksPageProps) {
 
 async function TasksPageContent({ params, searchParams }: TasksPageProps) {
   const [{ view: rawView }, resolvedSearchParams] = await Promise.all([params, searchParams]);
-  const view = parseView(rawView);
+  const view = parseTaskLibraryView(rawView);
   if (!view) redirect("/tasks/today");
 
   const query = firstValue(resolvedSearchParams.query)?.trim().slice(0, 200) ?? "";

@@ -54,6 +54,7 @@ export const Default: Story = {
       "md:bg-background/80",
       "md:backdrop-blur-xl"
     );
+    await expect(canvasElement.querySelector("[data-braindump-panel-icon]")).toBeVisible();
     const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
     await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));

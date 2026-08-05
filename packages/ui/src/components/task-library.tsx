@@ -25,11 +25,13 @@ export type TaskLibraryNavigationItem = {
   visual?: ReactNode;
 };
 
+export type TaskLibraryActionSurface = "desktop" | "compact";
+
 export type TaskLibraryNavigationSection = {
   id: string;
   label: string;
   items: TaskLibraryNavigationItem[];
-  action?: ReactNode;
+  action?: ReactNode | ((surface: TaskLibraryActionSurface) => ReactNode);
 };
 
 export type TaskLibraryProps = {
@@ -42,6 +44,7 @@ export type TaskLibraryProps = {
   onSearchValueChange: (value: string) => void;
   onSearch?: (value: string) => void;
   filterControls?: ReactNode;
+  filterLayout?: "inline" | "stacked";
   filtersOpen: boolean;
   onFiltersOpenChange: (open: boolean) => void;
   activeFilterCount?: number;
@@ -78,6 +81,7 @@ function TaskLibrary({
   onSearchValueChange,
   onSearch,
   filterControls,
+  filterLayout = "inline",
   filtersOpen,
   onFiltersOpenChange,
   activeFilterCount = 0,
@@ -120,6 +124,13 @@ function TaskLibrary({
     onSearch?.(query);
   }
 
+  function renderSectionAction(
+    action: TaskLibraryNavigationSection["action"],
+    surface: TaskLibraryActionSurface
+  ) {
+    return typeof action === "function" ? action(surface) : action;
+  }
+
   const selectedItem = sections
     .flatMap((section) => section.items)
     .find((item) => item.id === selectedId);
@@ -143,7 +154,7 @@ function TaskLibrary({
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {section.label}
                 </h2>
-                {section.action}
+                {renderSectionAction(section.action, "desktop")}
               </div>
               <ul className="grid gap-0.5">
                 {section.items.map((item) => (
@@ -275,7 +286,7 @@ function TaskLibrary({
               >
                 {sectionActions.map((section) => (
                   <div key={section.id} className="shrink-0">
-                    {section.action}
+                    {renderSectionAction(section.action, "compact")}
                   </div>
                 ))}
               </div>
@@ -284,7 +295,9 @@ function TaskLibrary({
 
           {filtersOpen ? (
             <div ref={filtersRef} id={filtersId}>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div
+                className={cn("flex flex-col gap-2", filterLayout === "inline" && "sm:flex-row")}
+              >
                 <form onSubmit={submitSearch} className="relative min-w-0 flex-1">
                   <label htmlFor={searchId} className="sr-only">
                     Search tasks
@@ -308,7 +321,14 @@ function TaskLibrary({
                   </button>
                 </form>
                 {filterControls ? (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">{filterControls}</div>
+                  <div
+                    className={cn(
+                      "flex min-w-0 flex-wrap items-center gap-2",
+                      filterLayout === "inline" && "shrink-0"
+                    )}
+                  >
+                    {filterControls}
+                  </div>
                 ) : null}
               </div>
 
@@ -328,7 +348,7 @@ function TaskLibrary({
           ) : null}
         </div>
 
-        <div className="mx-auto w-full max-w-4xl p-3 pb-24 md:p-6">
+        <div data-task-library-results className="mx-auto w-full max-w-4xl p-3 pb-24 md:p-6">
           {readOnly ? (
             <p className="mb-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-muted-foreground">
               Your tasks remain available, but changes are disabled until write access is restored.

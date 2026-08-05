@@ -31,6 +31,7 @@ import {
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createPlannerReplica } from "@/lib/planner-replica";
+import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import {
   taskLibraryPageCount,
   TASK_LIBRARY_VIEWS,
@@ -43,6 +44,7 @@ import {
 import { Logo } from "@uredan/brand";
 import {
   AlphaFlag,
+  BraindumpPanel,
   Button,
   Checkbox,
   Dialog,
@@ -57,6 +59,9 @@ import {
   Input,
   InlineError,
   OfflineCaptureStatus,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   QuickAddPanel,
   Select,
   SelectContent,
@@ -79,8 +84,12 @@ import {
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
   type QuickAddValue,
+  type BraindumpCompletedStatus,
+  type TaskCardTask,
+  type TaskComposerSubmitOptions,
   type TaskDayOption,
   type TaskLabelColorToken,
+  type TaskLibraryActionSurface,
   type TaskLibraryNavigationSection
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
@@ -1025,6 +1034,18 @@ function taskDueLabel(
   };
 }
 
+function isBraindumpProjection(task: PlannerTask): boolean {
+  return task.plannedDate === null && (task.backlogWeekStart ?? null) === null;
+}
+
+function sortBraindumpProjection(tasks: PlannerTask[]): PlannerTask[] {
+  return [...tasks].sort(
+    (left, right) =>
+      (left.organizationSortKey ?? left.sortKey) - (right.organizationSortKey ?? right.sortKey) ||
+      left.id.localeCompare(right.id)
+  );
+}
+
 export function TasksClient({
   initialTasks,
   initialView,
@@ -1055,7 +1076,9 @@ export function TasksClient({
   const restoredTaskFocusRef = useRef<string | null>(null);
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
   const inspectorFocusSnapshotRef = useRef<BackgroundRefreshFocusSnapshot | null>(null);
+  const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const tasksRef = useRef<PlannerTask[]>([]);
+  const braindumpTasksRef = useRef<PlannerTask[]>([]);
   const taskLoadRef = useRef<TaskLoadRequest | null>(null);
   const successfulTaskQueryRef = useRef<string | null>(null);
   const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
@@ -1103,6 +1126,21 @@ export function TasksClient({
         })
       : initialTasks
   );
+  const [braindumpTasks, setBraindumpTasks] = useState<PlannerTask[]>(() =>
+    sortBraindumpProjection(
+      initialTasks.filter((task) => !task.completed && isBraindumpProjection(task))
+    )
+  );
+  const [completedBraindumpTasks, setCompletedBraindumpTasks] = useState<PlannerTask[]>(() =>
+    sortBraindumpProjection(
+      initialTasks.filter((task) => task.completed && isBraindumpProjection(task))
+    )
+  );
+  const [completedBraindumpStatus, setCompletedBraindumpStatus] =
+    useState<BraindumpCompletedStatus>(mode === "mock" ? "loaded" : "idle");
+  const [braindumpLoading, setBraindumpLoading] = useState(mode === "live");
+  const [braindumpError, setBraindumpError] = useState<string | null>(null);
+  const [braindumpRefreshRevision, setBraindumpRefreshRevision] = useState(0);
   const [lists, setLists] = useState<TaskLibraryList[]>([]);
   const [labels, setLabels] = useState<TaskLibraryLabel[]>([]);
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
@@ -1138,7 +1176,9 @@ export function TasksClient({
   const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
   const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
-  const [listComposerOpen, setListComposerOpen] = useState(false);
+  const [listComposerSurface, setListComposerSurface] = useState<TaskLibraryActionSurface | null>(
+    null
+  );
   const [listName, setListName] = useState("");
   const [listSaving, setListSaving] = useState(false);
   const [listRenameOpen, setListRenameOpen] = useState(false);
@@ -1186,7 +1226,7 @@ export function TasksClient({
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
 
   function closeManagementEditors(restoreFocus = true) {
-    setListComposerOpen(false);
+    setListComposerSurface(null);
     setListRenameOpen(false);
     setLabelComposerOpen(false);
     setLabelRenameOpen(false);
@@ -1230,6 +1270,9 @@ export function TasksClient({
   useEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
+  useEffect(() => {
+    braindumpTasksRef.current = [...braindumpTasks, ...completedBraindumpTasks];
+  }, [braindumpTasks, completedBraindumpTasks]);
   const readOnly = !entitlement.canWrite;
   const selectedListId = selectedView.startsWith("list:")
     ? selectedView.slice("list:".length)
@@ -1421,7 +1464,7 @@ export function TasksClient({
       });
       setRefreshRevision((current) => current + 1);
     },
-    [filters, query, selectedView, today]
+    [filters, query, selectedView, setRefreshRevision, today]
   );
   const offlineQuickAdd = useOfflineQuickAdd({
     replica: quickAddReplica,
@@ -1445,8 +1488,15 @@ export function TasksClient({
   }, []);
 
   function openTaskInspector(task: PlannerTask) {
-    inspectorFocusSnapshotRef.current =
-      captureTaskLibraryBackgroundFocus() ?? captureTaskLibraryTaskFocus(task.id);
+    const activeElement = document.activeElement;
+    const braindumpTrigger =
+      activeElement instanceof HTMLElement && activeElement.closest("[data-desktop-braindump-task]")
+        ? activeElement
+        : null;
+    inspectorTriggerRef.current = braindumpTrigger;
+    inspectorFocusSnapshotRef.current = braindumpTrigger
+      ? null
+      : (captureTaskLibraryBackgroundFocus() ?? captureTaskLibraryTaskFocus(task.id));
     const currentHistoryTaskId = taskInspectorHistoryTaskId(window.history.state);
     const nextState = withTaskInspectorHistory(window.history.state, task.id);
     if (currentHistoryTaskId) {
@@ -1470,7 +1520,35 @@ export function TasksClient({
     }
     setInspectedTask(null);
     if (consumesHistoryEntry) window.history.back();
-    if (focusSnapshot) restoreTaskLibraryBackgroundFocus(focusSnapshot);
+    const trigger = inspectorTriggerRef.current;
+    inspectorTriggerRef.current = null;
+    if (trigger) {
+      requestAnimationFrame(() => {
+        if (trigger?.isConnected) trigger.focus();
+      });
+    } else if (focusSnapshot) {
+      restoreTaskLibraryBackgroundFocus(focusSnapshot);
+    }
+  }
+
+  function mergeBraindumpTaskLocally(task: PlannerTask) {
+    setBraindumpTasks((current) => {
+      const withoutTask = current.filter((candidate) => candidate.id !== task.id);
+      return !task.completed && isBraindumpProjection(task)
+        ? sortBraindumpProjection([...withoutTask, task])
+        : withoutTask;
+    });
+    setCompletedBraindumpTasks((current) => {
+      const withoutTask = current.filter((candidate) => candidate.id !== task.id);
+      return completedBraindumpStatus === "loaded" && task.completed && isBraindumpProjection(task)
+        ? sortBraindumpProjection([...withoutTask, task])
+        : withoutTask;
+    });
+  }
+
+  function removeBraindumpTaskLocally(taskId: string) {
+    setBraindumpTasks((current) => current.filter((task) => task.id !== taskId));
+    setCompletedBraindumpTasks((current) => current.filter((task) => task.id !== taskId));
   }
 
   function mergeTaskLocally(task: PlannerTask) {
@@ -1495,6 +1573,7 @@ export function TasksClient({
     setInspectedTask((current) =>
       current?.id === task.id ? mergeUniqueTasks([current], [task], "append")[0]! : current
     );
+    mergeBraindumpTaskLocally(task);
   }
 
   function updateTaskMetadata(
@@ -1511,10 +1590,18 @@ export function TasksClient({
         task.id === taskId ? { ...task, ...values } : task
       );
     }
-    setTasks((current) =>
+    setTasks((current) => {
+      const next = current.map((task) => (task.id === taskId ? { ...task, ...values } : task));
+      tasksRef.current = next;
+      return next;
+    });
+    setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
+    setBraindumpTasks((current) =>
       current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
     );
-    setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
+    setCompletedBraindumpTasks((current) =>
+      current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
+    );
   }
 
   function reconcileTaskSystemConflict(
@@ -1771,6 +1858,49 @@ export function TasksClient({
   );
 
   useEffect(() => {
+    if (mode === "mock") {
+      const visible = mockTasksRef.current.filter(
+        (task) => !mockTrashIdsRef.current.has(task.id) && isBraindumpProjection(task)
+      );
+      setBraindumpTasks(sortBraindumpProjection(visible.filter((task) => !task.completed)));
+      setCompletedBraindumpTasks(sortBraindumpProjection(visible.filter((task) => task.completed)));
+      setBraindumpLoading(false);
+      setBraindumpError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setBraindumpLoading(true);
+      void loadEveryTaskPage(
+        new URLSearchParams({ view: "all", placement: "unscheduled", completion: "active" }),
+        (input, init) => fetch(input, { ...init, signal: controller.signal })
+      )
+        .then((loaded) => {
+          if (controller.signal.aborted) return;
+          setBraindumpTasks(sortBraindumpProjection(loaded));
+          setBraindumpError(null);
+        })
+        .catch((loadError: unknown) => {
+          if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+          setBraindumpError(
+            loadError instanceof Error ? loadError.message : "Braindump could not be loaded."
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setBraindumpLoading(false);
+        });
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [braindumpRefreshRevision, mode, refreshRevision]);
+
+  useEffect(() => {
     const taskId = restoredTaskFocusRef.current;
     if (!taskId) return;
     const trigger = document.querySelector<HTMLButtonElement>(
@@ -1956,7 +2086,9 @@ export function TasksClient({
 
   useEffect(() => {
     function restoreInspectorFromHistory(taskId: string): boolean {
-      const task = tasksRef.current.find((candidate) => candidate.id === taskId);
+      const task = [...tasksRef.current, ...braindumpTasksRef.current].find(
+        (candidate) => candidate.id === taskId
+      );
       if (!task) return false;
       inspectorFocusSnapshotRef.current ??= captureTaskLibraryTaskFocus(task.id);
       setInspectedTask(task);
@@ -1984,7 +2116,15 @@ export function TasksClient({
         activeElement.blur();
       }
       setInspectedTask(null);
-      if (focusSnapshot) restoreTaskLibraryBackgroundFocus(focusSnapshot);
+      const trigger = inspectorTriggerRef.current;
+      inspectorTriggerRef.current = null;
+      if (trigger) {
+        requestAnimationFrame(() => {
+          if (trigger.isConnected) trigger.focus();
+        });
+      } else if (focusSnapshot) {
+        restoreTaskLibraryBackgroundFocus(focusSnapshot);
+      }
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -3497,6 +3637,7 @@ export function TasksClient({
         version: 1
       };
       mockTasksRef.current.push(task);
+      mergeBraindumpTaskLocally(task);
       setTasks(
         filterMockTasks(
           mockTasksRef.current,
@@ -3527,6 +3668,7 @@ export function TasksClient({
         })
       })
     );
+    mergeBraindumpTaskLocally(taskSystemTaskToPlannerTask(task));
     if (value.labelIds.length > 0) {
       const applyLabels = async () => {
         await assignQuickAddLabels({
@@ -3606,8 +3748,15 @@ export function TasksClient({
     }
   }
 
-  async function updateInspectedTask(task: PlannerTask, values: UpdateTaskInput): Promise<void> {
-    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+  async function updateInspectedTask(
+    task: PlannerTask,
+    values: UpdateTaskInput,
+    viewScoped = true
+  ): Promise<void> {
+    if (
+      (viewScoped ? taskViewReadOnly : readOnly) ||
+      (mode === "live" && !offlineQuickAdd.online)
+    ) {
       throw new Error("Task changes are unavailable while Tasks is read-only or offline.");
     }
     try {
@@ -3657,12 +3806,19 @@ export function TasksClient({
   async function toggleTaskCardLabel(
     task: PlannerTask,
     label: TaskLibraryLabel,
-    selected: boolean
+    selected: boolean,
+    viewScoped = true
   ): Promise<void> {
-    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+    if (
+      (viewScoped ? taskViewReadOnly : readOnly) ||
+      (mode === "live" && !offlineQuickAdd.online)
+    ) {
       throw new Error("Labels are unavailable while Tasks is read-only or offline.");
     }
-    const currentTask = tasks.find((candidate) => candidate.id === task.id) ?? task;
+    const currentTask =
+      tasks.find((candidate) => candidate.id === task.id) ??
+      braindumpTasks.find((candidate) => candidate.id === task.id) ??
+      task;
     const currentLabelIds = currentTask.labelIds ?? [];
     const alreadySelected = currentLabelIds.includes(label.id);
     if (alreadySelected === selected) return;
@@ -3671,35 +3827,61 @@ export function TasksClient({
     const nextLabelIds = selected
       ? [...currentLabelIds, label.id]
       : currentLabelIds.filter((labelId) => labelId !== label.id);
+    const previousMetadata = {
+      version: currentTask.version,
+      labelIds: currentLabelIds,
+      labels: currentTask.labels ?? []
+    };
+    const optimisticLabels = nextLabelIds.flatMap((labelId) => {
+      const option = labelsById.get(labelId);
+      if (option) return [option.name];
+      const previousIndex = currentLabelIds.indexOf(labelId);
+      const previousName = currentTask.labels?.[previousIndex];
+      return previousName ? [previousName] : [];
+    });
     try {
-      const result =
-        mode === "mock"
-          ? {
-              taskVersion: (currentTask.version ?? 0) + 1,
-              labels: nextLabelIds.flatMap((labelId) => {
-                const option = labelsById.get(labelId);
-                return option ? [option] : [];
-              })
-            }
-          : await readJson<{
-              taskId: string;
-              taskVersion: number;
-              labels: TaskLibraryLabel[];
-            }>(
-              await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
-                method: "PUT",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                  idempotencyKey: createMutationId(),
-                  expectedTaskVersion: currentTask.version ?? 0,
-                  labelIds: nextLabelIds
+      await runOptimisticMutation<{
+        taskId: string;
+        taskVersion: number;
+        labels: TaskLibraryLabel[];
+      }>({
+        applyOptimistic: () =>
+          updateTaskMetadata(currentTask.id, {
+            labelIds: nextLabelIds,
+            labels: optimisticLabels
+          }),
+        persist: async () =>
+          mode === "mock"
+            ? {
+                taskId: currentTask.id,
+                taskVersion: (currentTask.version ?? 0) + 1,
+                labels: nextLabelIds.flatMap((labelId) => {
+                  const option = labelsById.get(labelId);
+                  return option ? [option] : [];
                 })
-              })
-            );
-      updateTaskMetadata(currentTask.id, {
-        version: result.taskVersion,
-        labelIds: result.labels.map(({ id }) => id),
-        labels: result.labels.map(({ name }) => name)
+              }
+            : readJson<{
+                taskId: string;
+                taskVersion: number;
+                labels: TaskLibraryLabel[];
+              }>(
+                await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
+                  method: "PUT",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: createMutationId(),
+                    expectedTaskVersion: currentTask.version ?? 0,
+                    labelIds: nextLabelIds
+                  })
+                })
+              ),
+        applyAuthoritative: (result) =>
+          updateTaskMetadata(currentTask.id, {
+            version: result.taskVersion,
+            labelIds: result.labels.map(({ id }) => id),
+            labels: result.labels.map(({ name }) => name)
+          }),
+        rollback: () => updateTaskMetadata(currentTask.id, previousMetadata)
       });
       setError(null);
       setStatusMessage(
@@ -3712,8 +3894,15 @@ export function TasksClient({
     }
   }
 
-  async function moveInspectedTask(task: PlannerTask, destination: string | null): Promise<void> {
-    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+  async function moveInspectedTask(
+    task: PlannerTask,
+    destination: string | null,
+    viewScoped = true
+  ): Promise<void> {
+    if (
+      (viewScoped ? taskViewReadOnly : readOnly) ||
+      (mode === "live" && !offlineQuickAdd.online)
+    ) {
       throw new Error("Task planning is unavailable while Tasks is read-only or offline.");
     }
     try {
@@ -3753,9 +3942,13 @@ export function TasksClient({
   async function setInspectedTaskDue(
     task: PlannerTask,
     dueDate: string | null,
-    dueTime: string | null
+    dueTime: string | null,
+    viewScoped = true
   ): Promise<void> {
-    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
+    if (
+      (viewScoped ? taskViewReadOnly : readOnly) ||
+      (mode === "live" && !offlineQuickAdd.online)
+    ) {
       throw new Error("Due dates are unavailable while Tasks is read-only or offline.");
     }
     try {
@@ -3840,9 +4033,13 @@ export function TasksClient({
   async function mutateTask(
     task: PlannerTask,
     action: "complete" | "trash" | "restore",
-    values: Record<string, unknown> = {}
+    values: Record<string, unknown> = {},
+    viewScoped = true
   ): Promise<boolean> {
-    if (destructiveChangesDisabled || pendingTaskId === task.id) return false;
+    const mutationDisabled = viewScoped
+      ? destructiveChangesDisabled
+      : readOnly || batchSaving || listSaving || (mode === "live" && !offlineQuickAdd.online);
+    if (mutationDisabled || pendingTaskId === task.id) return false;
     setPendingTaskId(task.id);
     try {
       let savedTask: PlannerTask | null = null;
@@ -3909,6 +4106,10 @@ export function TasksClient({
         );
         savedTask = taskSystemTaskToPlannerTask(payload.task);
         setRefreshRevision((current) => current + 1);
+      }
+      if (savedTask) {
+        if (action === "trash") removeBraindumpTaskLocally(savedTask.id);
+        else mergeTaskLocally(savedTask);
       }
       if (action === "trash" && savedTask) setTrashUndo(savedTask);
       if (action === "restore" && trashUndo?.id === task.id) setTrashUndo(null);
@@ -3978,6 +4179,7 @@ export function TasksClient({
         );
       }
       setTasks((current) => current.filter((candidate) => candidate.id !== task.id));
+      removeBraindumpTaskLocally(task.id);
       setPermanentDeleteTask(null);
       setPermanentDeleteConfirmation("");
       setError(null);
@@ -3997,28 +4199,239 @@ export function TasksClient({
     }
   }
 
+  async function loadCompletedDesktopBraindump() {
+    if (completedBraindumpStatus === "loading") return;
+    setCompletedBraindumpStatus("loading");
+    try {
+      const loaded =
+        mode === "mock"
+          ? mockTasksRef.current.filter(
+              (task) =>
+                task.completed &&
+                !mockTrashIdsRef.current.has(task.id) &&
+                isBraindumpProjection(task)
+            )
+          : await loadEveryTaskPage(
+              new URLSearchParams({
+                view: "completed",
+                placement: "unscheduled",
+                completion: "completed"
+              }),
+              fetch
+            );
+      setCompletedBraindumpTasks(sortBraindumpProjection(loaded));
+      setCompletedBraindumpStatus("loaded");
+    } catch {
+      setCompletedBraindumpStatus("error");
+    }
+  }
+
+  async function createDesktopBraindumpTask(
+    title: string,
+    options: TaskComposerSubmitOptions
+  ): Promise<void> {
+    await createQuickTask(
+      {
+        title,
+        listId: null,
+        plannedDestination: null,
+        dueDate: options.dueDate,
+        dueTime: null,
+        priority: options.priority,
+        plannedMinutes: options.plannedMinutes,
+        labelIds: []
+      },
+      {
+        createMutationId: createMutationId(),
+        labelAssignmentIdempotencyKey: createMutationId()
+      }
+    );
+  }
+
+  function renderDesktopBraindumpTask(task: TaskCardTask) {
+    const plannerTask = task as PlannerTask;
+    const due = taskDueLabel(plannerTask, today);
+    const list = lists.find((candidate) => candidate.id === plannerTask.listId);
+    const taskPending = pendingTaskId === plannerTask.id;
+    const taskCardReadOnly = readOnly || taskPending;
+    return (
+      <div key={plannerTask.id} data-desktop-braindump-task={plannerTask.id}>
+        <TaskCard
+          task={{
+            ...plannerTask,
+            listName: list?.name ?? null,
+            dueLabel: due?.label ?? null,
+            dueState: due?.state ?? null,
+            labelColorTokens: plannerTask.labelIds?.map(
+              (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
+            ),
+            reminderLabel: plannerTask.reminder
+              ? `${format(parseISO(plannerTask.reminder.localDate), "MMM d")} · ${plannerTask.reminder.localTime}`
+              : null,
+            reminderStatus: plannerTask.reminder?.status ?? null,
+            reminderTimeZone: plannerTask.reminder?.timezone ?? null
+          }}
+          selected={activeInspectedTask?.id === plannerTask.id}
+          readOnly={taskCardReadOnly}
+          durationControl={
+            taskCardReadOnly ? undefined : (
+              <TaskDurationPicker
+                value={plannerTask.plannedMinutes ?? null}
+                taskTitle={plannerTask.title}
+                onSelect={(plannedMinutes) =>
+                  updateInspectedTask(plannerTask, { plannedMinutes }, false)
+                }
+              />
+            )
+          }
+          priorityControl={
+            taskCardReadOnly ? undefined : (
+              <TaskPriorityPicker
+                value={plannerTask.priority}
+                taskTitle={plannerTask.title}
+                onSelect={(priority) => updateInspectedTask(plannerTask, { priority }, false)}
+              />
+            )
+          }
+          dueControl={
+            taskCardReadOnly ? undefined : (
+              <TaskDayPicker
+                value={plannerTask.dueDate ?? null}
+                options={dueOptions}
+                trigger="icon"
+                triggerText={due?.label ?? null}
+                triggerLabel={`Due date for ${plannerTask.title}: ${plannerTask.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(plannerTask.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
+                title="Due date"
+                customDateLabel="Choose a due date"
+                selectionErrorMessage="Due date could not be changed. Try again."
+                className={
+                  due?.state === "overdue"
+                    ? "gap-1 px-2 text-error-foreground"
+                    : due?.state === "today"
+                      ? "gap-1 px-2 text-warning-foreground"
+                      : "gap-1 px-2 text-muted-foreground"
+                }
+                onSelect={(dueDate) =>
+                  setInspectedTaskDue(
+                    plannerTask,
+                    dueDate,
+                    dueDate ? (plannerTask.dueTime ?? null) : null,
+                    false
+                  )
+                }
+              />
+            )
+          }
+          labelControl={
+            taskCardReadOnly ? undefined : (
+              <TaskLabelPickerPopover
+                taskTitle={plannerTask.title}
+                labels={labels}
+                selectedIds={plannerTask.labelIds ?? []}
+                loading={metadataLoading}
+                offline={mode === "live" && !offlineQuickAdd.online}
+                allowCreate={false}
+                onToggle={(option, isSelected) => {
+                  const label = labelsById.get(option.id);
+                  if (!label) {
+                    return Promise.reject(new Error("That label is no longer available."));
+                  }
+                  return toggleTaskCardLabel(plannerTask, label, isSelected, false);
+                }}
+              />
+            )
+          }
+          planningControl={
+            taskCardReadOnly ? undefined : (
+              <TaskDayPicker
+                value={null}
+                options={planningOptions}
+                trigger="icon"
+                triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                triggerLabel={`More actions for ${plannerTask.title}. Change planned date`}
+                title="Plan task"
+                onSelect={(destination) => moveInspectedTask(plannerTask, destination, false)}
+              />
+            )
+          }
+          onEdit={() => openTaskInspector(plannerTask)}
+          onToggle={(selectedTask) => {
+            void mutateTask(plannerTask, "complete", { completed: !selectedTask.completed }, false);
+          }}
+        />
+      </div>
+    );
+  }
+
   const selectedListIndex = selectedList
     ? activeLists.findIndex((list) => list.id === selectedList.id)
     : -1;
-  const listCreateAction = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="px-2 md:size-8 md:px-0"
-      aria-label="Create a List"
-      title={readOnly ? "Lists are read-only" : "Create a List"}
-      disabled={readOnly || listSaving}
-      onClick={(event) => {
-        openManagementEditor(event.currentTarget, () => {
+  const listCreateAction = (surface: TaskLibraryActionSurface) => (
+    <Popover
+      open={listComposerSurface === surface}
+      onOpenChange={(open) => {
+        if (open) {
+          closeManagementEditors(false);
           setListName("");
-          setListComposerOpen(true);
-        });
+          setListComposerSurface(surface);
+        } else if (listComposerSurface === surface) {
+          closeManagementEditors();
+        }
       }}
     >
-      <ListPlusIcon />
-      <span className="md:hidden">List</span>
-    </Button>
+      <PopoverTrigger
+        type="button"
+        className={buttonVariants({ variant: "ghost", size: "sm" }) + " px-2 md:size-8 md:px-0"}
+        aria-label="Create a List"
+        title={readOnly ? "Lists are read-only" : "Create a List"}
+        disabled={readOnly || listSaving}
+        onClick={(event) => {
+          managementTriggerRef.current = event.currentTarget;
+        }}
+      >
+        <ListPlusIcon />
+        <span className="md:hidden">List</span>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="bottom"
+        aria-label="Create a List"
+        className="w-[min(24rem,calc(100vw-2rem))] p-4"
+      >
+        <form
+          onSubmit={createList}
+          onKeyDown={handleManagementEditorKeyDown}
+          className="grid gap-3"
+        >
+          <h2 className="text-sm font-semibold">New List</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            List name
+            <Input
+              autoFocus
+              value={listName}
+              maxLength={100}
+              disabled={listSaving}
+              onChange={(event) => setListName(event.currentTarget.value)}
+            />
+          </label>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={listSaving}
+              onClick={() => closeManagementEditors()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={listSaving || !listName.trim()}>
+              {listSaving ? "Creating…" : "Create List"}
+            </Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
   const listActions = (
     <div className="flex shrink-0 items-center gap-1">
@@ -4543,43 +4956,6 @@ export function TasksClient({
         >
           {(offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)?.message}
         </div>
-      ) : null}
-
-      {listComposerOpen ? (
-        <form
-          role="dialog"
-          aria-label="Create a List"
-          onSubmit={createList}
-          onKeyDown={handleManagementEditorKeyDown}
-          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
-        >
-          <h2 className="text-sm font-semibold">New List</h2>
-          {managementError ? <InlineError>{managementError}</InlineError> : null}
-          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
-            List name
-            <Input
-              autoFocus
-              value={listName}
-              maxLength={100}
-              disabled={listSaving}
-              onChange={(event) => setListName(event.currentTarget.value)}
-            />
-          </label>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={listSaving}
-              onClick={() => closeManagementEditors()}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={listSaving || !listName.trim()}>
-              {listSaving ? "Creating…" : "Create List"}
-            </Button>
-          </div>
-        </form>
       ) : null}
 
       {listRenameOpen && selectedList ? (
@@ -5120,7 +5496,46 @@ export function TasksClient({
         </DialogContent>
       </Dialog>
 
-      <div className="min-w-0">
+      <div className="min-w-0 md:grid md:grid-cols-[20rem_minmax(0,1fr)] md:items-start md:gap-3 md:p-3">
+        <div className="hidden md:sticky md:top-[5.75rem] md:block md:h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] md:min-h-0">
+          <BraindumpPanel
+            destinationId={BRAINDUMP_GROUP}
+            tasks={braindumpTasks}
+            completedTasks={completedBraindumpTasks}
+            completedStatus={completedBraindumpStatus}
+            onLoadCompleted={loadCompletedDesktopBraindump}
+            onAddTask={createDesktopBraindumpTask}
+            composerDueOptions={dueOptions}
+            renderTask={renderDesktopBraindumpTask}
+            renderCompletedTask={renderDesktopBraindumpTask}
+            readOnly={quickAddReadOnly}
+            className="h-full min-h-0"
+            footer={
+              braindumpError ? (
+                <div className="space-y-2 px-1 py-1">
+                  {braindumpTasks.length > 0 ? <InlineError>{braindumpError}</InlineError> : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => setBraindumpRefreshRevision((current) => current + 1)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          >
+            {braindumpLoading && braindumpTasks.length === 0 ? (
+              <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
+                Loading Braindump…
+              </p>
+            ) : braindumpError && braindumpTasks.length === 0 ? (
+              <InlineError>{braindumpError}</InlineError>
+            ) : undefined}
+          </BraindumpPanel>
+        </div>
         <TaskLibrary
           sections={sections}
           selectedId={
@@ -5136,6 +5551,7 @@ export function TasksClient({
           searchValue={queryDraft}
           onSearchValueChange={setQueryDraft}
           onSearch={submitSearch}
+          filterLayout="stacked"
           filtersOpen={filtersOpen}
           onFiltersOpenChange={(open) => {
             if (!open) setQueryDraft(query);

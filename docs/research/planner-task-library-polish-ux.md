@@ -1,0 +1,153 @@
+# Planner and task-library interaction polish UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-08-05
+
+Decision: [ADR 0019](../adr/0019-exclusive-braindump-placement.md)
+
+## User outcome and frequency
+
+A user can capture from Braindump while planning or working in Tasks, see an
+unclipped task/composer focus treatment, reorder a two-task list by dropping
+the first task naturally below the second, assign Lists and labels without
+waiting for a round trip, and open a List or its creation editor without losing
+context. These are frequent desktop planning and organization actions. Success
+keeps every standard flow at the same step count while making its result
+immediate and spatially predictable.
+
+## Existing journey and regression surface
+
+The supplied authenticated production captures from 2026-08-05 were inspected
+with `PlannerClient`, `TasksClient`, `TaskCard`, `TaskComposer`,
+`BraindumpPanel`, `TaskInspector`, shared stories, and Planner/Tasks Playwright
+coverage. Planner already owns a bounded desktop Braindump rail, while Tasks
+starts with its local library sidebar and therefore removes capture from the
+desktop work surface. Mobile already exposes Planner, Braindump, and Tasks as
+three distinct destinations.
+
+The New List action is in the left Tasks sidebar but its editor uses a fixed
+top-right viewport class. List URLs encode the `list:` segment and the server
+parser accepts only the decoded form, so a client/server navigation boundary
+can fall back to Today. Task details label the List field as `Organization`
+even though the trigger and supporting copy call it a List. Planner cards show
+an assigned List as metadata but expose no control when no List is assigned.
+
+Task labels in the Planner card already use the canonical optimistic mutation
+layer, but Tasks cards and task details wait for the label endpoint before
+updating controlled state. Pointer reordering renders only a narrow trailing
+insertion target and moves the source card without a stationary ghost. A
+two-task list therefore leaves a visually empty source area and makes the
+natural space below task two a fragile drop target. Focus rings that extend
+outside a full-width row/composer can also be clipped by the column's vertical
+overflow boundary.
+
+Adjacent regression surfaces are Planner horizontal and column scrolling,
+Tasks local navigation, URL Back/Forward, list CRUD focus return, task-details
+autosave, canonical task projection updates, label conflict rollback, read-only
+and offline behavior, keyboard drag announcements, mobile navigation, 375 px
+layout, Storybook accessibility, and the no-duplicate-placement contract.
+
+## Current pattern evidence
+
+The accepted [exclusive Braindump placement](./exclusive-braindump-placement-ux.md),
+[task details and Braindump](./task-details-and-braindump-ux.md),
+[task library](./task-library-ux.md), and
+[compact task controls](./compact-task-card-controls-ux.md) research was
+revalidated on 2026-08-05. It already requires a bounded desktop Braindump
+rail, anchored contextual editors, direct card property controls, immediate
+optimism with field-scoped rollback, quiet drag insertion gaps, predictable
+focus return, and independent List versus placement semantics. The requested
+changes apply those exact accepted patterns to inconsistent surfaces; another
+external product comparison would not alter the integration decision.
+
+## Options and rejected alternatives
+
+1. Keep Braindump Planner-only and add another capture button in Tasks.
+   Rejected because it duplicates capture and hides the queue the user asked to
+   keep visible.
+2. Replace the Tasks local sidebar with Braindump. Rejected because Lists,
+   labels, saved views, and recovery routes still need their accepted local
+   navigation.
+3. Add the same canonical Braindump rail before the Tasks library on desktop,
+   while retaining the dedicated mobile destination. Chosen because it adds no
+   navigation step or task model.
+4. Keep the fixed List editor or convert it to a modal. Rejected because a
+   reversible contextual creation belongs in an anchored popover.
+5. Grow the idle gap after every task. Rejected because it makes lists sparse.
+   A zero-layout trailing hit area, visible gap on hover, and source ghost give
+   pointer clarity without permanent spacing.
+6. Wait for label responses or optimistically refresh the entire page.
+   Rejected because both delay local confirmation and make rollback broader
+   than the changed field.
+
+## Recommended integration and before/after steps
+
+- Tasks entry: open Tasks -> choose a view becomes open Tasks -> choose a view,
+  with the same live Braindump rail already visible on desktop. Step delta: 0.
+- New List: activate the sidebar action -> scan the upper-right viewport becomes
+  activate -> type in the editor anchored to that action -> create/cancel.
+  Step delta: 0; Escape, Cancel, and completion return focus to the trigger or
+  selected List as appropriate.
+- Open List: activate its local navigation row -> the encoded List route opens
+  that List and remains Back/Forward-addressable rather than falling back to
+  Today. Step delta: 0.
+- Assign List in Planner: activate the compact List icon/name -> choose
+  Braindump or a user List -> see the card update while placement and due date
+  remain unchanged. This exposes an existing capability at the point of use.
+- Apply/remove label: toggle the checkbox -> checkbox, count, details, and every
+  mounted task projection update immediately -> background persistence confirms
+  or rolls back only that label change. Step delta: 0.
+- Pointer reorder: pick up task one -> source ghost remains -> move below task
+  two -> trailing gap opens -> drop. No precision targeting of a zero-height
+  line is required. Keyboard reorder remains unchanged.
+
+## State, responsive, accessibility, and data contract
+
+- **Desktop:** Planner and Tasks show the 320 px Braindump rail. Tasks keeps its
+  240 px local sidebar and flexible result pane. The rail has the same Inbox
+  icon that identifies the mobile destination and can scroll independently;
+  the result toolbar stacks and wraps when the combined rails reduce its width.
+- **Mobile/touch:** no simultaneous rail is added below 768 px. Existing bottom
+  navigation, touch targets, task-details List field, and non-drag placement
+  controls remain unchanged. Touch drag retains its hold delay and source
+  ghost after activation.
+- **Keyboard/focus:** focus treatment is inset or given enough scroll padding so
+  it is never clipped. List creation is an accessible labelled popover;
+  Escape/Cancel returns to its trigger. List URLs preserve browser navigation.
+  Keyboard drag pickup, arrows, drop, cancellation, and announcements retain
+  the existing contract.
+- **Loading/empty/error:** the Tasks Braindump rail preserves its geometry while
+  active tasks load, supports the existing empty and completed disclosure, and
+  shows contextual retry on load failure. The task library continues loading
+  independently. The List popover preserves its attempted name on failure.
+- **Disabled/read-only/offline:** the Braindump projection remains readable;
+  composer and task mutations are disabled by the same entitlement and online
+  gates. List and label controls expose the current value without mutation.
+- **Optimism/rollback:** List and label changes update only the affected
+  canonical task projections. Server responses remain authoritative; failures
+  restore the previous field when it is still the active optimistic revision,
+  preserving newer edits and showing the existing inline/contextual error.
+- **Reduced motion:** no new movement is added. Popover and insertion-gap
+  transitions keep existing reduced-motion behavior.
+- **Destructive:** none of these changes is destructive. Trash and permanent
+  deletion flows remain unchanged.
+- **Data/parity:** no schema or capability change. `list_id`, label assignments,
+  placement, ownership, entitlement, and existing browser/MCP contracts remain
+  independent and server-authoritative.
+
+## Verification plan
+
+- Add unit coverage for encoded and decoded List route parsing plus the shared
+  optimistic-before-persistence and rollback sequence.
+- Storybook-test the Braindump header icon, inset focus treatment, Planner List
+  control, and drag source ghost where the shared surface owns the state.
+- End-to-end test desktop Tasks with the Braindump rail, anchored New List
+  editor geometry/focus, List navigation plus Back/Forward, task-details List
+  copy, immediate label checkbox/count/card updates, and error rollback.
+- Update the two-task pointer test to drag below the second card, assert the
+  source ghost and visible trailing gap, then confirm exact final order.
+- Re-run Planner pointer/keyboard/touch movement, task details, Tasks list CRUD,
+  mobile navigation at 375 px, desktop 1280 px layout, read-only/offline paths,
+  accessibility, visual baselines, format, architecture, MCP parity, lint,
+  typecheck, unit tests, Storybook, and the app build.
