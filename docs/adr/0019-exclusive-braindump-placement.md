@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-01
-- Amended: 2026-08-02
+- Amended: 2026-08-05
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0016](./0016-continuous-desktop-planner.md)
@@ -42,6 +42,15 @@ its planner destination. `list_id = null` continues to mean no user-managed
 List, but it no longer creates an additional Braindump projection for planned
 work.
 
+On desktop, Braindump remains visible as the same bounded left-rail task
+surface on both primary authenticated work destinations: Planner and Tasks.
+Tasks keeps its local task-library navigation beside that rail. This is a
+second projection of the same canonical no-placement tasks, not a second
+organization or storage model. Account, billing, import, authentication, and
+other administration-only routes do not add the work rail. Mobile keeps the
+dedicated Braindump destination because a simultaneous rail would compress the
+selected Planner or Tasks view.
+
 Pointer, touch-hold, and keyboard dragging use the same server-authoritative
 planning reorder for Braindump, weekly Backlog, and day destinations. Hover
 shows only the insertion gap, persistence happens on drop, failure rolls back
@@ -59,6 +68,9 @@ alternative. Trash keeps its separate immediate Undo contract.
   than an organization reorder or rejected cross-dimension drop.
 - Organization order remains relevant to unplanned Braindump work; planner
   placement order remains relevant to Backlog and day work.
+- Desktop capture remains available while a user plans or searches the task
+  library, without adding a top-level destination or changing mobile
+  navigation.
 - Existing task placement browser and MCP contracts remain unchanged because
   all three destinations already map to canonical placement values.
 - No schema, migration, ownership, entitlement, billing, or task-copy behavior

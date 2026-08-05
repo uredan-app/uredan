@@ -110,13 +110,17 @@ Mobile planner:
 
 Authenticated navigation and Tasks:
 
-- Planner remains the default and primary execution view. Do not add a
-  permanent sidebar or another pinned planner rail.
+- Planner remains the default and primary execution view. Keep the bounded
+  desktop Braindump rail available on both Planner and Tasks, using one
+  canonical no-placement projection and the same capture/card anatomy. Do not
+  add another planning rail, task store, or top-level destination.
 - Tasks is the single library destination for Today, Upcoming, All, Important,
   Overdue, Completed, saved views, Lists, labels, search, filters, Import,
   Archived items, and Trash.
 - Desktop adds one Tasks link to the light authenticated header. Inside Tasks,
-  use a local sidebar and one result pane.
+  keep the Braindump work rail first, then the local task-library sidebar and
+  one result pane. The Braindump rail is absent below 768 px, where the existing
+  dedicated mobile destination owns capture.
 - Mobile exposes Tasks in bottom navigation and uses a compact labelled view
   selector instead of compressing a sidebar.
 - Smart and saved views, individual Lists, labels, search, Import, Archived
@@ -297,6 +301,13 @@ repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
 always means deadline. Execution placement uses drag on desktop and the mobile
 ellipsis or labelled task-details field as its non-pointer alternatives.
 
+Every writable Planner row exposes a compact List control even when the task is
+currently in Braindump/no List. The unset control may be icon-only but keeps a
+complete accessible name; an assigned List shows its name. The anchored choice
+calls the field **List**, includes **Braindump** as the predefined no-List home,
+and never changes planning placement or due fields. Task details use the same
+**List** terminology rather than the abstract label **Organization**.
+
 The entire non-control body opens the task-details dialog. Controls remain
 independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
@@ -426,9 +437,12 @@ reordering use the same atomic command, including exact placement before or
 after another item. Persist only on drop, update optimistically, and remove only
 the failed optimistic change if persistence fails; a late response must never
 overwrite a newer edit or move. During hover, keep the dragged task as the
-moving object and open only an insertion gap between surrounding rows. Do not
-render the task as landed in the destination before drop or outline the whole
-destination with the shared focus ring.
+moving object, retain a quiet non-interactive ghost at its source, and open only
+the destination insertion gap between surrounding rows. The trailing target
+after the last task must accept a pointer released in the natural empty space
+below that task without reserving idle layout height. Do not render the task as
+landed in the destination before drop or outline the whole destination with the
+shared focus ring.
 
 On mobile, horizontal day swiping is an optional shortcut over the existing
 weekday buttons and week arrows. It begins only on empty, non-interactive day
@@ -529,8 +543,9 @@ never remove that filter or run a broadened result implicitly.
 Create saved views, Lists, and labels from quiet actions in their matching
 Tasks local-navigation sections. Show the existing colored tag glyph beside
 every label name in that navigation. Creation, rename, and recolor use a
-contextual non-modal editor that overlays rather than shifts the task results;
-Escape and Cancel return focus to the exact trigger. On mobile, put equivalent
+contextual non-modal editor anchored to the exact trigger rather than a
+viewport corner; it overlays rather than shifts the task results. Escape and
+Cancel return focus to the exact trigger. On mobile, put equivalent
 actions beside the labelled Tasks selector because the local sidebar is not
 rendered. List archive, restore, assignment, and empty-List removal are direct and offer Undo. Removing a non-empty List uses
 one named confirmation and returns its tasks to Braindump while preserving
@@ -677,6 +692,11 @@ Every async surface defines:
   clear subscription action.
 
 Do not replace application content with a spinner after initial load.
+Discrete label assignment updates the initiating task projection, checkbox,
+count, and compact card action immediately, then synchronizes in the
+background. A failed assignment rolls back only that optimistic label change
+and keeps the picker open with an inline recovery message; a late response
+must not overwrite a newer task version.
 Task-library pagination preserves existing rows and uses an explicit Load more
 action. Trashed tasks are excluded from every active projection. Archived Lists
 remain readable and keep their task assignments.

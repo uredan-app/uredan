@@ -112,6 +112,10 @@ import {
   formatPlannedDuration,
   OfflineCaptureStatus,
   QuickAddPanel,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
   TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
@@ -142,6 +146,7 @@ import {
   EllipsisIcon,
   InboxIcon,
   ListTodoIcon,
+  ListIcon,
   LogOutIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -937,6 +942,7 @@ type PlanningInsertionSlotProps = {
   group: string;
   index: number;
   disabled?: boolean;
+  terminal?: boolean;
 };
 
 function DropZone({
@@ -976,7 +982,12 @@ function DropZone({
   );
 }
 
-function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInsertionSlotProps) {
+function PlanningInsertionSlot({
+  group,
+  index,
+  disabled = false,
+  terminal = false
+}: PlanningInsertionSlotProps) {
   const { ref, isDropTarget } = useDroppable({
     id: `planning-insertion:${group}:${index}`,
     type: "task-group",
@@ -994,9 +1005,11 @@ function PlanningInsertionSlot({ group, index, disabled = false }: PlanningInser
       data-drop-target={isDropTarget || undefined}
       className={cn(
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
-        group === BRAINDUMP_GROUP
-          ? "-my-1.5 h-3 data-[drop-target]:my-0"
-          : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
+        terminal
+          ? "-my-5 h-10 data-[drop-target]:my-0 data-[drop-target]:h-3"
+          : group === BRAINDUMP_GROUP
+            ? "-my-1.5 h-3 data-[drop-target]:my-0"
+            : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
       )}
     />
   );
@@ -1014,6 +1027,7 @@ type SortableTaskProps = {
   dayOptions: TaskDayOption[];
   dueOptions: TaskDayOption[];
   labelOptions: TaskLabelOption[];
+  listOptions: QuickAddListOption[];
   labelsById: ReadonlyMap<string, TaskLabelOption>;
   labelsLoading: boolean;
   labelsOffline: boolean;
@@ -1031,6 +1045,7 @@ type SortableTaskProps = {
     label: TaskLabelOption,
     selected: boolean
   ) => void | Promise<void>;
+  onAssignList: (task: PlannerTask, listId: string | null) => void | Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
 };
 
@@ -1046,6 +1061,7 @@ function SortableTask({
   dayOptions,
   dueOptions,
   labelOptions,
+  listOptions,
   labelsById,
   labelsLoading,
   labelsOffline,
@@ -1055,6 +1071,7 @@ function SortableTask({
   onUpdate,
   onSetDue,
   onToggleLabel,
+  onAssignList,
   onMove
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
@@ -1106,107 +1123,156 @@ function SortableTask({
     } satisfies TaskDragData
   });
 
+  const projectedTask = taskCardProjection(task, today, listName, labelsById);
+
   return (
     <div
-      ref={ref}
       data-task-id={task.id}
-      data-task-view={taskViewId(group, task.id)}
       className={cn(
-        "relative transition-opacity motion-reduce:transition-none",
+        "relative",
         !dragDisabled &&
           "cursor-grab [&_button]:cursor-pointer [&_[data-task-card-details]]:cursor-grab",
-        isDragging && "opacity-35",
         isDropping && "opacity-70"
       )}
     >
-      <TaskCard
-        task={taskCardProjection(task, today, listName, labelsById)}
-        readOnly={readOnly}
-        selected={selected}
-        onToggle={() => onToggle(task)}
-        onEdit={() => onEdit(task)}
-        durationControl={
-          inlinePropertiesDisabled ? undefined : (
-            <TaskDurationPicker
-              value={task.plannedMinutes ?? null}
-              taskTitle={task.title}
-              onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
-            />
-          )
-        }
-        priorityControl={
-          inlinePropertiesDisabled ? undefined : (
-            <TaskPriorityPicker
-              value={task.priority}
-              taskTitle={task.title}
-              onSelect={(priority) => onUpdate(task, { priority })}
-            />
-          )
-        }
-        dueControl={
-          inlinePropertiesDisabled ? undefined : (
-            <TaskDayPicker
-              value={task.dueDate ?? null}
-              options={dueOptions}
-              trigger="icon"
-              triggerText={dueLabel}
-              triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
-              title="Due date"
-              customDateLabel="Choose a due date"
-              selectionErrorMessage="Due date could not be changed. Try again."
-              className={cn(
-                "gap-1 px-2",
-                dueState === "overdue"
-                  ? "text-error-foreground"
-                  : dueState === "today"
-                    ? "text-warning-foreground"
-                    : "text-muted-foreground"
-              )}
-              onSelect={(dueDate) =>
-                onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
-              }
-            />
-          )
-        }
-        labelControl={
-          inlinePropertiesDisabled ? undefined : (
-            <TaskLabelPickerPopover
-              taskTitle={task.title}
-              labels={resolvedLabelOptions}
-              selectedIds={task.labelIds ?? []}
-              loading={labelsLoading}
-              offline={labelsOffline}
-              allowCreate={false}
-              onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
-            />
-          )
-        }
-        planningControl={
-          inlinePropertiesDisabled ? undefined : (
-            <TaskDayPicker
-              value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
-              options={dayOptions}
-              trigger="icon"
-              triggerIcon={<EllipsisIcon aria-hidden="true" />}
-              triggerLabel={`More actions for ${task.title}. Change planned date`}
-              title="Plan task"
-              disabled={placementPending}
-              className="md:hidden"
-              onSelect={(destination) => onMove(task, destination)}
-            />
-          )
-        }
-      />
-      <button
-        ref={handleRef}
-        type="button"
-        disabled={dragDisabled}
-        data-task-keyboard-move-control
-        aria-label={`Move ${task.title}. Current list: ${taskGroupLabel(group)}`}
-        aria-describedby={instructionsId}
-        aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
-        className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      />
+      <div
+        ref={ref}
+        data-task-view={taskViewId(group, task.id)}
+        className={cn(
+          "relative transition-opacity motion-reduce:transition-none",
+          isDragging && "z-20 opacity-95"
+        )}
+      >
+        <TaskCard
+          task={projectedTask}
+          readOnly={readOnly}
+          selected={selected}
+          onToggle={() => onToggle(task)}
+          onEdit={() => onEdit(task)}
+          durationControl={
+            inlinePropertiesDisabled ? undefined : (
+              <TaskDurationPicker
+                value={task.plannedMinutes ?? null}
+                taskTitle={task.title}
+                onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
+              />
+            )
+          }
+          priorityControl={
+            inlinePropertiesDisabled ? undefined : (
+              <TaskPriorityPicker
+                value={task.priority}
+                taskTitle={task.title}
+                onSelect={(priority) => onUpdate(task, { priority })}
+              />
+            )
+          }
+          dueControl={
+            inlinePropertiesDisabled ? undefined : (
+              <TaskDayPicker
+                value={task.dueDate ?? null}
+                options={dueOptions}
+                trigger="icon"
+                triggerText={dueLabel}
+                triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
+                title="Due date"
+                customDateLabel="Choose a due date"
+                selectionErrorMessage="Due date could not be changed. Try again."
+                className={cn(
+                  "gap-1 px-2",
+                  dueState === "overdue"
+                    ? "text-error-foreground"
+                    : dueState === "today"
+                      ? "text-warning-foreground"
+                      : "text-muted-foreground"
+                )}
+                onSelect={(dueDate) =>
+                  onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
+                }
+              />
+            )
+          }
+          labelControl={
+            inlinePropertiesDisabled ? undefined : (
+              <TaskLabelPickerPopover
+                taskTitle={task.title}
+                labels={resolvedLabelOptions}
+                selectedIds={task.labelIds ?? []}
+                loading={labelsLoading}
+                offline={labelsOffline}
+                allowCreate={false}
+                onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
+              />
+            )
+          }
+          listControl={
+            inlinePropertiesDisabled ? undefined : (
+              <Select
+                value={task.listId ?? "braindump"}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  void Promise.resolve(
+                    onAssignList(task, value === "braindump" ? null : value)
+                  ).catch(() => undefined);
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label={`List for ${task.title}: ${listName ?? "Braindump"}`}
+                  className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
+                >
+                  <ListIcon aria-hidden="true" />
+                  {listName ? (
+                    <span className="max-w-20 truncate text-[0.6875rem]">{listName}</span>
+                  ) : null}
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value="braindump">Braindump</SelectItem>
+                  {listOptions.map((list) => (
+                    <SelectItem key={list.id} value={list.id}>
+                      {list.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )
+          }
+          planningControl={
+            inlinePropertiesDisabled ? undefined : (
+              <TaskDayPicker
+                value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
+                options={dayOptions}
+                trigger="icon"
+                triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                triggerLabel={`More actions for ${task.title}. Change planned date`}
+                title="Plan task"
+                disabled={placementPending}
+                className="md:hidden"
+                onSelect={(destination) => onMove(task, destination)}
+              />
+            )
+          }
+        />
+        <button
+          ref={handleRef}
+          type="button"
+          disabled={dragDisabled}
+          data-task-keyboard-move-control
+          aria-label={`Move ${task.title}. Current list: ${taskGroupLabel(group)}`}
+          aria-describedby={instructionsId}
+          aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
+          className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        />
+      </div>
+      {isDragging ? (
+        <div
+          aria-hidden="true"
+          data-task-drag-source-ghost
+          className="pointer-events-none absolute inset-0 z-10 opacity-40"
+        >
+          <TaskCard task={projectedTask} readOnly className="border-dashed border-border-strong" />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -4130,6 +4196,7 @@ export function PlannerClient({
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
           labelOptions={quickAddLabels}
+          listOptions={quickAddLists}
           labelsById={quickAddLabelsById}
           labelsLoading={quickAddLabelsLoading}
           labelsOffline={quickAddOffline}
@@ -4140,12 +4207,14 @@ export function PlannerClient({
           onUpdate={updateTask}
           onSetDue={setTaskDue}
           onToggleLabel={toggleTaskLabel}
+          onAssignList={assignTaskOrganization}
         />
         {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
           <PlanningInsertionSlot
             group={BRAINDUMP_GROUP}
             index={taskIndex + 1}
             disabled={placementControlsDisabled}
+            terminal
           />
         ) : null}
       </Fragment>
@@ -4755,6 +4824,7 @@ export function PlannerClient({
                             dayOptions={taskDayOptions}
                             dueOptions={quickAddDueOptions}
                             labelOptions={quickAddLabels}
+                            listOptions={quickAddLists}
                             labelsById={quickAddLabelsById}
                             labelsLoading={quickAddLabelsLoading}
                             labelsOffline={quickAddOffline}
@@ -4774,6 +4844,9 @@ export function PlannerClient({
                             onToggleLabel={(selectedTask, label, isSelected) =>
                               toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
                             }
+                            onAssignList={(selectedTask, listId) =>
+                              assignTaskOrganization(selectedTask as PlannerTask, listId)
+                            }
                             onSetDue={(selectedTask, dueDate, dueTime) =>
                               setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                             }
@@ -4783,6 +4856,7 @@ export function PlannerClient({
                               group={backlogGroup}
                               index={backlogTasks.length}
                               disabled={placementControlsDisabled || !backlogLoaded}
+                              terminal
                             />
                           ) : null}
                         </Fragment>
@@ -4880,6 +4954,7 @@ export function PlannerClient({
                                 dayOptions={taskDayOptions}
                                 dueOptions={quickAddDueOptions}
                                 labelOptions={quickAddLabels}
+                                listOptions={quickAddLists}
                                 labelsById={quickAddLabelsById}
                                 labelsLoading={quickAddLabelsLoading}
                                 labelsOffline={quickAddOffline}
@@ -4899,6 +4974,9 @@ export function PlannerClient({
                                 onToggleLabel={(selectedTask, label, isSelected) =>
                                   toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
                                 }
+                                onAssignList={(selectedTask, listId) =>
+                                  assignTaskOrganization(selectedTask as PlannerTask, listId)
+                                }
                                 onSetDue={(selectedTask, dueDate, dueTime) =>
                                   setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                                 }
@@ -4908,6 +4986,7 @@ export function PlannerClient({
                                   group={date}
                                   index={dayTasks.length}
                                   disabled={placementControlsDisabled || !dateLoaded}
+                                  terminal
                                 />
                               ) : null}
                             </Fragment>

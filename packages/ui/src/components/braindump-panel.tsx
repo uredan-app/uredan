@@ -81,11 +81,18 @@ function BraindumpPanel({
       )}
     >
       <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold">Braindump</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {getBraindumpCountLabel(tasks.length)} · plan them when ready
-          </p>
+        <div className="flex min-w-0 items-start gap-2">
+          <InboxIcon
+            data-braindump-panel-icon
+            aria-hidden="true"
+            className="mt-0.5 hidden size-4 shrink-0 text-muted-foreground md:block"
+          />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">Braindump</h2>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              {getBraindumpCountLabel(tasks.length)} · plan them when ready
+            </p>
+          </div>
         </div>
         {onClose ? (
           <Button

@@ -526,7 +526,7 @@ function TaskInspector({
         </div>
 
         <div className="space-y-2">
-          <span className="block text-sm font-medium">Organization</span>
+          <span className="block text-sm font-medium">List</span>
           <Select
             value={draft.listId ?? "braindump"}
             disabled={readOnly}
@@ -541,7 +541,7 @@ function TaskInspector({
             </SelectTrigger>
             <SelectContent align="start">
               <SelectGroup>
-                <SelectLabel>Organization</SelectLabel>
+                <SelectLabel>List</SelectLabel>
                 <SelectItem value="braindump">Braindump</SelectItem>
                 {listOptions.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
