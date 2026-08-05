@@ -408,7 +408,7 @@ test("keeps completed Braindump thoughts collapsed and reopens them in place", a
   ).toBeVisible();
 });
 
-test("collapses and restores the desktop Braindump without moving the day rail", async ({
+test("collapses and restores the desktop Braindump without changing the planner scroll anchor", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -418,31 +418,32 @@ test("collapses and restores the desktop Braindump without moving the day rail",
   await gotoPlanner(page);
 
   const scroller = page.locator("[data-planner-scroll-container]");
+  const planner = page.getByRole("region", { name: "Weekly planner" });
+  const toggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
+  await expect(toggle.locator("[data-braindump-toggle-icon]")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const before = await scroller.evaluate((element) => element.scrollLeft);
+  const plannerBefore = await planner.boundingBox();
+  expect(plannerBefore).not.toBeNull();
+
   await page.getByRole("button", { name: "Collapse Braindump" }).click();
-  const restore = page.getByRole("button", { name: "Show Braindump" });
-  const collapsedRail = page.locator("[data-planner-left-rail]");
-  const firstListHeader = page.locator('[data-slot="day-column"] > header').first();
+  const restore = page.getByRole("button", { name: "Uredan Show Braindump" });
   await expect(restore).toBeFocused();
+  await expect(restore).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
-  await expect(collapsedRail).toHaveAttribute("data-planner-ambient-mask", "true");
-  await expect(collapsedRail).toHaveCSS("height", "48px");
-  await expect(collapsedRail).toHaveCSS("align-self", "flex-start");
   await expect
     .poll(async () => {
-      const [collapsedRailBox, firstListHeaderBox] = await Promise.all([
-        collapsedRail.boundingBox(),
-        firstListHeader.boundingBox()
-      ]);
-      if (!collapsedRailBox || !firstListHeaderBox) return null;
-      return Math.abs(collapsedRailBox.y - firstListHeaderBox.y);
+      const plannerAfter = await planner.boundingBox();
+      if (!plannerAfter || !plannerBefore) return null;
+      return plannerBefore.x - plannerAfter.x;
     })
-    .toBeLessThanOrEqual(1);
+    .toBeGreaterThan(300);
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 
   await restore.click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Collapse Braindump" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Uredan Hide Braindump" })).toBeFocused();
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 });
 
 test("keeps planner and global Quick Add captures durable through reconnect and reload", async ({

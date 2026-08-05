@@ -13,6 +13,7 @@ import type { TaskDayOption } from "./task-day-picker";
 export type BraindumpCompletedStatus = "idle" | "loading" | "loaded" | "error";
 
 export type BraindumpPanelProps = {
+  id?: string;
   tasks: TaskCardTask[];
   destinationId?: string;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
@@ -34,6 +35,7 @@ function getBraindumpCountLabel(count: number): string {
 }
 
 function BraindumpPanel({
+  id,
   tasks,
   destinationId = "braindump",
   renderTask,
@@ -73,6 +75,7 @@ function BraindumpPanel({
 
   return (
     <aside
+      id={id}
       data-slot="braindump-panel"
       aria-label="Braindump"
       className={cn(

@@ -16,6 +16,12 @@ context. These are frequent desktop planning and organization actions. Success
 keeps every standard flow at the same step count while making its result
 immediate and spatially predictable.
 
+The 2026-08-05 follow-up makes the authenticated header mark the persistent
+desktop Braindump toggle on Planner and Tasks. A separate Inbox glyph inside
+the same control identifies the behavior without altering the mark. Closing
+Braindump removes its entire rail column, and reopening remains available from
+the same header position after route navigation.
+
 ## Existing journey and regression surface
 
 The supplied authenticated production captures from 2026-08-05 were inspected
@@ -47,6 +53,12 @@ Tasks local navigation, URL Back/Forward, list CRUD focus return, task-details
 autosave, canonical task projection updates, label conflict rollback, read-only
 and offline behavior, keyboard drag announcements, mobile navigation, 375 px
 layout, Storybook accessibility, and the no-duplicate-placement contract.
+
+The follow-up production captures show that Tasks has no collapse path and the
+expanded panel begins above the padded **Smart views** navigation content.
+Planner leaves a 48 px restore column after collapse. Those states retain
+horizontal cost or create inconsistent alignment even though the authenticated
+header is stable on both routes.
 
 ## Current pattern evidence
 
@@ -80,6 +92,11 @@ external product comparison would not alter the integration decision.
 6. Wait for label responses or optimistically refresh the entire page.
    Rejected because both delay local confirmation and make rollback broader
    than the changed field.
+7. Keep a per-page restore strip or add another header button. Rejected because
+   either continues to reserve width or duplicates an always-present control.
+8. Use the existing desktop identity as the shared toggle, preserving the
+   unmodified mark and adding an adjacent Inbox cue. Chosen because collapse
+   becomes zero-width, route-stable, and available at one predictable point.
 
 ## Recommended integration and before/after steps
 
@@ -101,13 +118,19 @@ external product comparison would not alter the integration decision.
 - Pointer reorder: pick up task one -> source ghost remains -> move below task
   two -> trailing gap opens -> drop. No precision targeting of a zero-height
   line is required. Keyboard reorder remains unchanged.
+- Braindump visibility: activate the header identity -> the 320 px rail and its
+  gutter disappear while focus stays on the toggle -> activate the same control
+  to restore it. The panel Close action performs the same collapse and returns
+  focus to the header. Step delta: 0; the state carries between Planner and
+  Tasks.
 
 ## State, responsive, accessibility, and data contract
 
-- **Desktop:** Planner and Tasks show the 320 px Braindump rail. Tasks keeps its
-  240 px local sidebar and flexible result pane. The rail has the same Inbox
-  icon that identifies the mobile destination and can scroll independently;
-  the result toolbar stacks and wraps when the combined rails reduce its width.
+- **Desktop:** Planner and Tasks show the 320 px Braindump rail by default.
+  Tasks keeps its 240 px local sidebar and flexible result pane. The expanded
+  panel aligns with the **Smart views** navigation start. The header mark plus
+  separate Inbox glyph exposes `aria-expanded`; collapse removes the rail and
+  gutter completely while the result pane reflows.
 - **Mobile/touch:** no simultaneous rail is added below 768 px. Existing bottom
   navigation, touch targets, task-details List field, and non-drag placement
   controls remain unchanged. Touch drag retains its hold delay and source
@@ -116,7 +139,8 @@ external product comparison would not alter the integration decision.
   it is never clipped. List creation is an accessible labelled popover;
   Escape/Cancel returns to its trigger. List URLs preserve browser navigation.
   Keyboard drag pickup, arrows, drop, cancellation, and announcements retain
-  the existing contract.
+  the existing contract. The Braindump header toggle keeps focus after either
+  direction; using the panel Close action transfers focus to it.
 - **Loading/empty/error:** the Tasks Braindump rail preserves its geometry while
   active tasks load, supports the existing empty and completed disclosure, and
   shows contextual retry on load failure. The task library continues loading
@@ -145,6 +169,9 @@ external product comparison would not alter the integration decision.
 - End-to-end test desktop Tasks with the Braindump rail, anchored New List
   editor geometry/focus, List navigation plus Back/Forward, task-details List
   copy, immediate label checkbox/count/card updates, and error rollback.
+- End-to-end test the shared header toggle on Planner and Tasks, complete rail
+  width removal, route-state continuity, panel-close focus transfer, Tasks
+  **Smart views** top alignment, and unchanged mobile identity/navigation.
 - Update the two-task pointer test to drag below the second card, assert the
   source ghost and visible trailing gap, then confirm exact final order.
 - Re-run Planner pointer/keyboard/touch movement, task details, Tasks list CRUD,
