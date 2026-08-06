@@ -132,5 +132,7 @@ export const CompactTaskCardAction: Story = {
     await userEvent.click(trigger);
     await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
     await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+    await userEvent.keyboard("{Escape}");
+    await expect(body.queryByRole("checkbox", { name: "Apply Waiting" })).not.toBeInTheDocument();
   }
 };
