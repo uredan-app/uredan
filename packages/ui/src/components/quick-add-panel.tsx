@@ -128,6 +128,7 @@ function QuickAddPanel({
   const [announcement, setAnnouncement] = useState("");
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
+  const selectedList = listOptions.find(({ id }) => id === value.listId);
   const hasDraft =
     value.title.length > 0 ||
     value.listId !== null ||
@@ -290,7 +291,16 @@ function QuickAddPanel({
                 }
               >
                 <SelectTrigger className="w-full">
-                  <SelectValue />
+                  <SelectValue>
+                    {selectedList ? (
+                      <span className="flex min-w-0 items-center gap-2">
+                        <TaskListIcon icon={selectedList.icon} />
+                        <span className="truncate">{selectedList.name}</span>
+                      </span>
+                    ) : (
+                      "No list"
+                    )}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   <SelectItem value="none">

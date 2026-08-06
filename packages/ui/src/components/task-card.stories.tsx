@@ -235,13 +235,19 @@ export const InlineControls: Story = {
     ),
     listControl: (
       <Button type="button" size="icon-sm" variant="ghost" aria-label="List for task: No list">
-        <TaskListIcon variant="none" />
+        <TaskListIcon />
       </Button>
     )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: "List for task: No list" })).toBeVisible();
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="default"]')
+    ).toBeInTheDocument();
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="none"]')
+    ).not.toBeInTheDocument();
     await expect(
       canvasElement.querySelector('[data-task-card-optional-control="list"]')
     ).toBeInTheDocument();

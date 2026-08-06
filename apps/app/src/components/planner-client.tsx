@@ -1304,10 +1304,11 @@ function SortableTask({
                 >
                   <SelectTrigger
                     size="sm"
+                    showChevron={false}
                     aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
                     className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
-                    <TaskListIcon icon={list?.icon} variant={list ? "list" : "none"} />
+                    <TaskListIcon icon={list?.icon} />
                     {list ? (
                       <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
                     ) : null}

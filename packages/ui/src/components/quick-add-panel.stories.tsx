@@ -117,6 +117,9 @@ export const ProgressiveDetails: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Add details" }));
 
     await expect(canvas.getByText("List")).toBeVisible();
+    const listTrigger = canvas.getByRole("combobox", { name: "List" });
+    await expect(listTrigger).toHaveTextContent("No list");
+    await expect(listTrigger.querySelector('[data-task-list-icon="none"]')).not.toBeInTheDocument();
     await expect(canvas.getByText("Planned")).toBeVisible();
     await expect(canvas.getByText("Due")).toBeVisible();
     await expect(canvas.getByText("Planned time")).toBeVisible();

@@ -19,9 +19,16 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
 
 type SelectTriggerProps = SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default";
+  showChevron?: boolean;
 };
 
-function SelectTrigger({ className, size = "default", children, ...props }: SelectTriggerProps) {
+function SelectTrigger({
+  className,
+  size = "default",
+  showChevron = true,
+  children,
+  ...props
+}: SelectTriggerProps) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -33,9 +40,11 @@ function SelectTrigger({ className, size = "default", children, ...props }: Sele
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon>
-        <ChevronDownIcon className="text-muted-foreground" />
-      </SelectPrimitive.Icon>
+      {showChevron ? (
+        <SelectPrimitive.Icon data-slot="select-trigger-chevron">
+          <ChevronDownIcon className="text-muted-foreground" />
+        </SelectPrimitive.Icon>
+      ) : null}
     </SelectPrimitive.Trigger>
   );
 }

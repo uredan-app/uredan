@@ -945,6 +945,28 @@ test("keeps the focused composer outline inside the day and exposes List assignm
   await expect(listControl).toBeFocused();
 });
 
+test("uses the compact default List action for an unassigned task", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const listControl = task.getByRole("combobox", {
+    name: "List for Shape the day before it shapes you: No list"
+  });
+  await expect(listControl).toBeVisible();
+  await expect(listControl.locator('[data-task-list-icon="default"]')).toBeVisible();
+  await expect(listControl.locator('[data-task-list-icon="none"]')).toHaveCount(0);
+  await expect(listControl.locator('[data-slot="select-trigger-chevron"]')).toHaveCount(0);
+
+  await listControl.click();
+  const noListOption = page.getByRole("option", { name: "No list" });
+  await expect(noListOption.locator('[data-task-list-icon="none"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(listControl).toBeFocused();
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page, '[data-task-id="demo-focus"]');
+});
+
 test("browser Back closes task details before leaving the planner", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/offline`);
