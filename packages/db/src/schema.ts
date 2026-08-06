@@ -42,6 +42,8 @@ export const profiles = pgTable(
     locale: text("locale").notNull().default("en"),
     colorMode: text("color_mode"),
     visualTheme: text("visual_theme"),
+    workingHoursStartMinutes: integer("working_hours_start_minutes"),
+    workingHoursEndMinutes: integer("working_hours_end_minutes"),
     weeklyReviewCompletedWeekStart: date("weekly_review_completed_week_start", {
       mode: "string"
     }),
@@ -85,6 +87,7 @@ export const tasks = pgTable(
     title: text("title").notNull(),
     notes: text("notes"),
     plannedMinutes: integer("planned_minutes"),
+    plannedStartMinutes: integer("planned_start_minutes"),
     priority: taskPriority("priority").notNull().default("none"),
     plannedDate: date("planned_date", { mode: "string" }),
     backlogWeekStart: date("backlog_week_start", { mode: "string" }),

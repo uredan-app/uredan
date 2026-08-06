@@ -80,6 +80,7 @@ const syncTaskObjectSchema = z
     title: z.string().trim().min(1).max(500),
     notes: nullableNotesSchema,
     plannedMinutes: nullableMinutesSchema,
+    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
     priority: taskPrioritySchema,
     plannedDate: dateOnlySchema.nullable(),
     backlogWeekStart: backlogWeekStartSchema.nullable(),
@@ -120,6 +121,7 @@ const syncTaskCreateSchema = syncTaskObjectSchema
     title: true,
     notes: true,
     plannedMinutes: true,
+    plannedStartMinutes: true,
     priority: true,
     plannedDate: true,
     backlogWeekStart: true,
@@ -142,16 +144,22 @@ const taskPatchSchema = z
     title: z.string().trim().min(1).max(500).optional(),
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
+    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
     priority: taskPrioritySchema.optional()
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, "At least one task field is required.");
+  .refine((value) => Object.keys(value).length > 0, "At least one task field is required.")
+  .refine(
+    (value) => value.plannedStartMinutes === undefined || Object.keys(value).length === 1,
+    "A timeline placement must be synchronized independently."
+  );
 
 const taskPatchBaseSchema = z
   .object({
     title: z.string().trim().min(1).max(500).optional(),
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
+    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
     priority: taskPrioritySchema.optional()
   })
   .strict();

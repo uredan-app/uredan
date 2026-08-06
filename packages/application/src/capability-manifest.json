@@ -222,6 +222,86 @@
       "exemption": null
     },
     {
+      "id": "planning.timeline_read",
+      "description": "Read timeline placement metadata for tasks planned on one local day.",
+      "application": "planning.timeline_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.timeline_read.input.v1",
+      "outputSchema": "planning.timeline_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/planning/timeline/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_timeline_read",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.timeline_update",
+      "description": "Set or clear a task's flexible start on its planned local day.",
+      "application": "planning.timeline_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.timeline_update.input.v1",
+      "outputSchema": "planning.timeline_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/planning/timeline/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_timeline_update",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.working_hours_read",
+      "description": "Read the owner's daily working-hours window used by the Planner timeline.",
+      "application": "planning.working_hours_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.working_hours_read.input.v1",
+      "outputSchema": "planning.working_hours_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/working-hours/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_working_hours_read",
+        "scope": "preferences:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.working_hours_update",
+      "description": "Update the owner's daily working-hours window in 15-minute increments.",
+      "application": "planning.working_hours_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.working_hours_update.input.v1",
+      "outputSchema": "planning.working_hours_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/working-hours/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_working_hours_update",
+        "scope": "preferences:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.clear_due",
       "description": "Clear a task due date without changing planner placement.",
       "application": "tasks.clear_due",

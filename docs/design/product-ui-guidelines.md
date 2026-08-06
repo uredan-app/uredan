@@ -39,6 +39,10 @@ Desktop planner:
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
   activating the centered Today control.
+- Keep **Tasks** as the default Planner mode. **Timeline** is an in-context
+  selected-day mode: at wide desktop widths it keeps that day's task list on
+  the left and a vertically scrollable 24-hour scale on the right. It does not
+  add a top-level destination or replace the continuous rail.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
@@ -81,6 +85,9 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
+- A labelled Tasks/Timeline mode control may swap the selected day's content.
+  Timeline keeps the existing date strip and bottom navigation, owns vertical
+  scrolling for its 24-hour scale, and introduces no horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
   navigation, bring the selected date into view without moving focus. Use

@@ -48,6 +48,7 @@ import {
 import {
   ArrowLeftIcon,
   CheckIcon,
+  Clock3Icon,
   ExternalLinkIcon,
   Globe2Icon,
   LogOutIcon,
@@ -116,6 +117,7 @@ export type SettingsClientProps = {
   replicaSessionBinding: string | null;
   resumeMcp?: boolean;
   timezone: string;
+  workingHours: { startMinutes: number; endMinutes: number };
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -181,6 +183,18 @@ function timezoneOffsetLabel(timezone: string): string {
   }
 }
 
+function minutesToTime(minutes: number): string {
+  if (minutes === 1440) return "24:00";
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function timeToMinutes(value: string): number | null {
+  if (value === "24:00") return 1440;
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
 function subscribeToBrowserTimezone(): () => void {
   return () => undefined;
 }
@@ -202,6 +216,7 @@ export function SettingsClient({
   replicaSessionBinding,
   resumeMcp = false,
   timezone,
+  workingHours,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
@@ -237,6 +252,12 @@ export function SettingsClient({
   const mcpResumeStartedRef = useRef(false);
   const [timezoneError, setTimezoneError] = useState<string | null>(null);
   const [timezoneMessage, setTimezoneMessage] = useState<string | null>(null);
+  const [workingStart, setWorkingStart] = useState(() => minutesToTime(workingHours.startMinutes));
+  const [workingEnd, setWorkingEnd] = useState(() => minutesToTime(workingHours.endMinutes));
+  const [savedWorkingHours, setSavedWorkingHours] = useState(workingHours);
+  const [workingHoursPending, setWorkingHoursPending] = useState(false);
+  const [workingHoursError, setWorkingHoursError] = useState<string | null>(null);
+  const [workingHoursMessage, setWorkingHoursMessage] = useState<string | null>(null);
   const [mismatchDismissed, setMismatchDismissed] = useState(false);
   const [savedAppearance, setSavedAppearance] = useState(() =>
     normalizeAppearancePreferences(appearance)
@@ -259,7 +280,7 @@ export function SettingsClient({
     browserTimezone !== null &&
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
-  const preferencePending = appearancePending || timezonePending;
+  const preferencePending = appearancePending || timezonePending || workingHoursPending;
   const signOutWarning = offlineCaptureSignOutWarning(offlineQueueState);
   const handleOfflineQueueStateChange = useCallback((state: RouteQuickAddOfflineQueueState) => {
     setOfflineQueueState(state);
@@ -496,6 +517,49 @@ export function SettingsClient({
     void saveTimezone();
   }
 
+  async function saveWorkingHours(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const startMinutes = timeToMinutes(workingStart);
+    const endMinutes = timeToMinutes(workingEnd);
+    if (
+      startMinutes === null ||
+      endMinutes === null ||
+      startMinutes < 0 ||
+      endMinutes > 1440 ||
+      startMinutes >= endMinutes ||
+      startMinutes % 15 !== 0 ||
+      endMinutes % 15 !== 0
+    ) {
+      setWorkingHoursError("Choose a same-day window in 15-minute increments.");
+      return;
+    }
+    setWorkingHoursPending(true);
+    setWorkingHoursError(null);
+    setWorkingHoursMessage(null);
+    try {
+      const response = await fetch("/api/preferences/working-hours", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ startMinutes, endMinutes })
+      });
+      const payload = (await response.json()) as {
+        workingHours?: { startMinutes: number; endMinutes: number };
+        error?: string;
+      };
+      if (!response.ok || !payload.workingHours) {
+        throw new Error(payload.error ?? "Working hours could not be updated.");
+      }
+      setSavedWorkingHours(payload.workingHours);
+      setWorkingStart(minutesToTime(payload.workingHours.startMinutes));
+      setWorkingEnd(minutesToTime(payload.workingHours.endMinutes));
+      setWorkingHoursMessage("Working hours saved.");
+    } catch (error) {
+      setWorkingHoursError(errorMessage(error, "Working hours could not be updated."));
+    } finally {
+      setWorkingHoursPending(false);
+    }
+  }
+
   async function saveAppearance(
     property: "colorMode" | "visualTheme",
     value: ColorMode | VisualTheme
@@ -691,6 +755,72 @@ export function SettingsClient({
                   aria-live="polite"
                 >
                   {timezoneMessage}
+                </p>
+              ) : null}
+            </form>
+
+            <form onSubmit={saveWorkingHours} className="mt-5 max-w-xl border-t pt-5">
+              <div className="flex items-center gap-2">
+                <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Working hours</span>
+              </div>
+              <p
+                id="profile-working-hours-description"
+                className="mt-1 text-sm text-muted-foreground"
+              >
+                Highlights your normal day in Timeline. Tasks can still be planned outside this
+                window.
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">Start</span>
+                  <Input
+                    type="time"
+                    step={900}
+                    value={workingStart}
+                    disabled={preferencePending}
+                    aria-describedby="profile-working-hours-description"
+                    onChange={(event) => {
+                      setWorkingStart(event.currentTarget.value);
+                      setWorkingHoursError(null);
+                      setWorkingHoursMessage(null);
+                    }}
+                  />
+                </label>
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">End</span>
+                  <Input
+                    type="time"
+                    step={900}
+                    value={workingEnd}
+                    disabled={preferencePending}
+                    aria-describedby="profile-working-hours-description"
+                    onChange={(event) => {
+                      setWorkingEnd(event.currentTarget.value);
+                      setWorkingHoursError(null);
+                      setWorkingHoursMessage(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  disabled={
+                    preferencePending ||
+                    (workingStart === minutesToTime(savedWorkingHours.startMinutes) &&
+                      workingEnd === minutesToTime(savedWorkingHours.endMinutes))
+                  }
+                >
+                  {workingHoursPending ? "Saving…" : "Save hours"}
+                </Button>
+              </div>
+              {workingHoursError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {workingHoursError}
+                </p>
+              ) : null}
+              {workingHoursMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {workingHoursMessage}
                 </p>
               ) : null}
             </form>

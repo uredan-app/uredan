@@ -111,6 +111,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
   DayColumn,
+  DayTimeline,
   DismissibleAlphaBanner,
   Dialog,
   DialogContent,
@@ -198,6 +199,7 @@ import { WeeklyReviewStep } from "./weekly-review-step";
 
 type TaskGroups = PlannerTaskGroups;
 type MobileView = "planner" | "braindump";
+type PlannerMode = "tasks" | "timeline";
 type TaskDragDimension = "organization" | "planning";
 type DroppableCollisionDetector = NonNullable<
   Parameters<typeof useDroppable>[0]["collisionDetector"]
@@ -226,6 +228,18 @@ type PlannerBackgroundFocusSnapshot = {
   group: string | null;
   groupElement: HTMLElement | null;
 };
+
+function minutesInTimeZone(timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date());
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
 
 type TaskDragData = {
   taskId: string;
@@ -897,6 +911,30 @@ async function patchTask(
   return taskSystemTaskToPlannerTask(payload.task);
 }
 
+async function patchTimelineStart(
+  task: PlannerTask,
+  plannedStartMinutes: number | null
+): Promise<PlannerTask> {
+  const response = await fetch("/api/task-system/planning/timeline", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      mutationId: createTaskId(),
+      taskId: task.id,
+      expectedVersion: task.version ?? 0,
+      plannedStartMinutes
+    })
+  });
+  const payload = await readJson<{
+    entry: { taskVersion: number; plannedStartMinutes: number | null };
+  }>(response);
+  return {
+    ...task,
+    version: payload.entry.taskVersion,
+    plannedStartMinutes: payload.entry.plannedStartMinutes
+  };
+}
+
 async function changeTaskTrashState(
   task: PlannerTask,
   action: "restore" | "trash"
@@ -1408,6 +1446,10 @@ export function PlannerClient({
   });
   const selectedDateRef = useRef(selectedDate);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
+  const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
+  const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
+  const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
+  const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
   const mobileDates = useMemo(() => getPlannerWeekDates(selectedDate), [selectedDate]);
   const visibleRangeKey = plannerRangeKey(startDate, PLANNER_WINDOW_DAYS);
@@ -4378,6 +4420,69 @@ export function PlannerClient({
     !replicaRangeComplete &&
     currentRangePagination !== null &&
     (currentRangePagination.nextCursor !== null || currentRangePagination.exhaustedByUser);
+
+  useEffect(() => {
+    if (plannerMode !== "timeline" || workingHoursLoaded || mode !== "live") return;
+    let cancelled = false;
+    void fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        const payload = (await response.json()) as {
+          workingHours?: { startMinutes: number; endMinutes: number };
+        };
+        if (!response.ok || !payload.workingHours) throw new Error();
+        if (!cancelled) setWorkingHours(payload.workingHours);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNotice("Working hours could not be loaded. Timeline is using 09:00–17:00.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setWorkingHoursLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, plannerMode, workingHoursLoaded]);
+
+  async function setTimelineStart(taskId: string, plannedStartMinutes: number | null) {
+    if (!ensureWritable()) return;
+    const selectedTask = (groups[selectedDate] ?? []).find((task) => task.id === taskId);
+    if (!selectedTask) return;
+    const keys = [taskQueueKey(taskId)];
+    const mutationId = beginMutation(
+      { kind: "update", taskId, values: { plannedStartMinutes } },
+      keys
+    );
+    setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (usesReplica) {
+          return currentReplica().patch(taskId, { plannedStartMinutes });
+        }
+        if (!usesLiveMutationTransport) return { ...selectedTask, plannedStartMinutes };
+        return patchTimelineStart(currentTask(selectedTask), plannedStartMinutes);
+      });
+      confirmMutation(mutationId, saved ? [saved] : []);
+      if (usesReplica) void syncReplica();
+      setActionAnnouncement(
+        plannedStartMinutes === null
+          ? `${selectedTask.title} removed from the timeline.`
+          : `${selectedTask.title} moved to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")}.`
+      );
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { contextual: true });
+      setNotice("Timeline placement was not changed. Try again.");
+    } finally {
+      setTimelinePendingTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }
+
   const renderBraindumpTask = (task: TaskCardTask) => {
     const plannerTask = task as PlannerTask;
     const taskIndex = Math.max(
@@ -4778,6 +4883,52 @@ export function PlannerClient({
             </InlineError>
           ) : null}
 
+          {mobileView === "planner" && !activeInspectedTask ? (
+            <div className="flex items-center justify-between gap-3">
+              <div
+                role="group"
+                aria-label="Planner mode"
+                className="inline-flex rounded-lg border bg-background/80 p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={plannerMode === "tasks"}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    plannerMode === "tasks"
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  onClick={() => setPlannerMode("tasks")}
+                >
+                  Tasks
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={plannerMode === "timeline"}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    plannerMode === "timeline"
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  onClick={() => {
+                    setShowWeeklyBacklog(false);
+                    setPlannerMode("timeline");
+                  }}
+                >
+                  Timeline
+                </button>
+              </div>
+              {plannerMode === "timeline" ? (
+                <p className="text-xs text-muted-foreground">
+                  {getPlannerDayLabel(selectedDate, today)} ·{" "}
+                  {format(parseISO(selectedDate), "MMMM d")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <nav
             aria-label="Choose a planning list"
             className={cn(
@@ -4871,11 +5022,32 @@ export function PlannerClient({
             </div>
           </nav>
 
+          {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
+            <DayTimeline
+              tasks={(groups[selectedDate] ?? []).map((task) => ({
+                id: task.id,
+                title: task.title,
+                plannedMinutes: task.plannedMinutes ?? null,
+                plannedStartMinutes: task.plannedStartMinutes ?? null,
+                dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+                completed: task.completed
+              }))}
+              workingHours={workingHours}
+              currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
+              readOnly={readOnly || quickAddOffline}
+              pendingTaskIds={timelinePendingTaskIds}
+              onChangeStart={setTimelineStart}
+              className="min-h-0 md:flex-1"
+            />
+          ) : null}
           <div
             data-planner-scroll-container
             ref={plannerScrollRef}
             onScroll={handlePlannerScroll}
-            className="-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:flex md:min-h-0 md:flex-1 md:flex-col"
+            className={cn(
+              "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:flex-1 md:flex-col",
+              plannerMode === "timeline" ? "hidden" : "md:flex"
+            )}
           >
             <div
               data-planner-layout

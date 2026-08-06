@@ -17,6 +17,7 @@ describe("task inputs", () => {
       title: "Plan tomorrow",
       notes: null,
       plannedMinutes: null,
+      plannedStartMinutes: null,
       priority: "none",
       plannedDate: null,
       backlogWeekStart: null
@@ -30,6 +31,12 @@ describe("task inputs", () => {
       false
     );
     expect(updateTaskInputSchema.safeParse({ title: "Task", completed: true }).success).toBe(false);
+    expect(
+      createTaskInputSchema.safeParse({ title: "Task", plannedStartMinutes: 540 }).success
+    ).toBe(false);
+    expect(
+      updateTaskInputSchema.safeParse({ plannedDate: null, plannedStartMinutes: 540 }).success
+    ).toBe(false);
   });
 
   it("rejects impossible calendar dates", () => {

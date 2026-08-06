@@ -6,6 +6,7 @@ export type TaskSystemTaskPayload = {
   title: string;
   notes: string | null;
   plannedMinutes: number | null;
+  plannedStartMinutes: number | null;
   priority: PlannerTask["priority"];
   plannedDate: string | null;
   backlogWeekStart: string | null;
@@ -34,6 +35,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     title: task.title,
     notes: task.notes ?? undefined,
     plannedMinutes: task.plannedMinutes ?? undefined,
+    plannedStartMinutes: task.plannedStartMinutes,
     priority: task.priority,
     plannedDate: task.plannedDate,
     backlogWeekStart: task.backlogWeekStart,

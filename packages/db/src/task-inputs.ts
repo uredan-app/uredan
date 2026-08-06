@@ -28,6 +28,7 @@ const taskFields = {
   title: z.string().trim().min(1).max(500),
   notes: z.string().max(10_000).nullable(),
   plannedMinutes: z.number().int().min(1).max(1440).nullable(),
+  plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable(),
   priority: taskPrioritySchema,
   plannedDate: dateOnlySchema.nullable(),
   backlogWeekStart: backlogWeekStartSchema.nullable(),
@@ -35,7 +36,11 @@ const taskFields = {
 };
 
 function validatePlacement(
-  value: { plannedDate?: string | null; backlogWeekStart?: string | null },
+  value: {
+    plannedDate?: string | null;
+    backlogWeekStart?: string | null;
+    plannedStartMinutes?: number | null;
+  },
   context: z.RefinementCtx
 ) {
   if (value.plannedDate && value.backlogWeekStart) {
@@ -43,6 +48,13 @@ function validatePlacement(
       code: "custom",
       message: "A task cannot have both a planned day and a weekly backlog.",
       path: ["backlogWeekStart"]
+    });
+  }
+  if (value.plannedStartMinutes != null && value.plannedDate === null) {
+    context.addIssue({
+      code: "custom",
+      message: "A timeline start requires a planned day.",
+      path: ["plannedStartMinutes"]
     });
   }
 }
@@ -53,6 +65,7 @@ export const createTaskInputSchema = z
     title: taskFields.title,
     notes: taskFields.notes.optional().default(null),
     plannedMinutes: taskFields.plannedMinutes.optional().default(null),
+    plannedStartMinutes: taskFields.plannedStartMinutes.optional().default(null),
     priority: taskFields.priority.optional().default("none"),
     plannedDate: taskFields.plannedDate.optional().default(null),
     backlogWeekStart: taskFields.backlogWeekStart.optional().default(null),
@@ -66,6 +79,7 @@ export const updateTaskInputSchema = z
     title: taskFields.title.optional(),
     notes: taskFields.notes.optional(),
     plannedMinutes: taskFields.plannedMinutes.optional(),
+    plannedStartMinutes: taskFields.plannedStartMinutes.optional(),
     priority: taskFields.priority.optional(),
     plannedDate: taskFields.plannedDate.optional(),
     backlogWeekStart: taskFields.backlogWeekStart.optional()

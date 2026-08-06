@@ -1,0 +1,95 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+
+import { DayTimeline } from "./day-timeline";
+
+const onChangeStart = fn();
+const tasks = [
+  {
+    id: "brief",
+    title: "Prepare the launch brief",
+    plannedMinutes: 60,
+    plannedStartMinutes: 540,
+    dueTime: "12:00"
+  },
+  {
+    id: "review",
+    title: "Review a long set of customer notes before the afternoon call",
+    plannedMinutes: 45,
+    plannedStartMinutes: null
+  }
+];
+
+const meta = {
+  title: "Product/DayTimeline",
+  component: DayTimeline,
+  args: {
+    tasks,
+    workingHours: { startMinutes: 540, endMinutes: 1020 },
+    currentMinutes: 615,
+    onChangeStart
+  }
+} satisfies Meta<typeof DayTimeline>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const block = canvas.getByRole("button", { name: /Prepare the launch brief, planned 09:00/ });
+    block.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(onChangeStart).toHaveBeenCalledWith("brief", 555);
+    const dueTimeLabels = canvas.getAllByText(/Due 12:00/);
+    await expect(dueTimeLabels).toHaveLength(2);
+    await expect(dueTimeLabels[0]).toBeVisible();
+    await expect(dueTimeLabels[1]).toBeVisible();
+  }
+};
+
+export const Narrow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: { className: "max-w-[23rem]" }
+};
+
+export const Empty: Story = { args: { tasks: [] } };
+
+export const ReadOnly: Story = { args: { readOnly: true } };
+
+export const Overlapping: Story = {
+  args: {
+    tasks: [
+      ...tasks,
+      {
+        id: "call",
+        title: "Customer call",
+        plannedMinutes: 45,
+        plannedStartMinutes: 570,
+        dueTime: "10:30"
+      }
+    ]
+  }
+};
+
+export const OutsideWorkingHours: Story = {
+  args: {
+    tasks: [
+      {
+        id: "early",
+        title: "Early release check with a deliberately long title that needs to wrap",
+        plannedMinutes: 60,
+        plannedStartMinutes: 420,
+        dueTime: "08:30"
+      }
+    ]
+  }
+};
+
+export const Pending: Story = {
+  args: { pendingTaskIds: new Set(["brief"]) }
+};
+
+export const ReducedMotion: Story = {
+  parameters: { reducedMotion: "reduce" }
+};

@@ -29,6 +29,7 @@ function importedTask(version = 2): TaskView {
     title: "Imported weekly report",
     notes: null,
     plannedMinutes: null,
+    plannedStartMinutes: null,
     priority: "none",
     plannedDate: "2026-08-07",
     backlogWeekStart: null,

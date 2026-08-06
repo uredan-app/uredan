@@ -37,6 +37,7 @@ function generatedTask(version = 1): TaskView {
     title: template.title,
     notes: template.notes,
     plannedMinutes: template.plannedMinutes,
+    plannedStartMinutes: null,
     priority: template.priority,
     plannedDate: "2026-08-11",
     backlogWeekStart: null,

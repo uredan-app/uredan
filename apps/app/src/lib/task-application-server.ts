@@ -15,6 +15,7 @@ import {
   type PersonalTaskPlacement as TaskPlacement
 } from "@uredan/application";
 import {
+  createProfileRepository,
   TaskConflictError,
   TaskListConflictError,
   TaskListNotFoundError,
@@ -51,6 +52,7 @@ export type BrowserTaskPayload = {
   title: string;
   notes: string | null;
   plannedMinutes: number | null;
+  plannedStartMinutes: number | null;
   priority: Task["priority"];
   plannedDate: string | null;
   backlogWeekStart: string | null;
@@ -95,10 +97,38 @@ export type BrowserTaskApplication = {
 };
 
 type ActiveRepositories = ReturnType<TaskSystemContext["repositoriesFor"]>;
-type TaskApplicationAuthority = Pick<
-  TaskApplicationPorts,
-  "profiles" | "entitlements" | "rollover"
+type TaskApplicationAuthority = Partial<
+  Pick<TaskApplicationPorts, "profiles" | "entitlements" | "rollover">
 >;
+
+function createDatabaseProfileAuthority(
+  expectedOwnerId: string
+): NonNullable<TaskApplicationAuthority["profiles"]> {
+  const repository = createProfileRepository();
+  const assertProfileOwner = (ownerId: string) => {
+    if (ownerId !== expectedOwnerId) {
+      throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+    }
+  };
+  return {
+    async ensure({ ownerId }) {
+      assertProfileOwner(ownerId);
+      const profile = await repository.get(ownerId);
+      return {
+        timezone: profile?.timezone ?? "UTC",
+        workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
+        workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020
+      };
+    },
+    async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
+      assertProfileOwner(ownerId);
+      return repository.updatePreferences(ownerId, {
+        workingHoursStartMinutes: startMinutes,
+        workingHoursEndMinutes: endMinutes
+      });
+    }
+  };
+}
 
 function iso(value: Date): string {
   return value.toISOString();
@@ -209,6 +239,10 @@ function mutationResources(result: unknown): MutationReceiptResult["resources"] 
     throw new TaskConflictError("The mutation completed without an authoritative result.");
   }
   const record = result as Record<string, unknown>;
+  if ("entry" in record) {
+    const entry = record.entry as { taskId: string; taskVersion: number };
+    return [{ id: entry.taskId, version: entry.taskVersion }];
+  }
   if ("task" in record) {
     const task = record.task as Task;
     return [{ id: task.id, version: task.version }];
@@ -423,6 +457,21 @@ export function createBrowserTaskApplication(
       const resource = requireReceiptResource(receipt);
       return { task: await requireActiveTask(resource.id) };
     }
+    if (operation === "tasks.set_timeline") {
+      const resource = requireReceiptResource(receipt);
+      const task = await activeRepositories.taskRepository.getById(context.ownerId, resource.id);
+      if (!task?.plannedDate) throw new TaskConflictError("The timeline task is unavailable.");
+      return {
+        entry: {
+          taskId: task.id,
+          taskVersion: task.version,
+          plannedDate: task.plannedDate,
+          plannedStartMinutes: task.plannedStartMinutes ?? null,
+          plannedMinutes: task.plannedMinutes,
+          dueTime: task.dueTime
+        }
+      };
+    }
     if (operation === "lists.reorder" || operation === "lists.reorder_v2") {
       return {
         lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
@@ -489,7 +538,11 @@ export function createBrowserTaskApplication(
     profiles: authority?.profiles ?? {
       async ensure({ ownerId }) {
         assertOwner(ownerId);
-        return { timezone: "UTC" };
+        return {
+          timezone: "UTC",
+          workingHoursStartMinutes: 540,
+          workingHoursEndMinutes: 1020
+        };
       }
     },
     entitlements: authority?.entitlements ?? {
@@ -754,6 +807,51 @@ export function createBrowserTaskApplication(
           )
         );
       },
+      async getTimeline(ownerId, input) {
+        assertOwner(ownerId);
+        const timelineTasks = await activeRepositories.taskRepository.getPlannerRange(ownerId, {
+          startDate: input.date,
+          days: 1
+        });
+        return {
+          date: input.date,
+          entries: timelineTasks
+            .filter((task) => task.plannedDate === input.date)
+            .map((task) => ({
+              taskId: task.id,
+              taskVersion: task.version,
+              plannedDate: input.date,
+              plannedStartMinutes: task.plannedStartMinutes,
+              plannedMinutes: task.plannedMinutes,
+              dueTime: task.dueTime
+            }))
+        };
+      },
+      async setTimeline(ownerId, input) {
+        assertOwner(ownerId);
+        await rejectClosedRecurrenceMutation([input.taskId]);
+        const current = await activeRepositories.taskRepository.getById(ownerId, input.taskId);
+        if (!current?.plannedDate) {
+          throw new ApplicationError("CONFLICT", "A task must be planned for a day first.");
+        }
+        const task = await activeRepositories.taskRepository.update(
+          ownerId,
+          input.taskId,
+          { plannedStartMinutes: input.plannedStartMinutes },
+          { expectedVersion: input.expectedVersion }
+        );
+        cacheTask(task);
+        return {
+          entry: {
+            taskId: task.id,
+            taskVersion: task.version,
+            plannedDate: task.plannedDate!,
+            plannedStartMinutes: task.plannedStartMinutes ?? null,
+            plannedMinutes: task.plannedMinutes,
+            dueTime: task.dueTime
+          }
+        };
+      },
       async trash(ownerId, input) {
         assertOwner(ownerId);
         await rejectRecurrenceLifecycleBypass(input.taskId);
@@ -904,6 +1002,7 @@ export function createBrowserTaskApplication(
         title: task.title,
         notes: task.notes,
         plannedMinutes: task.plannedMinutes,
+        plannedStartMinutes: native.plannedStartMinutes ?? null,
         priority: task.priority,
         plannedDate,
         backlogWeekStart,
@@ -946,11 +1045,17 @@ export function createBrowserTaskApplication(
 export async function getReadableBrowserTaskApplication(
   requestHeaders: Headers
 ): Promise<BrowserTaskApplication> {
-  return createBrowserTaskApplication(await getReadableTaskSystemContext(requestHeaders));
+  const context = await getReadableTaskSystemContext(requestHeaders);
+  return createBrowserTaskApplication(context, {
+    profiles: createDatabaseProfileAuthority(context.ownerId)
+  });
 }
 
 export async function prepareBrowserTaskApplicationMutation(
   request: Request
 ): Promise<BrowserTaskApplication> {
-  return createBrowserTaskApplication(await prepareTaskSystemMutation(request));
+  const context = await prepareTaskSystemMutation(request);
+  return createBrowserTaskApplication(context, {
+    profiles: createDatabaseProfileAuthority(context.ownerId)
+  });
 }

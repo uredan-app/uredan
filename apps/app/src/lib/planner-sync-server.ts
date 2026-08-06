@@ -48,7 +48,13 @@ import {
 const TRANSACTION_RETRY_LIMIT = 3;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
 const LEGACY_SORT_KEY_SCALE = 1_000_000_000_000;
-const PATCH_FIELDS = ["title", "notes", "plannedMinutes", "priority"] as const;
+const PATCH_FIELDS = [
+  "title",
+  "notes",
+  "plannedMinutes",
+  "plannedStartMinutes",
+  "priority"
+] as const;
 
 type PatchMutation = Extract<SyncMutation, { kind: "patch" }>;
 type CreateMutation = Extract<SyncMutation, { kind: "create" }>;
@@ -501,12 +507,21 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           }
 
           try {
-            await canonical.application.update(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              changes: mutation.values
-            });
+            if (mutation.values.plannedStartMinutes !== undefined) {
+              await canonical.application.setTimeline(canonical.principal, {
+                mutationId: mutation.mutationId,
+                taskId: mutation.taskId,
+                expectedVersion: current.version ?? 0,
+                plannedStartMinutes: mutation.values.plannedStartMinutes
+              });
+            } else {
+              await canonical.application.update(canonical.principal, {
+                mutationId: mutation.mutationId,
+                taskId: mutation.taskId,
+                expectedVersion: current.version ?? 0,
+                changes: mutation.values
+              });
+            }
           } catch (error) {
             const result = await canonicalConflict(error, fields.length > 0 ? fields : ["task"]);
             if (result) return result;
