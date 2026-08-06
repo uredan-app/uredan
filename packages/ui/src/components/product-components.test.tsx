@@ -335,12 +335,22 @@ describe("shared product components", () => {
         durationControl={<button type="button">Duration control</button>}
         dueControl={<button type="button">Due control</button>}
         labelControl={<button type="button">Labels control</button>}
+        planningControl={<button type="button">Plan control</button>}
       />
     );
 
     expect(html.indexOf(">Priority control<")).toBeLessThan(html.indexOf(">Duration control<"));
     expect(html.indexOf(">Duration control<")).toBeLessThan(html.indexOf(">Due control<"));
     expect(html.indexOf(">Due control<")).toBeLessThan(html.indexOf(">Labels control<"));
+    expect(html.indexOf(">Labels control<")).toBeLessThan(
+      html.indexOf('data-slot="task-card-rollover-count"')
+    );
+    expect(html.indexOf('data-slot="task-card-rollover-count"')).toBeLessThan(
+      html.indexOf(">Plan control<")
+    );
+    expect(html).toContain('role="img" aria-label="Rolled over 2 times"');
+    expect(html).toContain('data-slot="task-card-rollover-value" aria-hidden="true"');
+    expect(html).toContain("opacity-100");
     expect(html).not.toContain("md:opacity-0");
     expect(html).not.toContain("md:pointer-events-none");
   });

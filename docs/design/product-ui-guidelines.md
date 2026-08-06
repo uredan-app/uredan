@@ -323,12 +323,15 @@ A compact task row contains:
    its anchored picker retains visible names and checkbox semantics.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
-6. Card-surface pointer drag from the title surface or non-interactive space for
+6. A passive neutral rollover counter as the final standard action. Keep it
+   visible without hover or focus and center the count inside the rollover-arrow
+   glyph instead of placing a separate number beside the icon.
+7. Card-surface pointer drag from the title surface or non-interactive space for
    execution placement and order, plus a card-sized, focus-visible keyboard
    Move control without a persistent glyph. A stationary primary click or tap
    on the title or any non-interactive card space opens details through the
    same action.
-7. A mobile ellipsis control for execution placement and other overflow
+8. A mobile ellipsis control for execution placement and other overflow
    actions when needed.
 
 Optional List, repeat, reminder, checklist progress, and label metadata share

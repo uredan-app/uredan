@@ -118,6 +118,13 @@ function TaskCard({
       : task.recurrenceStatus === "active"
         ? "Repeating task"
         : null;
+  const rolloverLabel = `Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`;
+  const rolloverValueClassName =
+    task.rolloverCount < 10
+      ? "text-[0.5625rem]"
+      : task.rolloverCount < 100
+        ? "text-[0.5rem]"
+        : "text-[0.4375rem] tracking-[-0.04em]";
 
   return (
     <article
@@ -223,15 +230,6 @@ function TaskCard({
               {durationControl}
             </span>
           ) : null}
-          {task.rolloverCount > 0 ? (
-            <span
-              className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
-              aria-label={`${task.rolloverCount} rollovers`}
-            >
-              <RotateCcwIcon className="size-3" aria-hidden="true" />
-              {task.rolloverCount}
-            </span>
-          ) : null}
           {listControl ? (
             <span data-task-card-optional-control="list" className="inline-flex min-w-0">
               {listControl}
@@ -324,6 +322,26 @@ function TaskCard({
               aria-label={`${task.labels!.length - 2} more labels`}
             >
               +{task.labels!.length - 2}
+            </span>
+          ) : null}
+          {task.rolloverCount > 0 ? (
+            <span
+              data-slot="task-card-rollover-count"
+              role="img"
+              aria-label={rolloverLabel}
+              className="relative inline-grid size-5 shrink-0 place-items-center self-center opacity-100 text-muted-foreground"
+            >
+              <RotateCcwIcon className="absolute inset-0 size-5 stroke-[1.5]" aria-hidden="true" />
+              <span
+                data-slot="task-card-rollover-value"
+                aria-hidden="true"
+                className={cn(
+                  "relative z-10 pt-px font-semibold leading-none tabular-nums",
+                  rolloverValueClassName
+                )}
+              >
+                {task.rolloverCount}
+              </span>
             </span>
           ) : null}
         </span>

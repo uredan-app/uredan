@@ -177,6 +177,37 @@ export const PersonalTaskMetadata: Story = {
   }
 };
 
+export const RolloverCounter: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    task: {
+      ...task,
+      rolloverCount: 12,
+      listName: "Home",
+      listIcon: "home",
+      dueLabel: "Today",
+      dueState: "today",
+      checklistProgress: { completed: 2, total: 5 },
+      labels: ["Calls", "Waiting"],
+      labelColorTokens: ["rose", "amber"]
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
+    const rollover = canvas.getByRole("img", { name: "Rolled over 12 times" });
+    const value = rollover.querySelector<HTMLElement>('[data-slot="task-card-rollover-value"]')!;
+
+    await expect(rollover).toBeVisible();
+    await expect(getComputedStyle(rollover).opacity).toBe("1");
+    await expect(actions.lastElementChild).toBe(rollover);
+    await expect(rollover.querySelector("svg")).toBeInTheDocument();
+    await expect(value).toHaveTextContent("12");
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+};
+
 export const PausedRepeating: Story = {
   args: {
     task: {

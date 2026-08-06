@@ -264,6 +264,39 @@ test("opens task details from non-interactive task-card space", async ({ page },
   ).toBeFocused();
 });
 
+test("keeps the rollover count visible inside the final task-card action", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-review", "2026-07-27");
+  const rollover = task.getByRole("img", { name: "Rolled over 1 time" });
+
+  await expect(rollover).toBeVisible();
+  await expect(rollover).toHaveCSS("opacity", "1");
+  await expect(rollover.locator('[data-slot="task-card-rollover-value"]')).toHaveText("1");
+  const order = await task.evaluate((element) => {
+    const actionRegion = element.querySelector('[data-slot="task-card-actions"]');
+    const indicator = element.querySelector('[data-slot="task-card-rollover-count"]');
+    const planning = element.querySelector('[data-slot="task-card-planning-control"]');
+    return {
+      finalStandardAction: actionRegion?.lastElementChild === indicator,
+      beforePlanning: Boolean(
+        indicator &&
+        planning &&
+        indicator.compareDocumentPosition(planning) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    };
+  });
+  expect(order).toEqual({ finalStandardAction: true, beforePlanning: true });
+  expect(
+    await task
+      .getByRole("article")
+      .evaluate((element) => element.scrollWidth <= element.clientWidth)
+  ).toBe(true);
+});
+
 test("updates an explicit saved timezone from the nonblocking device mismatch prompt", async ({
   page,
   context

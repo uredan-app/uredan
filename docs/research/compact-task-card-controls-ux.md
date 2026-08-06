@@ -428,6 +428,82 @@ and consistency between Planner and Tasks.
   exclusion and touch-hold task movement. Recheck Tasks-list details, exact
   desktop empty-space activation, and keyboard title activation.
 
+## Narrow follow-up: terminal rollover counter
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A user scanning Planner, Braindump, or Tasks can recognize how many times an
+unfinished task rolled forward without hunting through the property controls.
+The passive counter is relevant on every card with rollover history. Success
+keeps it visible, places it after the card's standard actions, and makes the
+number and rollover arrow read as one compact mark.
+
+### Existing journey and regression surface
+
+The supplied August 6 Planner captures, shared `TaskCard`, compact-card stories,
+static component tests, and Planner and Tasks compositions were rechecked. The
+counter currently renders a rotate-back icon followed by a separate number
+between duration and List. It has no action, focus behavior, loading state, or
+mutation; it simply presents the server-authored `rolloverCount` already
+included in task metadata.
+
+This is the neutral rollover-awareness pattern already accepted in this brief
+and the Sunsama workflow translation, so another product comparison would not
+change the decision. Adjacent regression surfaces are narrow cards with
+wrapping actions, cards with no rollover history, completed and read-only
+cards, mobile placement overflow, action order, card-surface details and drag,
+and screen-reader metadata.
+
+### Options and rejected alternatives
+
+1. Keep the number beside the icon and only move both to the end. Rejected
+   because it preserves the visual separation the user asked to remove.
+2. Turn the count into a badge or button. Rejected because rollover history is
+   passive metadata and must not add decoration, a focus stop, or an implied
+   action.
+3. Overlay the exact count inside the existing neutral rollover arrow and move
+   that single mark after all standard metadata. Chosen because it reduces
+   width, preserves meaning, and reuses the existing visual language.
+
+### Recommended integration and before/after steps
+
+- Before: scan priority and duration -> encounter a split arrow/count -> scan
+  List, due date, labels, recurrence, reminder, and checklist metadata.
+- After: scan the unchanged standard actions -> finish on one combined
+  arrow/count mark. The step-count and focus-transition delta are zero.
+- The mobile ellipsis remains the separate placement/overflow action after the
+  standard action region; the rollover mark does not move or duplicate it.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, touch, keyboard, and reduced motion use the same
+  passive indicator. It is fully opaque at rest and gains no hover-only state.
+- Positive counts render inside the arrow; zero continues to render nothing.
+  Completed, selected, read-only, pending, error, rollback, and offline cards
+  use the same visibility because rollover history is not a mutation control.
+- The indicator exposes one textual accessible name with correct singular or
+  plural wording. Its decorative SVG and visible number are hidden from the
+  accessibility tree to prevent duplicate announcements.
+- No schema, storage, ownership, entitlement, server authority, browser
+  capability, or MCP contract changes. Destructive and recovery behavior do
+  not apply.
+
+### Verification plan
+
+- Add shared static coverage for final DOM order, an always-visible class, one
+  accessible name, and the visible count nested inside the icon wrapper.
+- Extend the TaskCard Storybook interaction to verify the counter is visible at
+  rest, remains the final standard action, and fits the compact card at desktop
+  and mobile widths.
+- Inspect Planner at 1280 px and 375 px with rollover and no-rollover cards;
+  retain completion, property, mobile ellipsis, details, drag, and focus
+  behavior.
+- Run formatting, architecture, MCP parity, lint, typecheck, UI/app tests,
+  focused Storybook accessibility/interactions, product builds, and relevant
+  Planner browser coverage.
+
 ## Narrow follow-up: hours-and-minutes duration display and entry
 
 Reviewed: 2026-08-03
