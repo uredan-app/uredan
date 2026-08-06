@@ -42,6 +42,28 @@ describe("day timeline helpers", () => {
     ]);
   });
 
+  it("rounds flexible work up from a later today anchor without moving fixed work", () => {
+    const arranged = arrangeDayTimelineTasks(
+      [
+        { id: "past-fixed", title: "Past fixed", plannedStartMinutes: 540, plannedMinutes: 30 },
+        { id: "next", title: "Next", plannedMinutes: 25 },
+        { id: "later-fixed", title: "Later fixed", plannedStartMinutes: 990, plannedMinutes: 30 },
+        { id: "after", title: "After", plannedMinutes: 20 }
+      ],
+      947,
+      5
+    );
+
+    expect(
+      arranged.map(({ id, displayStartMinutes, fixed }) => ({ id, displayStartMinutes, fixed }))
+    ).toEqual([
+      { id: "past-fixed", displayStartMinutes: 540, fixed: true },
+      { id: "next", displayStartMinutes: 950, fixed: false },
+      { id: "later-fixed", displayStartMinutes: 990, fixed: true },
+      { id: "after", displayStartMinutes: 1020, fixed: false }
+    ]);
+  });
+
   it("assigns deterministic lanes to overlapping task groups", () => {
     const layout = layoutDayTimelineTasks([
       { id: "a", title: "A", plannedStartMinutes: 540, plannedMinutes: 60 },

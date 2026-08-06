@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskReminderControl } from "./task-reminder-control";
 
@@ -35,6 +35,8 @@ type Story = StoryObj<typeof meta>;
 export const Empty: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.queryByLabelText("Reminder date")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "Set reminder" }));
     await expect(args.onSet).toHaveBeenCalledWith({
       kind: "exact",
@@ -45,24 +47,39 @@ export const Empty: Story = {
 };
 
 export const Scheduled: Story = {
-  args: { reminder, deliveryConfigured: true, deliveryAvailable: true }
+  args: { reminder, deliveryConfigured: true, deliveryAvailable: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByLabelText("Reminder date")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Edit reminder" }));
+    await expect(canvas.getByLabelText("Reminder date")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(async () => {
+      await expect(canvasElement.ownerDocument.activeElement).toBe(
+        canvas.getByRole("button", { name: "Edit reminder" })
+      );
+    });
+  }
 };
 
 export const Shortcuts: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "Later today" }));
     await expect(args.onSet).toHaveBeenCalledWith({
       kind: "exact",
       localDate: "2026-07-29",
       localTime: "18:00"
     });
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "Tomorrow morning" }));
     await expect(args.onSet).toHaveBeenCalledWith({
       kind: "exact",
       localDate: "2026-07-30",
       localTime: "09:00"
     });
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "One week from now" }));
     await expect(args.onSet).toHaveBeenCalledWith({
       kind: "exact",
@@ -79,6 +96,7 @@ export const RelativeToDue: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "1 hour before" }));
     await expect(args.onSet).toHaveBeenCalledWith({
       kind: "relative_to_due",
@@ -95,6 +113,7 @@ export const Delivered: Story = {
   args: { reminder: { ...reminder, status: "delivered" }, deliveryConfigured: true },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit reminder" }));
     await userEvent.click(canvas.getByRole("button", { name: "Snooze 10 min" }));
     await expect(args.onSnooze).toHaveBeenCalledWith(
       expect.objectContaining({ id: reminder.id }),
@@ -128,6 +147,12 @@ export const ExpiredWithoutDelivery: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
+      canvas.queryByText(
+        "This reminder expired before a subscribed browser push service accepted it. It was not delivered."
+      )
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
+    await expect(
       canvas.getByText(
         "This reminder expired before a subscribed browser push service accepted it. It was not delivered."
       )
@@ -152,12 +177,8 @@ export const ReadOnly: Story = {
   args: { reminder, readOnly: true, deliveryAvailable: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByText(
-        "Delivery is paused while this planner is read-only. It will not hand off unless write access returns before the reminder time."
-      )
-    ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Update" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Edit reminder" })).toBeDisabled();
+    await expect(canvas.queryByLabelText("Reminder date")).not.toBeInTheDocument();
   }
 };
 

@@ -138,3 +138,33 @@ export const CompactTaskCardAction: Story = {
     });
   }
 };
+
+export const DetailsFieldAction: Story = {
+  render: (args) => (
+    <div className="w-[24rem] p-8">
+      <TaskLabelPickerPopover
+        {...args}
+        taskTitle="Prepare weekly review"
+        trigger="field"
+        allowCreate
+      />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Labels for Prepare weekly review: Deep work"
+    });
+    await expect(trigger).toHaveTextContent("Deep work");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(async () => {
+      await expect(canvasElement.ownerDocument.activeElement).toBe(trigger);
+    });
+  }
+};

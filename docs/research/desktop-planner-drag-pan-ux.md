@@ -86,22 +86,22 @@ snapping.
 
 ## UX impact brief
 
-| Dimension          | Contract                                                                                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Responsive         | Drag panning is enabled only at 768 px and above with a fine, hovering pointer. The mobile one-day view and empty-space swipe remain unchanged.                                                                                                        |
-| Pointer            | Primary-button horizontal drag on non-interactive Backlog/day space pans the existing rail. A grab cursor communicates the surface; grabbing appears only after activation. Right click, task-card drag, controls, and scrollbars retain their owners. |
-| Keyboard           | Not applicable to the gesture. Previous/next week and Today remain the complete keyboard-accessible navigation path; task Space/Enter movement is unchanged.                                                                                           |
-| Touch              | No desktop pan recognizer starts for touch or coarse pointers. Existing empty-space day swipe, vertical scroll, and touch-hold task movement remain unchanged.                                                                                         |
-| Focus              | Panning never moves focus, selects a day, or announces a synthetic navigation state. Stationary clicks do not alter the scroll position.                                                                                                               |
-| Text selection     | Task text and editable content are excluded. Once an eligible background drag crosses the threshold, selection is suppressed until release.                                                                                                            |
-| Loading            | Loaded and per-day loading backgrounds may be panned. The existing bounded range loader and anchor preservation continue to own edge recycling.                                                                                                        |
-| Empty              | Empty day space is the largest intended target. Existing empty-state content remains readable and its non-interactive surrounding space can pan.                                                                                                       |
-| Error              | Failed-date content remains in place and can be panned past. The gesture performs no request and adds no error state.                                                                                                                                  |
-| Disabled/read-only | Navigation remains available because panning changes presentation only. Task mutation controls continue to use their existing disabled and read-only rules.                                                                                            |
-| Scrollbars         | The page-level horizontal scrollbar and each dense column's vertical scrollbar keep native pointer behavior. Trackpad and wheel behavior do not change.                                                                                                |
-| Reduced motion     | No animation, inertia, or snap is added, so reduced-motion behavior is inherently unchanged.                                                                                                                                                           |
-| Rollback           | Not applicable: the gesture changes only `scrollLeft`; range recycling uses its existing preserved-anchor path.                                                                                                                                        |
-| Destructive        | Not applicable: no task or account data changes.                                                                                                                                                                                                       |
+| Dimension          | Contract                                                                                                                                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Responsive         | Drag panning is enabled only at 768 px and above with a fine, hovering pointer. The mobile one-day view and empty-space swipe remain unchanged.                                                                                                     |
+| Pointer            | Primary-button horizontal drag on non-interactive Backlog/day space pans the existing rail. The normal cursor remains at rest; `grabbing` appears only after activation. Right click, task-card drag, controls, and scrollbars retain their owners. |
+| Keyboard           | Not applicable to the gesture. Previous/next week and Today remain the complete keyboard-accessible navigation path; task Space/Enter movement is unchanged.                                                                                        |
+| Touch              | No desktop pan recognizer starts for touch or coarse pointers. Existing empty-space day swipe, vertical scroll, and touch-hold task movement remain unchanged.                                                                                      |
+| Focus              | Panning never moves focus, selects a day, or announces a synthetic navigation state. Stationary clicks do not alter the scroll position.                                                                                                            |
+| Text selection     | Task text and editable content are excluded. Once an eligible background drag crosses the threshold, selection is suppressed until release.                                                                                                         |
+| Loading            | Loaded and per-day loading backgrounds may be panned. The existing bounded range loader and anchor preservation continue to own edge recycling.                                                                                                     |
+| Empty              | Empty day space is the largest intended target. Existing empty-state content remains readable and its non-interactive surrounding space can pan.                                                                                                    |
+| Error              | Failed-date content remains in place and can be panned past. The gesture performs no request and adds no error state.                                                                                                                               |
+| Disabled/read-only | Navigation remains available because panning changes presentation only. Task mutation controls continue to use their existing disabled and read-only rules.                                                                                         |
+| Scrollbars         | The page-level horizontal scrollbar and each dense column's vertical scrollbar keep native pointer behavior. Trackpad and wheel behavior do not change.                                                                                             |
+| Reduced motion     | No animation, inertia, or snap is added, so reduced-motion behavior is inherently unchanged.                                                                                                                                                        |
+| Rollback           | Not applicable: the gesture changes only `scrollLeft`; range recycling uses its existing preserved-anchor path.                                                                                                                                     |
+| Destructive        | Not applicable: no task or account data changes.                                                                                                                                                                                                    |
 
 ## Capability and component impact
 
@@ -114,7 +114,8 @@ therefore adds no shared export or Storybook requirement.
 ## Whole-journey verification plan
 
 - On the 1280 px fine-pointer reference, drag empty future-day space left and
-  right; assert direct `scrollLeft` movement, active grab feedback, and no
+  right; assert the standard idle cursor, direct `scrollLeft` movement, active
+  `grabbing` feedback, and no
   focus change.
 - Assert a stationary background press does not move the rail and a task-card
   pointer drag still activates the existing task move path without activating

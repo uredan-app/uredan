@@ -162,3 +162,83 @@ active Braindump sequence immediately.
   accessibility, 200% zoom, touch targets, formatting, architecture, MCP
   parity, lint, typecheck, unit tests, Storybook tests/build, application build,
   and cross-browser planner/task-library E2E.
+
+## 2026-08-06 advanced-property progressive disclosure
+
+### User outcome and frequency
+
+A user opening task details sees the fields needed for ordinary editing first,
+while infrequent Labels, Repeat, and Reminder configuration stays compact until
+requested. The current value remains scannable. Success removes explanatory
+clutter and long always-open option sets without hiding saved state or adding a
+route, modal, confirmation, or persistence step.
+
+### Existing journey and regression surface
+
+The supplied authenticated Edge task-details capture, `TaskInspector`,
+`TaskAdvancedProperties`, shared label, recurrence, and reminder controls,
+their Storybook interactions, and Planner end-to-end advanced-property journey
+were inspected. Labels currently render their complete search and checkbox
+list inline. Reminder renders shortcuts, due-relative choices, date/time
+fields, and delivery helper copy at all times. Repeat already hides its rule
+form, but leaves lifecycle controls and helper copy expanded for an existing
+series. The List field also repeats an independence disclaimer directly above
+the separately labelled planning and due fields.
+
+The accepted label, recurrence, reminder, and focused-details research already
+requires anchored or progressive editors inside the same dialog. This change
+applies that exact hierarchy, so further competitor research would not alter
+the decision. Regression surfaces are autosave status, optimistic label
+rollback, recurrence lifecycle and Undo, reminder delivery honesty and Undo,
+loading/error/read-only/offline states, Escape nesting, focus return, 375 px
+scrolling, and accessibility names.
+
+### Options and rejected alternatives
+
+1. Keep every advanced editor inline. Rejected because it makes opening details
+   present configuration before intent and buries ordinary task fields.
+2. Move advanced properties to another route or nested modal. Rejected because
+   it loses task context and adds an unnecessary navigation or focus boundary.
+3. Keep concise summaries in details, open Labels in the existing anchored
+   popover, and disclose Repeat/Reminder editors inline from Add/Edit. Chosen
+   because it reuses current components and preserves every mutation path.
+
+### Recommended integration and before/after steps
+
+- List: scan field plus disclaimer becomes scan the clearly labelled field;
+  step delta zero.
+- Labels: scan full catalogue -> toggle becomes activate Labels summary ->
+  search/toggle. Editing adds one intentional disclosure step; Escape dismisses
+  the anchored picker and returns focus to Labels.
+- Repeat and Reminder: opening details no longer exposes option sets. Activate
+  Add/Edit to reveal them; save returns to the concise summary. Cancel or
+  Escape collapses and returns focus to the trigger.
+- Checklist remains inline because task execution commonly uses its current
+  items directly.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop uses one anchored Labels popover and inline Repeat/Reminder
+  disclosures inside the existing centered dialog. Mobile uses the same order
+  and full-screen details surface with 44 px targets and no horizontal overflow.
+- Summaries report loading, unset, saved, paused/suspended, delivered, and
+  read-only states. Errors and Undo remain visible after an editor collapses;
+  failures preserve attempted input and keep the relevant editor available.
+- Add/Edit triggers expose `aria-expanded`; Escape unwinds the innermost
+  popover/editor before the task dialog. Cancel restores focus to the trigger.
+- Offline and read-only states remain readable and disable only mutations.
+  Delivery limitations stay available inside the expanded Reminder editor.
+- No server read, mutation, ownership, entitlement, schema, recurrence,
+  reminder, label, or MCP semantic changes. Destructive behavior is unchanged.
+
+### Verification plan
+
+- Storybook-test Labels field-trigger/popover focus and selected summary;
+  Repeat and Reminder collapsed, add/edit, cancel/Escape, loading, saved,
+  pending, error, read-only, offline, narrow, and reduced-motion states.
+- End-to-end test details initial hierarchy, absent advanced option controls,
+  label create/apply in the popover, recurrence add/pause/resume, reminder
+  set/remove/Undo, focus return, and removal of the List disclaimer.
+- Re-run task-details close/Back/history/focus, autosave, read-only, rollback,
+  desktop/mobile screenshots, accessibility, formatting, architecture, MCP
+  parity, typecheck, unit tests, Storybook, and app build.

@@ -1,7 +1,7 @@
 "use client";
 
-import { BellIcon, BellOffIcon, LoaderCircleIcon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { BellIcon, BellOffIcon } from "lucide-react";
+import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -75,6 +75,8 @@ function TaskReminderControl({
   className
 }: TaskReminderControlProps) {
   const fieldId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
   const [localDate, setLocalDate] = useState(reminder?.localDate ?? defaultDate);
   const [localTime, setLocalTime] = useState(reminder?.localTime ?? defaultTime);
   const disabled = pending || readOnly || offline;
@@ -96,6 +98,29 @@ function TaskReminderControl({
   const expired = reminder?.status === "cancelled" && reminder.cancellationReason === "expired";
   const dismissed =
     reminder?.status === "cancelled" && reminder.cancellationReason === "reminder_dismissed";
+  const activeReminder = reminder && reminder.status !== "cancelled" ? reminder : null;
+  const reminderStatusLabel = expired
+    ? "Expired"
+    : dismissed
+      ? "Dismissed"
+      : reminder?.status === "suspended"
+        ? "Suspended"
+        : reminder?.status === "delivered"
+          ? "Delivered"
+          : reminder?.status === "scheduled" && readOnly
+            ? "Paused"
+            : null;
+
+  function beginEditing() {
+    setLocalDate(reminder?.localDate ?? defaultDate);
+    setLocalTime(reminder?.localTime ?? defaultTime);
+    setEditing(true);
+  }
+
+  function closeEditor() {
+    setEditing(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
 
   function addDays(date: string, days: number): string {
     const [year, month, day] = date.split("-").map(Number);
@@ -109,6 +134,7 @@ function TaskReminderControl({
     setLocalTime(time);
     try {
       await onSet({ kind: "exact", localDate: date, localTime: time });
+      closeEditor();
     } catch {
       // The controlled error surface remains authoritative.
     }
@@ -144,250 +170,281 @@ function TaskReminderControl({
     if (disabled || !localDate || !localTime) return;
     try {
       await onSet({ kind: "exact", localDate, localTime });
+      closeEditor();
     } catch {
       // The controlled error surface remains authoritative.
     }
   }
 
+  async function applyRelative(minutesBeforeDue: number) {
+    if (disabled || !dueDate || !dueTime) return;
+    try {
+      await onSet({ kind: "relative_to_due", minutesBeforeDue });
+      closeEditor();
+    } catch {
+      // Preserve the editor while the controlled error surface explains the failure.
+    }
+  }
+
   return (
-    <section aria-labelledby={`${fieldId}-heading`} className={cn("space-y-2", className)}>
-      <div>
-        <h3 id={`${fieldId}-heading`} className="text-sm font-medium">
-          Reminder
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          {loading
-            ? "Loading reminder…"
-            : reminder && (reminder.status !== "cancelled" || expired || dismissed)
-              ? `${reminder.localDate} at ${reminder.localTime} (${reminder.timezone})${
-                  reminder.schedule.kind === "relative_to_due"
-                    ? ` · ${reminder.schedule.minutesBeforeDue} minutes before due`
-                    : ""
-                }`
-              : "No reminder set"}
-        </p>
-        {expired ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            This reminder expired before a subscribed browser push service accepted it. It was not
-            delivered.
+    <section
+      aria-labelledby={`${fieldId}-heading`}
+      className={cn("space-y-2", className)}
+      onKeyDown={(event) => {
+        if (!editing || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeEditor();
+      }}
+    >
+      <div className="flex min-h-8 items-start justify-between gap-3">
+        <div>
+          <h3 id={`${fieldId}-heading`} className="text-sm font-medium">
+            Reminder
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            {loading
+              ? "Loading reminder…"
+              : reminder && (reminder.status !== "cancelled" || expired || dismissed)
+                ? `${reminder.localDate} at ${reminder.localTime} (${reminder.timezone})${
+                    reminder.schedule.kind === "relative_to_due"
+                      ? ` · ${reminder.schedule.minutesBeforeDue} minutes before due`
+                      : ""
+                  }${reminderStatusLabel ? ` · ${reminderStatusLabel}` : ""}`
+                : "No reminder set"}
           </p>
-        ) : dismissed ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            This delivered reminder was dismissed. It will not notify you again.
-          </p>
-        ) : reminder?.status === "suspended" ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Delivery is suspended while this planner is read-only. Past reminders are not replayed.
-          </p>
-        ) : reminder?.status === "delivered" ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Delivery was accepted by at least one subscribed browser push service. The browser or
-            operating system may still delay or suppress it.
-          </p>
-        ) : reminder?.status === "scheduled" && readOnly ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Delivery is paused while this planner is read-only. It will not hand off unless write
-            access returns before the reminder time.
-          </p>
-        ) : reminder?.status === "scheduled" && deliveryAvailable ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Scheduled for background handoff to subscribed browsers.
-          </p>
-        ) : null}
+        </div>
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={loading || readOnly || offline}
+          aria-expanded={editing}
+          onClick={editing ? closeEditor : beginEditing}
+        >
+          <BellIcon />
+          {activeReminder ? "Edit reminder" : "Add reminder"}
+        </Button>
       </div>
 
-      {loading ? (
-        <div
-          role="status"
-          className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
-        >
-          <LoaderCircleIcon
-            className="animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-          Loading…
-        </div>
-      ) : (
-        <form onSubmit={submit} className="grid gap-2">
-          <div className="flex flex-wrap gap-2" aria-label="Reminder shortcuts">
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled || laterTodayTime === null}
-              onClick={() => {
-                if (laterTodayTime) void applyShortcut(savedToday, laterTodayTime);
-              }}
-            >
-              Later today
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => void applyShortcut(addDays(savedToday, 1), "09:00")}
-            >
-              Tomorrow morning
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => void applyShortcut(addDays(savedToday, 7), savedTime)}
-            >
-              One week from now
-            </Button>
-          </div>
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs text-muted-foreground">Relative to due time</legend>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { label: "At due time", minutes: 0 },
-                { label: "15 min before", minutes: 15 },
-                { label: "1 hour before", minutes: 60 },
-                { label: "1 day before", minutes: 1440 }
-              ].map((option) => (
-                <Button
-                  key={option.minutes}
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={disabled || !dueDate || !dueTime}
-                  onClick={() => {
-                    void Promise.resolve(
-                      onSet({
-                        kind: "relative_to_due",
-                        minutesBeforeDue: option.minutes
-                      })
-                    ).catch(() => undefined);
-                  }}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-            {!dueDate || !dueTime ? (
-              <p className="text-xs text-muted-foreground">
-                Add a due date and due time to use a relative reminder.
-              </p>
-            ) : null}
-          </fieldset>
-          <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto] md:grid-cols-1">
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Reminder date
-              <Input
-                type="date"
-                value={localDate}
-                min={savedToday}
-                disabled={disabled}
-                onChange={(event) => setLocalDate(event.currentTarget.value)}
-              />
-            </label>
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Reminder time
-              <Input
-                type="time"
-                value={localTime}
-                disabled={disabled}
-                onChange={(event) => setLocalTime(event.currentTarget.value)}
-              />
-            </label>
-            <div className="flex items-end gap-2">
+      {editing ? (
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          {expired ? (
+            <p className="text-xs text-muted-foreground">
+              This reminder expired before a subscribed browser push service accepted it. It was not
+              delivered.
+            </p>
+          ) : dismissed ? (
+            <p className="text-xs text-muted-foreground">
+              This delivered reminder was dismissed. It will not notify you again.
+            </p>
+          ) : reminder?.status === "suspended" ? (
+            <p className="text-xs text-muted-foreground">
+              Delivery is suspended while this planner is read-only. Past reminders are not
+              replayed.
+            </p>
+          ) : reminder?.status === "delivered" ? (
+            <p className="text-xs text-muted-foreground">
+              Delivery was accepted by at least one subscribed browser push service. The browser or
+              operating system may still delay or suppress it.
+            </p>
+          ) : reminder?.status === "scheduled" && readOnly ? (
+            <p className="text-xs text-muted-foreground">
+              Delivery is paused while this planner is read-only. It will not hand off unless write
+              access returns before the reminder time.
+            </p>
+          ) : reminder?.status === "scheduled" && deliveryAvailable ? (
+            <p className="text-xs text-muted-foreground">
+              Scheduled for background handoff to subscribed browsers.
+            </p>
+          ) : null}
+
+          <form onSubmit={submit} className="grid gap-2">
+            <div className="flex flex-wrap gap-2" aria-label="Reminder shortcuts">
               <Button
-                type="submit"
-                size="sm"
-                variant={reminder && reminder.status !== "cancelled" ? "outline" : "default"}
-                disabled={disabled || !localDate || !localTime}
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={disabled || laterTodayTime === null}
+                onClick={() => {
+                  if (laterTodayTime) void applyShortcut(savedToday, laterTodayTime);
+                }}
               >
-                <BellIcon />
-                {reminder && reminder.status !== "cancelled" ? "Update" : "Set reminder"}
+                Later today
               </Button>
-              {reminder && reminder.status !== "cancelled" ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => void applyShortcut(addDays(savedToday, 1), "09:00")}
+              >
+                Tomorrow morning
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => void applyShortcut(addDays(savedToday, 7), savedTime)}
+              >
+                One week from now
+              </Button>
+            </div>
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs text-muted-foreground">Relative to due time</legend>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: "At due time", minutes: 0 },
+                  { label: "15 min before", minutes: 15 },
+                  { label: "1 hour before", minutes: 60 },
+                  { label: "1 day before", minutes: 1440 }
+                ].map((option) => (
+                  <Button
+                    key={option.minutes}
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={disabled || !dueDate || !dueTime}
+                    onClick={() => void applyRelative(option.minutes)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              {!dueDate || !dueTime ? (
+                <p className="text-xs text-muted-foreground">
+                  Add a due date and due time to use a relative reminder.
+                </p>
+              ) : null}
+            </fieldset>
+            <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto] md:grid-cols-1">
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Reminder date
+                <Input
+                  type="date"
+                  value={localDate}
+                  min={savedToday}
+                  disabled={disabled}
+                  onChange={(event) => setLocalDate(event.currentTarget.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Reminder time
+                <Input
+                  type="time"
+                  value={localTime}
+                  disabled={disabled}
+                  onChange={(event) => setLocalTime(event.currentTarget.value)}
+                />
+              </label>
+              <div className="flex items-end gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant={activeReminder ? "outline" : "default"}
+                  disabled={disabled || !localDate || !localTime}
+                >
+                  <BellIcon />
+                  {activeReminder ? "Update" : "Set reminder"}
+                </Button>
+                {activeReminder ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={disabled}
+                    onClick={() => {
+                      void Promise.resolve(onRemove(activeReminder))
+                        .then(closeEditor)
+                        .catch(() => undefined);
+                    }}
+                  >
+                    <BellOffIcon />
+                    Remove
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={pending}
+                  onClick={closeEditor}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          </form>
+
+          {reminder?.status === "delivered" && onSnooze && onDismiss ? (
+            <div className="space-y-2 rounded-md border border-border p-2">
+              <p className="text-xs font-medium">Delivered reminder</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void snooze(10)}
+                >
+                  Snooze 10 min
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => void snooze(60)}
+                >
+                  Snooze 1 hour
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
                   disabled={disabled}
                   onClick={() => {
-                    void Promise.resolve(onRemove(reminder)).catch(() => undefined);
+                    void Promise.resolve(onSnooze(reminder, addDays(savedToday, 1), "09:00")).catch(
+                      () => undefined
+                    );
                   }}
                 >
-                  <BellOffIcon />
-                  Remove
+                  Tomorrow morning
                 </Button>
-              ) : null}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => {
+                    void Promise.resolve(onDismiss(reminder)).catch(() => undefined);
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </div>
             </div>
-          </div>
-        </form>
-      )}
+          ) : null}
 
-      {reminder?.status === "delivered" && onSnooze && onDismiss ? (
-        <div className="space-y-2 rounded-md border border-border p-2">
-          <p className="text-xs font-medium">Delivered reminder</p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => void snooze(10)}
-            >
-              Snooze 10 min
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => void snooze(60)}
-            >
-              Snooze 1 hour
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => {
-                void Promise.resolve(onSnooze(reminder, addDays(savedToday, 1), "09:00")).catch(
-                  () => undefined
-                );
-              }}
-            >
-              Tomorrow morning
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={disabled}
-              onClick={() => {
-                void Promise.resolve(onDismiss(reminder)).catch(() => undefined);
-              }}
-            >
-              Dismiss
-            </Button>
-          </div>
+          {!deliveryAvailable ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-950">
+              {deliveryConfigured
+                ? activeReminder
+                  ? "This reminder is saved, but no browser is subscribed. Enable notifications in Account to receive it."
+                  : "No browser is subscribed. A saved reminder cannot notify you until notifications are enabled in Account."
+                : activeReminder
+                  ? "This reminder is saved, but background browser delivery is not enabled on this deployment."
+                  : "Background browser delivery is not enabled on this deployment. A saved reminder cannot notify you yet."}
+            </p>
+          ) : null}
+          {offline ? (
+            <p className="text-xs text-muted-foreground">
+              Connect to the internet to create or change a reminder.
+            </p>
+          ) : null}
         </div>
-      ) : null}
-
-      {!deliveryAvailable ? (
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-950">
-          {deliveryConfigured
-            ? reminder && reminder.status !== "cancelled"
-              ? "This reminder is saved, but no browser is subscribed. Enable notifications in Account to receive it."
-              : "No browser is subscribed. A saved reminder cannot notify you until notifications are enabled in Account."
-            : reminder && reminder.status !== "cancelled"
-              ? "This reminder is saved, but background browser delivery is not enabled on this deployment."
-              : "Background browser delivery is not enabled on this deployment. A saved reminder cannot notify you yet."}
-        </p>
-      ) : null}
-      {offline ? (
-        <p className="text-xs text-muted-foreground">
-          Connect to the internet to create or change a reminder.
-        </p>
       ) : null}
       {undoAvailable && onUndo ? (
         <div

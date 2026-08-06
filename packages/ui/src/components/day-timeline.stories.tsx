@@ -41,6 +41,12 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", { name: /Prepare the launch brief, fixed at 09:00/ });
+    await expect(block).toHaveAttribute("data-timeline-fixed", "true");
+    await expect(canvas.getByText("60 min · Fixed").closest("li")).toHaveAttribute(
+      "data-timeline-fixed",
+      "true"
+    );
+    await expect(canvas.getByText("45 min · Automatic")).toBeVisible();
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);
@@ -57,6 +63,29 @@ export const Default: Story = {
     await expect(dueTimeLabels).toHaveLength(2);
     await expect(dueTimeLabels[0]).toBeVisible();
     await expect(dueTimeLabels[1]).toBeVisible();
+    await expect(canvas.getByLabelText("Timeline zoom 1 times")).toHaveTextContent("1×");
+    await userEvent.click(canvas.getByRole("button", { name: "Zoom in timeline" }));
+    await expect(canvas.getByLabelText("Timeline zoom 1.25 times")).toHaveTextContent("1.25×");
+    await expect(canvasElement.querySelector<HTMLElement>("[data-timeline-canvas]")).toHaveStyle({
+      height: "2880px"
+    });
+  }
+};
+
+export const Panel: Story = {
+  decorators: [
+    (Story) => (
+      <div className="h-[42rem] w-[22rem]">
+        <Story />
+      </div>
+    )
+  ],
+  args: { variant: "panel" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+    await expect(canvas.queryByRole("heading", { name: "Day plan" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Zoom out timeline" })).toBeEnabled();
   }
 };
 

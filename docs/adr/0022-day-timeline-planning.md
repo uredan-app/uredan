@@ -46,6 +46,16 @@ Accept one in-context **Plan** mode for a selected planned day.
 - The list Planner remains the default. **Plan** is a header action and an
   in-Planner mode, not a top-level destination or recurring step. **Done**
   returns to the continuous list for the same selected day.
+- On desktop, the task-list Planner may also show a reversible **Timeline**
+  inspector docked at the right edge. The inspector represents the currently
+  selected Planner day, keeps the continuous list rail visible, and uses the same timeline blocks and
+  authoritative writes as Plan. It is absent below 768 px, where Plan remains
+  the single timeline entry point. Opening or closing the inspector does not
+  select a day, move a task, or persist planning data.
+- Timeline scale zoom is device-local presentation state. Plus and minus
+  controls change only the number of pixels per hour within bounded steps; they
+  do not change the saved planning increment, task duration, fixed start,
+  working hours, or due time.
 - Pointer and touch dragging snap to the saved increment. A focusable task block
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns

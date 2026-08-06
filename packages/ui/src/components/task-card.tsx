@@ -19,6 +19,8 @@ import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-co
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+const taskCardUnsetControlClassName =
+  "uredan-task-card-unset-control transition-opacity motion-reduce:transition-none";
 const taskCardDetailsExcludedSelector =
   'a, button, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), [data-no-task-card-details]';
 
@@ -158,7 +160,7 @@ function TaskCard({
           aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
           aria-pressed={onEdit ? selected : undefined}
           onClick={(event) => onEdit?.(task, event)}
-          className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
+          className="flex min-w-0 flex-1 flex-col rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2"
         >
           <span
             data-slot="task-card-title"
@@ -226,12 +228,20 @@ function TaskCard({
             <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
           )}
           {!task.plannedMinutes ? (
-            <span data-task-card-optional-control="duration" className="inline-flex items-center">
+            <span
+              data-task-card-optional-control="duration"
+              data-assigned="false"
+              className={cn("inline-flex items-center", taskCardUnsetControlClassName)}
+            >
               {durationControl}
             </span>
           ) : null}
           {listControl ? (
-            <span data-task-card-optional-control="list" className="inline-flex min-w-0">
+            <span
+              data-task-card-optional-control="list"
+              data-assigned={Boolean(task.listName)}
+              className={cn("inline-flex min-w-0", !task.listName && taskCardUnsetControlClassName)}
+            >
               {listControl}
             </span>
           ) : task.listName ? (
@@ -242,8 +252,11 @@ function TaskCard({
           ) : null}
           <span
             data-task-card-optional-control="due"
-            data-assigned={Boolean(task.dueLabel) || undefined}
-            className="inline-flex items-center"
+            data-assigned={Boolean(task.dueLabel)}
+            className={cn(
+              "inline-flex items-center",
+              !task.dueLabel && taskCardUnsetControlClassName
+            )}
           >
             {dueControl ??
               (task.dueLabel ? (
@@ -265,7 +278,14 @@ function TaskCard({
               ) : null)}
           </span>
           {labelControl ? (
-            <span data-task-card-optional-control="labels" className="inline-flex min-w-0">
+            <span
+              data-task-card-optional-control="labels"
+              data-assigned={Boolean(task.labels?.length)}
+              className={cn(
+                "inline-flex min-w-0",
+                !task.labels?.length && taskCardUnsetControlClassName
+              )}
+            >
               {labelControl}
             </span>
           ) : null}

@@ -9,7 +9,7 @@ import {
 } from "@/lib/task-system-request";
 import {
   TaskChecklist,
-  TaskLabelPicker,
+  TaskLabelPickerPopover,
   TaskRecurrenceControl,
   TaskReminderControl,
   type TaskChecklistItem,
@@ -1224,17 +1224,23 @@ function TaskAdvancedProperties({
         onMove={moveChecklistItem}
         onUndo={restoreChecklistItem}
       />
-      <TaskLabelPicker
-        labels={labels}
-        selectedIds={taskLabels.map((label) => label.id)}
-        loading={loading.labels}
-        pending={pending === "labels"}
-        readOnly={readOnly}
-        offline={!online}
-        error={errors.labels}
-        onToggle={toggleTaskLabel}
-        onCreate={createAndApplyLabel}
-      />
+      <div className="space-y-2">
+        <span className="block text-sm font-medium">Labels</span>
+        <TaskLabelPickerPopover
+          trigger="field"
+          taskTitle={task.title}
+          labels={labels}
+          selectedIds={taskLabels.map((label) => label.id)}
+          loading={loading.labels}
+          pending={pending === "labels"}
+          readOnly={readOnly}
+          offline={!online}
+          error={errors.labels}
+          allowCreate
+          onToggle={toggleTaskLabel}
+          onCreate={createAndApplyLabel}
+        />
+      </div>
       <TaskRecurrenceControl
         key={`recurrence:${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
         recurrence={recurrenceControlValue}

@@ -74,6 +74,10 @@ import {
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import {
+  duplicateIncompleteChecklistItems,
+  duplicateTaskCreatePayload
+} from "@/lib/task-duplication";
+import {
   changeTaskSelection,
   isTextEditingTarget,
   selectionForContextMenu,
@@ -86,6 +90,7 @@ import {
   taskSystemConflictTask
 } from "@/lib/task-system-request";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
+import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { move } from "@dnd-kit/helpers";
 import {
   DragDropProvider,
@@ -125,7 +130,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  InlineError,
   formatPlannedDuration,
   OfflineCaptureStatus,
   QuickAddPanel,
@@ -134,6 +138,7 @@ import {
   SelectItem,
   SelectTrigger,
   TaskCard,
+  TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
@@ -163,11 +168,13 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  CopyPlusIcon,
   CreditCardIcon,
   EllipsisIcon,
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
+  PanelRightIcon,
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
@@ -259,8 +266,13 @@ const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
+  "planner-notice",
+  "planner-local-storage-error",
+  "planner-offline-capture-error",
+  "planner-offline-delete-undo",
   "planner-date-loading",
   "planner-task-toggle",
+  "planner-task-duplicate",
   "planner-task-placement",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",
@@ -270,6 +282,8 @@ const PLANNER_NOTIFICATION_IDS = [
 const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
 const TASK_DRAG_INTERACTIVE_SELECTOR =
   'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+const PLANNER_SELECTION_EXCLUDED_SELECTOR =
+  'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id]';
 const PLANNER_PAN_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail], [data-no-planner-pan]';
 
@@ -1039,6 +1053,16 @@ type PlanningInsertionSlotProps = {
   terminal?: boolean;
 };
 
+type DuplicateChecklistPayload = {
+  taskVersion: number;
+  items: Array<{
+    id: string;
+    title: string;
+    completed: boolean;
+    version: number;
+  }>;
+};
+
 function DropZone({
   id,
   label,
@@ -1100,7 +1124,7 @@ function PlanningInsertionSlot({
       className={cn(
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
-          ? "-my-5 h-10 data-[drop-target]:my-0 data-[drop-target]:h-3"
+          ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-3"
           : group === BRAINDUMP_GROUP
             ? "-my-1.5 h-3 data-[drop-target]:my-0"
             : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
@@ -1134,6 +1158,8 @@ type SortableTaskProps = {
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
+  onDuplicate: (task: PlannerTask) => void | Promise<void>;
+  duplicateDisabled: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
@@ -1176,6 +1202,8 @@ function SortableTask({
   onEdit,
   onContextMenuOpen,
   onCopySelection,
+  onDuplicate,
+  duplicateDisabled,
   onToggleSelectionCompletion,
   onMoveSelection,
   onUpdate,
@@ -1273,25 +1301,27 @@ function SortableTask({
             onToggle={() => onToggle(task)}
             onEdit={(_, event) => onEdit(task, event)}
             durationControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDurationPicker
                   value={task.plannedMinutes ?? null}
                   taskTitle={task.title}
+                  disabled={inlinePropertiesDisabled}
                   onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
                 />
               )
             }
             priorityControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskPriorityPicker
                   value={task.priority}
                   taskTitle={task.title}
+                  disabled={inlinePropertiesDisabled}
                   onSelect={(priority) => onUpdate(task, { priority })}
                 />
               )
             }
             dueControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDayPicker
                   value={task.dueDate ?? null}
                   options={dueOptions}
@@ -1301,6 +1331,7 @@ function SortableTask({
                   title="Due date"
                   customDateLabel="Choose a due date"
                   selectionErrorMessage="Due date could not be changed. Try again."
+                  disabled={inlinePropertiesDisabled}
                   className={cn(
                     "gap-1 px-2",
                     dueState === "overdue"
@@ -1316,22 +1347,24 @@ function SortableTask({
               )
             }
             labelControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskLabelPickerPopover
                   taskTitle={task.title}
                   labels={resolvedLabelOptions}
                   selectedIds={task.labelIds ?? []}
                   loading={labelsLoading}
                   offline={labelsOffline}
+                  readOnly={inlinePropertiesDisabled}
                   allowCreate={false}
                   onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
                 />
               )
             }
             listControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <Select
                   value={task.listId ?? "none"}
+                  disabled={inlinePropertiesDisabled}
                   onValueChange={(value) => {
                     if (!value) return;
                     void Promise.resolve(onAssignList(task, value === "none" ? null : value)).catch(
@@ -1370,7 +1403,7 @@ function SortableTask({
               )
             }
             planningControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDayPicker
                   value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
                   options={dayOptions}
@@ -1378,7 +1411,7 @@ function SortableTask({
                   triggerIcon={<EllipsisIcon aria-hidden="true" />}
                   triggerLabel={`More actions for ${task.title}. Change planned date`}
                   title="Plan task"
-                  disabled={placementPending}
+                  disabled={inlinePropertiesDisabled || placementPending}
                   className="md:hidden"
                   onSelect={(destination) => onMove(task, destination)}
                 />
@@ -1403,7 +1436,12 @@ function SortableTask({
             {multipleTasksSelected ? `${contextTaskCount} tasks selected` : task.title}
           </ContextMenuLabel>
           {!multipleTasksSelected ? (
-            <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
+            <>
+              <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
+              <ContextMenuItem disabled={duplicateDisabled} onClick={() => void onDuplicate(task)}>
+                <CopyPlusIcon /> Duplicate task
+              </ContextMenuItem>
+            </>
           ) : null}
           <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
             <CheckIcon />
@@ -1466,6 +1504,8 @@ export function PlannerClient({
   const alphaNoticeFocusTargetId = useId();
   const alphaNoticeFocusTargetRef = useRef<HTMLSpanElement>(null);
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
+  const completionCelebrationEnabled = useCompletionCelebrationPreference();
+  const [completionCelebrationBurst, setCompletionCelebrationBurst] = useState(0);
   const plannerAppearance = runtimeAppearance;
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
@@ -1485,6 +1525,7 @@ export function PlannerClient({
   const selectedDateRef = useRef(selectedDate);
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
+  const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
   const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
   const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<5 | 10 | 15 | 30>(5);
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
@@ -1605,6 +1646,7 @@ export function PlannerClient({
   const [plannerPanning, setPlannerPanning] = useState(false);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
+  const timelinePanelToggleRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
     useState<BraindumpCompletedStatus>(() =>
@@ -1787,6 +1829,45 @@ export function PlannerClient({
       for (const id of PLANNER_NOTIFICATION_IDS) notifications.dismiss(id);
     };
   }, []);
+
+  useEffect(() => {
+    if (!notice) {
+      notifications.dismiss("planner-notice");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.message(notice, { id: "planner-notice" });
+    });
+  }, [notice, showPlannerNotification]);
+
+  useEffect(() => {
+    const message = [localRestoreError, localSaveError].filter(Boolean).join(" ");
+    if (!message) {
+      notifications.dismiss("planner-local-storage-error");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.error("Planner storage is unavailable", {
+        id: "planner-local-storage-error",
+        description: message,
+        duration: Number.POSITIVE_INFINITY
+      });
+    });
+  }, [localRestoreError, localSaveError, showPlannerNotification]);
+
+  useEffect(() => {
+    if (!offlineCaptureError) {
+      notifications.dismiss("planner-offline-capture-error");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.error("Offline capture needs attention", {
+        id: "planner-offline-capture-error",
+        description: offlineCaptureError.message,
+        duration: Number.POSITIVE_INFINITY
+      });
+    });
+  }, [offlineCaptureError, showPlannerNotification]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -2768,9 +2849,13 @@ export function PlannerClient({
   async function toggleSelectedTasksCompletion() {
     const selectedTasks = selectedTasksInVisibleOrder();
     const completed = !selectedTasks.every((task) => task.completed);
+    let changed = false;
     for (const task of selectedTasks) {
-      if (task.completed !== completed) await toggleTask(task);
+      if (task.completed !== completed) {
+        changed = (await toggleTask(task, { celebrate: false })) || changed;
+      }
     }
+    if (completed && changed) setCompletionCelebrationBurst((current) => current + 1);
   }
 
   async function moveSelectedTasks(destination: string | null) {
@@ -2946,7 +3031,12 @@ export function PlannerClient({
 
   async function createTask(
     input: CreateTaskInput,
-    options: { openDetails?: boolean } = {}
+    options: {
+      openDetails?: boolean;
+      projection?: Partial<
+        Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
+      >;
+    } = {}
   ): Promise<void> {
     if (!ensureWritable()) return;
 
@@ -2966,7 +3056,8 @@ export function PlannerClient({
       dueTime: input.dueTime ?? null,
       completed: false,
       rolloverCount: 0,
-      sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024
+      sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024,
+      ...options.projection
     };
     const keys = [
       taskQueueKey(optimisticTask.id),
@@ -3173,6 +3264,141 @@ export function PlannerClient({
     return submitResult;
   }
 
+  async function duplicateTask(task: PlannerTask): Promise<void> {
+    if (!ensureWritable() || quickAddOffline) return;
+    const source = currentTask(task);
+    const placement = taskGroup(source);
+
+    if (!usesLiveMutationTransport || mutations?.onCreateTask) {
+      try {
+        await createTask(
+          {
+            title: source.title,
+            notes: source.notes,
+            plannedMinutes: source.plannedMinutes,
+            plannedStartMinutes: null,
+            priority: source.priority,
+            plannedDate: source.plannedDate,
+            backlogWeekStart: source.backlogWeekStart,
+            dueDate: source.dueDate,
+            dueTime: source.dueTime
+          },
+          {
+            projection: {
+              listId: source.listId ?? null,
+              labels: [...(source.labels ?? [])],
+              labelIds: [...(source.labelIds ?? [])]
+            }
+          }
+        );
+        setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
+      } catch {
+        showPlannerNotification(() => {
+          notifications.error("Task wasn’t duplicated", {
+            id: "planner-task-duplicate",
+            description: "The original task was not changed. Try again."
+          });
+        });
+      }
+      return;
+    }
+
+    try {
+      const checklist = await readJson<DuplicateChecklistPayload>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(source.id)}/checklist`, {
+          cache: "no-store"
+        })
+      );
+      let duplicated = taskSystemTaskToPlannerTask(
+        (
+          await readJson<{ task: TaskSystemTaskPayload }>(
+            await fetch("/api/task-system/tasks", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(duplicateTaskCreatePayload(source, createTaskId()))
+            })
+          )
+        ).task
+      );
+
+      const metadataFailures: string[] = [];
+      if ((source.labelIds?.length ?? 0) > 0) {
+        try {
+          const assignment = await assignQuickAddLabels({
+            taskId: duplicated.id,
+            expectedTaskVersion: duplicated.version ?? 0,
+            labelIds: source.labelIds ?? [],
+            idempotencyKey: createTaskId()
+          });
+          duplicated = {
+            ...duplicated,
+            version: assignment.taskVersion,
+            labelIds: assignment.labels.map(({ id }) => id),
+            labels: assignment.labels.map(({ name }) => name)
+          };
+        } catch {
+          metadataFailures.push("labels");
+        }
+      }
+
+      const checklistItems = duplicateIncompleteChecklistItems(checklist.items, createTaskId);
+      if (checklistItems.length > 0) {
+        try {
+          const duplicatedChecklist = await readJson<DuplicateChecklistPayload>(
+            await fetch(`/api/task-system/tasks/${encodeURIComponent(duplicated.id)}/checklist`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                expectedTaskVersion: duplicated.version ?? 0,
+                command: {
+                  kind: "add_many",
+                  expectedItemCount: 0,
+                  idempotencyKey: createTaskId(),
+                  items: checklistItems
+                }
+              })
+            })
+          );
+          duplicated = {
+            ...duplicated,
+            version: duplicatedChecklist.taskVersion,
+            checklistProgress: {
+              completed: 0,
+              total: duplicatedChecklist.items.length
+            }
+          };
+        } catch {
+          metadataFailures.push("checklist");
+        }
+      }
+
+      const keys = [
+        taskQueueKey(duplicated.id),
+        plannerListKey(duplicated.plannedDate, duplicated.backlogWeekStart),
+        plannerOrganizationKey()
+      ];
+      const mutationId = beginMutation({ kind: "create", task: duplicated }, keys);
+      confirmMutation(mutationId, [duplicated]);
+      setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
+
+      if (metadataFailures.length > 0) {
+        showPlannerNotification(() => {
+          notifications.error("Task duplicated with fewer details", {
+            id: "planner-task-duplicate",
+            description: `Its ${metadataFailures.join(" and ")} could not be copied. The original task was not changed.`
+          });
+        });
+      }
+    } catch {
+      showPlannerNotification(() => {
+        notifications.error("Task wasn’t duplicated", {
+          id: "planner-task-duplicate",
+          description: "The original task was not changed. Try again."
+        });
+      });
+    }
+  }
+
   async function retryOfflineCapture(itemId: string) {
     try {
       await offlineQuickAdd.retry(itemId);
@@ -3204,7 +3430,7 @@ export function PlannerClient({
     }
   }
 
-  async function undoOfflineCaptureDelete() {
+  const undoOfflineCaptureDelete = useCallback(async () => {
     if (!offlineDeleteUndo) return;
     try {
       await offlineQuickAdd.undoDelete(offlineDeleteUndo.id);
@@ -3215,7 +3441,23 @@ export function PlannerClient({
         error instanceof Error ? error.message : "The local capture could not be restored."
       );
     }
-  }
+  }, [offlineDeleteUndo, offlineQuickAdd]);
+
+  useEffect(() => {
+    if (!offlineDeleteUndo) {
+      notifications.dismiss("planner-offline-delete-undo");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.action(`Deleted “${offlineDeleteUndo.title}” from this device`, {
+        id: "planner-offline-delete-undo",
+        action: {
+          label: "Undo",
+          onClick: () => void undoOfflineCaptureDelete()
+        }
+      });
+    });
+  }, [offlineDeleteUndo, showPlannerNotification, undoOfflineCaptureDelete]);
 
   async function updateTask(task: PlannerTask, values: UpdateTaskInput): Promise<void> {
     if (!ensureWritable()) return;
@@ -3276,8 +3518,11 @@ export function PlannerClient({
     [setMutationState]
   );
 
-  async function toggleTask(task: PlannerTask) {
-    if (!ensureWritable()) return;
+  async function toggleTask(
+    task: PlannerTask,
+    options: { celebrate?: boolean } = {}
+  ): Promise<boolean> {
+    if (!ensureWritable()) return false;
 
     const selectedTask = currentTask(task);
     const completed = !selectedTask.completed;
@@ -3327,6 +3572,10 @@ export function PlannerClient({
           ? `${selectedTask.title} marked complete. The next occurrence was created.`
           : `${selectedTask.title} marked ${completed ? "complete" : "incomplete"}.`
       );
+      if (completed && options.celebrate !== false) {
+        setCompletionCelebrationBurst((current) => current + 1);
+      }
+      return true;
     } catch (error) {
       failMutation(mutationId);
       const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
@@ -3341,6 +3590,7 @@ export function PlannerClient({
         taskGroup(selectedTask),
         "[data-task-completion]:not([disabled])"
       );
+      return false;
     }
   }
 
@@ -4154,14 +4404,31 @@ export function PlannerClient({
 
   function handlePlannerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target instanceof Element ? event.target : null;
+    const panSurface = target?.closest("[data-planner-pan-surface]");
+    const panExcluded = target?.closest(PLANNER_PAN_EXCLUDED_SELECTOR);
+    const selectionExcluded = target?.closest(PLANNER_SELECTION_EXCLUDED_SELECTOR);
+    const plannerBackground = target?.closest("[data-planner-scroll-container]");
+
+    if (
+      selectedTaskIds.size > 0 &&
+      plannerBackground &&
+      !selectionExcluded &&
+      event.isPrimary &&
+      event.button === 0
+    ) {
+      clearTaskSelection();
+      setActionAnnouncement("Task selection cleared.");
+    }
+
     if (
       !desktopFinePointer ||
       plannerMode !== "tasks" ||
       event.pointerType !== "mouse" ||
       !event.isPrimary ||
       event.button !== 0 ||
-      !target?.closest("[data-planner-pan-surface]") ||
-      target.closest(PLANNER_PAN_EXCLUDED_SELECTOR) ||
+      !target ||
+      !panSurface ||
+      panExcluded ||
       pointerTargetsNativeScrollbar(target, event.clientX, event.clientY)
     ) {
       return;
@@ -4518,6 +4785,20 @@ export function PlannerClient({
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
+  const selectedTimelineTasks = useMemo(
+    () =>
+      (groups[selectedDate] ?? [])
+        .filter((task) => !task.completed)
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          plannedMinutes: task.plannedMinutes ?? null,
+          plannedStartMinutes: task.plannedStartMinutes ?? null,
+          dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+          completed: task.completed
+        })),
+    [groups, selectedDate]
+  );
   const backlogRemainingMinutes = backlogLoaded ? calculateRemainingMinutes(backlogTasks) : null;
   const currentRangePagination = rangePagination.key === visibleRangeKey ? rangePagination : null;
   const replicaRangeSyncing = usesReplica && replicaSnapshot?.phase === "syncing";
@@ -4531,7 +4812,13 @@ export function PlannerClient({
     (currentRangePagination.nextCursor !== null || currentRangePagination.exhaustedByUser);
 
   useEffect(() => {
-    if (plannerMode !== "timeline" || workingHoursLoaded || mode !== "live") return;
+    if (
+      (plannerMode !== "timeline" && !timelinePanelOpen) ||
+      workingHoursLoaded ||
+      mode !== "live"
+    ) {
+      return;
+    }
     let cancelled = false;
     void Promise.all([
       fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } }),
@@ -4571,11 +4858,15 @@ export function PlannerClient({
     return () => {
       cancelled = true;
     };
-  }, [mode, plannerMode, workingHoursLoaded]);
+  }, [mode, plannerMode, timelinePanelOpen, workingHoursLoaded]);
 
-  async function setTimelineStart(taskId: string, plannedStartMinutes: number | null) {
+  async function setTimelineStart(
+    taskId: string,
+    plannedStartMinutes: number | null,
+    date = selectedDate
+  ) {
     if (!ensureWritable()) return;
-    const selectedTask = (groups[selectedDate] ?? []).find((task) => task.id === taskId);
+    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
     if (!selectedTask) return;
     const keys = [taskQueueKey(taskId)];
     const mutationId = beginMutation(
@@ -4611,8 +4902,8 @@ export function PlannerClient({
     }
   }
 
-  async function setTimelineDuration(taskId: string, plannedMinutes: number) {
-    const selectedTask = (groups[selectedDate] ?? []).find((task) => task.id === taskId);
+  async function setTimelineDuration(taskId: string, plannedMinutes: number, date = selectedDate) {
+    const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
     if (!selectedTask) return;
     setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
     try {
@@ -4671,6 +4962,8 @@ export function PlannerClient({
           }
           onContextMenuOpen={handleTaskContextMenuOpen}
           onCopySelection={copySelectedTasks}
+          onDuplicate={duplicateTask}
+          duplicateDisabled={readOnly || quickAddOffline || placementControlsDisabled}
           onToggleSelectionCompletion={toggleSelectedTasksCompletion}
           onMoveSelection={moveSelectedTasks}
           onMove={moveTaskToGroup}
@@ -4736,6 +5029,10 @@ export function PlannerClient({
         {appearance ? (
           <ThemePreferenceSync appearance={appearance} timeZone={user.timeZone} />
         ) : null}
+        <TaskCompletionCelebration
+          burst={completionCelebrationBurst}
+          enabled={completionCelebrationEnabled}
+        />
         <p id={instructionsId} className="sr-only">
           To move a task with the keyboard, focus its Move control and press Space or Enter. Use the
           arrow keys to choose a position, then press Space or Enter again to drop. Press Escape to
@@ -4846,6 +5143,30 @@ export function PlannerClient({
                 />
               ) : null}
 
+              {plannerMode === "tasks" ? (
+                <Button
+                  ref={timelinePanelToggleRef}
+                  type="button"
+                  variant={timelinePanelOpen ? "secondary" : "outline"}
+                  size="sm"
+                  aria-expanded={timelinePanelOpen}
+                  aria-controls="planner-timeline-panel"
+                  title={
+                    timelinePanelOpen
+                      ? "Hide the selected day timeline"
+                      : "Show the selected day timeline"
+                  }
+                  className="hidden md:inline-flex"
+                  onClick={() => {
+                    setShowWeeklyBacklog(false);
+                    setTimelinePanelOpen((current) => !current);
+                  }}
+                >
+                  <PanelRightIcon />
+                  Timeline
+                </Button>
+              ) : null}
+
               <Button
                 type="button"
                 variant={plannerMode === "timeline" ? "secondary" : "outline"}
@@ -4861,6 +5182,7 @@ export function PlannerClient({
                   setInspectedTask(null);
                   setShowWeeklyBacklog(false);
                   setMobileView("planner");
+                  setTimelinePanelOpen(false);
                   setPlannerMode((current) => (current === "timeline" ? "tasks" : "timeline"));
                 }}
               >
@@ -4986,29 +5308,6 @@ export function PlannerClient({
         </Dialog>
 
         <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4">
-          {offlineCaptureError ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
-            >
-              {offlineCaptureError.message}
-            </div>
-          ) : null}
-
-          {offlineDeleteUndo ? (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-            >
-              <span className="min-w-0 truncate">
-                Deleted device-local capture “{offlineDeleteUndo.title}”.
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={undoOfflineCaptureDelete}>
-                Undo
-              </Button>
-            </div>
-          ) : null}
-
           {billingMode === "live" && entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
@@ -5027,28 +5326,6 @@ export function PlannerClient({
               onRetry={retryReplicaSync}
               onReview={reviewReplicaConflicts}
             />
-          ) : null}
-
-          {notice ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-4 rounded-lg border bg-muted/80 px-3 py-2 text-sm text-foreground"
-            >
-              <span>{notice}</span>
-              <button
-                type="button"
-                className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setNotice(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-
-          {localRestoreError || localSaveError ? (
-            <InlineError>
-              {[localRestoreError, localSaveError].filter(Boolean).join(" ")}
-            </InlineError>
           ) : null}
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
@@ -5152,16 +5429,7 @@ export function PlannerClient({
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
             <DayTimeline
-              tasks={(groups[selectedDate] ?? [])
-                .filter((task) => !task.completed)
-                .map((task) => ({
-                  id: task.id,
-                  title: task.title,
-                  plannedMinutes: task.plannedMinutes ?? null,
-                  plannedStartMinutes: task.plannedStartMinutes ?? null,
-                  dueTime: task.dueDate === selectedDate ? task.dueTime : null,
-                  completed: task.completed
-                }))}
+              tasks={selectedTimelineTasks}
               workingHours={workingHours}
               planningIncrementMinutes={planningIncrementMinutes}
               currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
@@ -5173,399 +5441,470 @@ export function PlannerClient({
             />
           ) : null}
           <div
-            data-planner-scroll-container
-            data-planner-pan-enabled={desktopFinePointer || undefined}
-            data-planner-panning={plannerPanning || undefined}
-            ref={plannerScrollRef}
-            onPointerDown={handlePlannerPointerDown}
-            onPointerMove={handlePlannerPointerMove}
-            onPointerUp={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
-            onPointerCancel={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
-            onLostPointerCapture={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
-            onScroll={handlePlannerScroll}
             className={cn(
-              "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:flex-1 md:flex-col",
-              desktopFinePointer &&
-                "[&_[data-planner-pan-surface]]:cursor-grab data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
-              plannerMode === "timeline" ? "hidden" : "md:flex"
+              "min-h-0 min-w-0 md:flex-1",
+              plannerMode === "timeline" ? "hidden" : "block md:flex md:gap-3"
             )}
           >
             <div
-              data-planner-layout
+              data-planner-scroll-container
+              data-planner-pan-enabled={desktopFinePointer || undefined}
+              data-planner-panning={plannerPanning || undefined}
+              ref={plannerScrollRef}
+              onPointerDown={handlePlannerPointerDown}
+              onPointerMove={handlePlannerPointerMove}
+              onPointerUp={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+              onPointerCancel={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+              onLostPointerCapture={(event) =>
+                finishPlannerPan(event.currentTarget, event.pointerId)
+              }
+              onScroll={handlePlannerScroll}
               className={cn(
-                "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max",
-                desktopBraindumpCollapsed
-                  ? "md:grid-cols-[max-content]"
-                  : "md:grid-cols-[20rem_max-content]"
+                "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:min-w-0 md:flex-1 md:flex-col",
+                desktopFinePointer &&
+                  "data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
+                "md:flex"
               )}
             >
-              {!desktopBraindumpCollapsed ? (
-                <DropZone
-                  id={BRAINDUMP_GROUP}
-                  label="Braindump"
-                  dimension="planning"
-                  leftRail
-                  disabled={
-                    placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
-                  }
-                  className={cn(
-                    "md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
-                    mobileView === "braindump" ? "block" : "hidden"
-                  )}
-                >
-                  <BraindumpPanel
-                    id="planner-desktop-braindump"
-                    destinationId={BRAINDUMP_GROUP}
-                    tasks={activeBraindumpTasks.map((task) =>
-                      taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                    )}
-                    completedTasks={completedBraindumpTasks.map((task) =>
-                      taskCardProjection(task, today, listsById.get(task.listId ?? ""))
-                    )}
-                    completedStatus={completedBraindumpStatus}
-                    onLoadCompleted={loadCompletedBraindump}
-                    onClose={isNarrowViewport ? undefined : collapseBraindump}
-                    footer={
-                      showRangePagination ? (
-                        currentRangePagination.exhaustedByUser ? (
-                          <p
-                            ref={loadMoreStatusRef}
-                            role="status"
-                            tabIndex={-1}
-                            className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            All tasks in this planner range are loaded.
-                          </p>
-                        ) : (
-                          <div className="space-y-2">
-                            <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
-                              Load all planner tasks to move or reorder them.
-                            </p>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="w-full"
-                              disabled={currentRangePagination.loading || replicaRangeSyncing}
-                              onClick={() => void loadMoreVisiblePlannerRange()}
-                            >
-                              {replicaRangeSyncing
-                                ? "Syncing tasks…"
-                                : currentRangePagination.loading
-                                  ? "Loading more…"
-                                  : "Load more tasks"}
-                            </Button>
-                          </div>
-                        )
-                      ) : null
-                    }
-                    readOnly={readOnly}
-                    onAddTask={(title, options) =>
-                      createTask(
-                        {
-                          title,
-                          plannedMinutes: options.plannedMinutes ?? undefined,
-                          priority: options.priority,
-                          plannedDate: null,
-                          backlogWeekStart: null,
-                          dueDate: options.dueDate,
-                          dueTime: null
-                        },
-                        options
-                      )
-                    }
-                    composerDueOptions={quickAddDueOptions}
-                    renderTask={renderBraindumpTask}
-                    renderCompletedTask={renderBraindumpTask}
-                    className="h-full md:min-h-0"
-                  />
-                </DropZone>
-              ) : null}
-
-              <section
-                aria-label="Weekly planner"
-                data-planner-pan-surface
+              <div
+                data-planner-layout
                 className={cn(
-                  "min-h-0 min-w-0 md:h-full",
-                  mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
+                  "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 md:h-full md:w-max",
+                  desktopBraindumpCollapsed
+                    ? "md:grid-cols-[max-content]"
+                    : "md:grid-cols-[20rem_max-content]"
                 )}
               >
-                <div className="flex min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
+                {!desktopBraindumpCollapsed ? (
                   <DropZone
-                    id={backlogGroup}
-                    label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+                    id={BRAINDUMP_GROUP}
+                    label="Braindump"
                     dimension="planning"
-                    busy={!backlogLoaded && loadingDates.has(startDate)}
+                    leftRail
                     disabled={
-                      placementControlsDisabled ||
-                      !backlogLoaded ||
-                      (isNarrowViewport &&
-                        (Boolean(activeInspectedTask) ||
-                          mobileView !== "planner" ||
-                          !showWeeklyBacklog))
+                      placementControlsDisabled || (isNarrowViewport && mobileView !== "braindump")
                     }
                     className={cn(
-                      "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
-                      showWeeklyBacklog ? "block" : "hidden md:block"
+                      "md:sticky md:left-0 md:top-[5.75rem] md:z-30 md:block md:h-full md:min-h-0",
+                      mobileView === "braindump" ? "block" : "hidden"
                     )}
                   >
-                    <DayColumn
-                      destinationId={backlogGroup}
-                      dateLabel="Backlog"
-                      dateAccessibleLabel={`Weekly backlog for ${format(
-                        parseISO(startDate),
-                        "MMMM d, yyyy"
-                      )}`}
-                      tasks={backlogTasks}
-                      remainingMinutes={backlogRemainingMinutes}
-                      readOnly={readOnly || !backlogLoaded}
-                      emptyTitle="Nothing waiting this week"
-                      emptyDescription="Keep flexible work here until it belongs on a day."
-                      onAddTask={
-                        backlogLoaded
-                          ? (title, options) =>
-                              createTask(
-                                {
-                                  title,
-                                  plannedMinutes: options.plannedMinutes ?? undefined,
-                                  priority: options.priority,
-                                  plannedDate: null,
-                                  backlogWeekStart: startDate,
-                                  dueDate: options.dueDate,
-                                  dueTime: null
-                                },
-                                options
-                              )
-                          : undefined
+                    <BraindumpPanel
+                      id="planner-desktop-braindump"
+                      destinationId={BRAINDUMP_GROUP}
+                      tasks={activeBraindumpTasks.map((task) =>
+                        taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                      )}
+                      completedTasks={completedBraindumpTasks.map((task) =>
+                        taskCardProjection(task, today, listsById.get(task.listId ?? ""))
+                      )}
+                      completedStatus={completedBraindumpStatus}
+                      onLoadCompleted={loadCompletedBraindump}
+                      onClose={isNarrowViewport ? undefined : collapseBraindump}
+                      footer={
+                        showRangePagination ? (
+                          currentRangePagination.exhaustedByUser ? (
+                            <p
+                              ref={loadMoreStatusRef}
+                              role="status"
+                              tabIndex={-1}
+                              className="rounded-md px-3 py-2 text-center text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              All tasks in this planner range are loaded.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              <p className="px-2 text-center text-xs leading-5 text-muted-foreground">
+                                Load all planner tasks to move or reorder them.
+                              </p>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="w-full"
+                                disabled={currentRangePagination.loading || replicaRangeSyncing}
+                                onClick={() => void loadMoreVisiblePlannerRange()}
+                              >
+                                {replicaRangeSyncing
+                                  ? "Syncing tasks…"
+                                  : currentRangePagination.loading
+                                    ? "Loading more…"
+                                    : "Load more tasks"}
+                              </Button>
+                            </div>
+                          )
+                        ) : null
+                      }
+                      readOnly={readOnly}
+                      onAddTask={(title, options) =>
+                        createTask(
+                          {
+                            title,
+                            plannedMinutes: options.plannedMinutes ?? undefined,
+                            priority: options.priority,
+                            plannedDate: null,
+                            backlogWeekStart: null,
+                            dueDate: options.dueDate,
+                            dueTime: null
+                          },
+                          options
+                        )
                       }
                       composerDueOptions={quickAddDueOptions}
-                      renderTask={(task, index) => (
-                        <Fragment key={task.id}>
-                          <PlanningInsertionSlot
-                            group={backlogGroup}
-                            index={index}
-                            disabled={placementControlsDisabled || !backlogLoaded}
-                          />
-                          <SortableTask
-                            task={task as PlannerTask}
-                            list={listsById.get((task as PlannerTask).listId ?? "")}
-                            today={today}
-                            index={index}
-                            group={backlogGroup}
-                            readOnly={readOnly || !backlogLoaded}
-                            selected={
-                              activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id)
-                            }
-                            bulkSelected={selectedTaskIds.has(task.id)}
-                            contextMenuEnabled={desktopFinePointer}
-                            contextSelectionCount={selectedTaskIds.size}
-                            contextSelectionAllCompleted={contextSelectionAllCompleted}
-                            placementPending={placementControlsDisabled}
-                            dayOptions={taskDayOptions}
-                            dueOptions={quickAddDueOptions}
-                            labelOptions={quickAddLabels}
-                            listOptions={quickAddLists}
-                            labelsById={quickAddLabelsById}
-                            labelsLoading={quickAddLabelsLoading}
-                            labelsOffline={quickAddOffline}
-                            instructionsId={instructionsId}
-                            onToggle={(selectedTask) =>
-                              void toggleTask(selectedTask as PlannerTask)
-                            }
-                            onEdit={(selectedTask, event) =>
-                              handleTaskActivation(selectedTask as PlannerTask, backlogGroup, event)
-                            }
-                            onContextMenuOpen={handleTaskContextMenuOpen}
-                            onCopySelection={copySelectedTasks}
-                            onToggleSelectionCompletion={toggleSelectedTasksCompletion}
-                            onMoveSelection={moveSelectedTasks}
-                            onMove={(selectedTask, destination) =>
-                              moveTaskToGroup(selectedTask as PlannerTask, destination)
-                            }
-                            onUpdate={(selectedTask, values) =>
-                              updateTask(selectedTask as PlannerTask, values)
-                            }
-                            onToggleLabel={(selectedTask, label, isSelected) =>
-                              toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
-                            }
-                            onAssignList={(selectedTask, listId) =>
-                              assignTaskOrganization(selectedTask as PlannerTask, listId)
-                            }
-                            onSetDue={(selectedTask, dueDate, dueTime) =>
-                              setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
-                            }
-                          />
-                          {index === backlogTasks.length - 1 ? (
+                      renderTask={renderBraindumpTask}
+                      renderCompletedTask={renderBraindumpTask}
+                      className="h-full md:min-h-0"
+                    />
+                  </DropZone>
+                ) : null}
+
+                <section
+                  aria-label="Weekly planner"
+                  data-planner-pan-surface
+                  className={cn(
+                    "min-h-0 min-w-0 md:h-full",
+                    mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
+                  )}
+                >
+                  <div className="flex min-w-0 gap-3 md:h-full md:min-h-0 md:w-max md:snap-x">
+                    <DropZone
+                      id={backlogGroup}
+                      label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
+                      dimension="planning"
+                      busy={!backlogLoaded && loadingDates.has(startDate)}
+                      disabled={
+                        placementControlsDisabled ||
+                        !backlogLoaded ||
+                        (isNarrowViewport &&
+                          (Boolean(activeInspectedTask) ||
+                            mobileView !== "planner" ||
+                            !showWeeklyBacklog))
+                      }
+                      className={cn(
+                        "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
+                        showWeeklyBacklog ? "block" : "hidden md:block"
+                      )}
+                    >
+                      <DayColumn
+                        destinationId={backlogGroup}
+                        dateLabel="Backlog"
+                        dateAccessibleLabel={`Weekly backlog for ${format(
+                          parseISO(startDate),
+                          "MMMM d, yyyy"
+                        )}`}
+                        tasks={backlogTasks}
+                        remainingMinutes={backlogRemainingMinutes}
+                        readOnly={readOnly || !backlogLoaded}
+                        emptyTitle="Nothing waiting this week"
+                        emptyDescription="Keep flexible work here until it belongs on a day."
+                        onAddTask={
+                          backlogLoaded
+                            ? (title, options) =>
+                                createTask(
+                                  {
+                                    title,
+                                    plannedMinutes: options.plannedMinutes ?? undefined,
+                                    priority: options.priority,
+                                    plannedDate: null,
+                                    backlogWeekStart: startDate,
+                                    dueDate: options.dueDate,
+                                    dueTime: null
+                                  },
+                                  options
+                                )
+                            : undefined
+                        }
+                        composerDueOptions={quickAddDueOptions}
+                        renderTask={(task, index) => (
+                          <Fragment key={task.id}>
                             <PlanningInsertionSlot
                               group={backlogGroup}
-                              index={backlogTasks.length}
+                              index={index}
                               disabled={placementControlsDisabled || !backlogLoaded}
-                              terminal
                             />
-                          ) : null}
-                        </Fragment>
-                      )}
-                      className="h-full md:min-h-0"
-                    >
-                      {!backlogLoaded ? (
-                        <div
-                          className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
-                          role={failedDates.has(startDate) ? "alert" : "status"}
-                          aria-live="polite"
-                        >
-                          {failedDates.has(startDate)
-                            ? "This backlog could not be loaded. Change weeks to retry."
-                            : "Loading backlog…"}
-                        </div>
-                      ) : null}
-                    </DayColumn>
-                  </DropZone>
-                  {dates.map((date) => {
-                    const dayTasks = groups[date] ?? [];
-                    const dateLoaded = usesReplica
-                      ? storageReady
-                      : mode !== "live" || loadedDates.has(date);
-                    const dateFailed = !dateLoaded && failedDates.has(date);
-                    const dateLoading =
-                      !dateLoaded && (loadingDates.has(date) || !failedDates.has(date));
-                    return (
-                      <DropZone
-                        key={date}
-                        id={date}
-                        label={dateLabels[date] ?? date}
-                        dimension="planning"
-                        busy={dateLoading}
-                        disabled={
-                          placementControlsDisabled ||
-                          !dateLoaded ||
-                          (isNarrowViewport &&
-                            (Boolean(activeInspectedTask) ||
-                              mobileView !== "planner" ||
-                              showWeeklyBacklog ||
-                              date !== selectedDate))
-                        }
-                        className={cn(
-                          "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
-                          !showWeeklyBacklog && date === selectedDate ? "block" : "hidden md:block"
-                        )}
-                      >
-                        <DayColumn
-                          destinationId={date}
-                          dateLabel={getPlannerDayLabel(date, today)}
-                          dateSubLabel={format(parseISO(date), "MMMM d")}
-                          dateAccessibleLabel={dateLabels[date] ?? date}
-                          tasks={dayTasks}
-                          remainingMinutes={dateLoaded ? calculateRemainingMinutes(dayTasks) : null}
-                          isToday={date === today}
-                          readOnly={readOnly || !dateLoaded}
-                          onSwipePrevious={
-                            isNarrowViewport ? () => shiftSelectedDay(-1) : undefined
-                          }
-                          onSwipeNext={isNarrowViewport ? () => shiftSelectedDay(1) : undefined}
-                          onAddTask={
-                            dateLoaded
-                              ? (title, options) =>
-                                  createTask(
-                                    {
-                                      title,
-                                      plannedMinutes: options.plannedMinutes ?? undefined,
-                                      priority: options.priority,
-                                      plannedDate: date,
-                                      backlogWeekStart: null,
-                                      dueDate: options.dueDate,
-                                      dueTime: null
-                                    },
-                                    options
-                                  )
-                              : undefined
-                          }
-                          composerDueOptions={quickAddDueOptions}
-                          renderTask={(task, index) => (
-                            <Fragment key={task.id}>
+                            <SortableTask
+                              task={task as PlannerTask}
+                              list={listsById.get((task as PlannerTask).listId ?? "")}
+                              today={today}
+                              index={index}
+                              group={backlogGroup}
+                              readOnly={readOnly || !backlogLoaded}
+                              selected={
+                                activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id)
+                              }
+                              bulkSelected={selectedTaskIds.has(task.id)}
+                              contextMenuEnabled={desktopFinePointer}
+                              contextSelectionCount={selectedTaskIds.size}
+                              contextSelectionAllCompleted={contextSelectionAllCompleted}
+                              placementPending={placementControlsDisabled}
+                              dayOptions={taskDayOptions}
+                              dueOptions={quickAddDueOptions}
+                              labelOptions={quickAddLabels}
+                              listOptions={quickAddLists}
+                              labelsById={quickAddLabelsById}
+                              labelsLoading={quickAddLabelsLoading}
+                              labelsOffline={quickAddOffline}
+                              instructionsId={instructionsId}
+                              onToggle={(selectedTask) =>
+                                void toggleTask(selectedTask as PlannerTask)
+                              }
+                              onEdit={(selectedTask, event) =>
+                                handleTaskActivation(
+                                  selectedTask as PlannerTask,
+                                  backlogGroup,
+                                  event
+                                )
+                              }
+                              onContextMenuOpen={handleTaskContextMenuOpen}
+                              onCopySelection={copySelectedTasks}
+                              onDuplicate={duplicateTask}
+                              duplicateDisabled={
+                                readOnly || quickAddOffline || placementControlsDisabled
+                              }
+                              onToggleSelectionCompletion={toggleSelectedTasksCompletion}
+                              onMoveSelection={moveSelectedTasks}
+                              onMove={(selectedTask, destination) =>
+                                moveTaskToGroup(selectedTask as PlannerTask, destination)
+                              }
+                              onUpdate={(selectedTask, values) =>
+                                updateTask(selectedTask as PlannerTask, values)
+                              }
+                              onToggleLabel={(selectedTask, label, isSelected) =>
+                                toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
+                              }
+                              onAssignList={(selectedTask, listId) =>
+                                assignTaskOrganization(selectedTask as PlannerTask, listId)
+                              }
+                              onSetDue={(selectedTask, dueDate, dueTime) =>
+                                setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
+                              }
+                            />
+                            {index === backlogTasks.length - 1 ? (
                               <PlanningInsertionSlot
-                                group={date}
-                                index={index}
-                                disabled={placementControlsDisabled || !dateLoaded}
+                                group={backlogGroup}
+                                index={backlogTasks.length}
+                                disabled={placementControlsDisabled || !backlogLoaded}
+                                terminal
                               />
-                              <SortableTask
-                                task={task as PlannerTask}
-                                list={listsById.get((task as PlannerTask).listId ?? "")}
-                                today={today}
-                                index={index}
-                                group={date}
-                                readOnly={readOnly || !dateLoaded}
-                                selected={
-                                  activeInspectedTask?.id === task.id ||
-                                  selectedTaskIds.has(task.id)
-                                }
-                                bulkSelected={selectedTaskIds.has(task.id)}
-                                contextMenuEnabled={desktopFinePointer}
-                                contextSelectionCount={selectedTaskIds.size}
-                                contextSelectionAllCompleted={contextSelectionAllCompleted}
-                                placementPending={placementControlsDisabled}
-                                dayOptions={taskDayOptions}
-                                dueOptions={quickAddDueOptions}
-                                labelOptions={quickAddLabels}
-                                listOptions={quickAddLists}
-                                labelsById={quickAddLabelsById}
-                                labelsLoading={quickAddLabelsLoading}
-                                labelsOffline={quickAddOffline}
-                                instructionsId={instructionsId}
-                                onToggle={(selectedTask) =>
-                                  void toggleTask(selectedTask as PlannerTask)
-                                }
-                                onEdit={(selectedTask, event) =>
-                                  handleTaskActivation(selectedTask as PlannerTask, date, event)
-                                }
-                                onContextMenuOpen={handleTaskContextMenuOpen}
-                                onCopySelection={copySelectedTasks}
-                                onToggleSelectionCompletion={toggleSelectedTasksCompletion}
-                                onMoveSelection={moveSelectedTasks}
-                                onMove={(selectedTask, destination) =>
-                                  moveTaskToGroup(selectedTask as PlannerTask, destination)
-                                }
-                                onUpdate={(selectedTask, values) =>
-                                  updateTask(selectedTask as PlannerTask, values)
-                                }
-                                onToggleLabel={(selectedTask, label, isSelected) =>
-                                  toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
-                                }
-                                onAssignList={(selectedTask, listId) =>
-                                  assignTaskOrganization(selectedTask as PlannerTask, listId)
-                                }
-                                onSetDue={(selectedTask, dueDate, dueTime) =>
-                                  setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
-                                }
-                              />
-                              {index === dayTasks.length - 1 ? (
+                            ) : null}
+                          </Fragment>
+                        )}
+                        className="h-full md:min-h-0"
+                      >
+                        {!backlogLoaded ? (
+                          <div
+                            className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
+                            role={failedDates.has(startDate) ? "alert" : "status"}
+                            aria-live="polite"
+                          >
+                            {failedDates.has(startDate)
+                              ? "This backlog could not be loaded. Change weeks to retry."
+                              : "Loading backlog…"}
+                          </div>
+                        ) : null}
+                      </DayColumn>
+                    </DropZone>
+                    {dates.map((date) => {
+                      const dayTasks = groups[date] ?? [];
+                      const dateLoaded = usesReplica
+                        ? storageReady
+                        : mode !== "live" || loadedDates.has(date);
+                      const dateFailed = !dateLoaded && failedDates.has(date);
+                      const dateLoading =
+                        !dateLoaded && (loadingDates.has(date) || !failedDates.has(date));
+                      return (
+                        <DropZone
+                          key={date}
+                          id={date}
+                          label={dateLabels[date] ?? date}
+                          dimension="planning"
+                          busy={dateLoading}
+                          disabled={
+                            placementControlsDisabled ||
+                            !dateLoaded ||
+                            (isNarrowViewport &&
+                              (Boolean(activeInspectedTask) ||
+                                mobileView !== "planner" ||
+                                showWeeklyBacklog ||
+                                date !== selectedDate))
+                          }
+                          className={cn(
+                            "min-h-0 w-full max-w-full shrink-0 md:h-full md:w-[18rem] md:snap-start 2xl:w-[19.5rem]",
+                            !showWeeklyBacklog && date === selectedDate
+                              ? "block"
+                              : "hidden md:block"
+                          )}
+                        >
+                          <DayColumn
+                            destinationId={date}
+                            dateLabel={getPlannerDayLabel(date, today)}
+                            dateSubLabel={format(parseISO(date), "MMMM d")}
+                            dateAccessibleLabel={dateLabels[date] ?? date}
+                            tasks={dayTasks}
+                            remainingMinutes={
+                              dateLoaded ? calculateRemainingMinutes(dayTasks) : null
+                            }
+                            isToday={date === today}
+                            readOnly={readOnly || !dateLoaded}
+                            onSwipePrevious={
+                              isNarrowViewport ? () => shiftSelectedDay(-1) : undefined
+                            }
+                            onSwipeNext={isNarrowViewport ? () => shiftSelectedDay(1) : undefined}
+                            onAddTask={
+                              dateLoaded
+                                ? (title, options) =>
+                                    createTask(
+                                      {
+                                        title,
+                                        plannedMinutes: options.plannedMinutes ?? undefined,
+                                        priority: options.priority,
+                                        plannedDate: date,
+                                        backlogWeekStart: null,
+                                        dueDate: options.dueDate,
+                                        dueTime: null
+                                      },
+                                      options
+                                    )
+                                : undefined
+                            }
+                            composerDueOptions={quickAddDueOptions}
+                            renderTask={(task, index) => (
+                              <Fragment key={task.id}>
                                 <PlanningInsertionSlot
                                   group={date}
-                                  index={dayTasks.length}
+                                  index={index}
                                   disabled={placementControlsDisabled || !dateLoaded}
-                                  terminal
                                 />
-                              ) : null}
-                            </Fragment>
-                          )}
-                          className="h-full md:min-h-0"
-                        >
-                          {!dateLoaded ? (
-                            <div
-                              className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
-                              role={dateFailed ? "alert" : "status"}
-                              aria-live="polite"
-                            >
-                              {dateFailed
-                                ? "Tasks for this day could not be loaded. Change weeks to retry."
-                                : "Loading tasks…"}
-                            </div>
-                          ) : null}
-                        </DayColumn>
-                      </DropZone>
-                    );
-                  })}
-                </div>
-              </section>
+                                <SortableTask
+                                  task={task as PlannerTask}
+                                  list={listsById.get((task as PlannerTask).listId ?? "")}
+                                  today={today}
+                                  index={index}
+                                  group={date}
+                                  readOnly={readOnly || !dateLoaded}
+                                  selected={
+                                    activeInspectedTask?.id === task.id ||
+                                    selectedTaskIds.has(task.id)
+                                  }
+                                  bulkSelected={selectedTaskIds.has(task.id)}
+                                  contextMenuEnabled={desktopFinePointer}
+                                  contextSelectionCount={selectedTaskIds.size}
+                                  contextSelectionAllCompleted={contextSelectionAllCompleted}
+                                  placementPending={placementControlsDisabled}
+                                  dayOptions={taskDayOptions}
+                                  dueOptions={quickAddDueOptions}
+                                  labelOptions={quickAddLabels}
+                                  listOptions={quickAddLists}
+                                  labelsById={quickAddLabelsById}
+                                  labelsLoading={quickAddLabelsLoading}
+                                  labelsOffline={quickAddOffline}
+                                  instructionsId={instructionsId}
+                                  onToggle={(selectedTask) =>
+                                    void toggleTask(selectedTask as PlannerTask)
+                                  }
+                                  onEdit={(selectedTask, event) =>
+                                    handleTaskActivation(selectedTask as PlannerTask, date, event)
+                                  }
+                                  onContextMenuOpen={handleTaskContextMenuOpen}
+                                  onCopySelection={copySelectedTasks}
+                                  onDuplicate={duplicateTask}
+                                  duplicateDisabled={
+                                    readOnly || quickAddOffline || placementControlsDisabled
+                                  }
+                                  onToggleSelectionCompletion={toggleSelectedTasksCompletion}
+                                  onMoveSelection={moveSelectedTasks}
+                                  onMove={(selectedTask, destination) =>
+                                    moveTaskToGroup(selectedTask as PlannerTask, destination)
+                                  }
+                                  onUpdate={(selectedTask, values) =>
+                                    updateTask(selectedTask as PlannerTask, values)
+                                  }
+                                  onToggleLabel={(selectedTask, label, isSelected) =>
+                                    toggleTaskLabel(selectedTask as PlannerTask, label, isSelected)
+                                  }
+                                  onAssignList={(selectedTask, listId) =>
+                                    assignTaskOrganization(selectedTask as PlannerTask, listId)
+                                  }
+                                  onSetDue={(selectedTask, dueDate, dueTime) =>
+                                    setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
+                                  }
+                                />
+                                {index === dayTasks.length - 1 ? (
+                                  <PlanningInsertionSlot
+                                    group={date}
+                                    index={dayTasks.length}
+                                    disabled={placementControlsDisabled || !dateLoaded}
+                                    terminal
+                                  />
+                                ) : null}
+                              </Fragment>
+                            )}
+                            className="h-full md:min-h-0"
+                          >
+                            {!dateLoaded ? (
+                              <div
+                                className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
+                                role={dateFailed ? "alert" : "status"}
+                                aria-live="polite"
+                              >
+                                {dateFailed
+                                  ? "Tasks for this day could not be loaded. Change weeks to retry."
+                                  : "Loading tasks…"}
+                              </div>
+                            ) : null}
+                          </DayColumn>
+                        </DropZone>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
             </div>
+            {timelinePanelOpen ? (
+              <aside
+                id="planner-timeline-panel"
+                aria-label={`Timeline for ${dateLabels[selectedDate] ?? selectedDate}`}
+                className="hidden min-h-0 w-[20rem] shrink-0 flex-col gap-2 md:flex 2xl:w-[22rem]"
+              >
+                <div className="flex min-h-10 items-center justify-between gap-3 px-1">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-sm font-semibold">
+                      {getPlannerDayLabel(selectedDate, today)} timeline
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      {format(parseISO(selectedDate), "MMMM d")}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Close timeline"
+                    onClick={() => {
+                      setTimelinePanelOpen(false);
+                      requestAnimationFrame(() => timelinePanelToggleRef.current?.focus());
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+                <DayTimeline
+                  variant="panel"
+                  tasks={selectedTimelineTasks}
+                  workingHours={workingHours}
+                  planningIncrementMinutes={planningIncrementMinutes}
+                  currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
+                  readOnly={readOnly || quickAddOffline}
+                  pendingTaskIds={timelinePendingTaskIds}
+                  onChangeStart={(taskId, startMinutes) =>
+                    setTimelineStart(taskId, startMinutes, selectedDate)
+                  }
+                  onChangeDuration={(taskId, durationMinutes) =>
+                    setTimelineDuration(taskId, durationMinutes, selectedDate)
+                  }
+                  className="min-h-0 flex-1"
+                />
+              </aside>
+            ) : null}
           </div>
         </main>
 

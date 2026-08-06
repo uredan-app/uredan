@@ -243,7 +243,9 @@ describe("shared product components", () => {
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html).not.toContain(`Reorder ${task.title}`);
     expect(html).toContain("px-2 py-0");
-    expect(html).toContain("flex-col justify-center");
+    expect(html).toContain("py-3 text-left");
+    expect(html).toContain("sm:py-2");
+    expect(html).not.toContain("flex-col justify-center");
   });
 
   it("uses icon-only labelled completion and reopening actions", () => {
@@ -327,7 +329,7 @@ describe("shared product components", () => {
     expect(html).not.toContain("405m");
   });
 
-  it("keeps unset duration and due controls visible in their stable property order", () => {
+  it("keeps quiet unset controls mounted in their stable property order", () => {
     const html = renderToStaticMarkup(
       <TaskCard
         task={{ ...task, plannedMinutes: null, dueLabel: null }}
@@ -350,9 +352,8 @@ describe("shared product components", () => {
     );
     expect(html).toContain('role="img" aria-label="Rolled over 2 times"');
     expect(html).toContain('data-slot="task-card-rollover-value" aria-hidden="true"');
-    expect(html).toContain("opacity-100");
-    expect(html).not.toContain("md:opacity-0");
-    expect(html).not.toContain("md:pointer-events-none");
+    expect(html.match(/uredan-task-card-unset-control/g)).toHaveLength(3);
+    expect(html).toContain('data-assigned="false"');
   });
 
   it("renders assigned label colors to the left of their visible names", () => {

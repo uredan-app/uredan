@@ -44,10 +44,24 @@ Desktop planner:
   day in the rail. At wide desktop widths Plan keeps an ordered task summary on
   the left and a vertically scrollable 24-hour scale on the right. It does not
   add a top-level destination or replace the continuous rail.
-- Plan lays active tasks out from working-hours start in their current list
-  order. A deliberately moved block becomes fixed; flexible tasks flow around
-  fixed blocks. Bottom-edge resize changes the existing planned duration.
-  Placement and resize use the saved 5/10/15/30-minute increment, default 5.
+- Desktop task-list mode may toggle a bounded **Timeline** inspector at the
+  right edge without replacing or nesting the continuous planner scroller. It
+  follows the currently selected Planner day, uses the same task blocks and mutations as Plan, and
+  returns its width to the day rail when closed. Keep this inspector absent
+  below 768 px; mobile continues to use Plan/Done for the selected day.
+- Every timeline exposes compact minus and plus controls with a visible scale
+  value. Zoom changes only pixels per hour in bounded steps, preserves the
+  visible time anchor, and leaves planning increments, working hours, task
+  duration, due time, and saved placement unchanged.
+- Plan lays active tasks out in their current list order. For Today, flexible
+  work begins at the later of working-hours start or now rounded up to the
+  saved planning increment; other days begin at working-hours start. A
+  deliberately moved block becomes fixed and retains its exact time even when
+  it is earlier than now; flexible tasks flow around fixed blocks. Fixed blocks
+  use a distinct semantic tint and the visible word **Fixed**, while automatic
+  blocks remain neutral. Bottom-edge resize changes the existing planned
+  duration. Placement and resize use the saved 5/10/15/30-minute increment,
+  default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
@@ -80,8 +94,9 @@ Desktop planner:
   scrollbar stays at the bottom inset; when a day is dense, scroll that day's
   content vertically inside its column instead of growing the document.
 - On a desktop fine pointer, primary-button drag on non-interactive Weekly
-  Backlog or day background directly pans that scroller. Use a grab/grabbing
-  cursor and a small horizontal threshold. Do not start rail panning from task
+  Backlog or day background directly pans that scroller. Keep the standard
+  cursor at rest and show `grabbing` only after the horizontal threshold turns
+  the press into an active pan. Do not start rail panning from task
   cards, controls, editable content, the pinned Braindump, or native scrollbar
   gutters. Keep movement one-to-one with the pointer and stop without inertia
   or snapping; trackpad, wheel, keyboard, and mobile touch navigation remain
@@ -285,11 +300,18 @@ before dismissal.
   useful, a one-pixel inset destination boundary rather than a focus ring.
 - Planner task rows use an 8 px horizontal inset without redundant exterior
   padding around their title and action rows. Let the title wrap to every line
-  it needs without clipping; keep an assigned planned-time control at the
+  it needs without clipping. Keep the same explicit vertical inset above and
+  below a one-line or wrapped title instead of relying on a minimum height that
+  compresses multi-line padding; keep an assigned planned-time control at the
   title row's top-right edge. The completion control occupies only the first
   action-row height and stays aligned to that row when the remaining actions
   wrap. Keep effective control targets accessible while avoiding empty
   padding around the compact anatomy.
+- A dense day keeps one vertical content scroller. Its terminal reorder target
+  may overlap the lower edge of the last active card for hit testing, but must
+  not use negative bottom spacing that pulls the Completed disclosure over the
+  card. Active tasks, the Completed disclosure, and expanded completed tasks
+  remain in normal document order inside that scroller.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -314,13 +336,19 @@ A compact task row contains:
 3. A second action row with an icon-only checkmark first. Its accessible name
    is **Complete** or **Reopen** plus the task title; completed state uses the
    semantic green foreground as well as the struck title.
-4. Always-available clock, priority-circle, and Labels controls on writable
-   rows. A set duration adds a compact planned-time value: minutes below one
-   hour and hours plus any remaining minutes from one hour onward. No priority
-   uses a clearly visible two-pixel neutral ring. Visible picker options and
-   accessible names state priority in text. The Labels action shows at most two
-   assigned names with their small colored tag glyph on the left plus a count;
-   its anchored picker retains visible names and checkbox semantics.
+4. Stable clock, priority-circle, List, due-date, and Labels control slots on
+   writable rows. On a desktop fine pointer, a truly unset duration, List, due
+   date, or Labels action may be visually hidden at rest and revealed by card
+   hover or `focus-within`; its DOM position and width remain reserved so card
+   anatomy never shifts. Touch layouts keep every writable action visible. A
+   set duration adds a compact planned-time value: minutes below one hour and
+   hours plus any remaining minutes from one hour onward. No priority remains
+   visible because its clearly visible two-pixel neutral ring is the defined
+   value. Visible picker options and accessible names state priority in text.
+   The Labels action shows at most two assigned names with their small colored
+   tag glyph on the left plus a count; its anchored picker retains visible
+   names and checkbox semantics. Assigned values and the passive rollover
+   counter never become hover-only.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
 6. A passive neutral rollover counter as the final standard action. Keep it
@@ -344,9 +372,10 @@ repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
 always means deadline. Execution placement uses drag on desktop and the mobile
 ellipsis or labelled task-details field as its non-pointer alternatives.
 
-Every writable Planner row exposes a compact List control even when the task has
-no List. The unset control may be icon-only but keeps a complete **No list**
-accessible name; an assigned List shows its icon and name. The anchored choice
+Every writable Planner row keeps a compact List control in the DOM even when
+the task has no List. The unset control may be icon-only and visually quiet at
+desktop rest, but keeps a complete **No list** accessible name and reveals on
+hover or keyboard focus; an assigned List shows its icon and name. The anchored choice
 calls the field **List**, includes **No list** as the explicit nullable state,
 and never changes planning placement or due fields. Task details, Quick Add,
 batch assignment, and List-removal feedback use the same terminology rather
@@ -378,14 +407,21 @@ existing meaning: clear any batch selection and open that task's details.
 
 Right-clicking an unselected task selects only it; right-clicking within an
 existing selection preserves the group. The context menu may reuse details,
-completion, execution-placement, and copy actions. Multiple selected tasks add
+completion, execution-placement, copy, and single-task Duplicate actions.
+Duplicate creates an active copy in the same planning and List context, copies
+content, estimate, priority, deadline, labels, and incomplete checklist titles,
+and clears completion, rollover history, fixed timeline start, recurrence, and
+reminder state. Multiple selected tasks add
 Markdown-checklist and plain-text copy actions in visible selection order.
 Clipboard actions are presentation-only. Mutating actions remain disabled for
 read-only rows and use the existing optimistic, server-authoritative task
 paths. Do not enable the context menu's long-press behavior below 768 px;
 mobile keeps the visible ellipsis and normal tap behavior. Context-menu
 selection must also disable ambiguous drag and inline property editing until
-selection is cleared.
+selection is cleared, while keeping the same controls, padding, and control
+slots rendered. A primary click on non-interactive Planner background clears
+the current task selection before retaining its normal stationary-click or
+drag-pan behavior.
 
 Desktop day labels display the relative day or weekday with a quiet month and
 day underneath. On mobile, the weekday strip owns both the selected-day
@@ -548,8 +584,15 @@ and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The
 planned-time editor exposes separate Hours and Minutes fields so multi-hour
 estimates never require mental conversion to minutes; it still persists one
-bounded total-minute value. Show saving and inline failure state inside the
-dialog without replacing the form.
+bounded total-minute value. The List field needs no explanatory disclaimer.
+Keep checklist editing inline, but progressively disclose the less frequent
+advanced properties: Labels opens its searchable multi-select in an anchored
+popover; Repeat and Reminder show only their current summary plus Add/Edit at
+rest, then reveal their editor and helper states after activation. Cancel or
+Escape collapses an open editor and returns focus to its Add/Edit trigger.
+Loading, saved summaries, errors, Undo, and read-only state remain truthful
+without forcing the full editor open. Show saving and inline failure state
+inside the dialog without replacing the form.
 
 ## Task details dialog and Back behavior
 
@@ -794,7 +837,9 @@ the authoritative transition.
 ### Action notifications
 
 Use the shared notification layer for asynchronous action feedback that is not
-tied to a field, open confirmation, failed list, or persistent system state.
+tied to a field, open confirmation, or failed list. It is also the persistent
+overlay surface for Planner sync state so delayed or rejected changes never
+shift the day rail.
 Examples include a failed completion or reorder, checkout or billing-portal
 launch failure, and recoverable destructive actions such as Move to Trash.
 
@@ -817,9 +862,12 @@ launch failure, and recoverable destructive actions such as Move to Trash.
 - Keep validation, retained-draft, popover, destructive-confirmation, and
   auto-save errors beside their recovery control. Never duplicate the same
   failure inline and in a notification.
-- Keep failed list/page loads and offline, delayed, rejected, conflict,
-  entitlement, and unsafe-storage states in their persistent contextual
-  surfaces.
+- Keep failed list/page loads and entitlement states in their persistent
+  contextual surfaces. Show offline, delayed, rejected, conflict, and
+  unsafe-storage Planner sync state in one stable, deduplicated overlay
+  notification. Pending failures remain until Retry, Review, dismissal, or
+  resolution; returning to idle dismisses the notification. Sanitize transport
+  and validation details into actionable product language.
 - Route notifications from an open modal through a scoped instance of the same
   toaster mounted inside that modal. This keeps the message in the modal
   accessibility tree and focus boundary; do not leave visually overlaid
@@ -833,6 +881,22 @@ launch failure, and recoverable destructive actions such as Move to Trash.
 
 The complete decision and verification contract is recorded in
 `docs/research/action-notifications-ux.md`.
+
+### Task completion celebration
+
+A confirmed task completion may emit one short confetti fall from the top of
+the visual viewport. The effect is a pointer-transparent, `aria-hidden`
+presentation layer and never delays mutation confirmation, changes focus,
+repeats the status announcement, or alters Planner geometry. Reopening a task,
+an optimistic state that later rolls back, and a failed completion do not
+celebrate.
+
+Settings exposes **Task completion confetti on this device**, enabled by
+default. This is a device-local presentation preference rather than task or
+account data. `prefers-reduced-motion: reduce` always suppresses the effect even
+when the device setting remains enabled. The effect removes itself after its
+bounded animation and never introduces sound, scores, streaks, or a recurring
+prompt.
 
 ### Offline and synchronization
 
