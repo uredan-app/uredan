@@ -12,7 +12,8 @@ import {
   type TaskApplicationPorts,
   type TaskCapabilityId,
   type TaskIdempotencyPort,
-  type TaskList
+  type TaskList,
+  type TaskListV2
 } from "@uredan/application";
 
 import { annotationsForCapability, createMcpRouteHandlers, invokeTaskCapability } from "../src";
@@ -39,11 +40,17 @@ const applicationMethodByCapability = {
   "tasks.restore": "restore",
   "tasks.delete_v2": "delete",
   "lists.list": "listLists",
+  "lists.list_v2": "listListsV2",
   "lists.create": "createList",
+  "lists.create_v2": "createListV2",
   "lists.update": "updateList",
+  "lists.update_v2": "updateListV2",
   "lists.archive": "archiveList",
+  "lists.archive_v2": "archiveListV2",
   "lists.restore": "restoreList",
+  "lists.restore_v2": "restoreListV2",
   "lists.reorder": "reorderLists",
+  "lists.reorder_v2": "reorderListsV2",
   "lists.remove": "removeList",
   "recurrence.get": "getRecurrence",
   "recurrence.create": "createRecurrence",
@@ -97,6 +104,7 @@ const list: TaskList = {
   createdAt: "2026-07-28T08:00:00.000Z",
   updatedAt: "2026-07-29T08:00:00.000Z"
 };
+const listV2: TaskListV2 = { ...list, icon: "briefcase" };
 
 const executeIdempotently: TaskIdempotencyPort["execute"] = async (_input, mutation) => mutation();
 
@@ -169,16 +177,16 @@ function createPorts(): TaskApplicationPorts {
       delete: vi.fn().mockResolvedValue(true)
     },
     lists: {
-      list: vi.fn().mockResolvedValue([list]),
-      create: vi.fn().mockResolvedValue(list),
-      update: vi.fn().mockResolvedValue(list),
+      list: vi.fn().mockResolvedValue([listV2]),
+      create: vi.fn().mockResolvedValue(listV2),
+      update: vi.fn().mockResolvedValue(listV2),
       archive: vi.fn().mockResolvedValue({
-        ...list,
+        ...listV2,
         version: 3,
         archivedAt: "2026-07-29T08:00:00.000Z"
       }),
-      restore: vi.fn().mockResolvedValue(list),
-      reorder: vi.fn().mockResolvedValue([list]),
+      restore: vi.fn().mockResolvedValue(listV2),
+      reorder: vi.fn().mockResolvedValue([listV2]),
       remove: vi.fn().mockResolvedValue({
         listId,
         removed: true,

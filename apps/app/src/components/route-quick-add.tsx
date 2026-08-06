@@ -171,7 +171,7 @@ export function RouteQuickAdd({
         setLists(
           listPayload.lists
             .filter((list) => list.archivedAt === null)
-            .map(({ id, name }) => ({ id, name }))
+            .map(({ id, name, icon }) => ({ id, name, icon }))
         );
         setLabels(labelPayload.labels.filter((label) => !label.archived));
       })

@@ -57,6 +57,13 @@
       "when": 1785762533814,
       "tag": "0007_gifted_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785978909592,
+      "tag": "0008_elite_nightmare",
+      "breakpoints": true
     }
   ]
 }

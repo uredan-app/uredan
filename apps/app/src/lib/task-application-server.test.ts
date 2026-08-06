@@ -51,6 +51,7 @@ function list(values: Partial<TaskList> = {}): TaskList {
     id: listId,
     ownerId,
     name: "Work",
+    icon: null,
     sortKey: 4096,
     archivedAt: null,
     version: 3,

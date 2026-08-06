@@ -864,11 +864,11 @@ test("keeps the focused composer outline inside the day and exposes List assignm
   ).toBeGreaterThanOrEqual(4);
 
   const listControl = plannerTask(page, "demo-focus", "2026-07-27").getByRole("combobox", {
-    name: "List for Shape the day before it shapes you: Braindump"
+    name: "List for Shape the day before it shapes you: No list"
   });
   await expect(listControl).toBeVisible();
   await listControl.click();
-  await expect(page.getByRole("option", { name: "Braindump" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "No list" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(listControl).toBeFocused();
 });

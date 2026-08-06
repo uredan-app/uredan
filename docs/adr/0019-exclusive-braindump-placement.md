@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-01
-- Amended: 2026-08-05 (desktop visibility control)
+- Amended: 2026-08-06 (nullable List terminology and icons)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0016](./0016-continuous-desktop-planner.md)
@@ -41,6 +41,20 @@ in both its List and Braindump; a planned task may appear in both its List and
 its planner destination. `list_id = null` continues to mean no user-managed
 List, but it no longer creates an additional Braindump projection for planned
 work.
+
+Every organization control labels `list_id = null` as **No list**. Braindump
+is not an alias for nullable List membership and is not offered inside the List
+picker; it remains the system execution destination for a task with neither a
+planned day nor a weekly Backlog. Removing a user List makes its tasks
+unlisted without changing their execution placement.
+
+User-managed Lists may store one optional icon key from the bounded product
+preset. A missing key renders the standard List glyph. Braindump keeps its
+dedicated Inbox glyph, which is not assignable to a user List. Icons are
+presentation metadata for organization recognition: changing one preserves
+task membership, placement, due fields, order, lifecycle, and ownership. List
+listing, creation, and update expose the icon through versioned browser and MCP
+contracts so existing clients retain their prior strict schemas.
 
 On desktop, Braindump remains visible as the same bounded left-rail task
 surface on both primary authenticated work destinations: Planner and Tasks.
@@ -81,7 +95,9 @@ alternative. Trash keeps its separate immediate Undo contract.
   navigation.
 - Existing task placement browser and MCP contracts remain unchanged because
   all three destinations already map to canonical placement values.
-- No schema, migration, ownership, entitlement, billing, or task-copy behavior
-  changes.
+- The additive nullable List-icon column requires a checked-in migration;
+  existing rows retain the standard fallback without backfill.
+- Ownership, entitlement, billing, placement, and task-copy behavior do not
+  change.
 - The focused interaction and regression contract is recorded in
   [Exclusive Braindump placement UX](../research/exclusive-braindump-placement-ux.md).

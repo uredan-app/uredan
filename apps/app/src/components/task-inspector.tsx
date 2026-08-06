@@ -16,9 +16,11 @@ import {
   SelectValue,
   TaskDayPicker,
   TaskDurationPicker,
+  TaskListIcon,
   TaskPriorityPicker,
   Textarea,
-  type TaskDayOption
+  type TaskDayOption,
+  type TaskListIconName
 } from "@uredan/ui";
 import { ArrowLeftIcon, LoaderCircleIcon, Trash2Icon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useId, useRef, useState } from "react";
@@ -34,7 +36,7 @@ type TaskInspectorProps = {
   online: boolean;
   dayOptions: TaskDayOption[];
   dueDayOptions: TaskDayOption[];
-  listOptions: Array<{ id: string; name: string }>;
+  listOptions: Array<{ id: string; name: string; icon: TaskListIconName | null }>;
   readOnly: boolean;
   planningDisabled?: boolean;
   planningDisabledReason?: string;
@@ -528,11 +530,11 @@ function TaskInspector({
         <div className="space-y-2">
           <span className="block text-sm font-medium">List</span>
           <Select
-            value={draft.listId ?? "braindump"}
+            value={draft.listId ?? "none"}
             disabled={readOnly}
             onValueChange={(value) => {
               if (value) {
-                void assignList(value === "braindump" ? null : value).catch(() => undefined);
+                void assignList(value === "none" ? null : value).catch(() => undefined);
               }
             }}
           >
@@ -542,10 +544,18 @@ function TaskInspector({
             <SelectContent align="start">
               <SelectGroup>
                 <SelectLabel>List</SelectLabel>
-                <SelectItem value="braindump">Braindump</SelectItem>
+                <SelectItem value="none">
+                  <span className="flex items-center gap-2">
+                    <TaskListIcon variant="none" />
+                    No list
+                  </span>
+                </SelectItem>
                 {listOptions.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
-                    {list.name}
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={list.icon} />
+                      {list.name}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectGroup>

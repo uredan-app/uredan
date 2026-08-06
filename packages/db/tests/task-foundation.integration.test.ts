@@ -387,28 +387,44 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     const listRepository = createTaskListRepository(harness.database);
     const list = await listRepository.create(ownerId, {
       name: "Stable saved-view target",
+      icon: "briefcase",
       sortKey: 4096
+    });
+    expect(list.icon).toBe("briefcase");
+    const updated = await listRepository.rename(
+      ownerId,
+      list.id,
+      { name: "Stable target", icon: "book-open" },
+      { expectedVersion: list.version }
+    );
+    expect(updated).toMatchObject({
+      name: "Stable target",
+      icon: "book-open",
+      version: list.version + 1
     });
     await expect(
       listRepository.remove(ownerId, list.id, {
-        expectedVersion: list.version
+        expectedVersion: updated.version
       })
     ).resolves.toEqual({ unassignedTaskCount: 0 });
 
     const restored = await listRepository.create(ownerId, {
       id: list.id,
-      name: list.name,
+      name: updated.name,
+      icon: "book-open",
       sortKey: list.sortKey
     });
     const replayed = await listRepository.create(ownerId, {
       id: list.id,
-      name: list.name,
+      name: updated.name,
+      icon: "book-open",
       sortKey: list.sortKey
     });
 
     expect(restored).toMatchObject({
       id: list.id,
-      name: list.name,
+      name: updated.name,
+      icon: "book-open",
       sortKey: list.sortKey,
       version: 1
     });

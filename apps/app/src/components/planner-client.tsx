@@ -136,6 +136,7 @@ import {
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
+  TaskListIcon,
   TaskPriorityPicker,
   TrialBanner,
   buttonVariants,
@@ -164,7 +165,6 @@ import {
   EllipsisIcon,
   InboxIcon,
   ListTodoIcon,
-  ListIcon,
   LogOutIcon,
   PlusIcon,
   SettingsIcon,
@@ -417,7 +417,7 @@ function formatAccessibleDate(date: string): string {
 function taskCardProjection(
   task: PlannerTask,
   today: string,
-  listName?: string | null,
+  list?: QuickAddListOption,
   labelsById?: ReadonlyMap<string, TaskLabelOption>
 ) {
   const dueState = task.dueDate
@@ -429,7 +429,8 @@ function taskCardProjection(
     : null;
   return {
     ...task,
-    listName: listName ?? null,
+    listName: list?.name ?? null,
+    listIcon: list?.icon ?? null,
     labelColorTokens: task.labelIds?.map(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),
@@ -1035,7 +1036,7 @@ function PlanningInsertionSlot({
 
 type SortableTaskProps = {
   task: PlannerTask;
-  listName?: string | null;
+  list?: QuickAddListOption;
   today: string;
   index: number;
   group: string;
@@ -1077,7 +1078,7 @@ type SortableTaskProps = {
 
 function SortableTask({
   task,
-  listName,
+  list,
   today,
   index,
   group,
@@ -1157,7 +1158,7 @@ function SortableTask({
     } satisfies TaskDragData
   });
 
-  const projectedTask = taskCardProjection(task, today, listName, labelsById);
+  const projectedTask = taskCardProjection(task, today, list, labelsById);
   const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
   const multipleTasksSelected = contextTaskCount > 1;
 
@@ -1255,29 +1256,37 @@ function SortableTask({
             listControl={
               inlinePropertiesDisabled ? undefined : (
                 <Select
-                  value={task.listId ?? "braindump"}
+                  value={task.listId ?? "none"}
                   onValueChange={(value) => {
                     if (!value) return;
-                    void Promise.resolve(
-                      onAssignList(task, value === "braindump" ? null : value)
-                    ).catch(() => undefined);
+                    void Promise.resolve(onAssignList(task, value === "none" ? null : value)).catch(
+                      () => undefined
+                    );
                   }}
                 >
                   <SelectTrigger
                     size="sm"
-                    aria-label={`List for ${task.title}: ${listName ?? "Braindump"}`}
+                    aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
                     className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
-                    <ListIcon aria-hidden="true" />
-                    {listName ? (
-                      <span className="max-w-20 truncate text-[0.6875rem]">{listName}</span>
+                    <TaskListIcon icon={list?.icon} variant={list ? "list" : "none"} />
+                    {list ? (
+                      <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
                     ) : null}
                   </SelectTrigger>
                   <SelectContent align="start">
-                    <SelectItem value="braindump">Braindump</SelectItem>
+                    <SelectItem value="none">
+                      <span className="flex items-center gap-2">
+                        <TaskListIcon variant="none" />
+                        No list
+                      </span>
+                    </SelectItem>
                     {listOptions.map((list) => (
                       <SelectItem key={list.id} value={list.id}>
-                        {list.name}
+                        <span className="flex items-center gap-2">
+                          <TaskListIcon icon={list.icon} />
+                          {list.name}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1624,8 +1633,8 @@ export function PlannerClient({
     [taskDayOptions]
   );
   const quickAddDueOptions = useMemo(() => createDueDateOptions(today), [today]);
-  const listNamesById = useMemo(
-    () => new Map(quickAddLists.map(({ id, name }) => [id, name])),
+  const listsById = useMemo(
+    () => new Map(quickAddLists.map((list) => [list.id, list])),
     [quickAddLists]
   );
   const activeInspectedTask = useMemo(
@@ -1768,6 +1777,7 @@ export function PlannerClient({
           lists: Array<{
             id: string;
             name: string;
+            icon: QuickAddListOption["icon"];
             version: number;
             archivedAt?: string | null;
           }>;
@@ -1777,7 +1787,12 @@ export function PlannerClient({
         setQuickAddLists(
           lists
             .filter((list) => !list.archivedAt)
-            .map((list) => ({ id: list.id, name: list.name, version: list.version }))
+            .map((list) => ({
+              id: list.id,
+              name: list.name,
+              icon: list.icon,
+              version: list.version
+            }))
         )
       )
       .catch((error: unknown) => {
@@ -4378,7 +4393,7 @@ export function PlannerClient({
         />
         <SortableTask
           task={plannerTask}
-          listName={listNamesById.get(plannerTask.listId ?? "")}
+          list={listsById.get(plannerTask.listId ?? "")}
           today={today}
           index={taskIndex}
           group={BRAINDUMP_GROUP}
@@ -4889,10 +4904,10 @@ export function PlannerClient({
                     id="planner-desktop-braindump"
                     destinationId={BRAINDUMP_GROUP}
                     tasks={activeBraindumpTasks.map((task) =>
-                      taskCardProjection(task, today, listNamesById.get(task.listId ?? ""))
+                      taskCardProjection(task, today, listsById.get(task.listId ?? ""))
                     )}
                     completedTasks={completedBraindumpTasks.map((task) =>
-                      taskCardProjection(task, today, listNamesById.get(task.listId ?? ""))
+                      taskCardProjection(task, today, listsById.get(task.listId ?? ""))
                     )}
                     completedStatus={completedBraindumpStatus}
                     onLoadCompleted={loadCompletedBraindump}
@@ -5017,7 +5032,7 @@ export function PlannerClient({
                           />
                           <SortableTask
                             task={task as PlannerTask}
-                            listName={listNamesById.get((task as PlannerTask).listId ?? "")}
+                            list={listsById.get((task as PlannerTask).listId ?? "")}
                             today={today}
                             index={index}
                             group={backlogGroup}
@@ -5157,7 +5172,7 @@ export function PlannerClient({
                               />
                               <SortableTask
                                 task={task as PlannerTask}
-                                listName={listNamesById.get((task as PlannerTask).listId ?? "")}
+                                list={listsById.get((task as PlannerTask).listId ?? "")}
                                 today={today}
                                 index={index}
                                 group={date}

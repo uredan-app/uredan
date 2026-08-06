@@ -69,8 +69,8 @@ const meta = {
   ],
   args: {
     listOptions: [
-      { id: "work", name: "Work" },
-      { id: "home", name: "Home" }
+      { id: "work", name: "Work", icon: "briefcase" },
+      { id: "home", name: "Home", icon: null }
     ],
     labelOptions,
     planningOptions,

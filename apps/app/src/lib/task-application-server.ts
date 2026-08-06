@@ -2,13 +2,14 @@ import {
   ApplicationError,
   createBrowserPrincipal,
   createTaskApplication,
+  taskListIconSchema,
   type ApplicationPrincipal,
   type PersonalTask as Task,
   type TaskApplication,
   type TaskApplicationPorts,
   type TaskDue,
   type TaskQueryTask,
-  type TaskList as ApplicationTaskList,
+  type TaskListV2 as ApplicationTaskList,
   type TaskMutationCapabilityId,
   type TaskOrganization,
   type PersonalTaskPlacement as TaskPlacement
@@ -78,6 +79,7 @@ export type BrowserTaskPayload = {
 export type BrowserTaskListPayload = {
   id: string;
   name: string;
+  icon: ApplicationTaskList["icon"];
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -148,6 +150,7 @@ function canonicalList(list: TaskList): ApplicationTaskList {
   return {
     id: list.id,
     name: list.name,
+    icon: taskListIconSchema.nullable().parse(list.icon),
     version: list.version,
     archivedAt: list.archivedAt?.toISOString() ?? null,
     createdAt: iso(list.createdAt),
@@ -420,16 +423,20 @@ export function createBrowserTaskApplication(
       const resource = requireReceiptResource(receipt);
       return { task: await requireActiveTask(resource.id) };
     }
-    if (operation === "lists.reorder") {
+    if (operation === "lists.reorder" || operation === "lists.reorder_v2") {
       return {
         lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
       };
     }
     if (
       operation === "lists.create" ||
+      operation === "lists.create_v2" ||
       operation === "lists.update" ||
+      operation === "lists.update_v2" ||
       operation === "lists.archive" ||
-      operation === "lists.restore"
+      operation === "lists.archive_v2" ||
+      operation === "lists.restore" ||
+      operation === "lists.restore_v2"
     ) {
       const resource = requireReceiptResource(receipt);
       return { list: await requireList(resource.id) };
@@ -805,6 +812,7 @@ export function createBrowserTaskApplication(
           await activeRepositories.taskListRepository.create(ownerId, {
             id: input.listId,
             name: input.name,
+            ...(input.icon !== undefined ? { icon: input.icon } : {}),
             sortKey: input.sortKey
           })
         );
@@ -815,7 +823,7 @@ export function createBrowserTaskApplication(
           await activeRepositories.taskListRepository.rename(
             ownerId,
             input.listId,
-            { name: input.name },
+            { name: input.name, ...(input.icon !== undefined ? { icon: input.icon } : {}) },
             { expectedVersion: input.expectedVersion }
           )
         );
@@ -924,6 +932,7 @@ export function createBrowserTaskApplication(
       return {
         id: list.id,
         name: list.name,
+        icon: list.icon,
         sortKey: native.sortKey,
         archivedAt: list.archivedAt,
         version: list.version,
