@@ -244,6 +244,73 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
+test("plans a selected day on the timeline with keyboard movement and removal", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  const timeline = page.getByLabel("24-hour task timeline");
+  await expect(timeline).toBeVisible();
+  await expect(page.getByText("09:00–17:00", { exact: true })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+
+  const unscheduled = page.getByLabel("Tasks without a timeline start");
+  const focusTask = unscheduled
+    .locator("div")
+    .filter({ hasText: "Shape the day before it shapes you" })
+    .first();
+  await focusTask.getByRole("button", { name: "Add at 09:00" }).click();
+
+  const block = timeline.getByRole("button", {
+    name: /Shape the day before it shapes you, planned 09:00/
+  });
+  await expect(block).toBeVisible();
+  await block.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    timeline.getByRole("button", {
+      name: /Shape the day before it shapes you, planned 09:15/
+    })
+  ).toBeFocused();
+  await expect(plannerActionStatus(page)).toContainText(
+    "Shape the day before it shapes you moved to 09:15."
+  );
+
+  await page
+    .getByRole("button", {
+      name: "Remove Shape the day before it shapes you from timeline"
+    })
+    .click();
+  await expect(focusTask.getByRole("button", { name: /Add at/ })).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText(
+    "Shape the day before it shapes you removed from the timeline."
+  );
+  await expectNoAxeViolations(page, "main");
+});
+
+test("configures the working window used by Timeline", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/settings`);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+  const start = page.getByLabel("Start", { exact: true });
+  const end = page.getByLabel("End", { exact: true });
+  await expect(start).toHaveValue("09:00");
+  await expect(end).toHaveValue("17:00");
+  await start.fill("08:00");
+  await end.fill("16:00");
+  const response = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PATCH" &&
+      new URL(candidate.url()).pathname === "/api/preferences/working-hours"
+  );
+  await page.getByRole("button", { name: "Save hours" }).click();
+  await expect((await response).status()).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "Working hours saved." })).toBeVisible();
+});
+
 test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({
   page
 }, testInfo) => {

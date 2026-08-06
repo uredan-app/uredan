@@ -499,6 +499,30 @@ describe("planner browser replica", () => {
     reopened.close();
   });
 
+  it("persists timeline starts locally and clears them when a task leaves a day", async () => {
+    const databaseName = `replica-timeline-${crypto.randomUUID()}`;
+    const initialTask = task({ plannedStartMinutes: null });
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [initialTask], online: () => false })
+    );
+    await replica.initialize();
+
+    await replica.patch(initialTask.id, { plannedStartMinutes: 555 });
+    expect(replica.getSnapshot().tasks[0]).toMatchObject({ plannedStartMinutes: 555 });
+    await replica.place(initialTask.id, {
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      index: 0
+    });
+    expect(replica.getSnapshot().tasks[0]).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-07-27",
+      plannedStartMinutes: null
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("rebases server changes and replays newer pending work", async () => {
     const databaseName = `replica-rebase-${crypto.randomUUID()}`;
     let call = 0;

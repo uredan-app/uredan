@@ -635,6 +635,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           title: parsed.title,
           notes: parsed.notes,
           plannedMinutes: parsed.plannedMinutes,
+          plannedStartMinutes: parsed.plannedStartMinutes,
           priority: parsed.priority,
           plannedDate: parsed.plannedDate,
           backlogWeekStart: parsed.backlogWeekStart,
@@ -1078,6 +1079,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             title: input.title,
             notes: input.notes,
             plannedMinutes: input.plannedMinutes,
+            plannedStartMinutes: input.plannedStartMinutes,
             priority: input.priority,
             plannedDate: input.plannedDate,
             backlogWeekStart: input.backlogWeekStart,
@@ -1122,6 +1124,9 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           : changesBacklogWeek
             ? (parsed.backlogWeekStart ?? null)
             : existing.backlogWeekStart;
+        if (parsed.plannedStartMinutes != null && plannedDate === null) {
+          throw new TaskConflictError("A timeline start requires a planned day.");
+        }
         const movesToAnotherList =
           placementChanges &&
           (plannedDate !== existing.plannedDate || backlogWeekStart !== existing.backlogWeekStart);
@@ -1131,7 +1136,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
               backlogWeekStart
             })
           : existing.sortKey;
-        const placementUpdate = placementChanges ? { plannedDate, backlogWeekStart } : {};
+        const placementUpdate = placementChanges
+          ? {
+              plannedDate,
+              backlogWeekStart,
+              ...(plannedDate === null ? { plannedStartMinutes: null } : {})
+            }
+          : {};
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const [updated] = await taskDatabase
           .update(tasks)
@@ -1180,7 +1191,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        await requireCurrentTaskVersion(
+        const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
           taskId,
@@ -1198,6 +1209,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           .set({
             plannedDate: parsed.plannedDate,
             backlogWeekStart: parsed.backlogWeekStart,
+            plannedStartMinutes: parsed.plannedDate === null ? null : current.plannedStartMinutes,
             sortKey,
             positionKey: positionKeyFromLegacySortKey(sortKey),
             revision,
@@ -1265,6 +1277,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
                 .set({
                   plannedDate: list.plannedDate,
                   backlogWeekStart: list.backlogWeekStart,
+                  ...(list.plannedDate === null ? { plannedStartMinutes: null } : {}),
                   sortKey: (index + 1) * SORT_KEY_STEP,
                   positionKey: positionKeyFromLegacySortKey((index + 1) * SORT_KEY_STEP),
                   revision,

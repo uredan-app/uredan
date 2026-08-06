@@ -49,6 +49,7 @@ function task(id: string, values: Partial<TaskView> = {}): TaskView {
     createdAt: new Date("2026-08-01T08:00:00.000Z"),
     updatedAt: new Date("2026-08-01T08:00:00.000Z"),
     ...values,
+    plannedStartMinutes: values.plannedStartMinutes ?? null,
     positionKey: values.positionKey ?? null,
     revision: values.revision ?? null
   };

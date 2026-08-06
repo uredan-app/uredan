@@ -16,6 +16,7 @@ export type CreateTaskInput = {
   title: string;
   notes?: string;
   plannedMinutes?: number;
+  plannedStartMinutes?: number | null;
   priority: TaskPriority;
   plannedDate: string | null;
   backlogWeekStart: string | null;

@@ -20,6 +20,7 @@ function task(id: string, plannedDate: string | null, sortKey: number): Task {
     title: id,
     notes: null,
     plannedMinutes: null,
+    plannedStartMinutes: null,
     priority: "none",
     plannedDate,
     backlogWeekStart: null,

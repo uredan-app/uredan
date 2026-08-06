@@ -12,6 +12,7 @@ const task: TaskSystemTaskPayload = {
   title: "Prepare release",
   notes: null,
   plannedMinutes: null,
+  plannedStartMinutes: null,
   priority: "none",
   plannedDate: null,
   backlogWeekStart: null,

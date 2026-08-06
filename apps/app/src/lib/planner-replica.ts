@@ -177,6 +177,7 @@ export type PlannerReplicaPatch = {
   title?: string;
   notes?: string | null;
   plannedMinutes?: number | null;
+  plannedStartMinutes?: number | null;
   priority?: TaskPriority;
 };
 
@@ -702,6 +703,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       title: task.title,
       notes: task.notes ?? undefined,
       plannedMinutes: task.plannedMinutes ?? undefined,
+      plannedStartMinutes: task.plannedStartMinutes ?? null,
       priority: task.priority,
       plannedDate: task.plannedDate,
       backlogWeekStart: task.backlogWeekStart,
@@ -769,6 +771,8 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         ...task,
         plannedDate: mutation.plannedDate,
         backlogWeekStart: mutation.backlogWeekStart,
+        plannedStartMinutes:
+          mutation.plannedDate === null ? null : (task.plannedStartMinutes ?? null),
         positionKey: mutation.positionKey,
         updatedAt: at
       };
@@ -920,6 +924,7 @@ export class PlannerReplica {
       title: task.title,
       notes: task.notes ?? null,
       plannedMinutes: task.plannedMinutes ?? null,
+      plannedStartMinutes: task.plannedStartMinutes ?? null,
       priority: task.priority,
       plannedDate: task.plannedDate,
       backlogWeekStart: task.backlogWeekStart,
@@ -1200,6 +1205,7 @@ export class PlannerReplica {
             title: input.title.trim(),
             notes: input.notes ?? null,
             plannedMinutes: input.plannedMinutes ?? null,
+            plannedStartMinutes: null,
             priority: input.priority ?? "none",
             plannedDate: input.plannedDate,
             backlogWeekStart: input.backlogWeekStart,

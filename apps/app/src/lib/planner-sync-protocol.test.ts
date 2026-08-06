@@ -33,6 +33,45 @@ describe("planner sync protocol", () => {
     expect(parsed.mutations[0]?.kind).toBe("patch");
   });
 
+  it("accepts an independent snapped timeline patch and rejects mixed edits", () => {
+    const timelinePatch = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      mutationId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000002",
+      clientSequence: "1",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      baseRevision: "4",
+      kind: "patch",
+      values: { plannedStartMinutes: 555 },
+      expected: { plannedStartMinutes: 540 }
+    };
+
+    expect(
+      plannerSyncRequestSchema.parse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: "4",
+        continuation: null,
+        mutations: [timelinePatch]
+      }).mutations[0]
+    ).toMatchObject({ values: { plannedStartMinutes: 555 } });
+    expect(() =>
+      plannerSyncRequestSchema.parse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: "4",
+        continuation: null,
+        mutations: [
+          {
+            ...timelinePatch,
+            values: { plannedStartMinutes: 555, title: "Mixed edit" },
+            expected: { plannedStartMinutes: 540, title: "Original" }
+          }
+        ]
+      })
+    ).toThrow();
+  });
+
   it("rejects a patch without the expected value for every changed field", () => {
     expect(() =>
       plannerSyncRequestSchema.parse({

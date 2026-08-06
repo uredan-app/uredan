@@ -17,6 +17,7 @@ import {
   requestedTimezone
 } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { getReadableBrowserTaskApplication } from "@/lib/task-application-server";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
 
 import SettingsLoading from "./loading";
@@ -94,6 +95,7 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
         replicaSessionBinding={null}
         resumeMcp={resumeMcp}
         timezone={timezone}
+        workingHours={{ startMinutes: 540, endMinutes: 1020 }}
         user={{
           id: session.user.id,
           name: session.user.name ?? session.user.email,
@@ -118,8 +120,10 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
 
   const context = await getReadablePlannerContext(requestHeaders);
   const applicationRuntime = createApplicationServerRuntime(requestHeaders);
-  const [preferencesResult, mcpAccess] = await Promise.all([
+  const taskApplication = await getReadableBrowserTaskApplication(requestHeaders);
+  const [preferencesResult, workingHoursResult, mcpAccess] = await Promise.all([
     applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
+    taskApplication.application.getWorkingHours(taskApplication.principal, {}),
     settingsMcpAccess({
       mockAuth: false,
       ownerId: session.user.id,
@@ -145,6 +149,7 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
       replicaSessionBinding={replicaSessionBinding}
       resumeMcp={resumeMcp}
       timezone={preferences.timezone}
+      workingHours={workingHoursResult.workingHours}
       user={{
         id: context.session.user.id,
         name: context.session.user.name ?? context.session.user.email,

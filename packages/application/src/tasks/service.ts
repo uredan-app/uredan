@@ -25,6 +25,10 @@ import {
   deleteTaskOutputSchema,
   getTaskInputSchema,
   getTaskOutputSchema,
+  getTimelineInputSchema,
+  getTimelineOutputSchema,
+  getWorkingHoursInputSchema,
+  getWorkingHoursOutputSchema,
   listTaskListsInputSchema,
   listTaskListsOutputSchema,
   listTaskListsV2OutputSchema,
@@ -52,6 +56,10 @@ import {
   setTaskCompletedOutputSchema,
   setTaskDueInputSchema,
   setTaskDueOutputSchema,
+  setTaskTimelineInputSchema,
+  setTaskTimelineOutputSchema,
+  updateWorkingHoursInputSchema,
+  updateWorkingHoursOutputSchema,
   trashTaskInputSchema,
   trashTaskOutputSchema,
   updateTaskInputSchema,
@@ -80,6 +88,10 @@ type AssignTaskOrganizationInput = z.output<typeof assignTaskOrganizationInputSc
 type ReorderTaskOrganizationInput = z.output<typeof reorderTaskOrganizationInputSchema>;
 type SetTaskDueInput = z.output<typeof setTaskDueInputSchema>;
 type ClearTaskDueInput = z.output<typeof clearTaskDueInputSchema>;
+type GetTimelineInput = z.output<typeof getTimelineInputSchema>;
+type GetTimelineOutput = z.output<typeof getTimelineOutputSchema>;
+type SetTaskTimelineInput = z.output<typeof setTaskTimelineInputSchema>;
+type SetTaskTimelineOutput = z.output<typeof setTaskTimelineOutputSchema>;
 type TrashTaskInput = z.output<typeof trashTaskInputSchema>;
 type RestoreTaskInput = z.output<typeof restoreTaskInputSchema>;
 type DeleteTaskInput = z.output<typeof deleteTaskInputSchema>;
@@ -100,7 +112,16 @@ type UpdateTaskListPortInput = WithoutMutationId<UpdateTaskListInput> & {
 };
 
 export type TaskProfilePort = {
-  ensure(input: { ownerId: string; now: Date }): Promise<{ timezone: string }>;
+  ensure(input: { ownerId: string; now: Date }): Promise<{
+    timezone: string;
+    workingHoursStartMinutes?: number | null;
+    workingHoursEndMinutes?: number | null;
+  }>;
+  updateWorkingHours?(input: {
+    ownerId: string;
+    startMinutes: number;
+    endMinutes: number;
+  }): Promise<{ workingHoursStartMinutes: number | null; workingHoursEndMinutes: number | null }>;
 };
 
 export type TaskEntitlementPort = {
@@ -148,6 +169,11 @@ export type TaskRepositoryPort = {
   ): Promise<Task[]>;
   setDue(ownerId: string, input: WithoutMutationId<SetTaskDueInput>): Promise<Task | null>;
   clearDue(ownerId: string, input: WithoutMutationId<ClearTaskDueInput>): Promise<Task | null>;
+  getTimeline(ownerId: string, input: GetTimelineInput): Promise<GetTimelineOutput>;
+  setTimeline(
+    ownerId: string,
+    input: WithoutMutationId<SetTaskTimelineInput>
+  ): Promise<SetTaskTimelineOutput>;
   trash(ownerId: string, input: WithoutMutationId<TrashTaskInput>): Promise<Task | null>;
   restore(ownerId: string, input: WithoutMutationId<RestoreTaskInput>): Promise<Task | null>;
   delete(ownerId: string, input: WithoutMutationId<DeleteTaskInput>): Promise<boolean>;
@@ -492,6 +518,57 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         input,
         async execute(ownerId, payload) {
           return { task: requireTask(await ports.tasks.clearDue(ownerId, payload)) };
+        }
+      });
+    },
+
+    async getTimeline(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(getTimelineInputSchema, input);
+      await prepare(principal, "tasks:read");
+      return parseOutput(
+        getTimelineOutputSchema,
+        await ports.tasks.getTimeline(principal.ownerId, parsedInput)
+      );
+    },
+
+    setTimeline(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "tasks.set_timeline",
+        schema: setTaskTimelineInputSchema,
+        outputSchema: setTaskTimelineOutputSchema,
+        input,
+        execute: (ownerId, payload) => ports.tasks.setTimeline(ownerId, payload)
+      });
+    },
+
+    async getWorkingHours(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getWorkingHoursInputSchema, input);
+      principal.requireScope("preferences:read");
+      const profile = await ports.profiles.ensure({ ownerId: principal.ownerId, now: now() });
+      return parseOutput(getWorkingHoursOutputSchema, {
+        workingHours: {
+          startMinutes: profile.workingHoursStartMinutes ?? 540,
+          endMinutes: profile.workingHoursEndMinutes ?? 1020
+        }
+      });
+    },
+
+    async updateWorkingHours(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updateWorkingHoursInputSchema, input);
+      principal.requireScope("preferences:write");
+      if (!ports.profiles.updateWorkingHours) {
+        throw new ApplicationError("UNAVAILABLE", "Working hours are temporarily unavailable.");
+      }
+      const profile = await ports.profiles.updateWorkingHours({
+        ownerId: principal.ownerId,
+        ...parsedInput
+      });
+      return parseOutput(updateWorkingHoursOutputSchema, {
+        workingHours: {
+          startMinutes: profile.workingHoursStartMinutes ?? 540,
+          endMinutes: profile.workingHoursEndMinutes ?? 1020
         }
       });
     },

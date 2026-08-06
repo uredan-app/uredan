@@ -10,7 +10,11 @@ import {
   type UredanApplicationService,
   type TaskApplication
 } from "@uredan/application";
-import { createMcpAuditEventRepository, createMcpOAuthGrantRepository } from "@uredan/db";
+import {
+  createMcpAuditEventRepository,
+  createMcpOAuthGrantRepository,
+  createProfileRepository
+} from "@uredan/db";
 import {
   createUredanMcpPostHandler,
   externalAuthIdSchema,
@@ -293,6 +297,7 @@ async function createMcpTaskApplication(
   const now = new Date();
   const runtime = createApplicationServerRuntime(requestHeaders, now);
   const access = await runtime.ports.accounts.getAccess(principal.subject, now);
+  const profileRepository = createProfileRepository();
   const assertOwner = (ownerId: string) => {
     if (ownerId !== principal.subject) {
       throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
@@ -307,7 +312,19 @@ async function createMcpTaskApplication(
     profiles: {
       async ensure({ ownerId }) {
         assertOwner(ownerId);
-        return { timezone: access.timezone };
+        const profile = await profileRepository.get(ownerId);
+        return {
+          timezone: access.timezone,
+          workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
+          workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020
+        };
+      },
+      async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
+        assertOwner(ownerId);
+        return profileRepository.updatePreferences(ownerId, {
+          workingHoursStartMinutes: startMinutes,
+          workingHoursEndMinutes: endMinutes
+        });
       }
     },
     entitlements: {

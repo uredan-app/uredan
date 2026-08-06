@@ -565,6 +565,45 @@ export const setTaskDueInputSchema = z
   .strict();
 export const setTaskDueOutputSchema = taskResultSchema;
 
+export const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(15);
+export const timelineEntrySchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    plannedDate: dateOnlySchema,
+    plannedStartMinutes: plannedStartMinutesSchema.nullable(),
+    plannedMinutes: plannedMinutesSchema,
+    dueTime: dueTimeSchema.nullable()
+  })
+  .strict();
+export const getTimelineInputSchema = z.object({ date: dateOnlySchema }).strict();
+export const getTimelineOutputSchema = z
+  .object({ date: dateOnlySchema, entries: z.array(timelineEntrySchema).max(MAX_BATCH_SIZE) })
+  .strict();
+export const setTaskTimelineInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    plannedStartMinutes: plannedStartMinutesSchema.nullable()
+  })
+  .strict();
+export const setTaskTimelineOutputSchema = z.object({ entry: timelineEntrySchema }).strict();
+export const workingHoursSchema = z
+  .object({
+    startMinutes: z.number().int().min(0).max(1425).multipleOf(15),
+    endMinutes: z.number().int().min(15).max(1440).multipleOf(15)
+  })
+  .strict()
+  .refine(({ startMinutes, endMinutes }) => startMinutes < endMinutes, {
+    message: "Working hours must end after they start.",
+    path: ["endMinutes"]
+  });
+export const getWorkingHoursInputSchema = z.object({}).strict();
+export const getWorkingHoursOutputSchema = z.object({ workingHours: workingHoursSchema }).strict();
+export const updateWorkingHoursInputSchema = workingHoursSchema;
+export const updateWorkingHoursOutputSchema = getWorkingHoursOutputSchema;
+
 const versionedTaskMutationSchema = z
   .object({
     mutationId: mutationIdSchema,
@@ -764,6 +803,22 @@ export const capabilitySchemasById = {
     input: setTaskDueInputSchema,
     output: setTaskDueOutputSchema
   },
+  "planning.timeline_read": {
+    input: getTimelineInputSchema,
+    output: getTimelineOutputSchema
+  },
+  "planning.timeline_update": {
+    input: setTaskTimelineInputSchema,
+    output: setTaskTimelineOutputSchema
+  },
+  "planning.working_hours_read": {
+    input: getWorkingHoursInputSchema,
+    output: getWorkingHoursOutputSchema
+  },
+  "planning.working_hours_update": {
+    input: updateWorkingHoursInputSchema,
+    output: updateWorkingHoursOutputSchema
+  },
   "tasks.clear_due": {
     input: clearTaskDueInputSchema,
     output: clearTaskDueOutputSchema
@@ -836,7 +891,13 @@ export const capabilitySchemasById = {
 
 export type CoreTaskCapabilityId = keyof typeof capabilitySchemasById;
 export type CoreTaskReadCapabilityId =
-  "tasks.list_v2" | "tasks.query" | "tasks.get_v2" | "lists.list" | "lists.list_v2";
+  | "tasks.list_v2"
+  | "tasks.query"
+  | "tasks.get_v2"
+  | "planning.timeline_read"
+  | "planning.working_hours_read"
+  | "lists.list"
+  | "lists.list_v2";
 export type TaskMutationCapabilityId =
   | "tasks.create"
   | "tasks.update"
@@ -846,6 +907,7 @@ export type TaskMutationCapabilityId =
   | "tasks.assign_organization"
   | "tasks.reorder_organization"
   | "tasks.set_due"
+  | "tasks.set_timeline"
   | "tasks.clear_due"
   | "tasks.trash"
   | "tasks.restore"

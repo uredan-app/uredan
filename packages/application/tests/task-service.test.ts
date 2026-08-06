@@ -107,6 +107,29 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
       reorderOrganization: vi.fn().mockResolvedValue([task]),
       setDue: vi.fn().mockResolvedValue(task),
       clearDue: vi.fn().mockResolvedValue({ ...task, due: null }),
+      getTimeline: vi.fn().mockResolvedValue({
+        date: "2026-07-29",
+        entries: [
+          {
+            taskId,
+            taskVersion: 3,
+            plannedDate: "2026-07-29",
+            plannedStartMinutes: 540,
+            plannedMinutes: 20,
+            dueTime: null
+          }
+        ]
+      }),
+      setTimeline: vi.fn().mockResolvedValue({
+        entry: {
+          taskId,
+          taskVersion: 4,
+          plannedDate: "2026-07-29",
+          plannedStartMinutes: 555,
+          plannedMinutes: 20,
+          dueTime: null
+        }
+      }),
       trash: vi.fn().mockResolvedValue({
         ...task,
         version: 4,
@@ -143,6 +166,43 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
 }
 
 describe("task application service", () => {
+  it("keeps timeline placement and working hours behind their canonical scopes", async () => {
+    const ports = createPorts({
+      profiles: {
+        ensure: vi.fn().mockResolvedValue({
+          timezone: "Europe/Zagreb",
+          workingHoursStartMinutes: null,
+          workingHoursEndMinutes: null
+        }),
+        updateWorkingHours: vi.fn().mockResolvedValue({
+          workingHoursStartMinutes: 480,
+          workingHoursEndMinutes: 960
+        })
+      }
+    });
+    const application = createTaskApplication(ports);
+    const principal = createBrowserPrincipal(ownerId);
+
+    await expect(application.getTimeline(principal, { date: "2026-07-29" })).resolves.toEqual({
+      date: "2026-07-29",
+      entries: [expect.objectContaining({ plannedStartMinutes: 540 })]
+    });
+    await expect(
+      application.setTimeline(principal, {
+        mutationId,
+        taskId,
+        expectedVersion: 3,
+        plannedStartMinutes: 555
+      })
+    ).resolves.toEqual({ entry: expect.objectContaining({ taskVersion: 4 }) });
+    await expect(application.getWorkingHours(principal, {})).resolves.toEqual({
+      workingHours: { startMinutes: 540, endMinutes: 1020 }
+    });
+    await expect(
+      application.updateWorkingHours(principal, { startMinutes: 480, endMinutes: 960 })
+    ).resolves.toEqual({ workingHours: { startMinutes: 480, endMinutes: 960 } });
+  });
+
   it("derives the owner and local day from a validated principal before reads", async () => {
     const ports = createPorts();
     const application = createTaskApplication(ports);

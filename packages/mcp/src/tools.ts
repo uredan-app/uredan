@@ -121,6 +121,14 @@ const taskApplicationDispatch: Record<
   "tasks.reorder_organization": (application, principal, input) =>
     application.reorderOrganization(principal, input),
   "tasks.set_due": (application, principal, input) => application.setDue(principal, input),
+  "planning.timeline_read": (application, principal, input) =>
+    application.getTimeline(principal, input),
+  "planning.timeline_update": (application, principal, input) =>
+    application.setTimeline(principal, input),
+  "planning.working_hours_read": (application, principal, input) =>
+    application.getWorkingHours(principal, input),
+  "planning.working_hours_update": (application, principal, input) =>
+    application.updateWorkingHours(principal, input),
   "tasks.clear_due": (application, principal, input) => application.clearDue(principal, input),
   "tasks.trash": (application, principal, input) => application.trash(principal, input),
   "tasks.restore": (application, principal, input) => application.restore(principal, input),
@@ -188,6 +196,10 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.assign_organization": "Assign task organization",
   "tasks.reorder_organization": "Reorder organized tasks",
   "tasks.set_due": "Set task due date",
+  "planning.timeline_read": "Read day timeline",
+  "planning.timeline_update": "Update task timeline start",
+  "planning.working_hours_read": "Read working hours",
+  "planning.working_hours_update": "Update working hours",
   "tasks.clear_due": "Clear task due date",
   "tasks.trash": "Move task to Trash",
   "tasks.restore": "Restore task",

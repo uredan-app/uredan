@@ -53,6 +53,7 @@ function plannerTask(task: BrowserTaskPayload) {
     title: task.title,
     notes: task.notes ?? undefined,
     plannedMinutes: task.plannedMinutes ?? undefined,
+    plannedStartMinutes: task.plannedStartMinutes,
     priority: task.priority,
     plannedDate: task.plannedDate,
     backlogWeekStart: task.backlogWeekStart,

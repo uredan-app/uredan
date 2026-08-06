@@ -36,6 +36,10 @@ const applicationMethodByCapability = {
   "tasks.reorder_organization": "reorderOrganization",
   "tasks.set_due": "setDue",
   "tasks.clear_due": "clearDue",
+  "planning.timeline_read": "getTimeline",
+  "planning.timeline_update": "setTimeline",
+  "planning.working_hours_read": "getWorkingHours",
+  "planning.working_hours_update": "updateWorkingHours",
   "tasks.trash": "trash",
   "tasks.restore": "restore",
   "tasks.delete_v2": "delete",
@@ -121,7 +125,15 @@ type JsonRpcResponse = {
 function createPorts(): TaskApplicationPorts {
   return {
     profiles: {
-      ensure: vi.fn().mockResolvedValue({ timezone: "Europe/Zagreb" })
+      ensure: vi.fn().mockResolvedValue({
+        timezone: "Europe/Zagreb",
+        workingHoursStartMinutes: 540,
+        workingHoursEndMinutes: 1020
+      }),
+      updateWorkingHours: vi.fn().mockResolvedValue({
+        workingHoursStartMinutes: 540,
+        workingHoursEndMinutes: 1020
+      })
     },
     entitlements: {
       evaluate: vi.fn().mockResolvedValue({ canWrite: true })
@@ -164,6 +176,29 @@ function createPorts(): TaskApplicationPorts {
       reorderOrganization: vi.fn().mockResolvedValue([task]),
       setDue: vi.fn().mockResolvedValue(task),
       clearDue: vi.fn().mockResolvedValue({ ...task, due: null }),
+      getTimeline: vi.fn().mockResolvedValue({
+        date: "2026-07-29",
+        entries: [
+          {
+            taskId,
+            taskVersion: 3,
+            plannedDate: "2026-07-29",
+            plannedStartMinutes: 540,
+            plannedMinutes: 20,
+            dueTime: null
+          }
+        ]
+      }),
+      setTimeline: vi.fn().mockResolvedValue({
+        entry: {
+          taskId,
+          taskVersion: 4,
+          plannedDate: "2026-07-29",
+          plannedStartMinutes: 555,
+          plannedMinutes: 20,
+          dueTime: null
+        }
+      }),
       trash: vi.fn().mockResolvedValue({
         ...task,
         version: 4,
