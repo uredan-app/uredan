@@ -42,6 +42,7 @@ export const Default: Story = {
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", { name: /Prepare the launch brief, fixed at 09:00/ });
     await expect(block).toHaveAttribute("data-timeline-fixed", "true");
+    await expect(block).toHaveAttribute("data-timeline-tone", "theme");
     await expect(canvas.getByText("60 min · Fixed").closest("li")).toHaveAttribute(
       "data-timeline-fixed",
       "true"
@@ -64,11 +65,46 @@ export const Default: Story = {
     await expect(dueTimeLabels[0]).toBeVisible();
     await expect(dueTimeLabels[1]).toBeVisible();
     await expect(canvas.getByLabelText("Timeline zoom 1 times")).toHaveTextContent("1×");
+    const zoomControls = canvasElement.querySelector<HTMLElement>("[data-timeline-zoom-controls]")!;
+    await expect(getComputedStyle(zoomControls).borderTopWidth).toBe("0px");
+    await expect(getComputedStyle(zoomControls).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    await expect(getComputedStyle(zoomControls).boxShadow).toBe("none");
+    const fixedTimes = canvasElement.querySelectorAll<HTMLElement>(
+      '[data-timeline-start-time="09:00"]'
+    );
+    await expect(fixedTimes).toHaveLength(2);
+    await expect(fixedTimes[0]).toHaveAttribute("data-state", "past");
+    await expect(fixedTimes[1]).toHaveAttribute("data-state", "past");
+    const blockTitle = within(block).getByText("Prepare the launch brief", { exact: true });
+    await expect(fixedTimes[1]!.getBoundingClientRect().top).toBeLessThan(
+      blockTitle.getBoundingClientRect().top
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Zoom in timeline" }));
     await expect(canvas.getByLabelText("Timeline zoom 1.25 times")).toHaveTextContent("1.25×");
     await expect(canvasElement.querySelector<HTMLElement>("[data-timeline-canvas]")).toHaveStyle({
       height: "2880px"
     });
+  }
+};
+
+export const ThemedFixedStart: Story = {
+  decorators: [
+    (Story) => (
+      <div data-uredan-theme-scope data-visual-theme="ocean">
+        <Story />
+      </div>
+    )
+  ],
+  play: async ({ canvasElement }) => {
+    const fixed = canvasElement.querySelector<HTMLElement>(
+      '[role="button"][data-timeline-tone="theme"]'
+    )!;
+    const automatic = canvasElement.querySelector<HTMLElement>(
+      '[role="button"][data-timeline-tone="neutral"]'
+    )!;
+    await expect(getComputedStyle(fixed).backgroundColor).not.toBe(
+      getComputedStyle(automatic).backgroundColor
+    );
   }
 };
 
@@ -83,9 +119,12 @@ export const Panel: Story = {
   args: { variant: "panel" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const timelineSurface = canvasElement.querySelector<HTMLElement>("[data-timeline-surface]")!;
     await expect(canvas.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
     await expect(canvas.queryByRole("heading", { name: "Day plan" })).not.toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Zoom out timeline" })).toBeEnabled();
+    await expect(getComputedStyle(timelineSurface).borderTopWidth).toBe("0px");
+    await expect(getComputedStyle(timelineSurface).backgroundColor).toBe("rgba(0, 0, 0, 0)");
   }
 };
 

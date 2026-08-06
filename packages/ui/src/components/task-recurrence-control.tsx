@@ -260,7 +260,7 @@ function TaskRecurrenceControl({
             {loading
               ? "Loading recurrence…"
               : recurrence && recurrence.status !== "stopped"
-                ? `${recurrence.summary}${recurrence.status === "paused" ? " · Paused" : ""}`
+                ? `${recurrence.summary} · ${recurrence.status === "paused" ? "Paused" : "One task at a time"}`
                 : "Does not repeat"}
           </p>
         </div>
@@ -284,6 +284,10 @@ function TaskRecurrenceControl({
 
       {editing ? (
         <form className="space-y-3 rounded-lg border border-border p-3" onSubmit={saveRule}>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Only the current task appears in Planner. The next task is created after this one is
+            completed, skipped, or moved to Trash.
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-xs text-muted-foreground">
               Pattern

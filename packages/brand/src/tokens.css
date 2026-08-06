@@ -74,6 +74,17 @@
   --uredan-label-rose: #e11d48;
   --uredan-label-violet: #7c3aed;
 
+  --uredan-planning-accent-neutral: var(--uredan-label-stone);
+  --uredan-planning-accent-ocean: var(--uredan-label-blue);
+  --uredan-planning-accent-violet: var(--uredan-label-violet);
+  --uredan-planning-accent-aurora: var(--uredan-label-teal);
+  --uredan-planning-accent-ember: var(--uredan-label-orange);
+  --uredan-planning-accent-time-dawn: var(--uredan-label-violet);
+  --uredan-planning-accent-time-day: var(--uredan-label-blue);
+  --uredan-planning-accent-time-sunset: var(--uredan-label-orange);
+  --uredan-planning-accent-time-night: var(--uredan-label-violet);
+  --uredan-planning-accent: var(--uredan-planning-accent-neutral);
+
   --uredan-ambient-neutral-light: none;
   --uredan-ambient-neutral-dark: none;
   --uredan-ambient-ocean-light:
@@ -356,6 +367,7 @@
 
 [data-uredan-theme-scope] {
   --uredan-ambient-gradient: var(--uredan-ambient-neutral);
+  --uredan-planning-accent: var(--uredan-planning-accent-neutral);
 
   background-color: var(--uredan-app-canvas);
   background-image: var(--uredan-ambient-gradient);
@@ -369,102 +381,126 @@
 
 [data-uredan-theme-scope][data-visual-theme="neutral"] {
   --uredan-ambient-gradient: var(--uredan-ambient-neutral);
+  --uredan-planning-accent: var(--uredan-planning-accent-neutral);
 }
 
 [data-uredan-theme-scope][data-visual-theme="ocean"] {
   --uredan-ambient-gradient: var(--uredan-ambient-ocean);
+  --uredan-planning-accent: var(--uredan-planning-accent-ocean);
 }
 
 [data-uredan-theme-scope][data-visual-theme="violet"] {
   --uredan-ambient-gradient: var(--uredan-ambient-violet);
+  --uredan-planning-accent: var(--uredan-planning-accent-violet);
 }
 
 [data-uredan-theme-scope][data-visual-theme="aurora"] {
   --uredan-ambient-gradient: var(--uredan-ambient-aurora);
+  --uredan-planning-accent: var(--uredan-planning-accent-aurora);
 }
 
 [data-uredan-theme-scope][data-visual-theme="ember"] {
   --uredan-ambient-gradient: var(--uredan-ambient-ember);
+  --uredan-planning-accent: var(--uredan-planning-accent-ember);
 }
 
 [data-uredan-theme-scope][data-visual-theme="time"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-day);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-day);
 }
 
 :where(:root[data-visual-theme="neutral"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-neutral);
+  --uredan-planning-accent: var(--uredan-planning-accent-neutral);
 }
 
 :where(:root[data-visual-theme="ocean"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-ocean);
+  --uredan-planning-accent: var(--uredan-planning-accent-ocean);
 }
 
 :where(:root[data-visual-theme="violet"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-violet);
+  --uredan-planning-accent: var(--uredan-planning-accent-violet);
 }
 
 :where(:root[data-visual-theme="aurora"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-aurora);
+  --uredan-planning-accent: var(--uredan-planning-accent-aurora);
 }
 
 :where(:root[data-visual-theme="ember"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-ember);
+  --uredan-planning-accent: var(--uredan-planning-accent-ember);
 }
 
 :where(:root[data-visual-theme="time"]) [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-time-day);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-day);
 }
 
 :where(:root[data-logo-phase="dawn"]) [data-uredan-theme-scope][data-visual-theme="time"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-dawn);
 }
 
 :where(:root[data-logo-phase="day"]) [data-uredan-theme-scope][data-visual-theme="time"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-day);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-day);
 }
 
 :where(:root[data-logo-phase="sunset"]) [data-uredan-theme-scope][data-visual-theme="time"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-sunset);
 }
 
 :where(:root[data-logo-phase="night"]) [data-uredan-theme-scope][data-visual-theme="time"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-night);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-night);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="dawn"])
   [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-dawn);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="day"])
   [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-time-day);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-day);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="sunset"])
   [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-sunset);
 }
 
 :where(:root[data-visual-theme="time"][data-logo-phase="night"])
   [data-uredan-theme-scope]:not([data-visual-theme]) {
   --uredan-ambient-gradient: var(--uredan-ambient-time-night);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-night);
 }
 
 [data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="dawn"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-dawn);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-dawn);
 }
 
 [data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="day"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-day);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-day);
 }
 
 [data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="sunset"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-sunset);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-sunset);
 }
 
 [data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="night"] {
   --uredan-ambient-gradient: var(--uredan-ambient-time-night);
+  --uredan-planning-accent: var(--uredan-planning-accent-time-night);
 }
 
 .uredan-focus-ring:focus-visible {

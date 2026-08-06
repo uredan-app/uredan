@@ -12,7 +12,7 @@ import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
 import { calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
-import { getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
+import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer } from "./task-composer";
 import { formatPlannedDuration } from "./task-property-controls";
 import { getTrialTimeRemaining } from "./trial-banner";
@@ -258,9 +258,23 @@ describe("shared product components", () => {
     expect(active).not.toContain(">Complete<");
     expect(completed).toContain(`aria-label="Reopen: ${task.title}"`);
     expect(completed).not.toContain(">Reopen<");
-    expect(active).not.toContain("text-success");
-    expect(completed).toContain("text-success hover:text-success");
+    expect(active).toContain('data-task-completion-state="active"');
+    expect(completed).toContain('data-task-completion-state="completed"');
+    expect(completed).toContain("bg-success text-background");
+    expect(completed).toContain('data-deemphasized="true"');
+    expect(completed).not.toContain("data-[completed]:bg-muted");
     expect(active).not.toContain('role="checkbox"');
+  });
+
+  it("can de-emphasize an active card without changing its semantic surface", () => {
+    const html = renderToStaticMarkup(<TaskCard task={task} deemphasized />);
+
+    expect(html).toContain('data-deemphasized="true"');
+    expect(html).toContain("data-[deemphasized]:opacity-70");
+    expect(html).toContain("data-[deemphasized]:[&amp;_.text-muted-foreground]:text-foreground");
+    expect(html).toContain("data-[deemphasized]:hover:opacity-100");
+    expect(html).toContain("data-[deemphasized]:focus-within:opacity-100");
+    expect(html).toContain("bg-card");
   });
 
   it("places assigned duration beside the title before completion and secondary actions", () => {
@@ -284,6 +298,45 @@ describe("shared product components", () => {
     );
     expect(html).toContain('data-slot="task-card-header"');
     expect(html).toContain('data-slot="task-card-action-row"');
+  });
+
+  it("shows a persisted start above the title without turning it into a filled badge", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, plannedStartMinutes: 920, plannedStartPassed: true }}
+        showPlannedStart
+        onEdit={() => undefined}
+      />
+    );
+
+    expect(formatTaskStartTime(920)).toBe("15:20");
+    expect(html.indexOf('data-task-card-start-time="15:20"')).toBeLessThan(
+      html.indexOf('data-slot="task-card-title"')
+    );
+    expect(html).toContain('data-state="past"');
+    expect(html).toContain("bg-transparent");
+    expect(html).toContain("text-warning-foreground");
+    expect(html).toContain(`aria-label="View details for ${task.title}"`);
+    expect(html).toContain('aria-description="Fixed at 15:20, passed"');
+    expect(getTaskMetadata({ ...task, plannedStartMinutes: 920 })).toContain("Fixed at 15:20");
+
+    const hidden = renderToStaticMarkup(
+      <TaskCard task={{ ...task, plannedStartMinutes: 920, plannedStartPassed: true }} />
+    );
+    const completed = renderToStaticMarkup(
+      <TaskCard
+        task={{
+          ...task,
+          completed: true,
+          plannedStartMinutes: 920,
+          plannedStartPassed: true
+        }}
+        showPlannedStart
+      />
+    );
+    expect(hidden).not.toContain('data-task-card-start-time="15:20"');
+    expect(completed).toContain('data-state="scheduled"');
+    expect(completed).not.toContain("text-warning-foreground");
   });
 
   it("lets long task titles wrap without clipping", () => {

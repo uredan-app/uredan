@@ -26,6 +26,7 @@ export type DayColumnProps = {
   emptyDescription?: string;
   readOnly?: boolean;
   isToday?: boolean;
+  isPast?: boolean;
   onSwipePrevious?: () => void;
   onSwipeNext?: () => void;
   className?: string;
@@ -63,6 +64,7 @@ function DayColumn({
   emptyDescription,
   readOnly = false,
   isToday = false,
+  isPast = false,
   onSwipePrevious,
   onSwipeNext,
   className
@@ -77,13 +79,17 @@ function DayColumn({
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => task.completed);
   const renderEntry = ({ task, index }: { task: TaskCardTask; index: number }) =>
-    renderTask ? renderTask(task, index) : <TaskCard key={task.id} task={task} readOnly />;
+    renderTask ? (
+      renderTask(task, index)
+    ) : (
+      <TaskCard key={task.id} task={task} readOnly deemphasized={isPast} />
+    );
   const taskContent =
     children ??
     (completedTasks.length > 0 ? (
       <>
         {activeTasks.map(renderEntry)}
-        <div className="mt-1 border-t border-border pt-1">
+        <div className="mt-1 pt-1">
           <Button
             type="button"
             variant="ghost"
@@ -156,6 +162,7 @@ function DayColumn({
     <section
       data-slot="day-column"
       data-today={isToday || undefined}
+      data-past={isPast || undefined}
       data-swipe-navigation={swipeEnabled || undefined}
       aria-label={`${dateAccessibleLabel} tasks`}
       onPointerDown={handlePointerDown}
@@ -200,6 +207,10 @@ function DayColumn({
             dueOptions={composerDueOptions}
             placeholder="Add a task"
             readOnly={readOnly}
+            className={cn(
+              isPast &&
+                "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none"
+            )}
           />
         ) : null}
 

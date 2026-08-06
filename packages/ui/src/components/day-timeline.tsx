@@ -8,10 +8,14 @@ import { cn } from "../lib/utils";
 const BASE_HOUR_HEIGHT = 96;
 const DAY_MINUTES = 1440;
 const DEFAULT_DURATION_MINUTES = 30;
-const MINIMUM_VISIBLE_BLOCK_MINUTES = 22;
+const MINIMUM_VISIBLE_BLOCK_MINUTES = 35;
 const EMPTY_PENDING_TASK_IDS: ReadonlySet<string> = new Set();
 const TIMELINE_ZOOM_LEVELS = [0.75, 1, 1.25, 1.5, 2] as const;
 const DEFAULT_TIMELINE_ZOOM_INDEX = 1;
+const timelineFixedSurfaceClassName =
+  "border-[color:color-mix(in_oklab,var(--uredan-planning-accent)_52%,var(--border))] bg-[color:color-mix(in_oklab,var(--uredan-planning-accent)_14%,var(--card))]";
+const timelinePlanningTimeClassName =
+  "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]";
 
 export type PlanningIncrementMinutes = 5 | 10 | 15 | 30;
 
@@ -385,43 +389,58 @@ export function DayTimeline({
                 Add a task to this day before planning it.
               </li>
             ) : (
-              arrangedTasks.map((task) => (
-                <li
-                  key={task.id}
-                  data-timeline-fixed={task.fixed || undefined}
-                  className={cn(
-                    "rounded-lg border px-3 py-2.5",
-                    task.fixed
-                      ? "border-primary/60 bg-primary/10"
-                      : "border-border bg-background/90"
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-0 text-sm font-medium leading-5">{task.title}</p>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              arrangedTasks.map((task) => {
+                const startPassed =
+                  currentMinutes != null && task.displayStartMinutes < currentMinutes;
+                return (
+                  <li
+                    key={task.id}
+                    data-timeline-fixed={task.fixed || undefined}
+                    data-timeline-tone={task.fixed ? "theme" : "neutral"}
+                    className={cn(
+                      "rounded-lg border px-3 py-2.5",
+                      task.fixed ? timelineFixedSurfaceClassName : "border-border bg-background/90"
+                    )}
+                  >
+                    <span
+                      data-timeline-start-time={formatTimelineTime(task.displayStartMinutes)}
+                      data-state={startPassed ? "past" : "scheduled"}
+                      className={cn(
+                        "block bg-transparent text-xs font-semibold leading-4 tabular-nums",
+                        startPassed
+                          ? "text-warning-foreground"
+                          : task.fixed
+                            ? timelinePlanningTimeClassName
+                            : "text-muted-foreground"
+                      )}
+                    >
                       {formatTimelineTime(task.displayStartMinutes)}
                     </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {taskDuration(task)} min · {task.fixed ? "Fixed" : "Automatic"}
-                  </p>
-                </li>
-              ))
+                    <p className="mt-0.5 min-w-0 text-sm font-medium leading-5">{task.title}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {taskDuration(task)} min · {task.fixed ? "Fixed" : "Automatic"}
+                    </p>
+                  </li>
+                );
+              })
             )}
           </ol>
         </div>
       ) : null}
 
       <div
+        data-timeline-surface
         className={cn(
-          "relative min-h-0 overflow-hidden rounded-xl border bg-card/90 text-card-foreground",
-          variant === "panel" ? "h-full flex-1" : "h-[min(72dvh,48rem)] min-h-[28rem]"
+          "relative min-h-0 overflow-hidden text-card-foreground",
+          variant === "panel"
+            ? "h-full flex-1"
+            : "h-[min(72dvh,48rem)] min-h-[28rem] rounded-xl border bg-card/90"
         )}
       >
         <div
           data-timeline-zoom-controls
           role="group"
-          className="absolute left-1 top-2 z-40 flex w-10 flex-col items-center rounded-lg border bg-background/95 p-0.5 shadow-sm backdrop-blur-sm"
+          className="absolute left-1 top-2 z-40 flex w-10 flex-col items-center bg-transparent p-0.5"
           aria-label="Timeline zoom"
         >
           <button
@@ -527,6 +546,7 @@ export function DayTimeline({
               const layout = taskLayout.get(task.id) ?? { lane: 0, laneCount: 1 };
               const overlapDescription =
                 layout.laneCount > 1 ? ", overlaps another planned task" : "";
+              const startPassed = currentMinutes != null && start < currentMinutes;
               return (
                 <div
                   key={task.id}
@@ -542,6 +562,7 @@ export function DayTimeline({
                     role="button"
                     tabIndex={0}
                     data-timeline-fixed={task.fixed || undefined}
+                    data-timeline-tone={task.fixed ? "theme" : "neutral"}
                     title={task.title}
                     aria-label={`${task.title}, ${task.fixed ? "fixed" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`}
                     aria-disabled={readOnly || pending}
@@ -549,9 +570,7 @@ export function DayTimeline({
                     className={cn(
                       "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
                       "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                      task.fixed
-                        ? "border-primary/60 bg-primary/15"
-                        : "border-border bg-background/95",
+                      task.fixed ? timelineFixedSurfaceClassName : "border-border bg-background/95",
                       !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
                       (readOnly || pending) && "opacity-70"
                     )}
@@ -569,11 +588,22 @@ export function DayTimeline({
                       );
                     }}
                   >
-                    <div className="flex min-w-0 items-start gap-2 pr-7 leading-4">
-                      <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                    <div className="min-w-0 pb-2 pr-7">
+                      <span
+                        data-timeline-start-time={formatTimelineTime(start)}
+                        data-state={startPassed ? "past" : "scheduled"}
+                        className={cn(
+                          "block bg-transparent text-[10px] font-semibold leading-3 tabular-nums",
+                          startPassed
+                            ? "text-warning-foreground"
+                            : task.fixed
+                              ? timelinePlanningTimeClassName
+                              : "text-muted-foreground"
+                        )}
+                      >
                         {formatTimelineTime(start)} · {duration}m
                       </span>
-                      <span className="min-w-0 overflow-hidden text-xs font-semibold">
+                      <span className="mt-0.5 block min-w-0 break-words text-xs font-semibold leading-4">
                         {task.title}
                       </span>
                     </div>

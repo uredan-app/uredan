@@ -48,14 +48,25 @@ Accept one in-context **Plan** mode for a selected planned day.
   returns to the continuous list for the same selected day.
 - On desktop, the task-list Planner may also show a reversible **Timeline**
   inspector docked at the right edge. The inspector represents the currently
-  selected Planner day, keeps the continuous list rail visible, and uses the same timeline blocks and
-  authoritative writes as Plan. It is absent below 768 px, where Plan remains
-  the single timeline entry point. Opening or closing the inspector does not
-  select a day, move a task, or persist planning data.
+  leading visible Planner day, keeps the continuous list rail visible, and uses
+  the same timeline blocks and authoritative writes as Plan. Its date header,
+  Close action, zoom controls, and time scale form one raised semantic-card
+  surface instead of separating the header onto the ambient canvas. Horizontal
+  rail scrolling updates its day after a small leading-edge offset so exact
+  column alignment is unnecessary. It is absent below 768 px, where Plan
+  remains the single timeline entry point. Opening, closing, or following the
+  visible day does not move a task or persist planning data.
 - Timeline scale zoom is device-local presentation state. Plus and minus
   controls change only the number of pixels per hour within bounded steps; they
   do not change the saved planning increment, task duration, fixed start,
-  working hours, or due time.
+  working hours, or due time. The compact control is borderless and visually
+  belongs to the time scale rather than appearing as another card.
+- Fixed blocks use the selected visual theme's flat planning accent and retain
+  visible start-time and `Fixed` text, while automatic placements stay neutral.
+  A persisted start is also shown above the title on the ordinary Planner card.
+  When that start has passed on Today and the task is still incomplete, only its
+  transparent time text changes to the semantic warning color. This is planning
+  feedback, not a due, overdue, reminder, or priority state.
 - Pointer and touch dragging snap to the saved increment. A focusable task block
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns

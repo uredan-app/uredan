@@ -37,6 +37,14 @@ dialogs, semantic states, and text remain token-driven neutral surfaces.
 Gradients do not carry selection, priority, success, warning, error, or
 destructive meaning. They do not continuously animate.
 
+The selected visual theme also supplies one flat, contrast-independent planning
+accent for the fixed Timeline state accepted by ADR 0022. The accent may tint a
+fixed Timeline block and its saved start-time text at low chroma; it is not a
+gradient, and the visible time plus `Fixed` label continue to carry the meaning.
+Automatic blocks and ordinary task-card surfaces remain neutral. Warning, error,
+success, priority, focus, and selection keep their own semantic tokens and are
+never recolored by the planning accent.
+
 Preferences live in the existing Settings route and save immediately as
 discrete, reversible choices. They do not add a top-level destination, modal,
 planner step, or duplicate command. PostgreSQL is authoritative for signed-in
@@ -64,7 +72,8 @@ synchronization queue.
 ## Consequences
 
 - Brand tokens now define paired light/dark neutrals and curated ambient
-  palettes while retaining Stone as the product's neutral family.
+  palettes plus a representative flat planning accent for each curated theme,
+  while retaining Stone as the product's neutral family.
 - Shared UI must use semantic tokens instead of fixed light-only Stone,
   warning, or error utilities where those values would lose contrast.
 - System mode responds to live `prefers-color-scheme` changes. The time theme

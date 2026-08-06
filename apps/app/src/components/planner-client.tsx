@@ -264,6 +264,7 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
+const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
   "planner-notice",
@@ -483,7 +484,8 @@ function taskCardProjection(
   task: PlannerTask,
   today: string,
   list?: QuickAddListOption,
-  labelsById?: ReadonlyMap<string, TaskLabelOption>
+  labelsById?: ReadonlyMap<string, TaskLabelOption>,
+  currentMinutes?: number
 ) {
   const dueState = task.dueDate
     ? task.dueDate < today
@@ -499,6 +501,12 @@ function taskCardProjection(
     labelColorTokens: task.labelIds?.map(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),
+    plannedStartPassed:
+      !task.completed &&
+      task.plannedStartMinutes != null &&
+      task.plannedDate === today &&
+      currentMinutes != null &&
+      task.plannedStartMinutes < currentMinutes,
     dueLabel: task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null,
     dueState,
     reminderLabel: task.reminder
@@ -1137,9 +1145,11 @@ type SortableTaskProps = {
   task: PlannerTask;
   list?: QuickAddListOption;
   today: string;
+  currentMinutes: number;
   index: number;
   group: string;
   readOnly: boolean;
+  deemphasized?: boolean;
   selected: boolean;
   bulkSelected: boolean;
   contextMenuEnabled: boolean;
@@ -1181,9 +1191,11 @@ function SortableTask({
   task,
   list,
   today,
+  currentMinutes,
   index,
   group,
   readOnly,
+  deemphasized = false,
   selected,
   bulkSelected,
   contextMenuEnabled,
@@ -1261,7 +1273,7 @@ function SortableTask({
     } satisfies TaskDragData
   });
 
-  const projectedTask = taskCardProjection(task, today, list, labelsById);
+  const projectedTask = taskCardProjection(task, today, list, labelsById, currentMinutes);
   const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
   const multipleTasksSelected = contextTaskCount > 1;
 
@@ -1296,6 +1308,8 @@ function SortableTask({
         >
           <TaskCard
             task={projectedTask}
+            showPlannedStart
+            deemphasized={deemphasized}
             readOnly={readOnly}
             selected={selected}
             onToggle={() => onToggle(task)}
@@ -1472,7 +1486,13 @@ function SortableTask({
           data-task-drag-source-ghost
           className="pointer-events-none absolute inset-0 z-10 opacity-40"
         >
-          <TaskCard task={projectedTask} readOnly className="border-dashed border-border-strong" />
+          <TaskCard
+            task={projectedTask}
+            showPlannedStart
+            deemphasized={deemphasized}
+            readOnly
+            className="border-dashed border-border-strong"
+          />
         </div>
       ) : null}
     </div>
@@ -1504,6 +1524,15 @@ export function PlannerClient({
   const alphaNoticeFocusTargetId = useId();
   const alphaNoticeFocusTargetRef = useRef<HTMLSpanElement>(null);
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
+  const [currentLocalMinutes, setCurrentLocalMinutes] = useState(() =>
+    minutesInTimeZone(user.timeZone)
+  );
+  useEffect(() => {
+    const updateCurrentMinutes = () => setCurrentLocalMinutes(minutesInTimeZone(user.timeZone));
+    updateCurrentMinutes();
+    const intervalId = window.setInterval(updateCurrentMinutes, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [user.timeZone]);
   const completionCelebrationEnabled = useCompletionCelebrationPreference();
   const [completionCelebrationBurst, setCompletionCelebrationBurst] = useState(0);
   const plannerAppearance = runtimeAppearance;
@@ -1669,6 +1698,33 @@ export function PlannerClient({
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
+
+  const syncTimelinePanelDateToScroll = useCallback(() => {
+    const container = plannerScrollRef.current;
+    if (!container) return null;
+
+    const containerRect = container.getBoundingClientRect();
+    const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const railRect = pinnedRail?.getBoundingClientRect();
+    const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
+    const probeLeft = Math.min(
+      containerRect.right - 1,
+      anchorLeft + PLANNER_TIMELINE_DATE_PROBE_PX
+    );
+    const leadingDate = dates.find((date) => {
+      const day = container.querySelector<HTMLElement>(`[data-task-group="${date}"]`);
+      if (!day) return false;
+      const dayRect = day.getBoundingClientRect();
+      return dayRect.right > probeLeft;
+    });
+
+    if (leadingDate && leadingDate !== selectedDateRef.current) {
+      selectedDateRef.current = leadingDate;
+      setSelectedDate(leadingDate);
+      setShowWeeklyBacklog(false);
+    }
+    return leadingDate ?? null;
+  }, [dates]);
 
   const alignMobilePlannerDate = useCallback((date: string) => {
     const container = mobileDayStripRef.current;
@@ -2714,6 +2770,7 @@ export function PlannerClient({
     }
     dismissInspector(false);
     if (placement.plannedDate) {
+      selectedDateRef.current = placement.plannedDate;
       setSelectedDate(placement.plannedDate);
       setShowWeeklyBacklog(false);
       setMobileView("planner");
@@ -4356,6 +4413,7 @@ export function PlannerClient({
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
     const nextSelected = format(addDays(parseISO(selectedDate), daysToAdd), "yyyy-MM-dd");
     scrollTargetDateRef.current = nextSelected;
+    selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
     setSelectedDate(nextSelected);
     setShowWeeklyBacklog(false);
@@ -4370,6 +4428,7 @@ export function PlannerClient({
     if (nextStart !== startDate) {
       setStartDate(nextStart);
     }
+    selectedDateRef.current = nextSelected;
     setSelectedDate(nextSelected);
     setShowWeeklyBacklog(false);
     setMobileView("planner");
@@ -4379,6 +4438,7 @@ export function PlannerClient({
   function returnToToday() {
     const todayWeekStart = getPlannerWeekStart(today);
     scrollTargetDateRef.current = today;
+    selectedDateRef.current = today;
     setStartDate(todayWeekStart);
     setSelectedDate(today);
     setShowWeeklyBacklog(false);
@@ -4476,6 +4536,11 @@ export function PlannerClient({
     const previousScrollLeft = plannerScrollLeftRef.current;
     plannerScrollLeftRef.current = container.scrollLeft;
 
+    const leadingTimelineDate =
+      timelinePanelOpen && !isNarrowViewport && !dragGroupsRef.current
+        ? syncTimelinePanelDateToScroll()
+        : null;
+
     if (
       isNarrowViewport ||
       scrollRecycleLockedRef.current ||
@@ -4513,7 +4578,10 @@ export function PlannerClient({
       addDays(parseISO(startDate), direction * PLANNER_RECYCLE_DAYS),
       "yyyy-MM-dd"
     );
-    const nextSelected = direction > 0 ? (dates[PLANNER_RECYCLE_DAYS] ?? nextStart) : startDate;
+    const nextSelected =
+      leadingTimelineDate ??
+      (direction > 0 ? (dates[PLANNER_RECYCLE_DAYS] ?? nextStart) : startDate);
+    selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
     setSelectedDate(nextSelected);
     setShowWeeklyBacklog(false);
@@ -4760,6 +4828,7 @@ export function PlannerClient({
   }
 
   function selectPlannerDate(date: string) {
+    selectedDateRef.current = date;
     setSelectedDate(date);
     setShowWeeklyBacklog(false);
     setMobileView("planner");
@@ -4937,6 +5006,7 @@ export function PlannerClient({
           task={plannerTask}
           list={listsById.get(plannerTask.listId ?? "")}
           today={today}
+          currentMinutes={currentLocalMinutes}
           index={taskIndex}
           group={BRAINDUMP_GROUP}
           readOnly={readOnly}
@@ -5159,7 +5229,11 @@ export function PlannerClient({
                   className="hidden md:inline-flex"
                   onClick={() => {
                     setShowWeeklyBacklog(false);
-                    setTimelinePanelOpen((current) => !current);
+                    setTimelinePanelOpen((current) => {
+                      const next = !current;
+                      if (next) requestAnimationFrame(() => syncTimelinePanelDateToScroll());
+                      return next;
+                    });
                   }}
                 >
                   <PanelRightIcon />
@@ -5432,7 +5506,7 @@ export function PlannerClient({
               tasks={selectedTimelineTasks}
               workingHours={workingHours}
               planningIncrementMinutes={planningIncrementMinutes}
-              currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
+              currentMinutes={selectedDate === today ? currentLocalMinutes : null}
               readOnly={readOnly || quickAddOffline}
               pendingTaskIds={timelinePendingTaskIds}
               onChangeStart={setTimelineStart}
@@ -5625,6 +5699,7 @@ export function PlannerClient({
                               task={task as PlannerTask}
                               list={listsById.get((task as PlannerTask).listId ?? "")}
                               today={today}
+                              currentMinutes={currentLocalMinutes}
                               index={index}
                               group={backlogGroup}
                               readOnly={readOnly || !backlogLoaded}
@@ -5744,6 +5819,7 @@ export function PlannerClient({
                               dateLoaded ? calculateRemainingMinutes(dayTasks) : null
                             }
                             isToday={date === today}
+                            isPast={date < today}
                             readOnly={readOnly || !dateLoaded}
                             onSwipePrevious={
                               isNarrowViewport ? () => shiftSelectedDay(-1) : undefined
@@ -5778,9 +5854,11 @@ export function PlannerClient({
                                   task={task as PlannerTask}
                                   list={listsById.get((task as PlannerTask).listId ?? "")}
                                   today={today}
+                                  currentMinutes={currentLocalMinutes}
                                   index={index}
                                   group={date}
                                   readOnly={readOnly || !dateLoaded}
+                                  deemphasized={date < today}
                                   selected={
                                     activeInspectedTask?.id === task.id ||
                                     selectedTaskIds.has(task.id)
@@ -5863,9 +5941,10 @@ export function PlannerClient({
               <aside
                 id="planner-timeline-panel"
                 aria-label={`Timeline for ${dateLabels[selectedDate] ?? selectedDate}`}
-                className="hidden min-h-0 w-[20rem] shrink-0 flex-col gap-2 md:flex 2xl:w-[22rem]"
+                data-timeline-panel-surface
+                className="hidden min-h-0 w-[20rem] shrink-0 flex-col overflow-hidden rounded-xl border bg-card/90 text-card-foreground shadow-sm md:flex 2xl:w-[22rem]"
               >
-                <div className="flex min-h-10 items-center justify-between gap-3 px-1">
+                <div className="flex min-h-12 items-center justify-between gap-3 px-3 py-2">
                   <div className="min-w-0">
                     <h2 className="truncate text-sm font-semibold">
                       {getPlannerDayLabel(selectedDate, today)} timeline
@@ -5892,7 +5971,7 @@ export function PlannerClient({
                   tasks={selectedTimelineTasks}
                   workingHours={workingHours}
                   planningIncrementMinutes={planningIncrementMinutes}
-                  currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
+                  currentMinutes={selectedDate === today ? currentLocalMinutes : null}
                   readOnly={readOnly || quickAddOffline}
                   pendingTaskIds={timelinePendingTaskIds}
                   onChangeStart={(taskId, startMinutes) =>
@@ -5901,7 +5980,7 @@ export function PlannerClient({
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
                   }
-                  className="min-h-0 flex-1"
+                  className="min-h-0 flex-1 border-t border-border/70"
                 />
               </aside>
             ) : null}
