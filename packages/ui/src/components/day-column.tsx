@@ -9,6 +9,7 @@ import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
+import { formatPlannedDuration } from "./task-property-controls";
 
 export type DayColumnProps = {
   dateLabel: string;
@@ -16,6 +17,7 @@ export type DayColumnProps = {
   dateAccessibleLabel?: string;
   destinationId?: string;
   tasks: TaskCardTask[];
+  remainingMinutes?: number | null;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
   onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
@@ -52,6 +54,7 @@ function DayColumn({
   dateAccessibleLabel = dateLabel,
   destinationId = dateLabel,
   tasks,
+  remainingMinutes = calculateRemainingMinutes(tasks),
   renderTask,
   children,
   onAddTask,
@@ -166,13 +169,23 @@ function DayColumn({
         className
       )}
     >
-      <header className="hidden min-h-12 items-center px-1 py-1.5 md:flex">
+      <header className="hidden min-h-12 items-center justify-between gap-3 px-1 py-1.5 md:flex">
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
           {dateSubLabel ? (
             <p className="truncate text-xs leading-4 text-muted-foreground">{dateSubLabel}</p>
           ) : null}
         </div>
+        <span
+          className="shrink-0 text-xs tabular-nums text-muted-foreground"
+          aria-label={
+            remainingMinutes === null
+              ? "Planned time unavailable"
+              : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
+          }
+        >
+          {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+        </span>
       </header>
 
       <div

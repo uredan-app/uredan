@@ -49,6 +49,11 @@ Desktop planner:
   enclosing borders.
 - Each visible desktop column shows the relative day or weekday, then a quiet
   month-and-day label such as `August 1`. The full date remains accessible.
+- Show the sum of incomplete planned time at the right edge of every loaded
+  desktop Backlog and day header, including `0m` when the loaded list is empty.
+  Use the same compact hours-and-minutes formatting as the mobile planning
+  strip; loading or failed lists show a quiet unavailable value instead of a
+  false zero.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. The authenticated desktop header identity toggles that
   rail on Planner and Tasks. Keep the brand mark unmodified and pair it with a
@@ -259,10 +264,12 @@ before dismissal.
   semantic border or ring. Drag hover uses a quiet insertion gap plus, when
   useful, a one-pixel inset destination boundary rather than a focus ring.
 - Planner task rows use an 8 px horizontal inset without redundant exterior
-  padding above or below their two target rows. Center title or notes within
-  the first target so the visible top gap balances the space below the action
-  icons. Keep effective control targets accessible while avoiding empty
-  padding around the two-row anatomy.
+  padding around their title and action rows. Let the title wrap to every line
+  it needs without clipping; keep an assigned planned-time control at the
+  title row's top-right edge. The completion control occupies only the first
+  action-row height and stays aligned to that row when the remaining actions
+  wrap. Keep effective control targets accessible while avoiding empty
+  padding around the compact anatomy.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag

@@ -87,6 +87,26 @@ describe("shared product components", () => {
     ).toBe(45);
   });
 
+  it("shows compact remaining planned time in loaded desktop day headers", () => {
+    const loaded = renderToStaticMarkup(
+      <DayColumn
+        dateLabel="Today"
+        tasks={[task, { ...task, id: "task-2", plannedMinutes: 15, completed: true }]}
+      />
+    );
+    const empty = renderToStaticMarkup(<DayColumn dateLabel="Tomorrow" tasks={[]} />);
+    const unavailable = renderToStaticMarkup(
+      <DayColumn dateLabel="Wednesday" tasks={[]} remainingMinutes={null} />
+    );
+
+    expect(loaded).toContain('aria-label="45 minutes remaining planned time"');
+    expect(loaded).toContain(">45m</span>");
+    expect(empty).toContain('aria-label="0 minutes remaining planned time"');
+    expect(empty).toContain(">0m</span>");
+    expect(unavailable).toContain('aria-label="Planned time unavailable"');
+    expect(unavailable).toContain(">—</span>");
+  });
+
   it("shows completed day tasks initially while preserving the disclosure", () => {
     const html = renderToStaticMarkup(
       <DayColumn
@@ -241,7 +261,7 @@ describe("shared product components", () => {
     expect(active).not.toContain('role="checkbox"');
   });
 
-  it("places priority immediately after completion before other task properties", () => {
+  it("places assigned duration beside the title before completion and secondary actions", () => {
     const html = renderToStaticMarkup(
       <TaskCard
         task={task}
@@ -251,10 +271,30 @@ describe("shared product components", () => {
       />
     );
 
+    expect(html.indexOf(`View details for ${task.title}`)).toBeLessThan(
+      html.indexOf(">Duration control<")
+    );
+    expect(html.indexOf(">Duration control<")).toBeLessThan(
+      html.indexOf(`Complete: ${task.title}`)
+    );
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(
       html.indexOf(">Priority control<")
     );
-    expect(html.indexOf(">Priority control<")).toBeLessThan(html.indexOf(">Duration control<"));
+    expect(html).toContain('data-slot="task-card-header"');
+    expect(html).toContain('data-slot="task-card-action-row"');
+  });
+
+  it("lets long task titles wrap without clipping", () => {
+    const longTitle =
+      "Prepare the unusually detailed weekly review with every open question and decision";
+    const html = renderToStaticMarkup(
+      <TaskCard task={{ ...task, title: longTitle }} onToggle={() => undefined} />
+    );
+
+    expect(html).toContain(longTitle);
+    expect(html).toContain('data-slot="task-card-title"');
+    expect(html).toContain("whitespace-normal break-words");
+    expect(html).not.toContain("block truncate text-[0.9375rem]");
   });
 
   it("uses a priority circle and plain accessible due date instead of badges", () => {

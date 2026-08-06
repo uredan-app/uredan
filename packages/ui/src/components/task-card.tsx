@@ -128,31 +128,52 @@ function TaskCard({
         className
       )}
     >
-      <button
-        type="button"
-        data-task-card-details
-        disabled={!onEdit}
-        aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
-        aria-pressed={onEdit ? selected : undefined}
-        onClick={(event) => onEdit?.(task, event)}
-        className="flex min-h-11 w-full min-w-0 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
-      >
-        <span
-          className={cn(
-            "block truncate text-[0.9375rem] font-semibold leading-5",
-            task.completed && "text-muted-foreground line-through"
-          )}
+      <div data-slot="task-card-header" className="flex w-full min-w-0 items-start gap-0.5">
+        <button
+          type="button"
+          data-task-card-details
+          disabled={!onEdit}
+          aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
+          aria-pressed={onEdit ? selected : undefined}
+          onClick={(event) => onEdit?.(task, event)}
+          className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
         >
-          {task.title}
-        </span>
-        {task.notes ? (
-          <span className="mt-0.5 block truncate text-xs leading-4 text-muted-foreground">
-            {task.notes}
+          <span
+            data-slot="task-card-title"
+            className={cn(
+              "block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5",
+              task.completed && "text-muted-foreground line-through"
+            )}
+          >
+            {task.title}
+          </span>
+          {task.notes ? (
+            <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
+              {task.notes}
+            </span>
+          ) : null}
+        </button>
+
+        {task.plannedMinutes ? (
+          <span
+            data-task-card-optional-control="duration"
+            data-assigned="true"
+            className="inline-flex min-h-11 shrink-0 items-start sm:min-h-9"
+          >
+            {durationControl ?? (
+              <span className="mt-1 inline-flex items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
+                <Clock3Icon className="size-3" aria-hidden="true" />
+                {formatPlannedDuration(task.plannedMinutes)}
+              </span>
+            )}
           </span>
         ) : null}
-      </button>
+      </div>
 
-      <div className="flex min-h-11 w-full min-w-0 items-center gap-0.5 sm:min-h-9">
+      <div
+        data-slot="task-card-action-row"
+        className="flex min-h-11 w-full min-w-0 items-start gap-0.5 sm:min-h-9"
+      >
         <Button
           type="button"
           variant="ghost"
@@ -175,23 +196,18 @@ function TaskCard({
           <CheckIcon />
         </Button>
 
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-0">
+        <span
+          data-slot="task-card-actions"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-0"
+        >
           {priorityControl ?? (
             <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
           )}
-          <span
-            data-task-card-optional-control="duration"
-            data-assigned={Boolean(task.plannedMinutes) || undefined}
-            className="inline-flex items-center"
-          >
-            {durationControl ??
-              (task.plannedMinutes ? (
-                <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
-                  <Clock3Icon className="size-3" aria-hidden="true" />
-                  {formatPlannedDuration(task.plannedMinutes)}
-                </span>
-              ) : null)}
-          </span>
+          {!task.plannedMinutes ? (
+            <span data-task-card-optional-control="duration" className="inline-flex items-center">
+              {durationControl}
+            </span>
+          ) : null}
           {task.rolloverCount > 0 ? (
             <span
               className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"

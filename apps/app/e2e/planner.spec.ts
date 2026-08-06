@@ -269,6 +269,11 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
       page.locator('[data-task-group="2026-07-29"]').getByRole("heading", { name: "Wednesday" })
     ).toBeVisible();
     await expect(page.locator('[data-task-group="2026-07-27"]')).toContainText("July 27");
+    await expect(
+      page
+        .locator('[data-task-group="2026-07-27"]')
+        .getByLabel("1 hour 10 minutes remaining planned time")
+    ).toHaveText("1h 10m");
     await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
 
     const alignment = await page.evaluate(() => {
@@ -1292,6 +1297,39 @@ test("edits compact task properties without badges or task details", async ({ pa
   const duration = task.getByRole("button", {
     name: `Planned time for ${title}: 45 minutes`
   });
+  const taskTitle = task.locator('[data-slot="task-card-title"]');
+  const taskDetails = task.locator("[data-task-card-details]");
+  const completion = task.getByRole("button", { name: `Complete: ${title}` });
+  const actionRow = task.locator('[data-slot="task-card-action-row"]');
+  const readLayout = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        scrollHeight: element.scrollHeight,
+        whiteSpace: getComputedStyle(element).whiteSpace
+      };
+    });
+  const [cardLayout, titleLayout, detailsLayout, durationLayout, completionLayout, actionLayout] =
+    await Promise.all([
+      readLayout(task),
+      readLayout(taskTitle),
+      readLayout(taskDetails),
+      readLayout(duration),
+      readLayout(completion),
+      readLayout(actionRow)
+    ]);
+  expect(titleLayout.whiteSpace).not.toBe("nowrap");
+  expect(durationLayout.x).toBeGreaterThanOrEqual(detailsLayout.x + detailsLayout.width);
+  expect(Math.abs(durationLayout.y - detailsLayout.y)).toBeLessThanOrEqual(4);
+  expect(completionLayout.height).toBeLessThanOrEqual(isCompactLayout(page) ? 44 : 32);
+  expect(Math.abs(completionLayout.y - actionLayout.y)).toBeLessThanOrEqual(1);
+  expect(cardLayout.scrollWidth).toBeLessThanOrEqual(cardLayout.clientWidth);
   await duration.click();
   await page
     .getByRole("dialog", { name: "Planned time" })
@@ -1314,6 +1352,12 @@ test("edits compact task properties without badges or task details", async ({ pa
     await expect(
       page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
     ).toContainText("5h 55m");
+  } else {
+    await expect(
+      page
+        .locator('[data-task-group="2026-07-27"]')
+        .getByLabel("5 hours 55 minutes remaining planned time")
+    ).toHaveText("5h 55m");
   }
 
   await task.getByRole("button", { name: `Priority for ${title}: High priority` }).click();
@@ -1385,8 +1429,11 @@ test("shows completed planner tasks by default and still allows local collapse",
   );
   await gotoPlanner(page);
 
+  const tomorrow = page.locator('[data-task-group="2026-07-28"]');
+  await expect(tomorrow.getByLabel("30 minutes remaining planned time")).toHaveText("30m");
   const completedTask = plannerTask(page, "demo-walk", "2026-07-28");
   await completedTask.getByRole("button", { name: "Complete: Take a screen-free walk" }).click();
+  await expect(tomorrow.getByLabel("0 minutes remaining planned time")).toHaveText("0m");
 
   const disclosure = page
     .locator('[data-task-group="2026-07-28"]')

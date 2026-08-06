@@ -317,8 +317,52 @@ export const NarrowLongTitle: Story = {
     task: {
       ...task,
       title: "Prepare the unusually detailed weekly review with every open question and decision",
-      notes: "This verifies truncation without page-level overflow."
-    }
+      notes: "This verifies wrapping without page-level overflow.",
+      listName: "Work",
+      dueLabel: "Tomorrow",
+      checklistProgress: { completed: 2, total: 5 },
+      labels: ["Calls", "Waiting"],
+      labelColorTokens: ["rose", "amber"]
+    },
+    durationControl: (
+      <TaskDurationPicker
+        value={task.plannedMinutes}
+        taskTitle="Prepare the unusually detailed weekly review with every open question and decision"
+        onSelect={updateDuration}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const title = canvas.getByText(
+      "Prepare the unusually detailed weekly review with every open question and decision"
+    );
+    const details = canvas.getByRole("button", {
+      name: "View details for Prepare the unusually detailed weekly review with every open question and decision"
+    });
+    const duration = canvas.getByRole("button", {
+      name: "Planned time for Prepare the unusually detailed weekly review with every open question and decision: 45 minutes"
+    });
+    const completion = canvas.getByRole("button", {
+      name: "Complete: Prepare the unusually detailed weekly review with every open question and decision"
+    });
+    const actionRow = card.querySelector<HTMLElement>('[data-slot="task-card-action-row"]')!;
+    const titleStyle = getComputedStyle(title);
+    const [detailsBox, durationBox, completionBox, actionRowBox] = [
+      details,
+      duration,
+      completion,
+      actionRow
+    ].map((element) => element.getBoundingClientRect());
+
+    await expect(titleStyle.whiteSpace).not.toBe("nowrap");
+    await expect(title.scrollHeight).toBeGreaterThan(20);
+    await expect(durationBox.left).toBeGreaterThanOrEqual(detailsBox.right);
+    await expect(Math.abs(durationBox.top - detailsBox.top)).toBeLessThanOrEqual(4);
+    await expect(completionBox.height).toBeLessThanOrEqual(44);
+    await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }
 };
 
