@@ -32,6 +32,7 @@ const backlogWeekStartSchema = dateOnlySchema.refine(
 const instantSchema = z.iso.datetime({ offset: true });
 const nullableNotesSchema = z.string().max(10_000).nullable();
 const nullableMinutesSchema = z.number().int().min(1).max(1_440).nullable();
+const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(5);
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
 const positionKeySchema = z.string().regex(POSITION_KEY_PATTERN);
 const dueTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
@@ -103,7 +104,7 @@ const syncTaskObjectSchema = z
     title: z.string().trim().min(1).max(500),
     notes: nullableNotesSchema,
     plannedMinutes: nullableMinutesSchema,
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
+    plannedStartMinutes: plannedStartMinutesSchema.nullable().optional(),
     priority: taskPrioritySchema,
     plannedDate: dateOnlySchema.nullable(),
     backlogWeekStart: backlogWeekStartSchema.nullable(),
@@ -167,7 +168,7 @@ const taskPatchSchema = z
     title: z.string().trim().min(1).max(500).optional(),
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
+    plannedStartMinutes: plannedStartMinutesSchema.nullable().optional(),
     priority: taskPrioritySchema.optional()
   })
   .strict()
@@ -182,7 +183,7 @@ const taskPatchBaseSchema = z
     title: z.string().trim().min(1).max(500).optional(),
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
-    plannedStartMinutes: z.number().int().min(0).max(1439).multipleOf(15).nullable().optional(),
+    plannedStartMinutes: plannedStartMinutesSchema.nullable().optional(),
     priority: taskPrioritySchema.optional()
   })
   .strict();

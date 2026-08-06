@@ -177,3 +177,37 @@ task-version, and revision checks remain authoritative. Verification covers
 protocol normalization, an old cached task with a durable queued Timeline
 mutation, whole-batch settlement, retained local work, and the existing focused
 Timeline, replica, route, MCP-parity, architecture, and type checks.
+
+## Five-minute sync contract repair
+
+Reviewed: 2026-08-06
+
+The accepted Timeline contract lets the user choose a 5, 10, 15, or 30-minute
+planning increment and stores every fixed start on the shared five-minute grid.
+The Timeline writer, application capability, and database already accept that
+contract, but the offline sync protocol retained a quarter-hour validator for
+`plannedStartMinutes`. A valid start such as 15:35 was therefore committed to
+the durable local outbox and then rejected while the browser serialized the
+sync batch. The untouched pending work stayed recoverable, but the user saw a
+raw schema error and Retry could not drain the queue.
+
+The outcome, frequency, entry point, and standard-flow step count remain those
+of the accepted Timeline and offline-sync journeys. This is a narrow contract
+repair, so the revalidated ADR 0022 and existing Timeline research are the
+applicable pattern evidence; another product comparison would not change the
+decision. Rounding valid starts to 15 minutes was rejected because it would
+silently move deliberate placements. Clearing IndexedDB or discarding the
+queue was rejected because it would lose durable local work. Adding a second
+timeline-specific recovery surface was rejected because the existing sync
+notice and Retry action already own this failure state.
+
+The sync task, mutation value, and expected-base schemas will share the same
+five-minute validator as the canonical application contract. After deployment,
+the existing page reload and Retry path can upload already queued five-minute
+starts without another mutation or migration. There is no focus, keyboard,
+pointer, touch, responsive, loading, empty, disabled, read-only, destructive,
+rollback, or reduced-motion delta. Server authentication, ownership,
+entitlement, version, revision, and conflict checks remain authoritative.
+Verification covers five-minute values that are not also quarter-hour values
+at task serialization, local mutation replay, and the authenticated sync route,
+plus the existing Timeline, MCP, architecture, type, and focused app tests.

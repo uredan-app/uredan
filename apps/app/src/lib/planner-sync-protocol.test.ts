@@ -33,7 +33,7 @@ describe("planner sync protocol", () => {
     expect(parsed.mutations[0]?.kind).toBe("patch");
   });
 
-  it("accepts an independent snapped timeline patch and rejects mixed edits", () => {
+  it("accepts an independent five-minute timeline patch and rejects invalid edits", () => {
     const timelinePatch = {
       schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
       mutationId: "00000000-0000-4000-8000-000000000001",
@@ -42,7 +42,7 @@ describe("planner sync protocol", () => {
       taskId: "00000000-0000-4000-8000-000000000003",
       baseRevision: "4",
       kind: "patch",
-      values: { plannedStartMinutes: 555 },
+      values: { plannedStartMinutes: 545 },
       expected: { plannedStartMinutes: 540 }
     };
 
@@ -54,7 +54,7 @@ describe("planner sync protocol", () => {
         continuation: null,
         mutations: [timelinePatch]
       }).mutations[0]
-    ).toMatchObject({ values: { plannedStartMinutes: 555 } });
+    ).toMatchObject({ values: { plannedStartMinutes: 545 } });
     expect(() =>
       plannerSyncRequestSchema.parse({
         schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
@@ -64,12 +64,26 @@ describe("planner sync protocol", () => {
         mutations: [
           {
             ...timelinePatch,
-            values: { plannedStartMinutes: 555, title: "Mixed edit" },
+            values: { plannedStartMinutes: 545, title: "Mixed edit" },
             expected: { plannedStartMinutes: 540, title: "Original" }
           }
         ]
       })
     ).toThrow();
+    expect(
+      plannerSyncRequestSchema.safeParse({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        scopeToken,
+        cursor: "4",
+        continuation: null,
+        mutations: [
+          {
+            ...timelinePatch,
+            values: { plannedStartMinutes: 546 }
+          }
+        ]
+      }).success
+    ).toBe(false);
   });
 
   it("normalizes a missing timeline base from a pre-timeline cached task", () => {
@@ -87,7 +101,7 @@ describe("planner sync protocol", () => {
           taskId: "00000000-0000-4000-8000-000000000003",
           baseRevision: "4",
           kind: "patch",
-          values: { plannedStartMinutes: 555 },
+          values: { plannedStartMinutes: 545 },
           expected: {}
         }
       ]
@@ -95,9 +109,30 @@ describe("planner sync protocol", () => {
 
     expect(parsed.mutations[0]).toMatchObject({
       kind: "patch",
-      values: { plannedStartMinutes: 555 },
+      values: { plannedStartMinutes: 545 },
       expected: { plannedStartMinutes: null }
     });
+  });
+
+  it("accepts a synchronized task on the five-minute timeline grid", () => {
+    expect(
+      syncTaskSchema.parse({
+        id: "00000000-0000-4000-8000-000000000003",
+        title: "Five-minute task",
+        notes: null,
+        plannedMinutes: 30,
+        plannedStartMinutes: 935,
+        priority: "none",
+        plannedDate: "2026-08-06",
+        backlogWeekStart: null,
+        positionKey: "0000000000000000000000001024000000000000",
+        completedAt: null,
+        rolloverCount: 0,
+        revision: "4",
+        createdAt: "2026-08-06T10:00:00.000Z",
+        updatedAt: "2026-08-06T10:00:00.000Z"
+      })
+    ).toMatchObject({ plannedStartMinutes: 935 });
   });
 
   it("rejects a patch without the expected value for every changed field", () => {

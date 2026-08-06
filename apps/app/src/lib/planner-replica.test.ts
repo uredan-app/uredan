@@ -541,7 +541,7 @@ describe("planner browser replica", () => {
             {
               kind: "upsert",
               revision: "2",
-              task: task({ plannedStartMinutes: 555, revision: "2", version: 1 })
+              task: task({ plannedStartMinutes: 545, revision: "2", version: 1 })
             }
           ],
           cursor: "2"
@@ -556,17 +556,17 @@ describe("planner browser replica", () => {
     );
     await replica.initialize();
 
-    await replica.patch(legacyCachedTask.id, { plannedStartMinutes: 555 });
+    await replica.patch(legacyCachedTask.id, { plannedStartMinutes: 545 });
     await replica.sync();
 
     expect(uploadedRequests[0]?.mutations[0]).toMatchObject({
       kind: "patch",
-      values: { plannedStartMinutes: 555 },
+      values: { plannedStartMinutes: 545 },
       expected: { plannedStartMinutes: null }
     });
     expect(replica.getSnapshot()).toMatchObject({
       pendingCount: 0,
-      tasks: [{ plannedStartMinutes: 555 }]
+      tasks: [{ plannedStartMinutes: 545 }]
     });
     await replica.purge();
     replica.close();
