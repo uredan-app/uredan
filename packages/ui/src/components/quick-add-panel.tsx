@@ -10,11 +10,13 @@ import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
+import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
 import { TaskDurationPicker } from "./task-property-controls";
 
 export type QuickAddListOption = {
   id: string;
   name: string;
+  icon: TaskListIconName | null;
 };
 
 export type QuickAddValue = {
@@ -278,12 +280,12 @@ function QuickAddPanel({
             <label className="grid gap-1.5 text-xs font-medium">
               List
               <Select
-                value={value.listId ?? "braindump"}
+                value={value.listId ?? "none"}
                 disabled={readOnly || submitting}
                 onValueChange={(nextValue) =>
                   setValue((current) => ({
                     ...current,
-                    listId: nextValue === "braindump" ? null : nextValue
+                    listId: nextValue === "none" ? null : nextValue
                   }))
                 }
               >
@@ -291,10 +293,18 @@ function QuickAddPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent align="start">
-                  <SelectItem value="braindump">Braindump</SelectItem>
+                  <SelectItem value="none">
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon variant="none" />
+                      No list
+                    </span>
+                  </SelectItem>
                   {listOptions.map((list) => (
                     <SelectItem key={list.id} value={list.id}>
-                      {list.name}
+                      <span className="flex items-center gap-2">
+                        <TaskListIcon icon={list.icon} />
+                        {list.name}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>

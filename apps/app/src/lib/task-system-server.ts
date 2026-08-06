@@ -29,7 +29,7 @@ import {
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
-import { taskQueryFilterSchema } from "@uredan/application";
+import { taskListIconSchema, taskQueryFilterSchema } from "@uredan/application";
 import { z } from "zod";
 
 import {
@@ -85,6 +85,7 @@ export const createListMutationSchema = z
   .object({
     mutationId: mutationIdSchema,
     name: listNameSchema,
+    icon: taskListIconSchema.nullable().optional().default(null),
     listId: z.uuid().optional(),
     restoreMutationId: mutationIdSchema.optional(),
     sortKey: z.number().finite().optional()
@@ -113,7 +114,8 @@ export const listMutationSchema = z.discriminatedUnion("action", [
       mutationId: mutationIdSchema,
       action: z.literal("rename"),
       expectedVersion: listVersionSchema,
-      name: listNameSchema
+      name: listNameSchema,
+      icon: taskListIconSchema.nullable()
     })
     .strict(),
   z
@@ -174,7 +176,7 @@ export const assignOrganizationMutationSchema = z
     if (listId === null && expectedListVersion !== undefined) {
       context.addIssue({
         code: "custom",
-        message: "Braindump assignment does not accept a List version.",
+        message: "No-list assignment does not accept a List version.",
         path: ["expectedListVersion"]
       });
     }
@@ -707,10 +709,11 @@ export async function createTaskList(
     context,
     mutationId: input.mutationId,
     operation: "lists.create",
-    payload: { name: input.name },
+    payload: { name: input.name, icon: input.icon },
     async execute({ taskListRepository }) {
       const list = await taskListRepository.create(context.ownerId, {
-        name: input.name
+        name: input.name,
+        icon: input.icon
       });
       return {
         value: list,
@@ -730,7 +733,7 @@ export async function mutateTaskList(
   listId: string,
   input: ListMutation
 ): Promise<TaskList> {
-  const operation = input.action === "rename" ? "lists.update" : `lists.${input.action}`;
+  const operation = input.action === "rename" ? "lists.update_v2" : `lists.${input.action}_v2`;
   return executeTaskSystemMutation({
     context,
     mutationId: input.mutationId,
@@ -742,7 +745,7 @@ export async function mutateTaskList(
           ? await taskListRepository.rename(
               context.ownerId,
               listId,
-              { name: input.name },
+              { name: input.name, icon: input.icon },
               { expectedVersion: input.expectedVersion }
             )
           : input.action === "archive"

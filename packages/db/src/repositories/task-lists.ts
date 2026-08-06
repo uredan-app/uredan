@@ -64,9 +64,7 @@ export class TaskListNotEmptyError extends TaskListConflictError {
   readonly taskCount: number;
 
   constructor(taskCount: number) {
-    super(
-      "The List still contains tasks. Confirm that every task should be returned to Braindump."
-    );
+    super("The List still contains tasks. Confirm that every task should have no List.");
     this.name = "TaskListNotEmptyError";
     this.taskCount = taskCount;
   }
@@ -239,6 +237,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             id: parsed.id,
             ownerId,
             name: parsed.name,
+            icon: parsed.icon,
             sortKey,
             version: 1
           })
@@ -250,7 +249,13 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             .from(taskLists)
             .where(and(eq(taskLists.id, parsed.id), eq(taskLists.ownerId, ownerId)))
             .limit(1);
-          if (existing?.name === parsed.name && existing.sortKey === sortKey) return existing;
+          if (
+            existing?.name === parsed.name &&
+            existing.icon === parsed.icon &&
+            existing.sortKey === sortKey
+          ) {
+            return existing;
+          }
         }
         if (!created) throw new TaskListConflictError("The List could not be created.");
         return created;
@@ -271,12 +276,14 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           forUpdate: true
         });
         requireListVersion(current, parsedOptions.expectedVersion);
-        if (current.name === parsed.name) return current;
+        const nextIcon = parsed.icon === undefined ? current.icon : parsed.icon;
+        if (current.name === parsed.name && current.icon === nextIcon) return current;
 
         const [updated] = await taskDatabase
           .update(taskLists)
           .set({
             name: parsed.name,
+            icon: nextIcon,
             version: sql`${taskLists.version} + 1`,
             updatedAt: new Date()
           })

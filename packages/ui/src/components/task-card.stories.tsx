@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { EllipsisIcon, ListIcon } from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
+import { TaskListIcon } from "./task-list-icon";
 import { Button } from "./button";
 import { TaskDayPicker } from "./task-day-picker";
 import { TaskLabelPickerPopover } from "./task-label-picker";
@@ -126,6 +127,7 @@ export const PersonalTaskMetadata: Story = {
     task: {
       ...task,
       listName: "Home",
+      listIcon: "home",
       dueLabel: "Today, 16:30",
       dueState: "today",
       checklistProgress: { completed: 2, total: 5 },
@@ -232,14 +234,14 @@ export const InlineControls: Story = {
       />
     ),
     listControl: (
-      <Button type="button" size="icon-sm" variant="ghost" aria-label="List for task: Braindump">
-        <ListIcon />
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="List for task: No list">
+        <TaskListIcon variant="none" />
       </Button>
     )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "List for task: Braindump" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "List for task: No list" })).toBeVisible();
     await expect(
       canvasElement.querySelector('[data-task-card-optional-control="list"]')
     ).toBeInTheDocument();

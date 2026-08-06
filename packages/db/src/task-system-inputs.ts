@@ -24,17 +24,29 @@ export const taskListMutationOptionsSchema = z
 
 export const taskListNameSchema = z.string().trim().min(1).max(100);
 
+export const taskListIconSchema = z.enum([
+  "briefcase",
+  "home",
+  "shopping-cart",
+  "heart-pulse",
+  "book-open",
+  "dumbbell",
+  "plane"
+]);
+
 export const createTaskListInputSchema = z
   .object({
     id: z.uuid().optional(),
     name: taskListNameSchema,
+    icon: taskListIconSchema.nullable().optional().default(null),
     sortKey: z.number().finite().optional()
   })
   .strict();
 
 export const renameTaskListInputSchema = z
   .object({
-    name: taskListNameSchema
+    name: taskListNameSchema,
+    icon: taskListIconSchema.nullable().optional()
   })
   .strict();
 
@@ -126,6 +138,7 @@ export const recordMutationReceiptInputSchema = mutationReceiptKeyInputSchema.ex
 export type TaskMutationOptions = z.input<typeof taskMutationOptionsSchema>;
 export type TaskVersionsOptions = z.input<typeof taskVersionsOptionsSchema>;
 export type TaskListMutationOptions = z.input<typeof taskListMutationOptionsSchema>;
+export type TaskListIcon = z.output<typeof taskListIconSchema>;
 export type CreateTaskListInput = z.input<typeof createTaskListInputSchema>;
 export type RenameTaskListInput = z.input<typeof renameTaskListInputSchema>;
 export type ReorderTaskListsInput = z.input<typeof reorderTaskListsInputSchema>;

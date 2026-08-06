@@ -243,7 +243,7 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await expect(inspector.getByText("Organization", { exact: true })).toHaveCount(0);
   const taskList = inspector.getByRole("combobox", { name: "Task List" });
   await taskList.click();
-  await expect(page.getByRole("option", { name: "Braindump" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "No list" })).toBeVisible();
   await page.keyboard.press("Escape");
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
   await title.fill("Review launch plan");
@@ -369,9 +369,15 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
   await selectTaskView(page, "Work");
   await expect(page).toHaveURL(/\/tasks\/list%3A[0-9a-f-]+$/i);
   await expect(page.getByRole("heading", { name: /Active/ })).toContainText("2");
+  await expect(
+    page
+      .getByRole("button", { name: "View details for Review launch notes" })
+      .locator("xpath=ancestor::article")
+      .locator('[data-task-list-icon="default"]')
+  ).toBeVisible();
   await page.getByRole("button", { name: "Remove Work" }).click();
   const removal = page.getByRole("alertdialog", { name: "Remove this List?" });
-  await expect(removal).toContainText("2 tasks will move to Braindump");
+  await expect(removal).toContainText("2 tasks will have no List");
   await removal.getByRole("textbox", { name: "List name" }).fill("Work");
   await removal.getByRole("button", { name: "Remove List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
@@ -516,14 +522,27 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
 
   await page.getByRole("button", { name: "Create a List" }).click();
   await page.getByRole("textbox", { name: "List name" }).fill("Work");
+  await page.getByRole("combobox", { name: "Icon" }).click();
+  await page.getByRole("option", { name: "Work" }).click();
   await page.getByRole("button", { name: "Create List" }).click();
   await expect(page.getByRole("heading", { name: "Work", exact: true })).toBeVisible();
+  const workListControl = isCompactLayout(page)
+    ? page.getByRole("combobox", { name: "Task view" })
+    : page.getByRole("button", { name: "Work", exact: true });
+  await expect(workListControl.locator('[data-task-list-icon="briefcase"]')).toBeVisible();
 
-  await page.getByRole("button", { name: "Rename Work" }).click();
-  const rename = page.getByRole("textbox", { name: "Rename List" });
+  await page.getByRole("button", { name: "Edit Work" }).click();
+  const editList = page.getByRole("dialog", { name: "Edit Work" });
+  const rename = editList.getByRole("textbox", { name: "List name" });
   await rename.fill("Focus");
+  await editList.getByRole("combobox", { name: "Icon" }).click();
+  await page.getByRole("option", { name: "Travel" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
+  const focusListControl = isCompactLayout(page)
+    ? page.getByRole("combobox", { name: "Task view" })
+    : page.getByRole("button", { name: "Focus", exact: true });
+  await expect(focusListControl.locator('[data-task-list-icon="plane"]')).toBeVisible();
   const focusListUrl = page.url();
 
   await page.getByRole("button", { name: "Remove Focus" }).click();
@@ -547,7 +566,7 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
     page.getByText("This List is archived. Its tasks are read-only until you restore the List.")
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Rename Focus" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Focus" })).toHaveCount(0);
   await selectTaskView(page, "Archived items");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();

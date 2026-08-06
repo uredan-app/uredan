@@ -313,12 +313,24 @@ repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
 always means deadline. Execution placement uses drag on desktop and the mobile
 ellipsis or labelled task-details field as its non-pointer alternatives.
 
-Every writable Planner row exposes a compact List control even when the task is
-currently in Braindump/no List. The unset control may be icon-only but keeps a
-complete accessible name; an assigned List shows its name. The anchored choice
-calls the field **List**, includes **Braindump** as the predefined no-List home,
-and never changes planning placement or due fields. Task details use the same
-**List** terminology rather than the abstract label **Organization**.
+Every writable Planner row exposes a compact List control even when the task has
+no List. The unset control may be icon-only but keeps a complete **No list**
+accessible name; an assigned List shows its icon and name. The anchored choice
+calls the field **List**, includes **No list** as the explicit nullable state,
+and never changes planning placement or due fields. Task details, Quick Add,
+batch assignment, and List-removal feedback use the same terminology rather
+than calling nullable membership Braindump or the abstract label
+**Organization**.
+
+Braindump is an execution destination and keeps its dedicated Inbox icon in the
+panel, navigation, and planning controls. It is not a selectable user List.
+User-managed Lists may choose one icon from the curated Lucide preset in the
+existing anchored create/edit surface. The icon is optional: an unset List
+uses the standard List icon everywhere. The icon appears beside the List name
+in navigation, assignment choices, details, Quick Add, Planner controls, and
+task-card metadata. An unassigned task does not inherit the Braindump icon as
+List membership. Icon-only controls retain the complete List name or **No
+list** in their accessible name, and icons never replace visible option text.
 
 The entire non-control body opens the task-details dialog. Controls remain
 independently focusable. A selected task has a quiet border and surface state
@@ -377,7 +389,8 @@ destination.
 
 Organization, execution placement, deadline, and lifecycle are independent:
 
-- Organization is one optional List; no List means unlisted.
+- Organization is one optional List; no List means unlisted and is labelled
+  **No list** in organization controls.
 - Execution placement is one planned day, one weekly Backlog, or neither.
 - Due date and optional due time do not move or organize a task.
 - Active, completed, and Trash lifecycle preserves the other task fields.

@@ -8,7 +8,7 @@ import {
   type PersonalTask as Task,
   type TaskApplicationPorts,
   type TaskIdempotencyPort,
-  type TaskList
+  type TaskListV2
 } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -37,9 +37,10 @@ const task: Task = {
   updatedAt: "2026-07-29T08:00:00.000Z"
 };
 
-const list: TaskList = {
+const list: TaskListV2 = {
   id: listId,
   name: "Launch",
+  icon: "briefcase",
   version: 2,
   archivedAt: null,
   createdAt: "2026-07-28T08:00:00.000Z",
@@ -426,6 +427,36 @@ describe("task application service", () => {
       listId,
       restoreMutationId,
       sortKey: 4096
+    });
+  });
+
+  it("keeps v1 List schemas stable while v2 exposes and updates icon metadata", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const principal = createMcpPrincipal(ownerId, ["tasks:read", "tasks:write"], "test-client");
+
+    await expect(application.listLists(principal, {})).resolves.toEqual({
+      lists: [{ ...list, icon: undefined }].map(({ icon: _icon, ...legacyList }) => legacyList)
+    });
+    await expect(application.listListsV2(principal, {})).resolves.toEqual({ lists: [list] });
+
+    await application.updateListV2(principal, {
+      mutationId,
+      listId,
+      expectedVersion: list.version,
+      name: "Launch plan",
+      icon: "plane"
+    });
+
+    expect(ports.idempotency.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "lists.update_v2" }),
+      expect.any(Function)
+    );
+    expect(ports.lists.update).toHaveBeenCalledWith(ownerId, {
+      listId,
+      expectedVersion: list.version,
+      name: "Launch plan",
+      icon: "plane"
     });
   });
 

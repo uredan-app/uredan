@@ -84,11 +84,13 @@ import {
   TaskDurationPicker,
   LabelColorIcon,
   TaskLabelPickerPopover,
+  TaskListIcon,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
+  taskListIconOptions,
   buttonVariants,
   cn,
   type QuickAddDraftOperation,
@@ -102,7 +104,8 @@ import {
   type TaskDayOption,
   type TaskLabelColorToken,
   type TaskLibraryActionSurface,
-  type TaskLibraryNavigationSection
+  type TaskLibraryNavigationSection,
+  type TaskListIconName
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
@@ -217,6 +220,7 @@ type TaskLoadRequest = {
 export type TaskLibraryList = {
   id: string;
   name: string;
+  icon: TaskListIconName | null;
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -1196,9 +1200,11 @@ export function TasksClient({
     null
   );
   const [listName, setListName] = useState("");
+  const [listIcon, setListIcon] = useState<TaskListIconName | null>(null);
   const [listSaving, setListSaving] = useState(false);
   const [listRenameOpen, setListRenameOpen] = useState(false);
   const [listRename, setListRename] = useState("");
+  const [listRenameIcon, setListRenameIcon] = useState<TaskListIconName | null>(null);
   const [listUndo, setListUndo] = useState<ListUndo | null>(null);
   const [labelComposerOpen, setLabelComposerOpen] = useState(false);
   const [labelName, setLabelName] = useState("");
@@ -2627,6 +2633,7 @@ export function TasksClient({
         const list: TaskLibraryList = {
           id: createMutationId(),
           name,
+          icon: listIcon,
           sortKey: (lists.at(-1)?.sortKey ?? 0) + 1024,
           archivedAt: null,
           version: 1
@@ -2638,13 +2645,14 @@ export function TasksClient({
           await fetch("/api/task-system/lists", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ mutationId: createMutationId(), name })
+            body: JSON.stringify({ mutationId: createMutationId(), name, icon: listIcon })
           })
         );
         setLists((current) => [...current, list]);
         navigateToView(`list:${list.id}`);
       }
       setListName("");
+      setListIcon(null);
       closeManagementEditors();
     } catch (saveError) {
       setManagementError(
@@ -2665,13 +2673,14 @@ export function TasksClient({
   async function mutateList(
     list: TaskLibraryList,
     action: "rename" | "archive" | "restore",
-    name?: string
+    update?: { name: string; icon: TaskListIconName | null }
   ): Promise<TaskLibraryList> {
     if (readOnly) throw new Error("Lists are read-only.");
     if (mode === "mock") {
       const nextList: TaskLibraryList = {
         ...list,
-        name: action === "rename" && name ? name : list.name,
+        name: action === "rename" && update ? update.name : list.name,
+        icon: action === "rename" && update ? update.icon : list.icon,
         archivedAt:
           action === "archive"
             ? new Date().toISOString()
@@ -2692,7 +2701,7 @@ export function TasksClient({
           mutationId: createMutationId(),
           action,
           expectedVersion: list.version,
-          ...(action === "rename" ? { name } : {})
+          ...(action === "rename" ? update : {})
         })
       })
     );
@@ -2706,7 +2715,7 @@ export function TasksClient({
     if (!selectedList || !name || listSaving || readOnly) return;
     setListSaving(true);
     try {
-      await mutateList(selectedList, "rename", name);
+      await mutateList(selectedList, "rename", { name, icon: listRenameIcon });
       closeManagementEditors();
       setError(null);
     } catch (renameError) {
@@ -2776,6 +2785,7 @@ export function TasksClient({
                   body: JSON.stringify({
                     mutationId: createMutationId(),
                     name: listUndo.list.name,
+                    icon: listUndo.list.icon,
                     listId: listUndo.list.id,
                     restoreMutationId: listUndo.restoreMutationId,
                     sortKey: listUndo.list.sortKey
@@ -2890,7 +2900,7 @@ export function TasksClient({
       intent.taskCount > 0
         ? `Removed ${intent.list.name}. ${intent.taskCount} ${
             intent.taskCount === 1 ? "task is" : "tasks are"
-          } now in Braindump.`
+          } now have no List.`
         : `Removed empty List ${intent.list.name}.`
     );
     navigateToView("all");
@@ -3086,7 +3096,7 @@ export function TasksClient({
       setStatusMessage(
         `Moved ${assignedTasks.length} ${
           assignedTasks.length === 1 ? "task" : "tasks"
-        } to ${targetList?.name ?? "Braindump"}.`
+        } to ${targetList?.name ?? "No list"}.`
       );
       setRefreshRevision((current) => current + 1);
     } catch (assignError) {
@@ -4395,6 +4405,7 @@ export function TasksClient({
           task={{
             ...plannerTask,
             listName: list?.name ?? null,
+            listIcon: list?.icon ?? null,
             dueLabel: due?.label ?? null,
             dueState: due?.state ?? null,
             labelColorTokens: plannerTask.labelIds?.map(
@@ -4508,6 +4519,7 @@ export function TasksClient({
         if (open) {
           closeManagementEditors(false);
           setListName("");
+          setListIcon(null);
           setListComposerSurface(surface);
         } else if (listComposerSurface === surface) {
           closeManagementEditors();
@@ -4550,6 +4562,33 @@ export function TasksClient({
               onChange={(event) => setListName(event.currentTarget.value)}
             />
           </label>
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Icon
+            <Select
+              value={listIcon ?? "__default__"}
+              disabled={listSaving}
+              onValueChange={(value) =>
+                setListIcon(value === "__default__" ? null : (value as TaskListIconName))
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue className="inline-flex items-center gap-2">
+                  <TaskListIcon icon={listIcon} />
+                  {taskListIconOptions.find(({ value }) => value === listIcon)?.label ?? "List"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {taskListIconOptions.map((option) => (
+                  <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={option.value} />
+                      {option.value === null ? "Default List" : option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
@@ -4576,11 +4615,12 @@ export function TasksClient({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={`Rename ${selectedList.name}`}
+            aria-label={`Edit ${selectedList.name}`}
             disabled={readOnly || listSaving}
             onClick={(event) => {
               openManagementEditor(event.currentTarget, () => {
                 setListRename(selectedList.name);
+                setListRenameIcon(selectedList.icon);
                 setListRenameOpen(true);
               });
             }}
@@ -4806,7 +4846,11 @@ export function TasksClient({
     {
       id: "lists",
       label: "Lists",
-      items: activeLists.map((list) => ({ id: `list:${list.id}`, label: list.name })),
+      items: activeLists.map((list) => ({
+        id: `list:${list.id}`,
+        label: list.name,
+        visual: <TaskListIcon icon={list.icon} />
+      })),
       action: listCreateAction
     },
     {
@@ -4851,7 +4895,7 @@ export function TasksClient({
               disabled={batchSaving || selectedTaskIds.size === 0 || readOnly}
               onValueChange={(value) => {
                 if (!value || value === "__choose__") return;
-                void assignSelectedTasks(value === "__braindump__" ? null : value);
+                void assignSelectedTasks(value === "__none__" ? null : value);
               }}
             >
               <SelectTrigger size="sm" aria-label="Assign selected tasks" className="min-w-36">
@@ -4862,10 +4906,18 @@ export function TasksClient({
                 <SelectItem value="__choose__" disabled>
                   Assign to…
                 </SelectItem>
-                <SelectItem value="__braindump__">Braindump</SelectItem>
+                <SelectItem value="__none__">
+                  <span className="flex items-center gap-2">
+                    <TaskListIcon variant="none" />
+                    No list
+                  </span>
+                </SelectItem>
                 {activeLists.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
-                    {list.name}
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={list.icon} />
+                      {list.name}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -5068,7 +5120,7 @@ export function TasksClient({
             onFollowUpsChange={setQuickAddFollowUps}
             listOptions={lists
               .filter((list) => !list.archivedAt)
-              .map((list) => ({ id: list.id, name: list.name }))}
+              .map((list) => ({ id: list.id, name: list.name, icon: list.icon }))}
             labelOptions={activeLabels}
             labelsLoading={metadataLoading}
             planningOptions={planningOptions}
@@ -5124,15 +5176,15 @@ export function TasksClient({
       {listRenameOpen && selectedList ? (
         <form
           role="dialog"
-          aria-label={`Rename ${selectedList.name}`}
+          aria-label={`Edit ${selectedList.name}`}
           onSubmit={renameSelectedList}
           onKeyDown={handleManagementEditorKeyDown}
           className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
-          <h2 className="text-sm font-semibold">Rename List</h2>
+          <h2 className="text-sm font-semibold">Edit List</h2>
           {managementError ? <InlineError>{managementError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
-            Rename List
+            List name
             <Input
               autoFocus
               value={listRename}
@@ -5140,6 +5192,34 @@ export function TasksClient({
               disabled={listSaving}
               onChange={(event) => setListRename(event.currentTarget.value)}
             />
+          </label>
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Icon
+            <Select
+              value={listRenameIcon ?? "__default__"}
+              disabled={listSaving}
+              onValueChange={(value) =>
+                setListRenameIcon(value === "__default__" ? null : (value as TaskListIconName))
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue className="inline-flex items-center gap-2">
+                  <TaskListIcon icon={listRenameIcon} />
+                  {taskListIconOptions.find(({ value }) => value === listRenameIcon)?.label ??
+                    "List"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {taskListIconOptions.map((option) => (
+                  <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={option.value} />
+                      {option.value === null ? "Default List" : option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <div className="flex flex-wrap justify-end gap-2">
             <Button
@@ -5625,7 +5705,7 @@ export function TasksClient({
                 {listRemovalIntent
                   ? `${listRemovalIntent.taskCount} ${
                       listRemovalIntent.taskCount === 1 ? "task" : "tasks"
-                    } will move to Braindump, including any task in Trash. No task will be deleted. Type the List name to confirm.`
+                    } will have no List, including any task in Trash. Planning placement will not change and no task will be deleted. Type the List name to confirm.`
                   : ""}
               </DialogDescription>
             </DialogHeader>
@@ -5932,6 +6012,7 @@ export function TasksClient({
                                   });
                                 }}
                               />
+                              <TaskListIcon icon={list.icon} />
                               <span className="min-w-0 truncate">{list.name}</span>
                             </label>
                           ))
@@ -5948,6 +6029,7 @@ export function TasksClient({
                                 className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
                               >
                                 <Checkbox checked disabled aria-label="Unavailable List filter" />
+                                {list ? <TaskListIcon icon={list.icon} /> : null}
                                 {list ? `${list.name} (archived)` : "Unavailable List"}
                               </label>
                             );
@@ -6174,7 +6256,10 @@ export function TasksClient({
                       key={list.id}
                       className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
                     >
-                      <span className="min-w-0 truncate text-sm font-medium">{list.name}</span>
+                      <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">
+                        <TaskListIcon icon={list.icon} />
+                        <span className="truncate">{list.name}</span>
+                      </span>
                       <div className="flex shrink-0 items-center gap-1">
                         {mode === "mock" ? (
                           <Button
@@ -6400,6 +6485,7 @@ export function TasksClient({
                                     task={{
                                       ...task,
                                       listName: list?.name ?? null,
+                                      listIcon: list?.icon ?? null,
                                       dueLabel: due?.label ?? null,
                                       dueState: due?.state ?? null,
                                       labels: task.labels,
@@ -6628,7 +6714,7 @@ export function TasksClient({
                 online={mode === "mock" || offlineQuickAdd.online}
                 dayOptions={planningOptions}
                 dueDayOptions={dueOptions}
-                listOptions={activeLists.map(({ id, name }) => ({ id, name }))}
+                listOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
                 readOnly={taskViewReadOnly || selectedView === "trash"}
                 onClose={closeTaskInspector}
                 onUpdate={updateInspectedTask}

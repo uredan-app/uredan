@@ -16,13 +16,17 @@ const secondId = "22222222-2222-4222-8222-222222222222";
 describe("personal task system inputs", () => {
   it("normalizes List names and rejects owner-controlled fields", () => {
     expect(createTaskListInputSchema.parse({ name: "  Launch  " })).toEqual({
-      name: "Launch"
+      name: "Launch",
+      icon: null
     });
     expect(
       createTaskListInputSchema.safeParse({
         name: "Launch",
         ownerId: firstId
       }).success
+    ).toBe(false);
+    expect(
+      createTaskListInputSchema.safeParse({ name: "Launch", icon: "arbitrary-upload" }).success
     ).toBe(false);
   });
 

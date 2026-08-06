@@ -322,6 +322,26 @@
       "exemption": null
     },
     {
+      "id": "lists.list_v2",
+      "description": "List active or archived Lists with optional icon metadata for the authenticated planner.",
+      "application": "lists.list_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "lists.list_v2.input.v1",
+      "outputSchema": "lists.list_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "lists_list_v2",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "lists.create",
       "description": "Create a List or restore a removed List identity with an owner-scoped removal proof.",
       "application": "lists.create",
@@ -337,6 +357,26 @@
       },
       "mcp": {
         "tool": "lists_create",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.create_v2",
+      "description": "Create a List with optional icon metadata or restore a removed List identity with an owner-scoped removal proof.",
+      "application": "lists.create_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.create_v2.input.v4",
+      "outputSchema": "lists.create_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "lists_create_v2",
         "scope": "tasks:write"
       },
       "exemption": null
@@ -362,6 +402,26 @@
       "exemption": null
     },
     {
+      "id": "lists.update_v2",
+      "description": "Update a List name and optional icon using optimistic concurrency.",
+      "application": "lists.update_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.update_v2.input.v2",
+      "outputSchema": "lists.update_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:update"
+      },
+      "mcp": {
+        "tool": "lists_update_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "lists.archive",
       "description": "Archive a List while preserving its tasks and independent planner placements.",
       "application": "lists.archive",
@@ -377,6 +437,26 @@
       },
       "mcp": {
         "tool": "lists_archive",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.archive_v2",
+      "description": "Archive a List while preserving its optional icon, tasks, and independent planner placements.",
+      "application": "lists.archive_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.archive_v2.input.v1",
+      "outputSchema": "lists.archive_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:archive"
+      },
+      "mcp": {
+        "tool": "lists_archive_v2",
         "scope": "tasks:write"
       },
       "exemption": null
@@ -402,6 +482,26 @@
       "exemption": null
     },
     {
+      "id": "lists.restore_v2",
+      "description": "Restore an archived List with its optional icon metadata.",
+      "application": "lists.restore_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.restore_v2.input.v1",
+      "outputSchema": "lists.restore_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/route.ts",
+        "operation": "PATCH:restore"
+      },
+      "mcp": {
+        "tool": "lists_restore_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "lists.reorder",
       "description": "Reorder Lists with exact optimistic-concurrency coverage.",
       "application": "lists.reorder",
@@ -417,6 +517,26 @@
       },
       "mcp": {
         "tool": "lists_reorder",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.reorder_v2",
+      "description": "Reorder Lists with exact optimistic-concurrency coverage and return optional icon metadata.",
+      "application": "lists.reorder_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.reorder_v2.input.v1",
+      "outputSchema": "lists.reorder_v2.output.v2",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "lists_reorder_v2",
         "scope": "tasks:write"
       },
       "exemption": null

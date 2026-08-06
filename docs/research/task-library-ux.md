@@ -687,3 +687,122 @@ one action, for a step-count delta of zero.
   control remains visible.
 - Re-run compact Planner/Braindump switching, Tasks navigation, safe-area
   layout, accessibility, type checks, lint, and the app build.
+
+## Narrow extension: nullable List membership and List icons
+
+### User outcome and frequency
+
+The user can leave a task unassigned, recognize an assigned List from its icon
+and name, and optionally choose a familiar icon while creating or editing a
+List. Reviewing List membership is frequent on task cards and in task details;
+changing a List icon is occasional. Success means **No list** is distinct from
+Braindump, an assigned List is recognizable wherever it appears, and leaving
+the icon unset produces a consistent standard List glyph.
+
+### Existing journey and regression surface
+
+The current database already stores nullable `list_id`, and every task mutation
+already accepts `null`. The browser, however, labels that value **Braindump** in
+Planner, task details, Quick Add, and batch assignment. That copy conflicts with
+ADR 0019: a planned unlisted task is not in Braindump, and removing a List does
+not change execution placement. User Lists currently store only a name and show
+a generic glyph inconsistently; the anchored create and rename surfaces have no
+icon field.
+
+Before, clearing membership is picker -> Braindump. After, it is picker -> No
+list: the same two actions and no new standard-flow step. Creating a named List
+remains open anchored editor -> enter name -> Create; the optional icon stays at
+its default and adds no required action. Editing an icon reuses the existing
+anchored List editor and adds no modal or destination.
+
+Adjacent regressions are Planner placement, Braindump projection, List create,
+edit, archive, restore, remove/Undo, batch assignment, Quick Add, task details,
+task-card metadata, Tasks navigation and filters, imports, archived Lists,
+read-only access, optimistic concurrency, mobile wrapping, focus return, and
+browser/MCP schema compatibility. The current code, stories, and Playwright
+journeys were inspected on 2026-08-06; no authenticated production account or
+physical touch device was used.
+
+### Current pattern evidence
+
+[Linear's current project documentation](https://linear.app/docs/project-overview)
+was reviewed on 2026-08-06. It keeps icon choice in existing project properties
+and limits selection to presets, so recognition metadata does not create a new
+management destination. [Notion's current icon guidance](https://www.notion.com/help/guides/page-icons-and-covers)
+was also reviewed on 2026-08-06. It makes icons optional and exposes the default
+icon at the title rather than requiring icon selection during creation. Uredan
+adopts the low-interruption parts: optional preset selection, consistent reuse,
+and a fallback. It rejects uploads, arbitrary emoji/color, and decorative icon
+prominence because Lists remain quiet single-user organization.
+
+### Options and rejected alternatives
+
+1. Continue labelling null membership Braindump. Rejected because it conflates
+   organization with execution placement and describes planned unlisted tasks
+   incorrectly.
+2. Make Braindump a persisted system List. Rejected because it would duplicate
+   placement state, require migration/backfill, and break the accepted exclusive
+   Planner model.
+3. Add arbitrary emoji, uploads, or a separate List-settings page. Rejected
+   because it expands data and moderation requirements and adds a destination
+   for an occasional presentation choice.
+4. Label null membership **No list**, keep Braindump as the Inbox-icon execution
+   destination, and add one optional bounded icon field to the anchored List
+   create/edit surface. Selected because it preserves the existing data axes and
+   adds no standard-flow step.
+
+### Recommended integration and before/after steps
+
+- Planner, task details, Quick Add, and batch assignment replace the null option
+  label **Braindump** with **No list**. Assignment remains one immediate,
+  reversible mutation and never changes placement or due fields.
+- Braindump retains its existing Inbox icon in the panel, mobile navigation, and
+  placement controls. It does not appear as a user List option.
+- Assigned Lists show their selected icon and visible name in task metadata,
+  navigation, filters, and every picker. A null icon uses the standard List
+  glyph. **No list** uses a distinct unassigned glyph in editable controls and
+  is omitted from quiet read-only metadata.
+- The existing anchored New/Edit List surface includes one optional labelled
+  preset selector. Default is **List**; saving a changed name and icon is one
+  optimistic-concurrency mutation. Escape or Cancel restores both fields and
+  returns focus to the invoking action.
+- List removal says tasks will have no List. It preserves each task's current
+  Braindump, Backlog, or day placement. Undo restores the removed List with its
+  icon.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, keyboard, and touch:** the existing anchored editor and
+  selects retain their position, keyboard semantics, 44 px touch targets, and
+  focus return. Icon choices always include text; narrow rows truncate the List
+  name before hiding or shrinking the glyph.
+- **Loading, empty, error, disabled, and read-only:** missing icon data renders
+  the default immediately. A failed create/update keeps both draft fields and
+  the editor open. Read-only disables icon and name changes while preserving
+  icons in navigation and task metadata.
+- **Archive, removal, rollback, and destructive behavior:** archive/restore keep
+  the icon. Removal retains its existing confirmation boundary and Undo restores
+  the icon. Failed optimistic changes restore only the prior List record.
+- **Reduced motion:** icon changes are immediate and add no animation.
+- **Data and parity:** `task_lists.icon` is nullable and validated against the
+  bounded preset at every application and repository write boundary. The
+  additive migration performs no backfill; null is the
+  standard List fallback. Owner predicates, versions, mutation IDs, and server
+  authority remain unchanged. Versioned List list/create/update capabilities
+  expose the new field through both browser and MCP adapters while the existing
+  strict contracts remain available.
+
+### Verification plan
+
+- Unit-test icon validation, nullable persistence, create/update idempotency,
+  owner isolation, optimistic version conflicts, serialization, and v1/v2 MCP
+  compatibility.
+- Storybook-test default, custom, Braindump, and No-list glyphs with visible
+  text, focus, disabled state, narrow width, and accessibility.
+- End-to-end test creating a List with a custom icon, seeing it on an assigned
+  task, clearing to No list without changing placement, editing/removing/Undoing
+  the List, and retaining the existing Braindump Inbox icon on desktop and 375
+  px mobile.
+- Run migration-chain checks, format, architecture, MCP parity, lint, typecheck,
+  unit tests, Storybook interactions/accessibility, production builds, and the
+  focused responsive browser journeys.

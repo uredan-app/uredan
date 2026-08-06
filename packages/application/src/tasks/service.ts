@@ -10,6 +10,7 @@ import type { AdvancedTaskMutationCapabilityId } from "./advanced/capability-sch
 import {
   archiveTaskListInputSchema,
   archiveTaskListOutputSchema,
+  archiveTaskListV2OutputSchema,
   assignTaskOrganizationInputSchema,
   assignTaskOrganizationOutputSchema,
   clearTaskDueInputSchema,
@@ -17,6 +18,8 @@ import {
   createTaskInputSchema,
   createTaskListInputSchema,
   createTaskListOutputSchema,
+  createTaskListV2InputSchema,
+  createTaskListV2OutputSchema,
   createTaskOutputSchema,
   deleteTaskInputSchema,
   deleteTaskOutputSchema,
@@ -24,6 +27,7 @@ import {
   getTaskOutputSchema,
   listTaskListsInputSchema,
   listTaskListsOutputSchema,
+  listTaskListsV2OutputSchema,
   listTasksInputSchema,
   listTasksOutputSchema,
   moveTaskInputSchema,
@@ -35,12 +39,14 @@ import {
   reorderTaskInputSchema,
   reorderTaskListsInputSchema,
   reorderTaskListsOutputSchema,
+  reorderTaskListsV2OutputSchema,
   reorderTaskOrganizationInputSchema,
   reorderTaskOrganizationOutputSchema,
   reorderTaskOutputSchema,
   restoreTaskInputSchema,
   restoreTaskListInputSchema,
   restoreTaskListOutputSchema,
+  restoreTaskListV2OutputSchema,
   restoreTaskOutputSchema,
   setTaskCompletedInputSchema,
   setTaskCompletedOutputSchema,
@@ -51,9 +57,13 @@ import {
   updateTaskInputSchema,
   updateTaskListInputSchema,
   updateTaskListOutputSchema,
+  updateTaskListV2InputSchema,
+  updateTaskListV2OutputSchema,
   updateTaskOutputSchema,
   type Task,
   type TaskList,
+  type TaskListIcon,
+  type TaskListV2,
   type TaskMutationCapabilityId
 } from "./schemas";
 
@@ -82,6 +92,12 @@ type ReorderTaskListsInput = z.output<typeof reorderTaskListsInputSchema>;
 type RemoveTaskListInput = z.output<typeof removeTaskListInputSchema>;
 
 type WithoutMutationId<T extends { mutationId: string }> = Omit<T, "mutationId">;
+type CreateTaskListPortInput = WithoutMutationId<CreateTaskListInput> & {
+  icon?: TaskListIcon | null;
+};
+type UpdateTaskListPortInput = WithoutMutationId<UpdateTaskListInput> & {
+  icon?: TaskListIcon | null;
+};
 
 export type TaskProfilePort = {
   ensure(input: { ownerId: string; now: Date }): Promise<{ timezone: string }>;
@@ -138,18 +154,18 @@ export type TaskRepositoryPort = {
 };
 
 export type TaskListRepositoryPort = {
-  list(ownerId: string, input: ListTaskListsInput): Promise<TaskList[]>;
-  create(ownerId: string, input: WithoutMutationId<CreateTaskListInput>): Promise<TaskList>;
-  update(ownerId: string, input: WithoutMutationId<UpdateTaskListInput>): Promise<TaskList | null>;
+  list(ownerId: string, input: ListTaskListsInput): Promise<TaskListV2[]>;
+  create(ownerId: string, input: CreateTaskListPortInput): Promise<TaskListV2>;
+  update(ownerId: string, input: UpdateTaskListPortInput): Promise<TaskListV2 | null>;
   archive(
     ownerId: string,
     input: WithoutMutationId<ArchiveTaskListInput>
-  ): Promise<TaskList | null>;
+  ): Promise<TaskListV2 | null>;
   restore(
     ownerId: string,
     input: WithoutMutationId<RestoreTaskListInput>
-  ): Promise<TaskList | null>;
-  reorder(ownerId: string, input: WithoutMutationId<ReorderTaskListsInput>): Promise<TaskList[]>;
+  ): Promise<TaskListV2 | null>;
+  reorder(ownerId: string, input: WithoutMutationId<ReorderTaskListsInput>): Promise<TaskListV2[]>;
   remove(
     ownerId: string,
     input: WithoutMutationId<RemoveTaskListInput>
@@ -217,9 +233,14 @@ function requireTask(task: Task | null): Task {
   return task;
 }
 
-function requireList(list: TaskList | null): TaskList {
+function requireListV2(list: TaskListV2 | null): TaskListV2 {
   if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
   return list;
+}
+
+function toTaskListV1(list: TaskListV2): TaskList {
+  const { icon: _icon, ...legacyList } = list;
+  return legacyList;
 }
 
 export function createTaskApplication(ports: TaskApplicationPorts) {
@@ -526,6 +547,14 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       const parsedInput = parseInput(listTaskListsInputSchema, input);
       await prepare(principal, "tasks:read");
       return parseOutput(listTaskListsOutputSchema, {
+        lists: (await ports.lists.list(principal.ownerId, parsedInput)).map(toTaskListV1)
+      });
+    },
+
+    async listListsV2(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(listTaskListsInputSchema, input);
+      await prepare(principal, "tasks:read");
+      return parseOutput(listTaskListsV2OutputSchema, {
         lists: await ports.lists.list(principal.ownerId, parsedInput)
       });
     },
@@ -537,6 +566,20 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         operation: "lists.create",
         schema: createTaskListInputSchema,
         outputSchema: createTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: toTaskListV1(await ports.lists.create(ownerId, payload)) };
+        }
+      });
+    },
+
+    createListV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.create_v2",
+        schema: createTaskListV2InputSchema,
+        outputSchema: createTaskListV2OutputSchema,
         input,
         async execute(ownerId, payload) {
           return { list: await ports.lists.create(ownerId, payload) };
@@ -553,7 +596,21 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         outputSchema: updateTaskListOutputSchema,
         input,
         async execute(ownerId, payload) {
-          return { list: requireList(await ports.lists.update(ownerId, payload)) };
+          return { list: toTaskListV1(requireListV2(await ports.lists.update(ownerId, payload))) };
+        }
+      });
+    },
+
+    updateListV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.update_v2",
+        schema: updateTaskListV2InputSchema,
+        outputSchema: updateTaskListV2OutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireListV2(await ports.lists.update(ownerId, payload)) };
         }
       });
     },
@@ -567,7 +624,21 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         outputSchema: archiveTaskListOutputSchema,
         input,
         async execute(ownerId, payload) {
-          return { list: requireList(await ports.lists.archive(ownerId, payload)) };
+          return { list: toTaskListV1(requireListV2(await ports.lists.archive(ownerId, payload))) };
+        }
+      });
+    },
+
+    archiveListV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.archive_v2",
+        schema: archiveTaskListInputSchema,
+        outputSchema: archiveTaskListV2OutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireListV2(await ports.lists.archive(ownerId, payload)) };
         }
       });
     },
@@ -581,7 +652,21 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         outputSchema: restoreTaskListOutputSchema,
         input,
         async execute(ownerId, payload) {
-          return { list: requireList(await ports.lists.restore(ownerId, payload)) };
+          return { list: toTaskListV1(requireListV2(await ports.lists.restore(ownerId, payload))) };
+        }
+      });
+    },
+
+    restoreListV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.restore_v2",
+        schema: restoreTaskListInputSchema,
+        outputSchema: restoreTaskListV2OutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireListV2(await ports.lists.restore(ownerId, payload)) };
         }
       });
     },
@@ -593,6 +678,20 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         operation: "lists.reorder",
         schema: reorderTaskListsInputSchema,
         outputSchema: reorderTaskListsOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { lists: (await ports.lists.reorder(ownerId, payload)).map(toTaskListV1) };
+        }
+      });
+    },
+
+    reorderListsV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.reorder_v2",
+        schema: reorderTaskListsInputSchema,
+        outputSchema: reorderTaskListsV2OutputSchema,
         input,
         async execute(ownerId, payload) {
           return { lists: await ports.lists.reorder(ownerId, payload) };
