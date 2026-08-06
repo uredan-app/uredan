@@ -1,15 +1,17 @@
 "use client";
 
-import { Clock3Icon, GripHorizontalIcon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Clock3Icon, GripHorizontalIcon, MinusIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { cn } from "../lib/utils";
 
-const HOUR_HEIGHT = 96;
+const BASE_HOUR_HEIGHT = 96;
 const DAY_MINUTES = 1440;
 const DEFAULT_DURATION_MINUTES = 30;
 const MINIMUM_VISIBLE_BLOCK_MINUTES = 22;
 const EMPTY_PENDING_TASK_IDS: ReadonlySet<string> = new Set();
+const TIMELINE_ZOOM_LEVELS = [0.75, 1, 1.25, 1.5, 2] as const;
+const DEFAULT_TIMELINE_ZOOM_INDEX = 1;
 
 export type PlanningIncrementMinutes = 5 | 10 | 15 | 30;
 
@@ -25,6 +27,7 @@ export type DayTimelineTask = {
 export type DayTimelineProps = {
   tasks: DayTimelineTask[];
   workingHours: { startMinutes: number; endMinutes: number };
+  variant?: "full" | "panel";
   planningIncrementMinutes?: PlanningIncrementMinutes;
   currentMinutes?: number | null;
   readOnly?: boolean;
@@ -174,6 +177,7 @@ function snapDuration(
 export function DayTimeline({
   tasks,
   workingHours,
+  variant = "full",
   planningIncrementMinutes = 5,
   currentMinutes = null,
   readOnly = false,
@@ -184,6 +188,9 @@ export function DayTimeline({
 }: DayTimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const interactionCleanupRef = useRef<(() => void) | null>(null);
+  const zoomAnchorMinutesRef = useRef<number | null>(null);
+  const hourHeightRef = useRef(BASE_HOUR_HEIGHT);
+  const [zoomIndex, setZoomIndex] = useState(DEFAULT_TIMELINE_ZOOM_INDEX);
   const [movePreview, setMovePreview] = useState<{
     taskId: string;
     startMinutes: number;
@@ -192,6 +199,8 @@ export function DayTimeline({
     taskId: string;
     durationMinutes: number;
   } | null>(null);
+  const zoom = TIMELINE_ZOOM_LEVELS[zoomIndex] ?? 1;
+  const hourHeight = BASE_HOUR_HEIGHT * zoom;
   const arrangedTasks = useMemo(() => {
     const previewedTasks = tasks.map((task) => ({
       ...task,
@@ -235,8 +244,17 @@ export function DayTimeline({
       workingHours.startMinutes,
       currentMinutes ?? workingHours.startMinutes
     );
-    viewport.scrollTop = Math.max(0, ((automaticStart - 60) / 60) * HOUR_HEIGHT);
+    viewport.scrollTop = Math.max(0, ((automaticStart - 60) / 60) * hourHeightRef.current);
   }, [currentMinutes, workingHours.startMinutes]);
+
+  useLayoutEffect(() => {
+    hourHeightRef.current = hourHeight;
+    const viewport = scrollRef.current;
+    const anchorMinutes = zoomAnchorMinutesRef.current;
+    if (!viewport || anchorMinutes === null) return;
+    viewport.scrollTop = (anchorMinutes / 60) * hourHeight;
+    zoomAnchorMinutesRef.current = null;
+  }, [hourHeight]);
 
   useEffect(
     () => () => {
@@ -255,7 +273,7 @@ export function DayTimeline({
       setMovePreview({
         taskId: task.id,
         startMinutes: snapTimelineMinutes(
-          originMinutes + ((moveEvent.clientY - originY) / HOUR_HEIGHT) * 60,
+          originMinutes + ((moveEvent.clientY - originY) / hourHeight) * 60,
           planningIncrementMinutes
         )
       });
@@ -268,7 +286,7 @@ export function DayTimeline({
     };
     const finish = (upEvent: globalThis.PointerEvent) => {
       const next = snapTimelineMinutes(
-        originMinutes + ((upEvent.clientY - originY) / HOUR_HEIGHT) * 60,
+        originMinutes + ((upEvent.clientY - originY) / hourHeight) * 60,
         planningIncrementMinutes
       );
       setMovePreview(null);
@@ -297,7 +315,7 @@ export function DayTimeline({
       setDurationPreview({
         taskId: task.id,
         durationMinutes: snapDuration(
-          originDuration + ((moveEvent.clientY - originY) / HOUR_HEIGHT) * 60,
+          originDuration + ((moveEvent.clientY - originY) / hourHeight) * 60,
           task.displayStartMinutes,
           planningIncrementMinutes
         )
@@ -311,7 +329,7 @@ export function DayTimeline({
     };
     const finish = (upEvent: globalThis.PointerEvent) => {
       const next = snapDuration(
-        originDuration + ((upEvent.clientY - originY) / HOUR_HEIGHT) * 60,
+        originDuration + ((upEvent.clientY - originY) / hourHeight) * 60,
         task.displayStartMinutes,
         planningIncrementMinutes
       );
@@ -329,226 +347,288 @@ export function DayTimeline({
     document.addEventListener("pointercancel", cancel);
   }
 
+  function changeZoom(nextIndex: number) {
+    const boundedIndex = Math.max(0, Math.min(TIMELINE_ZOOM_LEVELS.length - 1, nextIndex));
+    if (boundedIndex === zoomIndex) return;
+    const viewport = scrollRef.current;
+    if (viewport) zoomAnchorMinutesRef.current = (viewport.scrollTop / hourHeight) * 60;
+    setZoomIndex(boundedIndex);
+  }
+
   return (
-    <section className={cn("grid min-h-0 gap-4 xl:grid-cols-[18rem_minmax(28rem,1fr)]", className)}>
-      <div className="min-w-0 rounded-xl border bg-card/90 p-3 text-card-foreground xl:max-h-[min(72dvh,48rem)] xl:overflow-y-auto">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold">Day plan</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Flexible tasks follow list order. Move one to fix its time.
-            </p>
+    <section
+      data-day-timeline-variant={variant}
+      className={cn(
+        variant === "panel"
+          ? "flex h-full min-h-0 flex-col"
+          : "grid min-h-0 gap-4 xl:grid-cols-[18rem_minmax(28rem,1fr)]",
+        className
+      )}
+    >
+      {variant === "full" ? (
+        <div className="min-w-0 rounded-xl border bg-card/90 p-3 text-card-foreground xl:max-h-[min(72dvh,48rem)] xl:overflow-y-auto">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">Day plan</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Flexible tasks follow list order. Move one to fix its time.
+              </p>
+            </div>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatTimelineTime(workingHours.startMinutes)}–
+              {formatTimelineTime(workingHours.endMinutes)}
+            </span>
           </div>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {formatTimelineTime(workingHours.startMinutes)}–
-            {formatTimelineTime(workingHours.endMinutes)}
-          </span>
-        </div>
-        <ol className="mt-3 space-y-2" aria-label="Tasks in day planning order">
-          {arrangedTasks.length === 0 ? (
-            <li className="rounded-lg bg-muted/60 px-3 py-4 text-sm text-muted-foreground">
-              Add a task to this day before planning it.
-            </li>
-          ) : (
-            arrangedTasks.map((task) => (
-              <li
-                key={task.id}
-                data-timeline-fixed={task.fixed || undefined}
-                className={cn(
-                  "rounded-lg border px-3 py-2.5",
-                  task.fixed ? "border-primary/60 bg-primary/10" : "border-border bg-background/90"
-                )}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 text-sm font-medium leading-5">{task.title}</p>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {formatTimelineTime(task.displayStartMinutes)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {taskDuration(task)} min · {task.fixed ? "Fixed" : "Automatic"}
-                </p>
+          <ol className="mt-3 space-y-2" aria-label="Tasks in day planning order">
+            {arrangedTasks.length === 0 ? (
+              <li className="rounded-lg bg-muted/60 px-3 py-4 text-sm text-muted-foreground">
+                Add a task to this day before planning it.
               </li>
-            ))
-          )}
-        </ol>
-      </div>
+            ) : (
+              arrangedTasks.map((task) => (
+                <li
+                  key={task.id}
+                  data-timeline-fixed={task.fixed || undefined}
+                  className={cn(
+                    "rounded-lg border px-3 py-2.5",
+                    task.fixed
+                      ? "border-primary/60 bg-primary/10"
+                      : "border-border bg-background/90"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 text-sm font-medium leading-5">{task.title}</p>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {formatTimelineTime(task.displayStartMinutes)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {taskDuration(task)} min · {task.fixed ? "Fixed" : "Automatic"}
+                  </p>
+                </li>
+              ))
+            )}
+          </ol>
+        </div>
+      ) : null}
 
       <div
-        ref={scrollRef}
-        role="region"
-        tabIndex={0}
-        className="relative max-h-[min(72dvh,48rem)] min-h-[28rem] overflow-y-auto rounded-xl border bg-card/90 text-card-foreground outline-none overscroll-contain focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="24-hour day plan"
+        className={cn(
+          "relative min-h-0 overflow-hidden rounded-xl border bg-card/90 text-card-foreground",
+          variant === "panel" ? "h-full flex-1" : "h-[min(72dvh,48rem)] min-h-[28rem]"
+        )}
       >
-        <div className="relative ml-14" style={{ height: HOUR_HEIGHT * 24 }}>
+        <div
+          data-timeline-zoom-controls
+          role="group"
+          className="absolute left-1 top-2 z-40 flex w-10 flex-col items-center rounded-lg border bg-background/95 p-0.5 shadow-sm backdrop-blur-sm"
+          aria-label="Timeline zoom"
+        >
+          <button
+            type="button"
+            className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
+            aria-label="Zoom in timeline"
+            disabled={zoomIndex === TIMELINE_ZOOM_LEVELS.length - 1}
+            onClick={() => changeZoom(zoomIndex + 1)}
+          >
+            <PlusIcon className="size-3.5" aria-hidden="true" />
+          </button>
+          <output
+            className="py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
+            aria-label={`Timeline zoom ${zoom} times`}
+          >
+            {zoom}×
+          </output>
+          <button
+            type="button"
+            className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
+            aria-label="Zoom out timeline"
+            disabled={zoomIndex === 0}
+            onClick={() => changeZoom(zoomIndex - 1)}
+          >
+            <MinusIcon className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+        <div
+          ref={scrollRef}
+          role="region"
+          tabIndex={0}
+          className="h-full min-h-0 overflow-y-auto outline-none overscroll-contain focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label="24-hour day plan"
+        >
           <div
-            className="pointer-events-none absolute inset-x-0 bg-muted/45"
-            style={{ top: 0, height: (workingHours.startMinutes / 60) * HOUR_HEIGHT }}
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute inset-x-0 bg-muted/45"
-            style={{ top: (workingHours.endMinutes / 60) * HOUR_HEIGHT, bottom: 0 }}
-            aria-hidden="true"
-          />
-          {Array.from({ length: 25 }, (_, hour) => (
+            data-timeline-canvas
+            className="relative ml-[5.25rem]"
+            style={{ height: hourHeight * 24 }}
+          >
             <div
-              key={hour}
-              className="pointer-events-none absolute inset-x-0 border-t border-border/70"
-              style={{ top: hour * HOUR_HEIGHT }}
-              aria-hidden="true"
-            >
-              <span className="absolute right-full -translate-y-1/2 pr-2 text-[11px] tabular-nums text-muted-foreground">
-                {formatTimelineTime(hour * 60)}
-              </span>
-            </div>
-          ))}
-          {[workingHours.startMinutes, workingHours.endMinutes].map((minute) => (
-            <div
-              key={minute}
-              className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-foreground/40"
-              style={{ top: (minute / 60) * HOUR_HEIGHT }}
+              className="pointer-events-none absolute inset-x-0 bg-muted/45"
+              style={{ top: 0, height: (workingHours.startMinutes / 60) * hourHeight }}
               aria-hidden="true"
             />
-          ))}
-          {tasks.flatMap((task) => {
-            const due = timeValue(task.dueTime);
-            return due == null
-              ? []
-              : [
-                  <div
-                    key={`due-${task.id}`}
-                    className="pointer-events-none absolute inset-x-0 z-10 border-t border-error-foreground/60"
-                    style={{ top: (due / 60) * HOUR_HEIGHT }}
-                    aria-hidden="true"
-                  >
-                    <span className="absolute right-1 -translate-y-full bg-card px-1 text-[10px] text-error-foreground">
-                      Due {formatTimelineTime(due)} · {task.title}
-                    </span>
-                  </div>
-                ];
-          })}
-          {currentMinutes != null ? (
             <div
-              className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-error-foreground"
-              style={{ top: (currentMinutes / 60) * HOUR_HEIGHT }}
+              className="pointer-events-none absolute inset-x-0 bg-muted/45"
+              style={{ top: (workingHours.endMinutes / 60) * hourHeight, bottom: 0 }}
               aria-hidden="true"
             />
-          ) : null}
-          {arrangedTasks.map((task) => {
-            const start = task.displayStartMinutes;
-            const duration = taskDuration(task);
-            const height = Math.max(
-              (MINIMUM_VISIBLE_BLOCK_MINUTES / 60) * HOUR_HEIGHT,
-              (Math.min(duration, DAY_MINUTES - start) / 60) * HOUR_HEIGHT
-            );
-            const due = timeValue(task.dueTime);
-            const pending = pendingTaskIds.has(task.id);
-            const layout = taskLayout.get(task.id) ?? { lane: 0, laneCount: 1 };
-            const overlapDescription =
-              layout.laneCount > 1 ? ", overlaps another planned task" : "";
-            return (
+            {Array.from({ length: 25 }, (_, hour) => (
               <div
-                key={task.id}
-                className="absolute z-20"
-                style={{
-                  top: (start / 60) * HOUR_HEIGHT,
-                  height,
-                  left: `calc(${(layout.lane / layout.laneCount) * 100}% + 0.5rem)`,
-                  width: `calc(${100 / layout.laneCount}% - 0.75rem)`
-                }}
+                key={hour}
+                className="pointer-events-none absolute inset-x-0 border-t border-border/70"
+                style={{ top: hour * hourHeight }}
+                aria-hidden="true"
               >
+                <span className="absolute right-full -translate-y-1/2 pr-2 text-[11px] tabular-nums text-muted-foreground">
+                  {formatTimelineTime(hour * 60)}
+                </span>
+              </div>
+            ))}
+            {[workingHours.startMinutes, workingHours.endMinutes].map((minute) => (
+              <div
+                key={minute}
+                className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-foreground/40"
+                style={{ top: (minute / 60) * hourHeight }}
+                aria-hidden="true"
+              />
+            ))}
+            {tasks.flatMap((task) => {
+              const due = timeValue(task.dueTime);
+              return due == null
+                ? []
+                : [
+                    <div
+                      key={`due-${task.id}`}
+                      className="pointer-events-none absolute inset-x-0 z-10 border-t border-error-foreground/60"
+                      style={{ top: (due / 60) * hourHeight }}
+                      aria-hidden="true"
+                    >
+                      <span className="absolute right-1 -translate-y-full bg-card px-1 text-[10px] text-error-foreground">
+                        Due {formatTimelineTime(due)} · {task.title}
+                      </span>
+                    </div>
+                  ];
+            })}
+            {currentMinutes != null ? (
+              <div
+                className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-error-foreground"
+                style={{ top: (currentMinutes / 60) * hourHeight }}
+                aria-hidden="true"
+              />
+            ) : null}
+            {arrangedTasks.map((task) => {
+              const start = task.displayStartMinutes;
+              const duration = taskDuration(task);
+              const height = Math.max(
+                (MINIMUM_VISIBLE_BLOCK_MINUTES / 60) * hourHeight,
+                (Math.min(duration, DAY_MINUTES - start) / 60) * hourHeight
+              );
+              const due = timeValue(task.dueTime);
+              const pending = pendingTaskIds.has(task.id);
+              const layout = taskLayout.get(task.id) ?? { lane: 0, laneCount: 1 };
+              const overlapDescription =
+                layout.laneCount > 1 ? ", overlaps another planned task" : "";
+              return (
                 <div
-                  role="button"
-                  tabIndex={0}
-                  data-timeline-fixed={task.fixed || undefined}
-                  title={task.title}
-                  aria-label={`${task.title}, ${task.fixed ? "fixed" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`}
-                  aria-disabled={readOnly || pending}
-                  aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
-                  className={cn(
-                    "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
-                    "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                    task.fixed
-                      ? "border-primary/60 bg-primary/15"
-                      : "border-border bg-background/95",
-                    !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
-                    (readOnly || pending) && "opacity-70"
-                  )}
-                  onPointerDown={(event) => moveStart(event, task)}
-                  onKeyDown={(event) => {
-                    if (readOnly || pending) return;
-                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                    event.preventDefault();
-                    const delta =
-                      (event.shiftKey ? 60 : planningIncrementMinutes) *
-                      (event.key === "ArrowUp" ? -1 : 1);
-                    void onChangeStart?.(
-                      task.id,
-                      snapTimelineMinutes(start + delta, planningIncrementMinutes)
-                    );
+                  key={task.id}
+                  className="absolute z-20"
+                  style={{
+                    top: (start / 60) * hourHeight,
+                    height,
+                    left: `calc(${(layout.lane / layout.laneCount) * 100}% + 0.5rem)`,
+                    width: `calc(${100 / layout.laneCount}% - 0.75rem)`
                   }}
                 >
-                  <div className="flex min-w-0 items-start gap-2 pr-7 leading-4">
-                    <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
-                      {formatTimelineTime(start)} · {duration}m
-                    </span>
-                    <span className="min-w-0 overflow-hidden text-xs font-semibold">
-                      {task.title}
-                    </span>
-                  </div>
-                  {due != null && height >= 52 ? (
-                    <span className="mt-0.5 flex items-center gap-1 text-[10px] text-error-foreground">
-                      <Clock3Icon className="size-3" aria-hidden="true" /> Due{" "}
-                      {formatTimelineTime(due)}
-                    </span>
-                  ) : null}
-                </div>
-                {!readOnly && fixedTaskIds.has(task.id) ? (
-                  <button
-                    type="button"
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={`Return ${task.title} to automatic placement`}
-                    disabled={pending}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => void onChangeStart?.(task.id, null)}
-                  >
-                    <RotateCcwIcon className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-                {!readOnly ? (
-                  <button
-                    type="button"
-                    className="absolute inset-x-1 bottom-0 flex h-3 cursor-ns-resize touch-none items-end justify-center rounded-b-md text-muted-foreground outline-none hover:bg-background/60 focus-visible:h-5 focus-visible:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label={`Resize ${task.title}, currently ${duration} minutes. Use Up and Down arrows to change by ${planningIncrementMinutes} minutes; hold Shift to change by one hour.`}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    data-timeline-fixed={task.fixed || undefined}
+                    title={task.title}
+                    aria-label={`${task.title}, ${task.fixed ? "fixed" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`}
+                    aria-disabled={readOnly || pending}
                     aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
-                    disabled={pending}
-                    onPointerDown={(event) => resizeStart(event, task)}
+                    className={cn(
+                      "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
+                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                      task.fixed
+                        ? "border-primary/60 bg-primary/15"
+                        : "border-border bg-background/95",
+                      !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
+                      (readOnly || pending) && "opacity-70"
+                    )}
+                    onPointerDown={(event) => moveStart(event, task)}
                     onKeyDown={(event) => {
-                      if (pending) return;
+                      if (readOnly || pending) return;
                       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                       event.preventDefault();
                       const delta =
                         (event.shiftKey ? 60 : planningIncrementMinutes) *
                         (event.key === "ArrowUp" ? -1 : 1);
-                      void onChangeDuration?.(
+                      void onChangeStart?.(
                         task.id,
-                        snapDuration(duration + delta, start, planningIncrementMinutes)
+                        snapTimelineMinutes(start + delta, planningIncrementMinutes)
                       );
                     }}
                   >
-                    <GripHorizontalIcon className="size-3" aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
-          {arrangedTasks.length === 0 ? (
-            <p className="absolute left-4 right-4 top-24 rounded-lg border border-dashed bg-background/85 p-4 text-center text-sm text-muted-foreground">
-              Add a task to this day before planning it.
-            </p>
-          ) : null}
+                    <div className="flex min-w-0 items-start gap-2 pr-7 leading-4">
+                      <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                        {formatTimelineTime(start)} · {duration}m
+                      </span>
+                      <span className="min-w-0 overflow-hidden text-xs font-semibold">
+                        {task.title}
+                      </span>
+                    </div>
+                    {due != null && height >= 52 ? (
+                      <span className="mt-0.5 flex items-center gap-1 text-[10px] text-error-foreground">
+                        <Clock3Icon className="size-3" aria-hidden="true" /> Due{" "}
+                        {formatTimelineTime(due)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {!readOnly && fixedTaskIds.has(task.id) ? (
+                    <button
+                      type="button"
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Return ${task.title} to automatic placement`}
+                      disabled={pending}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={() => void onChangeStart?.(task.id, null)}
+                    >
+                      <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      className="absolute inset-x-1 bottom-0 flex h-3 cursor-ns-resize touch-none items-end justify-center rounded-b-md text-muted-foreground outline-none hover:bg-background/60 focus-visible:h-5 focus-visible:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Resize ${task.title}, currently ${duration} minutes. Use Up and Down arrows to change by ${planningIncrementMinutes} minutes; hold Shift to change by one hour.`}
+                      aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                      disabled={pending}
+                      onPointerDown={(event) => resizeStart(event, task)}
+                      onKeyDown={(event) => {
+                        if (pending) return;
+                        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                        event.preventDefault();
+                        const delta =
+                          (event.shiftKey ? 60 : planningIncrementMinutes) *
+                          (event.key === "ArrowUp" ? -1 : 1);
+                        void onChangeDuration?.(
+                          task.id,
+                          snapDuration(duration + delta, start, planningIncrementMinutes)
+                        );
+                      }}
+                    >
+                      <GripHorizontalIcon className="size-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+            {arrangedTasks.length === 0 ? (
+              <p className="absolute left-4 right-4 top-24 rounded-lg border border-dashed bg-background/85 p-4 text-center text-sm text-muted-foreground">
+                Add a task to this day before planning it.
+              </p>
+            ) : null}
+          </div>
         </div>
       </div>
     </section>

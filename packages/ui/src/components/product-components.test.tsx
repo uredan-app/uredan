@@ -243,7 +243,9 @@ describe("shared product components", () => {
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html).not.toContain(`Reorder ${task.title}`);
     expect(html).toContain("px-2 py-0");
-    expect(html).toContain("flex-col justify-center");
+    expect(html).toContain("py-3 text-left");
+    expect(html).toContain("sm:py-2");
+    expect(html).not.toContain("flex-col justify-center");
   });
 
   it("uses icon-only labelled completion and reopening actions", () => {

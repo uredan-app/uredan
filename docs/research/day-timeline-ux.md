@@ -211,3 +211,97 @@ entitlement, version, revision, and conflict checks remain authoritative.
 Verification covers five-minute values that are not also quarter-hour values
 at task serialization, local mutation replay, and the authenticated sync route,
 plus the existing Timeline, MCP, architecture, type, and focused app tests.
+
+## Desktop timeline inspector, zoom, and card rhythm extension
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A desktop user can keep the ordinary multi-day task rail visible while checking
+or adjusting the selected day's time plan in a right-side panel, and can zoom the time scale
+without changing task data. This is an optional, repeatable inspection action.
+The same request also corrects the compact task card so a wrapped title retains
+the same vertical inset as a one-line title.
+
+### Existing journey and regression surface
+
+The default journey remains Planner -> scan or edit day columns. Plan still
+opens the selected day's full planning surface and Done returns to that same
+day. The existing `DayTimeline` owns automatic/fixed placement, keyboard and
+pointer movement, resizing, working-hour shading, due markers, empty/read-only
+states, and optimistic rollback. The desktop header already owns reversible
+Planner controls, while Braindump establishes the non-modal side-panel pattern.
+
+The supplied task-card and timeline captures were inspected at original
+resolution. The accepted Sunsama and Todoist evidence above was revalidated for
+the exact task-block and duration behavior; this extension changes only access
+and scale, so another competitor workflow would not change the planning model.
+Adjacent regression surfaces are header width, the continuous horizontal rail,
+Braindump coexistence, Plan/Done, Today anchoring, dense and empty days, fixed
+task highlighting, drag/keyboard math at every zoom, 200% browser zoom, 375 px
+mobile, read-only state, and failed-save rollback.
+
+### Options and rejected alternatives
+
+1. Replace Plan with a permanent timeline. Rejected because Plan remains the
+   focused selected-day planning journey and mobile entry point.
+2. Put the timeline inside the horizontal day rail. Rejected because it would
+   become another draggable day-like column and break the single-scroller
+   contract.
+3. Add a reversible desktop inspector outside the rail. Chosen because it keeps
+   task context visible, follows the existing non-modal panel hierarchy, and
+   returns all width when closed.
+4. Treat zoom as a planning preference. Rejected because pixels per hour are
+   local presentation; syncing them would conflate display density with the
+   server-authoritative 5/10/15/30-minute planning increment.
+
+### Recommended integration and before/after steps
+
+- Standard task planning remains unchanged: open Planner -> work in day columns.
+- Side inspection adds one optional step: activate **Timeline** -> inspect or
+  adjust the selected day -> activate **Close timeline**. Focus returns to the toggle and
+  the rail retains its horizontal position.
+- Plan/Done keeps its existing selected-day behavior. Both surfaces compose the
+  same shared timeline and mutation callbacks.
+- Minus and plus change a visible bounded scale value. The scroll position keeps
+  the same minute near the top, so zoom does not appear to jump to another part
+  of the day.
+- Task-card titles use explicit block padding rather than vertical centering in
+  a minimum-height box, keeping equal space above and below any number of lines.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and mobile:** the inspector and its header toggle render at 768 px
+  and wider only. Plan remains available everywhere. The inspector is a bounded
+  complementary region on the right and never creates page-level overflow.
+- **Keyboard and focus:** Timeline is a labelled toggle with `aria-expanded` and
+  `aria-controls`; close returns focus to it. Zoom buttons have explicit names,
+  disabled boundary states, and a text scale value. Existing block and resize
+  keyboard commands remain unchanged at every scale.
+- **Pointer, touch, and reduced motion:** direct manipulation uses the current
+  pixels-per-hour value and still snaps to the saved planning increment. No
+  zoom animation is introduced, so reduced motion has no alternate path. Mobile
+  touch keeps the existing full Plan surface.
+- **Loading, empty, read-only, error, and rollback:** the inspector reuses the
+  existing stable scale, empty message, read-only controls, pending task state,
+  and per-mutation rollback. If preferences cannot load it uses the already
+  accepted 09:00-17:00 and five-minute fallback. Opening, closing, and zooming
+  are local presentation actions with no loading or destructive state.
+- **Data authority:** no schema, capability, MCP, ownership, entitlement, or
+  persistence contract changes. Timeline edits still use the same browser and
+  MCP-backed canonical capabilities.
+
+### Verification plan
+
+- Storybook verifies full and panel variants, zoom boundaries, visible scale,
+  stable time anchoring, empty/read-only states, keyboard movement after zoom,
+  long titles, and reduced motion.
+- Planner end-to-end coverage verifies the desktop toggle, selected-day
+  context, panel/rail coexistence, zoom, close/focus
+  return, unchanged Plan/Done, and absence of the panel control at 375 px.
+- Task-card Storybook and Planner layout coverage compare one-line and wrapped
+  title insets and retain wrapping, top-right duration, one-row completion, and
+  no horizontal overflow.
+- Re-run formatting, architecture, MCP, lint, typecheck, unit, Storybook,
+  application build, and focused desktop/mobile Planner journeys.

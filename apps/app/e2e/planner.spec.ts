@@ -450,6 +450,67 @@ test("plans a selected day from the header with automatic layout, movement, resi
   await expectNoAxeViolations(page, "main");
 });
 
+test("toggles the selected-day timeline beside the desktop planner and preserves focus", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The docked inspector is a desktop interaction."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+
+  const toggle = page.getByRole("button", { name: "Timeline", exact: true });
+  const plannerScroller = page.locator("[data-planner-scroll-container]");
+  const scrollerWidthBefore = (await plannerScroller.boundingBox())!.width;
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  await toggle.click();
+  const panel = page.getByRole("complementary", {
+    name: "Timeline for Monday, July 27, 2026"
+  });
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+  expect((await plannerScroller.boundingBox())!.width).toBeLessThan(scrollerWidthBefore);
+  await expectNoAxeViolations(page, "main");
+
+  const timelineCanvas = panel.locator("[data-timeline-canvas]");
+  const heightBefore = (await timelineCanvas.boundingBox())!.height;
+  await panel.getByRole("button", { name: "Zoom out timeline" }).click();
+  await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
+  expect((await timelineCanvas.boundingBox())!.height).toBeLessThan(heightBefore);
+
+  await panel.getByRole("button", { name: "Close timeline" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expectNoDocumentOverflow(page);
+
+  await toggle.click();
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: /Timeline for/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+});
+
+test("keeps the timeline inspector desktop-only while retaining zoom in mobile Plan", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One compact reference covers the mobile entry point."
+  );
+  await gotoPlanner(page);
+
+  await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  const timeline = page.getByRole("region", { name: "24-hour day plan" });
+  await expect(timeline).toBeVisible();
+  await expect(page.getByRole("button", { name: "Zoom in timeline" })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
 test("configures the working window and planning increment", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/settings`);
@@ -1675,6 +1736,7 @@ test("edits compact task properties without badges or task details", async ({ pa
   const readLayout = (locator: Locator) =>
     locator.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
       return {
         x: bounds.x,
         y: bounds.y,
@@ -1683,7 +1745,9 @@ test("edits compact task properties without badges or task details", async ({ pa
         scrollWidth: element.scrollWidth,
         clientWidth: element.clientWidth,
         scrollHeight: element.scrollHeight,
-        whiteSpace: getComputedStyle(element).whiteSpace
+        whiteSpace: style.whiteSpace,
+        paddingTop: Number.parseFloat(style.paddingTop),
+        paddingBottom: Number.parseFloat(style.paddingBottom)
       };
     });
   const [cardLayout, titleLayout, detailsLayout, durationLayout, completionLayout, actionLayout] =
@@ -1696,6 +1760,8 @@ test("edits compact task properties without badges or task details", async ({ pa
       readLayout(actionRow)
     ]);
   expect(titleLayout.whiteSpace).not.toBe("nowrap");
+  expect(detailsLayout.paddingTop).toBe(detailsLayout.paddingBottom);
+  expect(detailsLayout.paddingTop).toBe(isCompactLayout(page) ? 12 : 8);
   expect(durationLayout.x).toBeGreaterThanOrEqual(detailsLayout.x + detailsLayout.width);
   expect(Math.abs(durationLayout.y - detailsLayout.y)).toBeLessThanOrEqual(4);
   expect(completionLayout.height).toBeLessThanOrEqual(isCompactLayout(page) ? 44 : 32);

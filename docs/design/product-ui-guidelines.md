@@ -44,6 +44,15 @@ Desktop planner:
   day in the rail. At wide desktop widths Plan keeps an ordered task summary on
   the left and a vertically scrollable 24-hour scale on the right. It does not
   add a top-level destination or replace the continuous rail.
+- Desktop task-list mode may toggle a bounded **Timeline** inspector at the
+  right edge without replacing or nesting the continuous planner scroller. It
+  follows the currently selected Planner day, uses the same task blocks and mutations as Plan, and
+  returns its width to the day rail when closed. Keep this inspector absent
+  below 768 px; mobile continues to use Plan/Done for the selected day.
+- Every timeline exposes compact minus and plus controls with a visible scale
+  value. Zoom changes only pixels per hour in bounded steps, preserves the
+  visible time anchor, and leaves planning increments, working hours, task
+  duration, due time, and saved placement unchanged.
 - Plan lays active tasks out in their current list order. For Today, flexible
   work begins at the later of working-hours start or now rounded up to the
   saved planning increment; other days begin at working-hours start. A
@@ -291,7 +300,9 @@ before dismissal.
   useful, a one-pixel inset destination boundary rather than a focus ring.
 - Planner task rows use an 8 px horizontal inset without redundant exterior
   padding around their title and action rows. Let the title wrap to every line
-  it needs without clipping; keep an assigned planned-time control at the
+  it needs without clipping. Keep the same explicit vertical inset above and
+  below a one-line or wrapped title instead of relying on a minimum height that
+  compresses multi-line padding; keep an assigned planned-time control at the
   title row's top-right edge. The completion control occupies only the first
   action-row height and stays aligned to that row when the remaining actions
   wrap. Keep effective control targets accessible while avoiding empty

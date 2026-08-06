@@ -160,7 +160,7 @@ function TaskCard({
           aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
           aria-pressed={onEdit ? selected : undefined}
           onClick={(event) => onEdit?.(task, event)}
-          className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
+          className="flex min-w-0 flex-1 flex-col rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2"
         >
           <span
             data-slot="task-card-title"

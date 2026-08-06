@@ -437,6 +437,7 @@ export const NarrowLongTitle: Story = {
     });
     const actionRow = card.querySelector<HTMLElement>('[data-slot="task-card-action-row"]')!;
     const titleStyle = getComputedStyle(title);
+    const detailsStyle = getComputedStyle(details);
     const [detailsBox, durationBox, completionBox, actionRowBox] = [
       details,
       duration,
@@ -446,6 +447,8 @@ export const NarrowLongTitle: Story = {
 
     await expect(titleStyle.whiteSpace).not.toBe("nowrap");
     await expect(title.scrollHeight).toBeGreaterThan(20);
+    await expect(detailsStyle.paddingTop).toBe("8px");
+    await expect(detailsStyle.paddingBottom).toBe("8px");
     await expect(durationBox.left).toBeGreaterThanOrEqual(detailsBox.right);
     await expect(Math.abs(durationBox.top - detailsBox.top)).toBeLessThanOrEqual(4);
     await expect(completionBox.height).toBeLessThanOrEqual(44);
