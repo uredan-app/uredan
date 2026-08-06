@@ -142,6 +142,35 @@ async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void
   });
 }
 
+async function emptyDesktopPlannerPoint(page: Page): Promise<{ x: number; y: number }> {
+  const point = await page.evaluate(() => {
+    const excludedSelector =
+      'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail]';
+    const columns = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-planner-pan-surface] [data-slot="day-column-content"]'
+      )
+    );
+
+    for (const column of columns) {
+      const rect = column.getBoundingClientRect();
+      if (rect.right <= 0 || rect.left >= window.innerWidth || rect.height < 80) continue;
+      const x = Math.max(rect.left + 16, Math.min(rect.right - 24, rect.left + rect.width / 2));
+      for (let y = rect.bottom - 24; y > rect.top + 64; y -= 32) {
+        const target = document.elementFromPoint(x, y);
+        if (target?.closest("[data-planner-pan-surface]") && !target.closest(excludedSelector)) {
+          return { x, y };
+        }
+      }
+    }
+
+    return null;
+  });
+
+  expect(point).not.toBeNull();
+  return point!;
+}
+
 test("uses native desktop selection and copies the task context as Markdown", async ({
   page,
   context
@@ -183,8 +212,14 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await page.keyboard.press("Escape");
   await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
 
-  await firstDetails.click({ modifiers: ["Meta"] });
-  await secondDetails.click({ modifiers: ["Shift"] });
+  const firstCardPoint = await nonInteractiveTaskCardPoint(page, firstTask);
+  await page.keyboard.down("Meta");
+  await page.mouse.click(firstCardPoint.x, firstCardPoint.y);
+  await page.keyboard.up("Meta");
+  const secondCardPoint = await nonInteractiveTaskCardPoint(page, secondTask);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(secondCardPoint.x, secondCardPoint.y);
+  await page.keyboard.up("Shift");
   await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
   await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
 
@@ -205,6 +240,61 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(
     page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
   ).toBeVisible();
+});
+
+test("opens task details from non-interactive task-card space", async ({ page }, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Exact empty-card-space pointer targeting runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const point = await nonInteractiveTaskCardPoint(page, task);
+  await page.mouse.click(point.x, point.y);
+
+  const inspector = plannerTaskInspector(page);
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Close" }).click();
+  await expect(inspector).toBeHidden();
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-07-27")
+  ).toBeFocused();
+});
+
+test("keeps the rollover count visible inside the final task-card action", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-review", "2026-07-27");
+  const rollover = task.getByRole("img", { name: "Rolled over 1 time" });
+
+  await expect(rollover).toBeVisible();
+  await expect(rollover).toHaveCSS("opacity", "1");
+  await expect(rollover.locator('[data-slot="task-card-rollover-value"]')).toHaveText("1");
+  const order = await task.evaluate((element) => {
+    const actionRegion = element.querySelector('[data-slot="task-card-actions"]');
+    const indicator = element.querySelector('[data-slot="task-card-rollover-count"]');
+    const planning = element.querySelector('[data-slot="task-card-planning-control"]');
+    return {
+      finalStandardAction: actionRegion?.lastElementChild === indicator,
+      beforePlanning: Boolean(
+        indicator &&
+        planning &&
+        indicator.compareDocumentPosition(planning) & Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    };
+  });
+  expect(order).toEqual({ finalStandardAction: true, beforePlanning: true });
+  expect(
+    await task
+      .getByRole("article")
+      .evaluate((element) => element.scrollWidth <= element.clientWidth)
+  ).toBe(true);
 });
 
 test("updates an explicit saved timezone from the nonblocking device mismatch prompt", async ({
@@ -244,53 +334,61 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
-test("plans a selected day on the timeline with keyboard movement and removal", async ({
+test("plans a selected day from the header with automatic layout, movement, resize, and reset", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  const timeline = page.getByLabel("24-hour task timeline");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  const timeline = page.getByLabel("24-hour day plan");
   await expect(timeline).toBeVisible();
   await expect(page.getByText("09:00–17:00", { exact: true })).toBeVisible();
   await expectNoDocumentOverflow(page);
 
-  const unscheduled = page.getByLabel("Tasks without a timeline start");
-  const focusTask = unscheduled
-    .locator("div")
-    .filter({ hasText: "Shape the day before it shapes you" })
-    .first();
-  await focusTask.getByRole("button", { name: "Add at 09:00" }).click();
-
   const block = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, planned 09:00/
+    name: /Shape the day before it shapes you, automatic at 09:00/
   });
   await expect(block).toBeVisible();
   await block.focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, planned 09:15/
+      name: /Shape the day before it shapes you, fixed at 09:05/
     })
   ).toBeFocused();
   await expect(plannerActionStatus(page)).toContainText(
-    "Shape the day before it shapes you moved to 09:15."
+    "Shape the day before it shapes you moved to 09:05."
+  );
+
+  const resize = timeline.getByRole("button", {
+    name: /Resize Shape the day before it shapes you/
+  });
+  await resize.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Shape the day before it shapes you resized to 50 minutes."
   );
 
   await page
     .getByRole("button", {
-      name: "Remove Shape the day before it shapes you from timeline"
+      name: "Return Shape the day before it shapes you to automatic placement"
     })
     .click();
-  await expect(focusTask.getByRole("button", { name: /Add at/ })).toBeVisible();
+  await expect(
+    timeline.getByRole("button", {
+      name: /Shape the day before it shapes you, automatic at 09:00/
+    })
+  ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
     "Shape the day before it shapes you removed from the timeline."
   );
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Plan", exact: true })).toBeVisible();
   await expectNoAxeViolations(page, "main");
 });
 
-test("configures the working window used by Timeline", async ({ page }, testInfo) => {
+test("configures the working window and planning increment", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -309,6 +407,20 @@ test("configures the working window used by Timeline", async ({ page }, testInfo
   await page.getByRole("button", { name: "Save hours" }).click();
   await expect((await response).status()).toBe(200);
   await expect(page.getByRole("status").filter({ hasText: "Working hours saved." })).toBeVisible();
+
+  const increment = page.getByLabel("Round to");
+  await expect(increment).toHaveValue("5");
+  await increment.selectOption("10");
+  const incrementResponse = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PATCH" &&
+      new URL(candidate.url()).pathname === "/api/preferences/planning-increment"
+  );
+  await page.getByRole("button", { name: "Save increment" }).click();
+  await expect((await incrementResponse).status()).toBe(200);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Planning increment saved." })
+  ).toBeVisible();
 });
 
 test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({
@@ -378,6 +490,58 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
   await page.getByRole("button", { name: "Last week" }).click();
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+});
+
+test("pans the continuous desktop rail by dragging empty board space", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop fine-pointer references own board drag panning."
+  );
+  await gotoPlanner(page);
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const rangeControl = page.locator("[data-planner-range-control]");
+  await expect(scroller).toHaveAttribute("data-planner-pan-enabled", "true");
+  await rangeControl.focus();
+
+  const start = await emptyDesktopPlannerPoint(page);
+  expect(
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y);
+      return target ? getComputedStyle(target).cursor : null;
+    }, start)
+  ).toBe("grab");
+  const before = await scroller.evaluate((element) => element.scrollLeft);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 12, start.y, { steps: 2 });
+  await expect(scroller).toHaveAttribute("data-planner-panning", "true");
+  await expect(scroller).toHaveCSS("cursor", "grabbing");
+  await page.mouse.move(start.x - 140, start.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(before + 100);
+  await expect(rangeControl).toBeFocused();
+  await page.mouse.up();
+  await expect(scroller).not.toHaveAttribute("data-planner-panning", "true");
+
+  const afterLeft = await scroller.evaluate((element) => element.scrollLeft);
+  const returnStart = await emptyDesktopPlannerPoint(page);
+  await page.mouse.move(returnStart.x, returnStart.y);
+  await page.mouse.down();
+  await page.mouse.move(returnStart.x + 100, returnStart.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeLessThan(afterLeft - 70);
+  await page.mouse.up();
+
+  const beforeClick = await scroller.evaluate((element) => element.scrollLeft);
+  const clickPoint = await emptyDesktopPlannerPoint(page);
+  await page.mouse.click(clickPoint.x, clickPoint.y);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(beforeClick);
 });
 
 test("swipes empty mobile day space across days and week boundaries", async ({
@@ -943,6 +1107,28 @@ test("keeps the focused composer outline inside the day and exposes List assignm
   await expect(page.getByRole("option", { name: "No list" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(listControl).toBeFocused();
+});
+
+test("uses the compact default List action for an unassigned task", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const listControl = task.getByRole("combobox", {
+    name: "List for Shape the day before it shapes you: No list"
+  });
+  await expect(listControl).toBeVisible();
+  await expect(listControl.locator('[data-task-list-icon="default"]')).toBeVisible();
+  await expect(listControl.locator('[data-task-list-icon="none"]')).toHaveCount(0);
+  await expect(listControl.locator('[data-slot="select-trigger-chevron"]')).toHaveCount(0);
+
+  await listControl.click();
+  const noListOption = page.getByRole("option", { name: "No list" });
+  await expect(noListOption.locator('[data-task-list-icon="none"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(listControl).toBeFocused();
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page, '[data-task-id="demo-focus"]');
 });
 
 test("browser Back closes task details before leaving the planner", async ({ page }, testInfo) => {
@@ -1855,6 +2041,7 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
     await page.mouse.move(1, 1, { steps: 3 });
     await expect(plannerDragStatus(page)).toBeEmpty();
     await page.mouse.up();
+    await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
   }
 });
 
@@ -1883,6 +2070,10 @@ test("reorders the first task to the end through a visible pointer insertion gap
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(page.locator("[data-planner-scroll-container]")).not.toHaveAttribute(
+    "data-planner-panning",
+    "true"
+  );
   await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
@@ -1899,6 +2090,8 @@ test("reorders the first task to the end through a visible pointer insertion gap
     .not.toBe("rgba(0, 0, 0, 0)");
 
   await page.mouse.up();
+
+  await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
 
   await expect(plannerActionStatus(page)).toHaveText(
     "Moved Shape the day before it shapes you to Monday, July 27, 2026."
@@ -2162,6 +2355,8 @@ test("activates touch dragging only after the card hold delay", async ({ page },
     type: "touchEnd",
     touchPoints: []
   });
+
+  await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
 
   const todayTasks = page.locator(
     '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'

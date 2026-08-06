@@ -4,6 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { DayTimeline } from "./day-timeline";
 
 const onChangeStart = fn();
+const onChangeDuration = fn();
 const tasks = [
   {
     id: "brief",
@@ -27,7 +28,9 @@ const meta = {
     tasks,
     workingHours: { startMinutes: 540, endMinutes: 1020 },
     currentMinutes: 615,
-    onChangeStart
+    planningIncrementMinutes: 5,
+    onChangeStart,
+    onChangeDuration
   }
 } satisfies Meta<typeof DayTimeline>;
 
@@ -37,10 +40,19 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const block = canvas.getByRole("button", { name: /Prepare the launch brief, planned 09:00/ });
+    const block = canvas.getByRole("button", { name: /Prepare the launch brief, fixed at 09:00/ });
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
-    await expect(onChangeStart).toHaveBeenCalledWith("brief", 555);
+    await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);
+    const resize = canvas.getByRole("button", { name: /Resize Prepare the launch brief/ });
+    resize.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(onChangeDuration).toHaveBeenCalledWith("brief", 65);
+    const reviewTitles = canvas.getAllByText(
+      "Review a long set of customer notes before the afternoon call"
+    );
+    await expect(reviewTitles).toHaveLength(2);
+    await expect(reviewTitles[1]).toBeVisible();
     const dueTimeLabels = canvas.getAllByText(/Due 12:00/);
     await expect(dueTimeLabels).toHaveLength(2);
     await expect(dueTimeLabels[0]).toBeVisible();

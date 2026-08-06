@@ -37,6 +37,20 @@ describe("task inputs", () => {
     expect(
       updateTaskInputSchema.safeParse({ plannedDate: null, plannedStartMinutes: 540 }).success
     ).toBe(false);
+    expect(
+      createTaskInputSchema.safeParse({
+        title: "Task",
+        plannedDate: "2026-08-06",
+        plannedStartMinutes: 545
+      }).success
+    ).toBe(true);
+    expect(
+      createTaskInputSchema.safeParse({
+        title: "Task",
+        plannedDate: "2026-08-06",
+        plannedStartMinutes: 546
+      }).success
+    ).toBe(false);
   });
 
   it("rejects impossible calendar dates", () => {

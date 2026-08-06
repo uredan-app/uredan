@@ -158,6 +158,7 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
+  CalendarClockIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -178,6 +179,7 @@ import {
   Fragment,
   type ReactNode,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type UIEvent,
   useCallback,
   useEffect,
@@ -255,6 +257,7 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
+const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
   "planner-date-loading",
   "planner-task-toggle",
@@ -267,6 +270,40 @@ const PLANNER_NOTIFICATION_IDS = [
 const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
 const TASK_DRAG_INTERACTIVE_SELECTOR =
   'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+const PLANNER_PAN_EXCLUDED_SELECTOR =
+  'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail], [data-no-planner-pan]';
+
+type PlannerPanOrigin = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startScrollLeft: number;
+  panning: boolean;
+};
+
+function pointerTargetsNativeScrollbar(target: Element, clientX: number, clientY: number) {
+  let current: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+
+  while (current) {
+    const rect = current.getBoundingClientRect();
+    const verticalScrollbarWidth = current.offsetWidth - current.clientWidth;
+    const horizontalScrollbarHeight = current.offsetHeight - current.clientHeight;
+    if (
+      (current.scrollHeight > current.clientHeight &&
+        verticalScrollbarWidth > 2 &&
+        clientX >= rect.right - verticalScrollbarWidth) ||
+      (current.scrollWidth > current.clientWidth &&
+        horizontalScrollbarHeight > 2 &&
+        clientY >= rect.bottom - horizontalScrollbarHeight)
+    ) {
+      return true;
+    }
+
+    current = current.parentElement;
+  }
+
+  return false;
+}
 
 function createLivePointerCollisionDetector(
   priority: number,
@@ -1094,7 +1131,7 @@ type SortableTaskProps = {
   labelsOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
-  onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLButtonElement>) => void;
+  onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
   onToggleSelectionCompletion: () => void | Promise<void>;
@@ -1304,10 +1341,11 @@ function SortableTask({
                 >
                   <SelectTrigger
                     size="sm"
+                    showChevron={false}
                     aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
                     className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
-                    <TaskListIcon icon={list?.icon} variant={list ? "list" : "none"} />
+                    <TaskListIcon icon={list?.icon} />
                     {list ? (
                       <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
                     ) : null}
@@ -1448,6 +1486,7 @@ export function PlannerClient({
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
   const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
+  const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<5 | 10 | 15 | 30>(5);
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
@@ -1562,6 +1601,8 @@ export function PlannerClient({
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
   const plannerScrollRef = useRef<HTMLDivElement>(null);
   const plannerScrollLeftRef = useRef(0);
+  const plannerPanOriginRef = useRef<PlannerPanOrigin | null>(null);
+  const [plannerPanning, setPlannerPanning] = useState(false);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
@@ -1763,7 +1804,12 @@ export function PlannerClient({
     const recycle = scrollRecycleRef.current;
     if (recycle) {
       scrollRecycleRef.current = null;
+      const previousLeft = container.scrollLeft;
       container.scrollLeft = Math.max(0, recycle.left);
+      const panOrigin = plannerPanOriginRef.current;
+      if (panOrigin?.panning) {
+        panOrigin.startScrollLeft += container.scrollLeft - previousLeft;
+      }
       plannerScrollLeftRef.current = container.scrollLeft;
     } else {
       const targetDate = scrollTargetDateRef.current;
@@ -2677,7 +2723,7 @@ export function PlannerClient({
   function handleTaskActivation(
     task: PlannerTask,
     viewGroup: string,
-    event?: ReactMouseEvent<HTMLButtonElement>
+    event?: ReactMouseEvent<HTMLElement>
   ) {
     if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
       event.preventDefault();
@@ -4095,6 +4141,69 @@ export function PlannerClient({
     }
   }
 
+  function finishPlannerPan(container: HTMLDivElement, pointerId: number) {
+    const origin = plannerPanOriginRef.current;
+    if (!origin || origin.pointerId !== pointerId) return;
+
+    plannerPanOriginRef.current = null;
+    if (origin.panning) setPlannerPanning(false);
+    if (container.hasPointerCapture(pointerId)) {
+      container.releasePointerCapture(pointerId);
+    }
+  }
+
+  function handlePlannerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      !desktopFinePointer ||
+      plannerMode !== "tasks" ||
+      event.pointerType !== "mouse" ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      !target?.closest("[data-planner-pan-surface]") ||
+      target.closest(PLANNER_PAN_EXCLUDED_SELECTOR) ||
+      pointerTargetsNativeScrollbar(target, event.clientX, event.clientY)
+    ) {
+      return;
+    }
+
+    plannerPanOriginRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: event.currentTarget.scrollLeft,
+      panning: false
+    };
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handlePlannerPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const origin = plannerPanOriginRef.current;
+    if (!origin || origin.pointerId !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) {
+      finishPlannerPan(event.currentTarget, event.pointerId);
+      return;
+    }
+
+    const horizontalDistance = event.clientX - origin.startX;
+    const verticalDistance = event.clientY - origin.startY;
+    if (!origin.panning) {
+      if (
+        Math.abs(horizontalDistance) <= PLANNER_PAN_DISTANCE_PX ||
+        Math.abs(horizontalDistance) <= Math.abs(verticalDistance)
+      ) {
+        return;
+      }
+
+      origin.panning = true;
+      setPlannerPanning(true);
+    }
+
+    event.preventDefault();
+    event.currentTarget.scrollLeft = origin.startScrollLeft - horizontalDistance;
+  }
+
   function handlePlannerScroll(event: UIEvent<HTMLDivElement>) {
     const container = event.currentTarget;
     const previousScrollLeft = plannerScrollLeftRef.current;
@@ -4424,17 +4533,36 @@ export function PlannerClient({
   useEffect(() => {
     if (plannerMode !== "timeline" || workingHoursLoaded || mode !== "live") return;
     let cancelled = false;
-    void fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } })
-      .then(async (response) => {
-        const payload = (await response.json()) as {
-          workingHours?: { startMinutes: number; endMinutes: number };
-        };
-        if (!response.ok || !payload.workingHours) throw new Error();
-        if (!cancelled) setWorkingHours(payload.workingHours);
+    void Promise.all([
+      fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } }),
+      fetch("/api/preferences/planning-increment", { headers: { accept: "application/json" } })
+    ])
+      .then(async ([workingHoursResponse, planningIncrementResponse]) => {
+        const [workingHoursPayload, planningIncrementPayload] = (await Promise.all([
+          workingHoursResponse.json(),
+          planningIncrementResponse.json()
+        ])) as [
+          { workingHours?: { startMinutes: number; endMinutes: number } },
+          { planningIncrementMinutes?: 5 | 10 | 15 | 30 }
+        ];
+        if (
+          !workingHoursResponse.ok ||
+          !workingHoursPayload.workingHours ||
+          !planningIncrementResponse.ok ||
+          planningIncrementPayload.planningIncrementMinutes === undefined
+        ) {
+          throw new Error();
+        }
+        if (!cancelled) {
+          setWorkingHours(workingHoursPayload.workingHours);
+          setPlanningIncrementMinutes(planningIncrementPayload.planningIncrementMinutes);
+        }
       })
       .catch(() => {
         if (!cancelled) {
-          setNotice("Working hours could not be loaded. Timeline is using 09:00–17:00.");
+          setNotice(
+            "Planning preferences could not be loaded. Plan is using 09:00–17:00 and 5-minute increments."
+          );
         }
       })
       .finally(() => {
@@ -4474,6 +4602,24 @@ export function PlannerClient({
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
       setNotice("Timeline placement was not changed. Try again.");
+    } finally {
+      setTimelinePendingTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }
+
+  async function setTimelineDuration(taskId: string, plannedMinutes: number) {
+    const selectedTask = (groups[selectedDate] ?? []).find((task) => task.id === taskId);
+    if (!selectedTask) return;
+    setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
+    try {
+      await updateTask(selectedTask, { plannedMinutes });
+      setActionAnnouncement(`${selectedTask.title} resized to ${plannedMinutes} minutes.`);
+    } catch {
+      setNotice("Timeline duration was not changed. Try again.");
     } finally {
       setTimelinePendingTaskIds((current) => {
         const next = new Set(current);
@@ -4701,6 +4847,28 @@ export function PlannerClient({
               ) : null}
 
               <Button
+                type="button"
+                variant={plannerMode === "timeline" ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={plannerMode === "timeline"}
+                aria-label={plannerMode === "timeline" ? "Done" : "Plan"}
+                title={
+                  plannerMode === "timeline"
+                    ? "Finish planning the selected day"
+                    : "Plan the selected day"
+                }
+                onClick={() => {
+                  setInspectedTask(null);
+                  setShowWeeklyBacklog(false);
+                  setMobileView("planner");
+                  setPlannerMode((current) => (current === "timeline" ? "tasks" : "timeline"));
+                }}
+              >
+                <CalendarClockIcon />
+                {plannerMode === "timeline" ? "Done" : "Plan"}
+              </Button>
+
+              <Button
                 data-quick-add-trigger
                 type="button"
                 size="sm"
@@ -4883,50 +5051,10 @@ export function PlannerClient({
             </InlineError>
           ) : null}
 
-          {mobileView === "planner" && !activeInspectedTask ? (
-            <div className="flex items-center justify-between gap-3">
-              <div
-                role="group"
-                aria-label="Planner mode"
-                className="inline-flex rounded-lg border bg-background/80 p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={plannerMode === "tasks"}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    plannerMode === "tasks"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  onClick={() => setPlannerMode("tasks")}
-                >
-                  Tasks
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={plannerMode === "timeline"}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    plannerMode === "timeline"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  onClick={() => {
-                    setShowWeeklyBacklog(false);
-                    setPlannerMode("timeline");
-                  }}
-                >
-                  Timeline
-                </button>
-              </div>
-              {plannerMode === "timeline" ? (
-                <p className="text-xs text-muted-foreground">
-                  {getPlannerDayLabel(selectedDate, today)} ·{" "}
-                  {format(parseISO(selectedDate), "MMMM d")}
-                </p>
-              ) : null}
-            </div>
+          {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
+            <p className="text-right text-xs text-muted-foreground">
+              {getPlannerDayLabel(selectedDate, today)} · {format(parseISO(selectedDate), "MMMM d")}
+            </p>
           ) : null}
 
           <nav
@@ -5024,28 +5152,41 @@ export function PlannerClient({
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
             <DayTimeline
-              tasks={(groups[selectedDate] ?? []).map((task) => ({
-                id: task.id,
-                title: task.title,
-                plannedMinutes: task.plannedMinutes ?? null,
-                plannedStartMinutes: task.plannedStartMinutes ?? null,
-                dueTime: task.dueDate === selectedDate ? task.dueTime : null,
-                completed: task.completed
-              }))}
+              tasks={(groups[selectedDate] ?? [])
+                .filter((task) => !task.completed)
+                .map((task) => ({
+                  id: task.id,
+                  title: task.title,
+                  plannedMinutes: task.plannedMinutes ?? null,
+                  plannedStartMinutes: task.plannedStartMinutes ?? null,
+                  dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+                  completed: task.completed
+                }))}
               workingHours={workingHours}
+              planningIncrementMinutes={planningIncrementMinutes}
               currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
               readOnly={readOnly || quickAddOffline}
               pendingTaskIds={timelinePendingTaskIds}
               onChangeStart={setTimelineStart}
+              onChangeDuration={setTimelineDuration}
               className="min-h-0 md:flex-1"
             />
           ) : null}
           <div
             data-planner-scroll-container
+            data-planner-pan-enabled={desktopFinePointer || undefined}
+            data-planner-panning={plannerPanning || undefined}
             ref={plannerScrollRef}
+            onPointerDown={handlePlannerPointerDown}
+            onPointerMove={handlePlannerPointerMove}
+            onPointerUp={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+            onPointerCancel={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+            onLostPointerCapture={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
             onScroll={handlePlannerScroll}
             className={cn(
               "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:flex-1 md:flex-col",
+              desktopFinePointer &&
+                "[&_[data-planner-pan-surface]]:cursor-grab data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
               plannerMode === "timeline" ? "hidden" : "md:flex"
             )}
           >
@@ -5142,6 +5283,7 @@ export function PlannerClient({
 
               <section
                 aria-label="Weekly planner"
+                data-planner-pan-surface
                 className={cn(
                   "min-h-0 min-w-0 md:h-full",
                   mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"

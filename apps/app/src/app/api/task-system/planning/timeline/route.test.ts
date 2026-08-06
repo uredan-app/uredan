@@ -87,7 +87,7 @@ describe("day timeline route", () => {
     expect(routeMocks.setTimeline).toHaveBeenCalledWith(principal, input);
   });
 
-  it("rejects non-quarter-hour starts before opening a mutation runtime", async () => {
+  it("rejects starts outside the five-minute grid before opening a mutation runtime", async () => {
     const response = await PATCH(
       patchRequest({ mutationId, taskId, expectedVersion: 2, plannedStartMinutes: 556 })
     );

@@ -243,7 +243,7 @@
     },
     {
       "id": "planning.timeline_update",
-      "description": "Set or clear a task's flexible start on its planned local day.",
+      "description": "Set or clear a task's fixed start on its planned local day.",
       "application": "planning.timeline_update",
       "authentication": "required",
       "data": "user",
@@ -297,6 +297,46 @@
       },
       "mcp": {
         "tool": "planning_working_hours_update",
+        "scope": "preferences:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.increment_read",
+      "description": "Read the owner's planning increment used for timeline placement and resizing.",
+      "application": "planning.increment_read",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "planning.increment_read.input.v1",
+      "outputSchema": "planning.increment_read.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/planning-increment/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "planning_increment_read",
+        "scope": "preferences:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "planning.increment_update",
+      "description": "Update the owner's planning increment to 5, 10, 15, or 30 minutes.",
+      "application": "planning.increment_update",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "planning.increment_update.input.v1",
+      "outputSchema": "planning.increment_update.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/preferences/planning-increment/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "planning_increment_update",
         "scope": "preferences:write"
       },
       "exemption": null

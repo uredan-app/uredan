@@ -128,6 +128,7 @@ function TaskInspector({
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const [hasSaved, setHasSaved] = useState(false);
   const dueTimeSavedBeforeBlurRef = useRef(false);
   const saving = pendingOperations > 0 || deletePending;
@@ -539,7 +540,18 @@ function TaskInspector({
             }}
           >
             <SelectTrigger aria-label="Task List" className="w-full min-w-0">
-              <SelectValue />
+              <SelectValue>
+                {selectedList ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <TaskListIcon icon={selectedList.icon} />
+                    <span className="truncate">{selectedList.name}</span>
+                  </span>
+                ) : draft.listId === null ? (
+                  "No list"
+                ) : (
+                  "Unavailable list"
+                )}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent align="start">
               <SelectGroup>

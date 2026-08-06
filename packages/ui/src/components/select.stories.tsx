@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import {
   Select,
@@ -46,4 +47,32 @@ export const Disabled: Story = {
       </SelectTrigger>
     </Select>
   )
+};
+
+export const WithoutChevron: Story = {
+  render: () => (
+    <Select defaultValue="none">
+      <SelectTrigger showChevron={false} aria-label="Compact List action">
+        Compact action
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none">No list</SelectItem>
+      </SelectContent>
+    </Select>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("combobox", { name: "Compact List action" });
+
+    await expect(
+      trigger.querySelector('[data-slot="select-trigger-chevron"]')
+    ).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    const option = await within(canvasElement.ownerDocument.body).findByRole("option", {
+      name: "No list"
+    });
+    await waitFor(() => expect(option).toBeVisible());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  }
 };

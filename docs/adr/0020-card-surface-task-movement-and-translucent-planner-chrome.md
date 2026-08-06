@@ -32,11 +32,13 @@ recorded in
 
 Task cards do not show a permanent drag-handle glyph. Pointer drag may begin
 from the title/card surface or any non-interactive part of a writable planner
-card. A stationary click or tap on the title still opens details. Completion,
-property, placement, and other secondary controls, plus links, inputs, editable
-content, and explicitly marked no-drag regions, never activate drag. Mouse drag
-retains a short movement threshold, while touch requires the existing brief
-hold so vertical scrolling remains available.
+card. A stationary primary click or tap on the title or any non-interactive
+card space opens details through the same action. Completion, property,
+placement, and other secondary controls, plus links, inputs, editable content,
+and explicitly marked no-drag regions, retain their own actions and never
+activate details or drag. Mouse drag retains a short movement threshold, while
+touch requires the existing brief hold so vertical scrolling remains
+available.
 
 Keyboard movement remains available after the card's ordinary controls through
 a card-sized Move control with no persistent glyph. Its accessible name states

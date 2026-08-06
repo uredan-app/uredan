@@ -36,6 +36,7 @@ export interface ProfilePreferences {
   visualTheme?: string;
   workingHoursStartMinutes?: number;
   workingHoursEndMinutes?: number;
+  planningIncrementMinutes?: number;
 }
 
 export type ReminderTimezoneResolution = {
@@ -148,7 +149,8 @@ export function createProfileRepository(database: Database = getDb()) {
         preferences.colorMode === undefined &&
         preferences.visualTheme === undefined &&
         preferences.workingHoursStartMinutes === undefined &&
-        preferences.workingHoursEndMinutes === undefined
+        preferences.workingHoursEndMinutes === undefined &&
+        preferences.planningIncrementMinutes === undefined
       ) {
         const [current] = await database
           .select()
@@ -176,6 +178,9 @@ export function createProfileRepository(database: Database = getDb()) {
           ...(preferences.workingHoursEndMinutes === undefined
             ? {}
             : { workingHoursEndMinutes: preferences.workingHoursEndMinutes }),
+          ...(preferences.planningIncrementMinutes === undefined
+            ? {}
+            : { planningIncrementMinutes: preferences.planningIncrementMinutes }),
           updatedAt: new Date()
         })
         .where(eq(profiles.userId, userId))

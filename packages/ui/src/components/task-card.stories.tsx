@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskListIcon } from "./task-list-icon";
@@ -57,6 +57,29 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
     await expect(canvas.getByRole("img", { name: "High priority" })).toBeVisible();
+  }
+};
+
+export const WholeCardDetails: Story = {
+  args: {
+    onEdit: fn(),
+    onToggle: fn()
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const notes = canvas.getByText(task.notes);
+    const completion = canvas.getByRole("button", { name: `Complete: ${task.title}` });
+
+    fireEvent.click(card);
+    await expect(args.onEdit).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(notes);
+    await expect(args.onEdit).toHaveBeenCalledTimes(2);
+
+    await userEvent.click(completion);
+    await expect(args.onToggle).toHaveBeenCalledWith(task);
+    await expect(args.onEdit).toHaveBeenCalledTimes(2);
   }
 };
 
@@ -154,6 +177,37 @@ export const PersonalTaskMetadata: Story = {
   }
 };
 
+export const RolloverCounter: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    task: {
+      ...task,
+      rolloverCount: 12,
+      listName: "Home",
+      listIcon: "home",
+      dueLabel: "Today",
+      dueState: "today",
+      checklistProgress: { completed: 2, total: 5 },
+      labels: ["Calls", "Waiting"],
+      labelColorTokens: ["rose", "amber"]
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
+    const rollover = canvas.getByRole("img", { name: "Rolled over 12 times" });
+    const value = rollover.querySelector<HTMLElement>('[data-slot="task-card-rollover-value"]')!;
+
+    await expect(rollover).toBeVisible();
+    await expect(getComputedStyle(rollover).opacity).toBe("1");
+    await expect(actions.lastElementChild).toBe(rollover);
+    await expect(rollover.querySelector("svg")).toBeInTheDocument();
+    await expect(value).toHaveTextContent("12");
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  }
+};
+
 export const PausedRepeating: Story = {
   args: {
     task: {
@@ -235,13 +289,19 @@ export const InlineControls: Story = {
     ),
     listControl: (
       <Button type="button" size="icon-sm" variant="ghost" aria-label="List for task: No list">
-        <TaskListIcon variant="none" />
+        <TaskListIcon />
       </Button>
     )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: "List for task: No list" })).toBeVisible();
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="default"]')
+    ).toBeInTheDocument();
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="none"]')
+    ).not.toBeInTheDocument();
     await expect(
       canvasElement.querySelector('[data-task-card-optional-control="list"]')
     ).toBeInTheDocument();

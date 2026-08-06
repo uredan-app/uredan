@@ -206,3 +206,71 @@ external product comparison would not alter the integration decision.
   mobile navigation at 375 px, desktop 1280 px layout, read-only/offline paths,
   accessibility, visual baselines, format, architecture, MCP parity, lint,
   typecheck, unit tests, Storybook, and the app build.
+
+## 2026-08-06 compact no-List control correction
+
+### User outcome and frequency
+
+People scanning or editing a Planner card should recognize List assignment as
+the same compact property action as priority, duration, due date, and labels.
+This control appears on every writable Planner task and is used whenever a task
+is assigned to or removed from a List.
+
+### Existing journey and regression surface
+
+The current card trigger renders the distinct **No list** option icon plus a
+chevron when no List is assigned. That conflicts with the accepted product UI
+guidance, which specifies the standard List glyph for an unset compact control
+and an icon plus name only for an assigned List. The surrounding assignment
+popover, optimistic update, rollback, placement, due date, Quick Add, and task
+details journeys must remain unchanged.
+
+### Current pattern evidence
+
+The production Planner was rechecked on 2026-08-06 at desktop width. The unset
+List action visibly differed from adjacent compact actions. The accepted Uredan
+product UI guidance already covers this exact interaction: unset is icon-only,
+assigned shows icon and name, and **No list** remains the explicit nullable
+choice inside assignment menus. Because this is a correction to an accepted
+Uredan pattern rather than a new workflow, additional competitor research would
+not change the decision.
+
+### Options and rejected alternatives
+
+1. Keep the no-List icon and chevron. Rejected because it overstates an empty
+   value and makes one task property trigger visually inconsistent.
+2. Hide the List action until assignment. Rejected because it removes the
+   point-of-use path for assigning an unlisted task.
+3. Use the standard List glyph without a chevron on the card, while retaining
+   the no-List icon only in explicit menu options. Chosen because it follows the
+   accepted compact-action hierarchy without changing discoverability.
+
+### Recommended integration and before/after steps
+
+Assignment remains activate List action -> choose a List or **No list** -> see
+the same card update. Step delta: 0. The unset card trigger shows only the
+standard List glyph; an assigned trigger shows the selected List glyph and
+name. Both omit the chevron. Full-width form triggers keep their standard field
+chevron, but their selected **No list** value is text-only. Dropdown options may
+retain the distinct no-List icon to clarify the removal action.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, and touch use the same compact card rendering.
+- The trigger keeps the complete `List for <task>: No list` accessible name;
+  assigned values keep the List name. Keyboard open, selection, Escape, and
+  focus return remain provided by the existing Base UI Select.
+- Loading, error, disabled, read-only, offline, rollback, destructive, and
+  reduced-motion behavior do not change. No new animation is introduced.
+- No data, schema, browser capability, or MCP contract changes. List assignment
+  remains owner-scoped and server-authoritative.
+
+### Verification plan
+
+- Storybook-test the shared Select trigger with and without its chevron.
+- Cover unset and assigned task-card List presentations, ensuring the distinct
+  no-List glyph appears only inside the dropdown option.
+- Extend Planner E2E coverage to assert the default List glyph, absent card
+  chevron, menu contents, Escape focus return, and unchanged touch sizing.
+- Re-run focused UI/App typechecks and tests, Storybook interactions and
+  accessibility, Planner E2E at desktop and 375 px, and the app build.

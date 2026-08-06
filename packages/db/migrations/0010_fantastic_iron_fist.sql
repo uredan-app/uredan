@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "planning_increment_minutes" integer;

@@ -12,6 +12,7 @@ const existingProfile: Profile = {
   visualTheme: "ocean",
   workingHoursStartMinutes: null,
   workingHoursEndMinutes: null,
+  planningIncrementMinutes: null,
   trialStartedAt: new Date("2026-07-27T08:00:00.000Z"),
   trialEndsAt: new Date("2026-07-30T08:00:00.000Z"),
   rolloverCheckpoint: "2026-07-27",

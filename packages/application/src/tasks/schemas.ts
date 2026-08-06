@@ -565,7 +565,7 @@ export const setTaskDueInputSchema = z
   .strict();
 export const setTaskDueOutputSchema = taskResultSchema;
 
-export const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(15);
+export const plannedStartMinutesSchema = z.number().int().min(0).max(1439).multipleOf(5);
 export const timelineEntrySchema = z
   .object({
     taskId: taskIdSchema,
@@ -603,6 +603,20 @@ export const getWorkingHoursInputSchema = z.object({}).strict();
 export const getWorkingHoursOutputSchema = z.object({ workingHours: workingHoursSchema }).strict();
 export const updateWorkingHoursInputSchema = workingHoursSchema;
 export const updateWorkingHoursOutputSchema = getWorkingHoursOutputSchema;
+export const planningIncrementSchema = z.union([
+  z.literal(5),
+  z.literal(10),
+  z.literal(15),
+  z.literal(30)
+]);
+export const getPlanningIncrementInputSchema = z.object({}).strict();
+export const getPlanningIncrementOutputSchema = z
+  .object({ planningIncrementMinutes: planningIncrementSchema })
+  .strict();
+export const updatePlanningIncrementInputSchema = z
+  .object({ planningIncrementMinutes: planningIncrementSchema })
+  .strict();
+export const updatePlanningIncrementOutputSchema = getPlanningIncrementOutputSchema;
 
 const versionedTaskMutationSchema = z
   .object({
@@ -819,6 +833,14 @@ export const capabilitySchemasById = {
     input: updateWorkingHoursInputSchema,
     output: updateWorkingHoursOutputSchema
   },
+  "planning.increment_read": {
+    input: getPlanningIncrementInputSchema,
+    output: getPlanningIncrementOutputSchema
+  },
+  "planning.increment_update": {
+    input: updatePlanningIncrementInputSchema,
+    output: updatePlanningIncrementOutputSchema
+  },
   "tasks.clear_due": {
     input: clearTaskDueInputSchema,
     output: clearTaskDueOutputSchema
@@ -896,6 +918,7 @@ export type CoreTaskReadCapabilityId =
   | "tasks.get_v2"
   | "planning.timeline_read"
   | "planning.working_hours_read"
+  | "planning.increment_read"
   | "lists.list"
   | "lists.list_v2";
 export type TaskMutationCapabilityId =
