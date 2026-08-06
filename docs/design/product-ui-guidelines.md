@@ -325,6 +325,25 @@ independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
 
+On desktop with a fine pointer, right-clicking a task opens a Base UI context
+menu at the pointer while every listed action remains available through visible
+or keyboard-accessible controls. Command-click on macOS and Ctrl-click on other
+platforms toggle non-adjacent task selection; Shift-click extends a contiguous
+range in visible order. Once selection is active, Command/Ctrl+A selects only
+the rendered task collection and Escape clears it. An ordinary click keeps its
+existing meaning: clear any batch selection and open that task's details.
+
+Right-clicking an unselected task selects only it; right-clicking within an
+existing selection preserves the group. The context menu may reuse details,
+completion, execution-placement, and copy actions. Multiple selected tasks add
+Markdown-checklist and plain-text copy actions in visible selection order.
+Clipboard actions are presentation-only. Mutating actions remain disabled for
+read-only rows and use the existing optimistic, server-authoritative task
+paths. Do not enable the context menu's long-press behavior below 768 px;
+mobile keeps the visible ellipsis and normal tap behavior. Context-menu
+selection must also disable ambiguous drag and inline property editing until
+selection is cleared.
+
 Desktop day labels display the relative day or weekday with a quiet month and
 day underneath. On mobile, the weekday strip owns both the selected-day
 context and total remaining planned minutes.
