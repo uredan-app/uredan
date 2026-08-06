@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   TASK_LABEL_COLOR_TOKENS,
@@ -133,6 +133,8 @@ export const CompactTaskCardAction: Story = {
     await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
     await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
     await userEvent.keyboard("{Escape}");
-    await expect(body.queryByRole("checkbox", { name: "Apply Waiting" })).not.toBeInTheDocument();
+    await waitFor(async () => {
+      await expect(body.queryByRole("checkbox", { name: "Apply Waiting" })).not.toBeInTheDocument();
+    });
   }
 };
