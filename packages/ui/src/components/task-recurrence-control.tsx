@@ -8,7 +8,7 @@ import {
   SquareIcon,
   Undo2Icon
 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -211,6 +211,7 @@ function TaskRecurrenceControl({
   className
 }: TaskRecurrenceControlProps) {
   const labelId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => draftFor(recurrence, defaultAnchorKind));
   const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
@@ -223,7 +224,7 @@ function TaskRecurrenceControl({
     if (disabled || invalidWeek) return;
     try {
       await onSave(draft.anchorKind, ruleFor(draft));
-      setEditing(false);
+      closeEditor();
     } catch {
       // Preserve the attempted schedule while the controlled error surface explains the failure.
     }
@@ -234,8 +235,22 @@ function TaskRecurrenceControl({
     setEditing(true);
   }
 
+  function closeEditor() {
+    setEditing(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
+
   return (
-    <section aria-labelledby={labelId} className={cn("space-y-3", className)}>
+    <section
+      aria-labelledby={labelId}
+      className={cn("space-y-3", className)}
+      onKeyDown={(event) => {
+        if (!editing || event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeEditor();
+      }}
+    >
       <div className="flex min-h-8 items-start justify-between gap-3">
         <div>
           <h3 id={labelId} className="text-sm font-medium">
@@ -249,18 +264,22 @@ function TaskRecurrenceControl({
                 : "Does not repeat"}
           </p>
         </div>
-        {!editing && (!recurrence || recurrence.status !== "stopped") ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            onClick={beginEditing}
-          >
-            <Repeat2Icon />
-            {recurrence ? "Edit repeat" : "Add repeat"}
-          </Button>
-        ) : null}
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          aria-expanded={editing}
+          onClick={editing ? closeEditor : beginEditing}
+        >
+          <Repeat2Icon />
+          {editing
+            ? "Close repeat editor"
+            : recurrence && recurrence.status !== "stopped"
+              ? "Edit repeat"
+              : "Add repeat"}
+        </Button>
       </div>
 
       {editing ? (
@@ -438,17 +457,15 @@ function TaskRecurrenceControl({
           </div>
 
           <div className="flex justify-end gap-2">
-            {recurrence ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={pending}
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              onClick={closeEditor}
+            >
+              Cancel
+            </Button>
             <Button type="submit" size="sm" disabled={disabled || invalidWeek}>
               <Repeat2Icon />
               {pending ? "Saving…" : recurrence ? "Save repeat" : "Add repeat"}
@@ -457,7 +474,7 @@ function TaskRecurrenceControl({
         </form>
       ) : null}
 
-      {recurrence && recurrence.status !== "stopped" && !editing ? (
+      {recurrence && recurrence.status !== "stopped" && editing ? (
         <div className="space-y-3">
           {onUpdateDefaults ? (
             <fieldset className="space-y-2 rounded-lg border border-border p-3">
@@ -585,19 +602,6 @@ function TaskRecurrenceControl({
         </div>
       ) : null}
 
-      {recurrence && recurrence.status === "stopped" && !editing ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          onClick={beginEditing}
-        >
-          <Repeat2Icon />
-          Add a new repeat
-        </Button>
-      ) : null}
-
       {undoLabel && onUndo ? (
         <div
           role="status"
@@ -618,17 +622,19 @@ function TaskRecurrenceControl({
           </Button>
         </div>
       ) : null}
-      {currentRule && !onUpdateDefaults ? (
+      {editing && currentRule && !onUpdateDefaults ? (
         <p className="text-xs leading-5 text-muted-foreground">
           Changes here apply to this and future occurrences. Ordinary task edits affect only this
           task.
         </p>
       ) : null}
-      <p className="text-xs leading-5 text-muted-foreground">
-        The next occurrence is created only when the current one is completed, skipped, or moved to
-        Trash.
-      </p>
-      {offline ? (
+      {editing ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          The next occurrence is created only when the current one is completed, skipped, or moved
+          to Trash.
+        </p>
+      ) : null}
+      {editing && offline ? (
         <p className="text-xs text-muted-foreground">
           Connect to the internet to change recurrence.
         </p>

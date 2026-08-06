@@ -270,6 +270,8 @@ const PLANNER_NOTIFICATION_IDS = [
 const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
 const TASK_DRAG_INTERACTIVE_SELECTOR =
   'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+const PLANNER_SELECTION_EXCLUDED_SELECTOR =
+  'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id]';
 const PLANNER_PAN_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail], [data-no-planner-pan]';
 
@@ -1273,25 +1275,27 @@ function SortableTask({
             onToggle={() => onToggle(task)}
             onEdit={(_, event) => onEdit(task, event)}
             durationControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDurationPicker
                   value={task.plannedMinutes ?? null}
                   taskTitle={task.title}
+                  disabled={inlinePropertiesDisabled}
                   onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
                 />
               )
             }
             priorityControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskPriorityPicker
                   value={task.priority}
                   taskTitle={task.title}
+                  disabled={inlinePropertiesDisabled}
                   onSelect={(priority) => onUpdate(task, { priority })}
                 />
               )
             }
             dueControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDayPicker
                   value={task.dueDate ?? null}
                   options={dueOptions}
@@ -1301,6 +1305,7 @@ function SortableTask({
                   title="Due date"
                   customDateLabel="Choose a due date"
                   selectionErrorMessage="Due date could not be changed. Try again."
+                  disabled={inlinePropertiesDisabled}
                   className={cn(
                     "gap-1 px-2",
                     dueState === "overdue"
@@ -1316,22 +1321,24 @@ function SortableTask({
               )
             }
             labelControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskLabelPickerPopover
                   taskTitle={task.title}
                   labels={resolvedLabelOptions}
                   selectedIds={task.labelIds ?? []}
                   loading={labelsLoading}
                   offline={labelsOffline}
+                  readOnly={inlinePropertiesDisabled}
                   allowCreate={false}
                   onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
                 />
               )
             }
             listControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <Select
                   value={task.listId ?? "none"}
+                  disabled={inlinePropertiesDisabled}
                   onValueChange={(value) => {
                     if (!value) return;
                     void Promise.resolve(onAssignList(task, value === "none" ? null : value)).catch(
@@ -1370,7 +1377,7 @@ function SortableTask({
               )
             }
             planningControl={
-              inlinePropertiesDisabled ? undefined : (
+              readOnly ? undefined : (
                 <TaskDayPicker
                   value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
                   options={dayOptions}
@@ -1378,7 +1385,7 @@ function SortableTask({
                   triggerIcon={<EllipsisIcon aria-hidden="true" />}
                   triggerLabel={`More actions for ${task.title}. Change planned date`}
                   title="Plan task"
-                  disabled={placementPending}
+                  disabled={inlinePropertiesDisabled || placementPending}
                   className="md:hidden"
                   onSelect={(destination) => onMove(task, destination)}
                 />
@@ -4154,14 +4161,31 @@ export function PlannerClient({
 
   function handlePlannerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target instanceof Element ? event.target : null;
+    const panSurface = target?.closest("[data-planner-pan-surface]");
+    const panExcluded = target?.closest(PLANNER_PAN_EXCLUDED_SELECTOR);
+    const selectionExcluded = target?.closest(PLANNER_SELECTION_EXCLUDED_SELECTOR);
+    const plannerBackground = target?.closest("[data-planner-scroll-container]");
+
+    if (
+      selectedTaskIds.size > 0 &&
+      plannerBackground &&
+      !selectionExcluded &&
+      event.isPrimary &&
+      event.button === 0
+    ) {
+      clearTaskSelection();
+      setActionAnnouncement("Task selection cleared.");
+    }
+
     if (
       !desktopFinePointer ||
       plannerMode !== "tasks" ||
       event.pointerType !== "mouse" ||
       !event.isPrimary ||
       event.button !== 0 ||
-      !target?.closest("[data-planner-pan-surface]") ||
-      target.closest(PLANNER_PAN_EXCLUDED_SELECTOR) ||
+      !target ||
+      !panSurface ||
+      panExcluded ||
       pointerTargetsNativeScrollbar(target, event.clientX, event.clientY)
     ) {
       return;
@@ -5186,7 +5210,7 @@ export function PlannerClient({
             className={cn(
               "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:flex-1 md:flex-col",
               desktopFinePointer &&
-                "[&_[data-planner-pan-surface]]:cursor-grab data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
+                "data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
               plannerMode === "timeline" ? "hidden" : "md:flex"
             )}
           >

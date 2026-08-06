@@ -1,6 +1,6 @@
 "use client";
 
-import { PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -298,6 +298,7 @@ function TaskLabelPicker({
 
 export type TaskLabelPickerPopoverProps = TaskLabelPickerProps & {
   taskTitle: string;
+  trigger?: "compact" | "field";
 };
 
 function TaskLabelPickerPopover({
@@ -312,6 +313,7 @@ function TaskLabelPickerPopover({
   onToggle,
   onCreate,
   allowCreate = false,
+  trigger = "compact",
   className
 }: TaskLabelPickerPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -364,32 +366,60 @@ function TaskLabelPickerPopover({
         if (!nextOpen) setActionError(null);
       }}
     >
-      <PopoverTrigger
-        disabled={unavailable}
-        aria-label={triggerLabel}
-        data-task-label-trigger
-        className={cn(
-          buttonVariants({ variant: "ghost", size: selectedLabels.length > 0 ? "sm" : "icon-sm" }),
-          "min-w-0 gap-1 px-2 text-muted-foreground",
-          className
-        )}
-      >
-        {selectedLabels.length === 0 ? (
-          <TagIcon aria-hidden="true" />
-        ) : (
-          <>
-            {selectedLabels.slice(0, 2).map((label) => (
-              <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
-                <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
-                <span className="max-w-20 truncate text-[0.6875rem]">{label.name}</span>
-              </span>
-            ))}
-            {selectedLabels.length > 2 ? (
-              <span className="text-[0.6875rem]">+{selectedLabels.length - 2}</span>
-            ) : null}
-          </>
-        )}
-      </PopoverTrigger>
+      {trigger === "field" ? (
+        <PopoverTrigger
+          disabled={unavailable}
+          aria-label={triggerLabel}
+          data-task-label-trigger
+          className={cn(
+            buttonVariants({ variant: "outline", size: "default" }),
+            "w-full min-w-0 justify-between px-3 font-normal",
+            className
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <TagIcon aria-hidden="true" className="text-muted-foreground" />
+            <span className="truncate">
+              {loading
+                ? "Loading labels…"
+                : selectedNames.length > 0
+                  ? selectedNames.join(", ")
+                  : "No labels"}
+            </span>
+          </span>
+          <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger
+          disabled={unavailable}
+          aria-label={triggerLabel}
+          data-task-label-trigger
+          className={cn(
+            buttonVariants({
+              variant: "ghost",
+              size: selectedLabels.length > 0 ? "sm" : "icon-sm"
+            }),
+            "min-w-0 gap-1 px-2 text-muted-foreground",
+            className
+          )}
+        >
+          {selectedLabels.length === 0 ? (
+            <TagIcon aria-hidden="true" />
+          ) : (
+            <>
+              {selectedLabels.slice(0, 2).map((label) => (
+                <span key={label.id} className="inline-flex min-w-0 items-center gap-1">
+                  <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
+                  <span className="max-w-20 truncate text-[0.6875rem]">{label.name}</span>
+                </span>
+              ))}
+              {selectedLabels.length > 2 ? (
+                <span className="text-[0.6875rem]">+{selectedLabels.length - 2}</span>
+              ) : null}
+            </>
+          )}
+        </PopoverTrigger>
+      )}
       <PopoverContent
         align="start"
         aria-label={`Labels for ${taskTitle}`}

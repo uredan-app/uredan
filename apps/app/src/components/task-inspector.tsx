@@ -573,9 +573,6 @@ function TaskInspector({
               </SelectGroup>
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            List membership does not change the planned or due date.
-          </p>
         </div>
 
         <div className="space-y-2">

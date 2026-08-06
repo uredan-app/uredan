@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskRecurrenceControl } from "./task-recurrence-control";
 
@@ -62,13 +62,27 @@ export const Empty: Story = {
 };
 
 export const Active: Story = {
-  args: { recurrence }
+  args: { recurrence },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Edit repeat" }));
+    await expect(canvas.getByRole("button", { name: "Pause" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(async () => {
+      await expect(canvasElement.ownerDocument.activeElement).toBe(
+        canvas.getByRole("button", { name: "Edit repeat" })
+      );
+    });
+    await expect(canvas.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+  }
 };
 
 export const FutureDefaultsScope: Story = {
   args: { recurrence },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit repeat" }));
     await userEvent.click(canvas.getByRole("radio", { name: "Future tasks" }));
     await userEvent.click(
       canvas.getByRole("button", { name: "Apply current task to future tasks" })
@@ -81,6 +95,7 @@ export const AllScopePreservesHistory: Story = {
   args: { recurrence },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit repeat" }));
     await userEvent.click(canvas.getByRole("radio", { name: "All tasks" }));
     await expect(
       canvas.getByText(

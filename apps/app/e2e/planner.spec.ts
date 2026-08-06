@@ -196,21 +196,57 @@ test("uses native desktop selection and copies the task context as Markdown", as
     "Review launch notes",
     "2026-07-27"
   );
+  const firstArticle = page
+    .locator(
+      '[data-task-group="2026-07-27"] [data-task-id="demo-focus"] article[data-slot="task-card"]'
+    )
+    .first();
+  const firstUnsetDue = firstArticle.locator(
+    '[data-task-card-optional-control="due"][data-assigned="false"]'
+  );
+  await expect(firstUnsetDue).toHaveCSS("opacity", "0");
+  await firstArticle.hover();
+  await expect(firstUnsetDue).toHaveCSS("opacity", "1");
+  const beforeContextBounds = await firstArticle.boundingBox();
+  const beforeContextOrder = await firstArticle
+    .locator('[data-slot="task-card-actions"] > *')
+    .evaluateAll((elements) =>
+      elements.map(
+        (element) =>
+          element.getAttribute("data-task-card-optional-control") ??
+          element.getAttribute("data-slot") ??
+          element.tagName
+      )
+    );
 
   await firstDetails.click({ button: "right" });
   const singleMenu = page.getByRole("menu", {
     name: "Actions for Shape the day before it shapes you"
   });
   await expect(singleMenu).toBeVisible();
+  expect(await firstArticle.boundingBox()).toEqual(beforeContextBounds);
+  expect(
+    await firstArticle
+      .locator('[data-slot="task-card-actions"] > *')
+      .evaluateAll((elements) =>
+        elements.map(
+          (element) =>
+            element.getAttribute("data-task-card-optional-control") ??
+            element.getAttribute("data-slot") ??
+            element.tagName
+        )
+      )
+  ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
   await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
-  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+  await expect(firstArticle).toHaveAttribute("data-selected", "true");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "- [ ] Shape the day before it shapes you"
   );
 
-  await page.keyboard.press("Escape");
-  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+  const emptyPoint = await emptyDesktopPlannerPoint(page);
+  await page.mouse.click(emptyPoint.x, emptyPoint.y);
+  await expect(firstArticle).not.toHaveAttribute("data-selected");
 
   const firstCardPoint = await nonInteractiveTaskCardPoint(page, firstTask);
   await page.keyboard.down("Meta");
@@ -220,7 +256,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await page.keyboard.down("Shift");
   await page.mouse.click(secondCardPoint.x, secondCardPoint.y);
   await page.keyboard.up("Shift");
-  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+  await expect(firstArticle).toHaveAttribute("data-selected", "true");
   await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
 
   await secondDetails.click({ button: "right" });
@@ -233,7 +269,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   );
 
   await page.keyboard.press("Escape");
-  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+  await expect(firstArticle).not.toHaveAttribute("data-selected");
   await expect(secondTask.getByRole("article")).not.toHaveAttribute("data-selected");
 
   await firstDetails.click();
@@ -512,7 +548,7 @@ test("pans the continuous desktop rail by dragging empty board space", async ({
       const target = document.elementFromPoint(x, y);
       return target ? getComputedStyle(target).cursor : null;
     }, start)
-  ).toBe("grab");
+  ).toBe("auto");
   const before = await scroller.evaluate((element) => element.scrollLeft);
 
   await page.mouse.move(start.x, start.y);
@@ -1242,6 +1278,12 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
 
   await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
   const inspector = plannerTaskInspector(page);
+  await expect(
+    inspector.getByText("List membership does not change the planned or due date.")
+  ).toHaveCount(0);
+  await expect(inspector.getByRole("searchbox", { name: "Search labels" })).toHaveCount(0);
+  await expect(inspector.getByRole("combobox", { name: "Repeat pattern" })).toHaveCount(0);
+  await expect(inspector.getByLabel("Reminder date")).toHaveCount(0);
 
   await inspector.getByRole("button", { name: "Add item", exact: true }).click();
   await inspector
@@ -1264,25 +1306,35 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     "Share outline"
   );
 
-  await inspector.getByRole("button", { name: "Create", exact: true }).click();
-  await inspector.getByRole("textbox", { name: "Label name" }).fill("Deep work");
-  await inspector.getByRole("button", { name: "Create and apply" }).click();
-  await expect(inspector.getByText("1 label applied")).toBeVisible();
-  await expect(inspector.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
+  await inspector
+    .getByRole("button", { name: "Labels for Shape the day before it shapes you: No labels" })
+    .click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Deep work");
+  await page.getByRole("button", { name: "Create and apply" }).click();
+  await expect(page.getByText("1 label applied")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
+  await page.keyboard.press("Escape");
 
   await inspector.getByRole("button", { name: "Add repeat" }).click();
   await inspector.getByRole("combobox", { name: "Repeat pattern", exact: true }).click();
   await page.getByRole("option", { name: "Selected weekdays" }).click();
   await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
   await expect(inspector.getByText("Every week", { exact: true })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
+  await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
   await inspector.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(inspector.getByText("Every week · Paused")).toBeVisible();
+  await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
   await inspector.getByRole("button", { name: "Resume", exact: true }).click();
 
+  await inspector.getByRole("button", { name: "Add reminder" }).click();
   await inspector.getByLabel("Reminder date").fill("2099-07-28");
   await inspector.getByLabel("Reminder time").fill("10:30");
   await inspector.getByRole("button", { name: "Set reminder" }).click();
   await expect(inspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
+  await expect(inspector.getByLabel("Reminder date")).toHaveCount(0);
+  await inspector.getByRole("button", { name: "Edit reminder" }).click();
   await inspector.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(inspector.getByText("Reminder removed.")).toBeVisible();
   await inspector.getByRole("button", { name: "Undo", exact: true }).click();
@@ -1873,9 +1925,14 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(inspector.getByRole("button", { name: /^Change task date:/ })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: /^Set due date:/ })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Add item" })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Labels for Shape the day before it shapes you: No labels"
+    })
+  ).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: "Add repeat" })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Set reminder" })).toBeDisabled();
+  await expect(inspector.getByRole("button", { name: "Add reminder" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Move to Trash" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 });

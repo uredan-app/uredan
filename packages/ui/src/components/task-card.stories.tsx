@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskListIcon } from "./task-list-icon";
@@ -295,7 +295,13 @@ export const InlineControls: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "List for task: No list" })).toBeVisible();
+    const list = canvas.getByRole("button", { name: "List for task: No list" });
+    const listSlot = list.closest<HTMLElement>('[data-task-card-optional-control="list"]')!;
+    await expect(getComputedStyle(listSlot).opacity).toBe("0");
+    canvas.getByRole("button", { name: `Priority for ${task.title}: High priority` }).focus();
+    await waitFor(async () => {
+      await expect(list).toBeVisible();
+    });
     await expect(
       canvasElement.querySelector('[data-task-list-icon="default"]')
     ).toBeInTheDocument();
@@ -338,10 +344,32 @@ export const UnsetControlsKeepStableOrder: Story = {
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
-    await expect(getComputedStyle(duration).opacity).toBe("1");
-    await expect(getComputedStyle(due).opacity).toBe("1");
+    const cardBounds = card.getBoundingClientRect();
+    await expect(getComputedStyle(duration).opacity).toBe("0");
+    await expect(getComputedStyle(due).opacity).toBe("0");
+    await expect(getComputedStyle(priority).opacity).toBe("1");
     await expect(priority.compareDocumentPosition(duration)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await expect(duration.compareDocumentPosition(due)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    priority.focus();
+    await waitFor(async () => {
+      await expect(getComputedStyle(duration).opacity).toBe("1");
+      await expect(getComputedStyle(due).opacity).toBe("1");
+    });
+    await expect(card.getBoundingClientRect()).toEqual(cardBounds);
+  }
+};
+
+export const MobileUnsetControlsStayVisible: Story = {
+  ...UnsetControlsKeepStableOrder,
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByRole("article");
+    const duration = card.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="duration"]'
+    )!;
+    const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
+    await expect(getComputedStyle(duration).opacity).toBe("1");
+    await expect(getComputedStyle(due).opacity).toBe("1");
   }
 };
 

@@ -80,8 +80,9 @@ Desktop planner:
   scrollbar stays at the bottom inset; when a day is dense, scroll that day's
   content vertically inside its column instead of growing the document.
 - On a desktop fine pointer, primary-button drag on non-interactive Weekly
-  Backlog or day background directly pans that scroller. Use a grab/grabbing
-  cursor and a small horizontal threshold. Do not start rail panning from task
+  Backlog or day background directly pans that scroller. Keep the standard
+  cursor at rest and show `grabbing` only after the horizontal threshold turns
+  the press into an active pan. Do not start rail panning from task
   cards, controls, editable content, the pinned Braindump, or native scrollbar
   gutters. Keep movement one-to-one with the pointer and stop without inertia
   or snapping; trackpad, wheel, keyboard, and mobile touch navigation remain
@@ -314,13 +315,19 @@ A compact task row contains:
 3. A second action row with an icon-only checkmark first. Its accessible name
    is **Complete** or **Reopen** plus the task title; completed state uses the
    semantic green foreground as well as the struck title.
-4. Always-available clock, priority-circle, and Labels controls on writable
-   rows. A set duration adds a compact planned-time value: minutes below one
-   hour and hours plus any remaining minutes from one hour onward. No priority
-   uses a clearly visible two-pixel neutral ring. Visible picker options and
-   accessible names state priority in text. The Labels action shows at most two
-   assigned names with their small colored tag glyph on the left plus a count;
-   its anchored picker retains visible names and checkbox semantics.
+4. Stable clock, priority-circle, List, due-date, and Labels control slots on
+   writable rows. On a desktop fine pointer, a truly unset duration, List, due
+   date, or Labels action may be visually hidden at rest and revealed by card
+   hover or `focus-within`; its DOM position and width remain reserved so card
+   anatomy never shifts. Touch layouts keep every writable action visible. A
+   set duration adds a compact planned-time value: minutes below one hour and
+   hours plus any remaining minutes from one hour onward. No priority remains
+   visible because its clearly visible two-pixel neutral ring is the defined
+   value. Visible picker options and accessible names state priority in text.
+   The Labels action shows at most two assigned names with their small colored
+   tag glyph on the left plus a count; its anchored picker retains visible
+   names and checkbox semantics. Assigned values and the passive rollover
+   counter never become hover-only.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
 6. A passive neutral rollover counter as the final standard action. Keep it
@@ -344,9 +351,10 @@ repeat visible `Due` or `Overdue` prefixes inside every row. The row's calendar
 always means deadline. Execution placement uses drag on desktop and the mobile
 ellipsis or labelled task-details field as its non-pointer alternatives.
 
-Every writable Planner row exposes a compact List control even when the task has
-no List. The unset control may be icon-only but keeps a complete **No list**
-accessible name; an assigned List shows its icon and name. The anchored choice
+Every writable Planner row keeps a compact List control in the DOM even when
+the task has no List. The unset control may be icon-only and visually quiet at
+desktop rest, but keeps a complete **No list** accessible name and reveals on
+hover or keyboard focus; an assigned List shows its icon and name. The anchored choice
 calls the field **List**, includes **No list** as the explicit nullable state,
 and never changes planning placement or due fields. Task details, Quick Add,
 batch assignment, and List-removal feedback use the same terminology rather
@@ -385,7 +393,10 @@ read-only rows and use the existing optimistic, server-authoritative task
 paths. Do not enable the context menu's long-press behavior below 768 px;
 mobile keeps the visible ellipsis and normal tap behavior. Context-menu
 selection must also disable ambiguous drag and inline property editing until
-selection is cleared.
+selection is cleared, while keeping the same controls, padding, and control
+slots rendered. A primary click on non-interactive Planner background clears
+the current task selection before retaining its normal stationary-click or
+drag-pan behavior.
 
 Desktop day labels display the relative day or weekday with a quiet month and
 day underneath. On mobile, the weekday strip owns both the selected-day
@@ -548,8 +559,15 @@ and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The
 planned-time editor exposes separate Hours and Minutes fields so multi-hour
 estimates never require mental conversion to minutes; it still persists one
-bounded total-minute value. Show saving and inline failure state inside the
-dialog without replacing the form.
+bounded total-minute value. The List field needs no explanatory disclaimer.
+Keep checklist editing inline, but progressively disclose the less frequent
+advanced properties: Labels opens its searchable multi-select in an anchored
+popover; Repeat and Reminder show only their current summary plus Add/Edit at
+rest, then reveal their editor and helper states after activation. Cancel or
+Escape collapses an open editor and returns focus to its Add/Edit trigger.
+Loading, saved summaries, errors, Undo, and read-only state remain truthful
+without forcing the full editor open. Show saving and inline failure state
+inside the dialog without replacing the form.
 
 ## Task details dialog and Back behavior
 

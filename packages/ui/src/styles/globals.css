@@ -267,3 +267,17 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
     animation: none !important;
   }
 }
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .uredan-task-card-unset-control {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  [data-slot="task-card"]:hover .uredan-task-card-unset-control,
+  [data-slot="task-card"]:focus-within .uredan-task-card-unset-control,
+  [data-slot="task-card"][data-selected] .uredan-task-card-unset-control {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}

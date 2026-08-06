@@ -504,6 +504,83 @@ and screen-reader metadata.
   focused Storybook accessibility/interactions, product builds, and relevant
   Planner browser coverage.
 
+## Narrow follow-up: quiet unset actions and stable contextual selection
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A desktop user can scan the values a task actually has without a row of empty
+property icons, right-click without the card changing anatomy under the menu,
+and clear a modifier/context-menu selection by clicking ordinary empty Planner
+space. These are frequent pointer interactions. Success adds no action,
+destination, focus stop, or task mutation.
+
+### Existing journey and regression surface
+
+The supplied authenticated Microsoft Edge captures, shared `TaskCard`,
+`SortableTask`, selection utilities, context menu, drag-pan handler, Storybook
+stories, and Planner Playwright coverage were rechecked. The compact row keeps
+unset duration, List, due, and Labels triggers visible. Opening the context
+menu selects its task; `SortableTask` then removes those interactive controls
+and asks `TaskCard` to render a different passive fallback set, changing widths
+and wrapping beneath the pointer. Escape clears selection, but stationary
+empty-board clicks currently only pass through the pan recognizer.
+
+This is an exact refinement of the accepted compact-action and desktop
+selection patterns, so additional external-product research would not change
+the integration. Adjacent risks are keyboard discovery, touch controls,
+assigned-value scanning, control order, context-menu focus, modifier ranges,
+task drag, board pan, details activation, read-only rows, and rollover position.
+
+### Options and rejected alternatives
+
+1. Remove unset controls from layout. Rejected because values appearing later
+   would reflow every following action and make hover targeting unstable.
+2. Keep all empty icons permanently visible. Rejected because it preserves the
+   visual noise identified in the production capture.
+3. Keep stable control slots, hide only truly unset optional actions at desktop
+   rest, and reveal them on hover or `focus-within`. Chosen because assigned
+   values, touch access, keyboard discovery, and action order remain stable.
+4. Replace controls with passive metadata while selected. Rejected because it
+   is the source of the context-menu layout shift. The same controls remain
+   rendered and become mutation-disabled until selection clears.
+
+No priority remains visible because the neutral ring is its defined value.
+Completion and rollover are never hover-only. Duration, List, due date, and
+Labels are quiet only when unset; assigned values remain visible. A stationary
+primary click on non-interactive Planner background clears selection, while a
+horizontal move across the existing threshold continues into board panning.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine pointers use opacity and pointer-event treatment without
+  collapsing width. Hover reveals before click; keyboard focus reveals through
+  `focus-within`. Context selection retains identical padding and DOM order.
+- Mobile and coarse pointers keep all writable controls visible. The mobile
+  ellipsis, tap-to-details, day swipe, and touch-hold movement do not change.
+- Selected controls remain labelled but disabled; copy and context actions stay
+  available. Escape and an empty-board click clear selection. Read-only rows
+  keep their existing passive metadata.
+- Assigned, loading, pending, error, offline, completed, and rollover states do
+  not become hover-only. Reduced motion removes the opacity transition.
+- Selection, visibility, and board panning are presentation-only. Task fields,
+  owner scope, entitlement, optimistic rollback, browser capabilities, schema,
+  and MCP contracts do not change.
+
+### Verification plan
+
+- Storybook-test unset desktop actions at rest, hover, and keyboard focus;
+  assigned values and mobile actions stay visible; priority and rollover remain
+  visible; action order and card dimensions do not change.
+- Planner-test identical card bounds and control order before/during a
+  right-click menu, disabled inline editing while selected, empty-board click
+  clearing, Escape clearing, and ordinary details activation.
+- Re-run modifier range/toggle selection, clipboard actions, pointer/keyboard/
+  touch task movement, board panning, mobile swipe exclusion, read-only state,
+  responsive layout, accessibility, formatting, architecture, MCP parity,
+  typecheck, tests, Storybook, and app build.
+
 ## Narrow follow-up: hours-and-minutes duration display and entry
 
 Reviewed: 2026-08-03
