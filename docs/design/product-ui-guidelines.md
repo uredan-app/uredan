@@ -79,6 +79,13 @@ Desktop planner:
   rail. Keep the desktop planner shell at a definite viewport height so this
   scrollbar stays at the bottom inset; when a day is dense, scroll that day's
   content vertically inside its column instead of growing the document.
+- On a desktop fine pointer, primary-button drag on non-interactive Weekly
+  Backlog or day background directly pans that scroller. Use a grab/grabbing
+  cursor and a small horizontal threshold. Do not start rail panning from task
+  cards, controls, editable content, the pinned Braindump, or native scrollbar
+  gutters. Keep movement one-to-one with the pointer and stop without inertia
+  or snapping; trackpad, wheel, keyboard, and mobile touch navigation remain
+  available through their existing paths.
 - The header remains visually light and shows the mark-only app identity,
   icon-labelled Planner and Tasks links, seven-day previous/next navigation
   centered in the viewport, a relative range label, and account controls. Do

@@ -39,6 +39,14 @@ navigate backward without losing context, but they begin outside the viewport.
 Mobile retains the accepted one-selected-day view, weekday strip, swipe
 shortcut, and week-boundary loading.
 
+With a desktop fine pointer, pressing and horizontally dragging
+non-interactive Weekly Backlog or day background pans this same rail directly.
+Task cards, controls, editable content, the pinned Braindump, and native
+scrollbar gutters retain their existing pointer behavior. The pan starts only
+after a small horizontal movement threshold, follows the pointer without
+inertia, and stops without snapping. Touch and coarse pointers retain the
+mobile day-swipe and native scrolling contracts instead.
+
 Weekly Backlog remains week-scoped. In the continuous desktop rail, the
 Backlog for the active range remains before its day columns and changes when
 the range advances by a week. This does not turn Backlog into a top-level
@@ -69,6 +77,9 @@ legibility.
   though the perceived rail is continuous.
 - Week navigation remains available as a coarse seven-day jump and for
   keyboard users who do not use horizontal scrolling.
+- Mouse users can traverse the rail from its board surface without adding a
+  mode, while card drag, native scrollbars, focus, and mobile gestures keep
+  distinct ownership.
 - Weekly Backlog semantics, date-only storage, ownership, entitlement, browser
   and MCP task capabilities, and mobile navigation do not change.
 - Continuous-range loading, scroll-anchor preservation, date labels, insertion

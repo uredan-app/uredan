@@ -142,6 +142,35 @@ async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void
   });
 }
 
+async function emptyDesktopPlannerPoint(page: Page): Promise<{ x: number; y: number }> {
+  const point = await page.evaluate(() => {
+    const excludedSelector =
+      'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail]';
+    const columns = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-planner-pan-surface] [data-slot="day-column-content"]'
+      )
+    );
+
+    for (const column of columns) {
+      const rect = column.getBoundingClientRect();
+      if (rect.right <= 0 || rect.left >= window.innerWidth || rect.height < 80) continue;
+      const x = Math.max(rect.left + 16, Math.min(rect.right - 24, rect.left + rect.width / 2));
+      for (let y = rect.bottom - 24; y > rect.top + 64; y -= 32) {
+        const target = document.elementFromPoint(x, y);
+        if (target?.closest("[data-planner-pan-surface]") && !target.closest(excludedSelector)) {
+          return { x, y };
+        }
+      }
+    }
+
+    return null;
+  });
+
+  expect(point).not.toBeNull();
+  return point!;
+}
+
 test("uses native desktop selection and copies the task context as Markdown", async ({
   page,
   context
@@ -400,6 +429,58 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
   await page.getByRole("button", { name: "Last week" }).click();
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+});
+
+test("pans the continuous desktop rail by dragging empty board space", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "The desktop fine-pointer references own board drag panning."
+  );
+  await gotoPlanner(page);
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  const rangeControl = page.locator("[data-planner-range-control]");
+  await expect(scroller).toHaveAttribute("data-planner-pan-enabled", "true");
+  await rangeControl.focus();
+
+  const start = await emptyDesktopPlannerPoint(page);
+  expect(
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y);
+      return target ? getComputedStyle(target).cursor : null;
+    }, start)
+  ).toBe("grab");
+  const before = await scroller.evaluate((element) => element.scrollLeft);
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 12, start.y, { steps: 2 });
+  await expect(scroller).toHaveAttribute("data-planner-panning", "true");
+  await expect(scroller).toHaveCSS("cursor", "grabbing");
+  await page.mouse.move(start.x - 140, start.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(before + 100);
+  await expect(rangeControl).toBeFocused();
+  await page.mouse.up();
+  await expect(scroller).not.toHaveAttribute("data-planner-panning", "true");
+
+  const afterLeft = await scroller.evaluate((element) => element.scrollLeft);
+  const returnStart = await emptyDesktopPlannerPoint(page);
+  await page.mouse.move(returnStart.x, returnStart.y);
+  await page.mouse.down();
+  await page.mouse.move(returnStart.x + 100, returnStart.y, { steps: 8 });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeLessThan(afterLeft - 70);
+  await page.mouse.up();
+
+  const beforeClick = await scroller.evaluate((element) => element.scrollLeft);
+  const clickPoint = await emptyDesktopPlannerPoint(page);
+  await page.mouse.click(clickPoint.x, clickPoint.y);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(beforeClick);
 });
 
 test("swipes empty mobile day space across days and week boundaries", async ({
@@ -1927,6 +2008,10 @@ test("reorders the first task to the end through a visible pointer insertion gap
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(page.locator("[data-planner-scroll-container]")).not.toHaveAttribute(
+    "data-planner-panning",
+    "true"
+  );
   await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,

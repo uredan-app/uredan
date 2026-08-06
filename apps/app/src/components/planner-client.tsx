@@ -179,6 +179,7 @@ import {
   Fragment,
   type ReactNode,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type UIEvent,
   useCallback,
   useEffect,
@@ -256,6 +257,7 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
+const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
   "planner-date-loading",
   "planner-task-toggle",
@@ -268,6 +270,40 @@ const PLANNER_NOTIFICATION_IDS = [
 const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
 const TASK_DRAG_INTERACTIVE_SELECTOR =
   'a, button:not([data-task-card-details]), input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-no-task-drag]';
+const PLANNER_PAN_EXCLUDED_SELECTOR =
+  'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail], [data-no-planner-pan]';
+
+type PlannerPanOrigin = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startScrollLeft: number;
+  panning: boolean;
+};
+
+function pointerTargetsNativeScrollbar(target: Element, clientX: number, clientY: number) {
+  let current: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+
+  while (current) {
+    const rect = current.getBoundingClientRect();
+    const verticalScrollbarWidth = current.offsetWidth - current.clientWidth;
+    const horizontalScrollbarHeight = current.offsetHeight - current.clientHeight;
+    if (
+      (current.scrollHeight > current.clientHeight &&
+        verticalScrollbarWidth > 2 &&
+        clientX >= rect.right - verticalScrollbarWidth) ||
+      (current.scrollWidth > current.clientWidth &&
+        horizontalScrollbarHeight > 2 &&
+        clientY >= rect.bottom - horizontalScrollbarHeight)
+    ) {
+      return true;
+    }
+
+    current = current.parentElement;
+  }
+
+  return false;
+}
 
 function createLivePointerCollisionDetector(
   priority: number,
@@ -1565,6 +1601,8 @@ export function PlannerClient({
   const [signOutWarningOpen, setSignOutWarningOpen] = useState(false);
   const plannerScrollRef = useRef<HTMLDivElement>(null);
   const plannerScrollLeftRef = useRef(0);
+  const plannerPanOriginRef = useRef<PlannerPanOrigin | null>(null);
+  const [plannerPanning, setPlannerPanning] = useState(false);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
@@ -1766,7 +1804,12 @@ export function PlannerClient({
     const recycle = scrollRecycleRef.current;
     if (recycle) {
       scrollRecycleRef.current = null;
+      const previousLeft = container.scrollLeft;
       container.scrollLeft = Math.max(0, recycle.left);
+      const panOrigin = plannerPanOriginRef.current;
+      if (panOrigin?.panning) {
+        panOrigin.startScrollLeft += container.scrollLeft - previousLeft;
+      }
       plannerScrollLeftRef.current = container.scrollLeft;
     } else {
       const targetDate = scrollTargetDateRef.current;
@@ -4098,6 +4141,69 @@ export function PlannerClient({
     }
   }
 
+  function finishPlannerPan(container: HTMLDivElement, pointerId: number) {
+    const origin = plannerPanOriginRef.current;
+    if (!origin || origin.pointerId !== pointerId) return;
+
+    plannerPanOriginRef.current = null;
+    if (origin.panning) setPlannerPanning(false);
+    if (container.hasPointerCapture(pointerId)) {
+      container.releasePointerCapture(pointerId);
+    }
+  }
+
+  function handlePlannerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      !desktopFinePointer ||
+      plannerMode !== "tasks" ||
+      event.pointerType !== "mouse" ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      !target?.closest("[data-planner-pan-surface]") ||
+      target.closest(PLANNER_PAN_EXCLUDED_SELECTOR) ||
+      pointerTargetsNativeScrollbar(target, event.clientX, event.clientY)
+    ) {
+      return;
+    }
+
+    plannerPanOriginRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: event.currentTarget.scrollLeft,
+      panning: false
+    };
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handlePlannerPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const origin = plannerPanOriginRef.current;
+    if (!origin || origin.pointerId !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) {
+      finishPlannerPan(event.currentTarget, event.pointerId);
+      return;
+    }
+
+    const horizontalDistance = event.clientX - origin.startX;
+    const verticalDistance = event.clientY - origin.startY;
+    if (!origin.panning) {
+      if (
+        Math.abs(horizontalDistance) <= PLANNER_PAN_DISTANCE_PX ||
+        Math.abs(horizontalDistance) <= Math.abs(verticalDistance)
+      ) {
+        return;
+      }
+
+      origin.panning = true;
+      setPlannerPanning(true);
+    }
+
+    event.preventDefault();
+    event.currentTarget.scrollLeft = origin.startScrollLeft - horizontalDistance;
+  }
+
   function handlePlannerScroll(event: UIEvent<HTMLDivElement>) {
     const container = event.currentTarget;
     const previousScrollLeft = plannerScrollLeftRef.current;
@@ -5068,10 +5174,19 @@ export function PlannerClient({
           ) : null}
           <div
             data-planner-scroll-container
+            data-planner-pan-enabled={desktopFinePointer || undefined}
+            data-planner-panning={plannerPanning || undefined}
             ref={plannerScrollRef}
+            onPointerDown={handlePlannerPointerDown}
+            onPointerMove={handlePlannerPointerMove}
+            onPointerUp={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+            onPointerCancel={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
+            onLostPointerCapture={(event) => finishPlannerPan(event.currentTarget, event.pointerId)}
             onScroll={handlePlannerScroll}
             className={cn(
               "-mx-2 overflow-x-auto overscroll-x-contain px-2 pb-2 sm:-mx-4 sm:px-4 md:min-h-0 md:flex-1 md:flex-col",
+              desktopFinePointer &&
+                "[&_[data-planner-pan-surface]]:cursor-grab data-[planner-panning]:cursor-grabbing data-[planner-panning]:select-none data-[planner-panning]:[&_*]:cursor-grabbing",
               plannerMode === "timeline" ? "hidden" : "md:flex"
             )}
           >
@@ -5168,6 +5283,7 @@ export function PlannerClient({
 
               <section
                 aria-label="Weekly planner"
+                data-planner-pan-surface
                 className={cn(
                   "min-h-0 min-w-0 md:h-full",
                   mobileView === "planner" && !activeInspectedTask ? "block" : "hidden md:block"
