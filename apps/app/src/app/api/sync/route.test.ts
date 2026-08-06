@@ -180,7 +180,7 @@ describe("planner sync route", () => {
         mutations: [
           {
             ...patchMutation(),
-            values: { plannedStartMinutes: 555 },
+            values: { plannedStartMinutes: 545 },
             expected: {}
           }
         ]
@@ -193,7 +193,7 @@ describe("planner sync route", () => {
       expect.objectContaining({
         mutations: [
           expect.objectContaining({
-            values: { plannedStartMinutes: 555 },
+            values: { plannedStartMinutes: 545 },
             expected: { plannedStartMinutes: null }
           })
         ]
