@@ -134,3 +134,40 @@ field changes planned placement or creates a notification.
   details, rollover, offline restore, read-only, MCP parity, migrations,
   formatting, architecture, lint, typecheck, unit, Storybook, build, and focused
   Chromium/WebKit journeys.
+
+## Cached-task sync compatibility repair
+
+Reviewed: 2026-08-06
+
+The first production Timeline release exposed a compatibility gap for tasks
+already cached by the offline Planner. Those records predate
+`plannedStartMinutes`, so the field is absent rather than explicitly `null`.
+When a user assigns a timeline start, the local mutation contains the new value
+but JSON omits the missing expected base value. The sync request then fails
+schema validation with HTTP 400 before the server can settle any mutation in
+the batch.
+
+The user outcome remains unchanged: assigning, moving, removing, and retrying a
+Timeline start must synchronize without clearing the Planner cache or losing
+other queued work. The ordinary flow retains the same controls, focus behavior,
+announcements, and step count on desktop, mobile, keyboard, pointer, and touch.
+No additional product research is required because this repairs the accepted
+Timeline and offline-sync contracts rather than introducing a new interaction.
+
+Clearing IndexedDB, discarding rejected changes, or rebuilding the replica was
+rejected because each option loses or obscures durable local work. A database
+version bump solely to rewrite this nullable field was also rejected as more
+disruptive than the contract requires. The chosen compatibility rule treats a
+missing expected base for the newly introduced timeline field as the historic
+canonical value `null`. The sync boundary normalizes both already queued and
+newly uploaded legacy mutations, while the server accepts the same narrow
+legacy shape so an open pre-fix tab can use Retry after deployment. All other
+missing expected fields remain invalid.
+
+The repair has no loading, empty, disabled, read-only, destructive, responsive,
+or reduced-motion delta. Existing optimistic rollback and persistent rejected
+sync notices remain the failure behavior, and server ownership, entitlement,
+task-version, and revision checks remain authoritative. Verification covers
+protocol normalization, an old cached task with a durable queued Timeline
+mutation, whole-batch settlement, retained local work, and the existing focused
+Timeline, replica, route, MCP-parity, architecture, and type checks.

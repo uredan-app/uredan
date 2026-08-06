@@ -172,6 +172,35 @@ describe("planner sync route", () => {
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
+  it("accepts a timeline mutation queued by a pre-timeline browser replica", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    const response = await POST(
+      syncRequest({
+        cursor: "1",
+        mutations: [
+          {
+            ...patchMutation(),
+            values: { plannedStartMinutes: 555 },
+            expected: {}
+          }
+        ]
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        mutations: [
+          expect.objectContaining({
+            values: { plannedStartMinutes: 555 },
+            expected: { plannedStartMinutes: null }
+          })
+        ]
+      })
+    );
+  });
+
   it("rejects cross-origin requests before reading authentication state", async () => {
     const response = await POST(syncRequest({ cursor: null, mutations: [] }, null));
 

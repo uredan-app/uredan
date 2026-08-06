@@ -12,6 +12,7 @@ import {
   PLANNER_SYNC_MAX_REQUEST_BYTES,
   PLANNER_SYNC_SCHEMA_VERSION,
   plannerSyncResponseSchema,
+  syncMutationSchema,
   syncTaskPlacementSchema,
   type PlannerSyncRequest,
   type PlannerSyncResponse,
@@ -1657,7 +1658,9 @@ export class PlannerReplica {
               .slice(0, PLANNER_SYNC_BATCH_LIMIT);
         const pending: ReplicaOutboxRecord[] = [];
         for (const candidate of candidates) {
-          const mutations = [...pending, candidate].map(({ mutation }) => mutation);
+          const mutations = [...pending, candidate].map(({ mutation }) =>
+            syncMutationSchema.parse(mutation)
+          );
           const byteLength = new TextEncoder().encode(
             JSON.stringify({ ...requestBase, mutations })
           ).byteLength;
@@ -1671,7 +1674,7 @@ export class PlannerReplica {
         }
         const response = await this.post({
           ...requestBase,
-          mutations: pending.map(({ mutation }) => mutation)
+          mutations: pending.map(({ mutation }) => syncMutationSchema.parse(mutation))
         });
         if (!response.hasMore && pending.length > 0 && response.results.length === 0) {
           throw new Error("The sync response did not settle the uploaded changes.");

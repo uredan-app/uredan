@@ -523,6 +523,55 @@ describe("planner browser replica", () => {
     replica.close();
   });
 
+  it("settles a timeline start queued from a pre-timeline cached task", async () => {
+    const databaseName = `replica-timeline-legacy-${crypto.randomUUID()}`;
+    const legacyCachedTask = task();
+    const uploadedRequests: PlannerSyncRequest[] = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      uploadedRequests.push(request);
+      return jsonResponse(
+        response({
+          results: request.mutations.map(({ mutationId }) => ({
+            mutationId,
+            status: "applied",
+            revision: "2"
+          })),
+          changes: [
+            {
+              kind: "upsert",
+              revision: "2",
+              task: task({ plannedStartMinutes: 555, revision: "2", version: 1 })
+            }
+          ],
+          cursor: "2"
+        })
+      );
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [legacyCachedTask],
+        fetch: fetcher as typeof fetch
+      })
+    );
+    await replica.initialize();
+
+    await replica.patch(legacyCachedTask.id, { plannedStartMinutes: 555 });
+    await replica.sync();
+
+    expect(uploadedRequests[0]?.mutations[0]).toMatchObject({
+      kind: "patch",
+      values: { plannedStartMinutes: 555 },
+      expected: { plannedStartMinutes: null }
+    });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      tasks: [{ plannedStartMinutes: 555 }]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("rebases server changes and replays newer pending work", async () => {
     const databaseName = `replica-rebase-${crypto.randomUUID()}`;
     let call = 0;

@@ -63,6 +63,29 @@ function hasExclusivePlacement(value: {
   return !(value.plannedDate && value.backlogWeekStart);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeLegacyTimelinePatch(value: unknown): unknown {
+  if (!isRecord(value) || value.kind !== "patch") return value;
+  const values = value.values;
+  const expected = value.expected;
+  if (
+    !isRecord(values) ||
+    !Object.prototype.hasOwnProperty.call(values, "plannedStartMinutes") ||
+    !isRecord(expected) ||
+    (Object.prototype.hasOwnProperty.call(expected, "plannedStartMinutes") &&
+      expected.plannedStartMinutes !== undefined)
+  ) {
+    return value;
+  }
+  return {
+    ...value,
+    expected: { ...expected, plannedStartMinutes: null }
+  };
+}
+
 export const syncTaskPlacementSchema = z
   .object({
     plannedDate: dateOnlySchema.nullable(),
@@ -173,7 +196,7 @@ const mutationBase = {
   baseRevision: revisionSchema.nullable()
 } as const;
 
-export const syncMutationSchema = z.discriminatedUnion("kind", [
+const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   z
     .object({
       ...mutationBase,
@@ -238,6 +261,11 @@ export const syncMutationSchema = z.discriminatedUnion("kind", [
     })
     .strict()
 ]);
+
+export const syncMutationSchema = z.preprocess(
+  normalizeLegacyTimelinePatch,
+  strictSyncMutationSchema
+);
 
 export const plannerSyncRequestSchema = z
   .object({

@@ -72,6 +72,34 @@ describe("planner sync protocol", () => {
     ).toThrow();
   });
 
+  it("normalizes a missing timeline base from a pre-timeline cached task", () => {
+    const parsed = plannerSyncRequestSchema.parse({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "4",
+      continuation: null,
+      mutations: [
+        {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          mutationId: "00000000-0000-4000-8000-000000000001",
+          clientId: "00000000-0000-4000-8000-000000000002",
+          clientSequence: "1",
+          taskId: "00000000-0000-4000-8000-000000000003",
+          baseRevision: "4",
+          kind: "patch",
+          values: { plannedStartMinutes: 555 },
+          expected: {}
+        }
+      ]
+    });
+
+    expect(parsed.mutations[0]).toMatchObject({
+      kind: "patch",
+      values: { plannedStartMinutes: 555 },
+      expected: { plannedStartMinutes: null }
+    });
+  });
+
   it("rejects a patch without the expected value for every changed field", () => {
     expect(() =>
       plannerSyncRequestSchema.parse({
