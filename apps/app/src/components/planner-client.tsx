@@ -158,6 +158,7 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
+  CalendarClockIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -1449,6 +1450,7 @@ export function PlannerClient({
   const [showWeeklyBacklog, setShowWeeklyBacklog] = useState(false);
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
   const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
+  const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<5 | 10 | 15 | 30>(5);
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
@@ -4425,17 +4427,36 @@ export function PlannerClient({
   useEffect(() => {
     if (plannerMode !== "timeline" || workingHoursLoaded || mode !== "live") return;
     let cancelled = false;
-    void fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } })
-      .then(async (response) => {
-        const payload = (await response.json()) as {
-          workingHours?: { startMinutes: number; endMinutes: number };
-        };
-        if (!response.ok || !payload.workingHours) throw new Error();
-        if (!cancelled) setWorkingHours(payload.workingHours);
+    void Promise.all([
+      fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } }),
+      fetch("/api/preferences/planning-increment", { headers: { accept: "application/json" } })
+    ])
+      .then(async ([workingHoursResponse, planningIncrementResponse]) => {
+        const [workingHoursPayload, planningIncrementPayload] = (await Promise.all([
+          workingHoursResponse.json(),
+          planningIncrementResponse.json()
+        ])) as [
+          { workingHours?: { startMinutes: number; endMinutes: number } },
+          { planningIncrementMinutes?: 5 | 10 | 15 | 30 }
+        ];
+        if (
+          !workingHoursResponse.ok ||
+          !workingHoursPayload.workingHours ||
+          !planningIncrementResponse.ok ||
+          planningIncrementPayload.planningIncrementMinutes === undefined
+        ) {
+          throw new Error();
+        }
+        if (!cancelled) {
+          setWorkingHours(workingHoursPayload.workingHours);
+          setPlanningIncrementMinutes(planningIncrementPayload.planningIncrementMinutes);
+        }
       })
       .catch(() => {
         if (!cancelled) {
-          setNotice("Working hours could not be loaded. Timeline is using 09:00–17:00.");
+          setNotice(
+            "Planning preferences could not be loaded. Plan is using 09:00–17:00 and 5-minute increments."
+          );
         }
       })
       .finally(() => {
@@ -4475,6 +4496,24 @@ export function PlannerClient({
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
       setNotice("Timeline placement was not changed. Try again.");
+    } finally {
+      setTimelinePendingTaskIds((current) => {
+        const next = new Set(current);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }
+
+  async function setTimelineDuration(taskId: string, plannedMinutes: number) {
+    const selectedTask = (groups[selectedDate] ?? []).find((task) => task.id === taskId);
+    if (!selectedTask) return;
+    setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
+    try {
+      await updateTask(selectedTask, { plannedMinutes });
+      setActionAnnouncement(`${selectedTask.title} resized to ${plannedMinutes} minutes.`);
+    } catch {
+      setNotice("Timeline duration was not changed. Try again.");
     } finally {
       setTimelinePendingTaskIds((current) => {
         const next = new Set(current);
@@ -4702,6 +4741,28 @@ export function PlannerClient({
               ) : null}
 
               <Button
+                type="button"
+                variant={plannerMode === "timeline" ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={plannerMode === "timeline"}
+                aria-label={plannerMode === "timeline" ? "Done" : "Plan"}
+                title={
+                  plannerMode === "timeline"
+                    ? "Finish planning the selected day"
+                    : "Plan the selected day"
+                }
+                onClick={() => {
+                  setInspectedTask(null);
+                  setShowWeeklyBacklog(false);
+                  setMobileView("planner");
+                  setPlannerMode((current) => (current === "timeline" ? "tasks" : "timeline"));
+                }}
+              >
+                <CalendarClockIcon />
+                {plannerMode === "timeline" ? "Done" : "Plan"}
+              </Button>
+
+              <Button
                 data-quick-add-trigger
                 type="button"
                 size="sm"
@@ -4884,50 +4945,10 @@ export function PlannerClient({
             </InlineError>
           ) : null}
 
-          {mobileView === "planner" && !activeInspectedTask ? (
-            <div className="flex items-center justify-between gap-3">
-              <div
-                role="group"
-                aria-label="Planner mode"
-                className="inline-flex rounded-lg border bg-background/80 p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={plannerMode === "tasks"}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    plannerMode === "tasks"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  onClick={() => setPlannerMode("tasks")}
-                >
-                  Tasks
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={plannerMode === "timeline"}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    plannerMode === "timeline"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                  onClick={() => {
-                    setShowWeeklyBacklog(false);
-                    setPlannerMode("timeline");
-                  }}
-                >
-                  Timeline
-                </button>
-              </div>
-              {plannerMode === "timeline" ? (
-                <p className="text-xs text-muted-foreground">
-                  {getPlannerDayLabel(selectedDate, today)} ·{" "}
-                  {format(parseISO(selectedDate), "MMMM d")}
-                </p>
-              ) : null}
-            </div>
+          {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
+            <p className="text-right text-xs text-muted-foreground">
+              {getPlannerDayLabel(selectedDate, today)} · {format(parseISO(selectedDate), "MMMM d")}
+            </p>
           ) : null}
 
           <nav
@@ -5025,19 +5046,23 @@ export function PlannerClient({
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
             <DayTimeline
-              tasks={(groups[selectedDate] ?? []).map((task) => ({
-                id: task.id,
-                title: task.title,
-                plannedMinutes: task.plannedMinutes ?? null,
-                plannedStartMinutes: task.plannedStartMinutes ?? null,
-                dueTime: task.dueDate === selectedDate ? task.dueTime : null,
-                completed: task.completed
-              }))}
+              tasks={(groups[selectedDate] ?? [])
+                .filter((task) => !task.completed)
+                .map((task) => ({
+                  id: task.id,
+                  title: task.title,
+                  plannedMinutes: task.plannedMinutes ?? null,
+                  plannedStartMinutes: task.plannedStartMinutes ?? null,
+                  dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+                  completed: task.completed
+                }))}
               workingHours={workingHours}
+              planningIncrementMinutes={planningIncrementMinutes}
               currentMinutes={selectedDate === today ? minutesInTimeZone(user.timeZone) : null}
               readOnly={readOnly || quickAddOffline}
               pendingTaskIds={timelinePendingTaskIds}
               onChangeStart={setTimelineStart}
+              onChangeDuration={setTimelineDuration}
               className="min-h-0 md:flex-1"
             />
           ) : null}

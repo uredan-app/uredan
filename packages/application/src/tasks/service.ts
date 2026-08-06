@@ -27,6 +27,8 @@ import {
   getTaskOutputSchema,
   getTimelineInputSchema,
   getTimelineOutputSchema,
+  getPlanningIncrementInputSchema,
+  getPlanningIncrementOutputSchema,
   getWorkingHoursInputSchema,
   getWorkingHoursOutputSchema,
   listTaskListsInputSchema,
@@ -60,6 +62,8 @@ import {
   setTaskTimelineOutputSchema,
   updateWorkingHoursInputSchema,
   updateWorkingHoursOutputSchema,
+  updatePlanningIncrementInputSchema,
+  updatePlanningIncrementOutputSchema,
   trashTaskInputSchema,
   trashTaskOutputSchema,
   updateTaskInputSchema,
@@ -116,12 +120,17 @@ export type TaskProfilePort = {
     timezone: string;
     workingHoursStartMinutes?: number | null;
     workingHoursEndMinutes?: number | null;
+    planningIncrementMinutes?: number | null;
   }>;
   updateWorkingHours?(input: {
     ownerId: string;
     startMinutes: number;
     endMinutes: number;
   }): Promise<{ workingHoursStartMinutes: number | null; workingHoursEndMinutes: number | null }>;
+  updatePlanningIncrement?(input: {
+    ownerId: string;
+    planningIncrementMinutes: 5 | 10 | 15 | 30;
+  }): Promise<{ planningIncrementMinutes: number | null }>;
 };
 
 export type TaskEntitlementPort = {
@@ -570,6 +579,30 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
           startMinutes: profile.workingHoursStartMinutes ?? 540,
           endMinutes: profile.workingHoursEndMinutes ?? 1020
         }
+      });
+    },
+
+    async getPlanningIncrement(principal: ApplicationPrincipal, input: unknown) {
+      parseInput(getPlanningIncrementInputSchema, input);
+      principal.requireScope("preferences:read");
+      const profile = await ports.profiles.ensure({ ownerId: principal.ownerId, now: now() });
+      return parseOutput(getPlanningIncrementOutputSchema, {
+        planningIncrementMinutes: profile.planningIncrementMinutes ?? 5
+      });
+    },
+
+    async updatePlanningIncrement(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(updatePlanningIncrementInputSchema, input);
+      principal.requireScope("preferences:write");
+      if (!ports.profiles.updatePlanningIncrement) {
+        throw new ApplicationError("UNAVAILABLE", "Planning increment is temporarily unavailable.");
+      }
+      const profile = await ports.profiles.updatePlanningIncrement({
+        ownerId: principal.ownerId,
+        ...parsedInput
+      });
+      return parseOutput(updatePlanningIncrementOutputSchema, {
+        planningIncrementMinutes: profile.planningIncrementMinutes ?? 5
       });
     },
 

@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-05
+Last updated: 2026-08-06
 
 ## Product principle
 
@@ -39,10 +39,15 @@ Desktop planner:
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
   activating the centered Today control.
-- Keep **Tasks** as the default Planner mode. **Timeline** is an in-context
-  selected-day mode: at wide desktop widths it keeps that day's task list on
+- Keep the task rail as the default Planner view. **Plan** is a header action
+  that opens an in-context selected-day timeline; **Done** returns to the same
+  day in the rail. At wide desktop widths Plan keeps an ordered task summary on
   the left and a vertically scrollable 24-hour scale on the right. It does not
   add a top-level destination or replace the continuous rail.
+- Plan lays active tasks out from working-hours start in their current list
+  order. A deliberately moved block becomes fixed; flexible tasks flow around
+  fixed blocks. Bottom-edge resize changes the existing planned duration.
+  Placement and resize use the saved 5/10/15/30-minute increment, default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
@@ -85,9 +90,10 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- A labelled Tasks/Timeline mode control may swap the selected day's content.
-  Timeline keeps the existing date strip and bottom navigation, owns vertical
-  scrolling for its 24-hour scale, and introduces no horizontal overflow.
+- The header Plan/Done action swaps the selected day's content without adding a
+  second mobile-only mode control. Plan keeps the existing date strip and bottom
+  navigation, owns vertical scrolling for its 24-hour scale, and introduces no
+  horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
   navigation, bring the selected date into view without moving focus. Use

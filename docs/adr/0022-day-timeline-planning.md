@@ -12,60 +12,71 @@
 Uredan already records the day a task is intended for, its estimated duration,
 and an independent due date with an optional local due time. A day list answers
 what belongs today but not when the user intends to work on each task. The user
-has explicitly requested a Sunsama-like day timeline, direct movement along that
-timeline, strict due times, and configurable working hours.
+has explicitly requested a Sunsama-like day plan that begins in list order,
+reflows flexible work around deliberate placements, supports direct duration
+resizing, retains strict due times, and uses a configurable planning increment.
 
 This expands the MVP planning contract. It must not turn planned estimates into
-tracked time, make a due time into a flexible start time, introduce a calendar
+tracked time, make a due time into a start time, introduce a calendar
 integration, or replace the continuous list Planner.
 
 ## Decision
 
-Accept one in-context **Timeline** mode for a selected planned day.
+Accept one in-context **Plan** mode for a selected planned day.
 
 - A task on a planned day may have one nullable `planned_start_minutes` value,
-  measured from local midnight in 15-minute increments. It is flexible planning
+  measured from local midnight in five-minute increments. A value makes the
+  task a fixed block. A null value keeps it flexible: Plan derives a display
+  start from working-hours start, list order, and duration, flowing around fixed
+  blocks without persisting the derived start. Timeline placement is planning
   metadata, not a deadline, reminder, event, timer, or completion record.
 - The existing `planned_minutes` estimate determines the timeline block length.
   An unset estimate uses a 30-minute visual planning block without persisting a
-  fabricated estimate.
+  fabricated estimate. Direct resize updates the same duration value.
 - A task due on the selected day with `due_time` keeps that independent strict
   deadline. Timeline placement never edits due fields, and due edits never move
   the timeline block.
 - Moving a task to Braindump or Weekly Backlog clears its timeline start. Moving
   it to another planned day keeps the wall-clock start so deliberate multi-day
   rescheduling stays concise; the user may clear or move it afterward.
-- Owner preferences store one daily work window, defaulting to 09:00–17:00.
-  Start and end are 15-minute values on the same local day with start before end.
-  The window guides shading and keyboard bounds but does not prevent planning
-  before or after work hours.
-- The list Planner remains the default. Timeline is a mode inside Planner, not a
-  top-level destination. Desktop keeps the selected day's task list beside the
-  24-hour scale; mobile switches between Tasks and Timeline for that same day.
-- Pointer and touch dragging snap to 15 minutes. A focusable task block supports
-  Up/Down by 15 minutes and Shift+Up/Down by one hour. Removing a timeline
-  start returns the task to the unscheduled list.
+- Owner preferences store one daily work window, defaulting to 09:00–17:00, and
+  one planning increment, defaulting to five minutes. The increment may be 5,
+  10, 15, or 30 minutes. The work window guides shading and the initial flexible
+  schedule but does not prevent planning before or after working hours.
+- The list Planner remains the default. **Plan** is a header action and an
+  in-Planner mode, not a top-level destination or recurring step. **Done**
+  returns to the continuous list for the same selected day.
+- Pointer and touch dragging snap to the saved increment. A focusable task block
+  supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
+  flexible task persists that start and fixes it. Clearing a fixed start returns
+  the task to automatic placement.
+- A task block's bottom resize handle changes `planned_minutes` in the saved
+  increment. Resizing a flexible task reflows following flexible tasks; fixed
+  blocks remain anchored and flexible blocks flow around them.
 
-Timeline placement and working-hours preferences are owner-scoped and
-server-authoritative. They ship through browser and MCP adapters with versioned
-schemas. Timeline task writes use the existing owner lock, task version,
-revision, change log, entitlement, and offline-replica contract.
+Timeline placement, planning increment, and working-hours preferences are
+owner-scoped and server-authoritative. They ship through browser and MCP
+adapters with versioned schemas. Timeline and duration writes use the existing
+owner lock, task version, revision, change log, entitlement, and offline-replica
+contract.
 
-Calendar integrations, availability calculation, automatic scheduling,
-conflict resolution, multiple blocks per task, actual-time tracking, timers,
-and per-weekday work schedules remain out of scope.
+Calendar integrations, external availability calculation, optimization beyond
+deterministic list order, multiple blocks per task, actual-time tracking,
+timers, and per-weekday work schedules remain out of scope.
 
 ## Consequences
 
-- The task schema and offline task record gain one nullable field; existing task
-  capability schemas remain compatible and new timeline capabilities expose it.
-- Working hours receive dedicated versioned read and update capabilities, so
-  existing preference contracts remain unchanged.
-- Dense or overlapping work remains visible rather than silently rescheduled.
-  Overlaps use deterministic side-by-side lanes and an accessible conflict
-  description.
-- Rollback disables the Timeline mode while additive columns remain for a
-  forward fix. No destructive migration is required.
+- The task schema and offline task record retain one nullable fixed-start field.
+  Flexible derived starts are presentation state and cause no write on entry.
+- Working hours and the planning increment have dedicated versioned read and
+  update capabilities, so existing preference contracts remain unchanged.
+- The timeline v1 schema accepts five-minute values; every previously accepted
+  15-minute value remains valid.
+- Fixed overlaps remain visible in deterministic side-by-side lanes with an
+  accessible conflict description. Flexible tasks never overlap a fixed block;
+  later flexible tasks reflow deterministically.
+- Rollback disables Plan while additive preference columns remain for a forward
+  fix. No destructive migration is required.
 
 The complete interaction and verification contract is recorded in
 [`day-timeline-ux.md`](../research/day-timeline-ux.md).

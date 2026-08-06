@@ -166,18 +166,20 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
 }
 
 describe("task application service", () => {
-  it("keeps timeline placement and working hours behind their canonical scopes", async () => {
+  it("keeps timeline placement and planning preferences behind their canonical scopes", async () => {
     const ports = createPorts({
       profiles: {
         ensure: vi.fn().mockResolvedValue({
           timezone: "Europe/Zagreb",
           workingHoursStartMinutes: null,
-          workingHoursEndMinutes: null
+          workingHoursEndMinutes: null,
+          planningIncrementMinutes: null
         }),
         updateWorkingHours: vi.fn().mockResolvedValue({
           workingHoursStartMinutes: 480,
           workingHoursEndMinutes: 960
-        })
+        }),
+        updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 10 })
       }
     });
     const application = createTaskApplication(ports);
@@ -201,6 +203,12 @@ describe("task application service", () => {
     await expect(
       application.updateWorkingHours(principal, { startMinutes: 480, endMinutes: 960 })
     ).resolves.toEqual({ workingHours: { startMinutes: 480, endMinutes: 960 } });
+    await expect(application.getPlanningIncrement(principal, {})).resolves.toEqual({
+      planningIncrementMinutes: 5
+    });
+    await expect(
+      application.updatePlanningIncrement(principal, { planningIncrementMinutes: 10 })
+    ).resolves.toEqual({ planningIncrementMinutes: 10 });
   });
 
   it("derives the owner and local day from a validated principal before reads", async () => {

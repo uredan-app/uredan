@@ -117,7 +117,8 @@ function createDatabaseProfileAuthority(
       return {
         timezone: profile?.timezone ?? "UTC",
         workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
-        workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020
+        workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
+        planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5
       };
     },
     async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
@@ -126,6 +127,10 @@ function createDatabaseProfileAuthority(
         workingHoursStartMinutes: startMinutes,
         workingHoursEndMinutes: endMinutes
       });
+    },
+    async updatePlanningIncrement({ ownerId, planningIncrementMinutes }) {
+      assertProfileOwner(ownerId);
+      return repository.updatePreferences(ownerId, { planningIncrementMinutes });
     }
   };
 }
@@ -541,7 +546,8 @@ export function createBrowserTaskApplication(
         return {
           timezone: "UTC",
           workingHoursStartMinutes: 540,
-          workingHoursEndMinutes: 1020
+          workingHoursEndMinutes: 1020,
+          planningIncrementMinutes: 5
         };
       }
     },

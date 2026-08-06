@@ -316,7 +316,8 @@ async function createMcpTaskApplication(
         return {
           timezone: access.timezone,
           workingHoursStartMinutes: profile?.workingHoursStartMinutes ?? 540,
-          workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020
+          workingHoursEndMinutes: profile?.workingHoursEndMinutes ?? 1020,
+          planningIncrementMinutes: profile?.planningIncrementMinutes ?? 5
         };
       },
       async updateWorkingHours({ ownerId, startMinutes, endMinutes }) {
@@ -325,6 +326,10 @@ async function createMcpTaskApplication(
           workingHoursStartMinutes: startMinutes,
           workingHoursEndMinutes: endMinutes
         });
+      },
+      async updatePlanningIncrement({ ownerId, planningIncrementMinutes }) {
+        assertOwner(ownerId);
+        return profileRepository.updatePreferences(ownerId, { planningIncrementMinutes });
       }
     },
     entitlements: {

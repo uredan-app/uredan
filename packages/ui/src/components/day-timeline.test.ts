@@ -1,13 +1,45 @@
 import { describe, expect, it } from "vitest";
 
-import { formatTimelineTime, layoutDayTimelineTasks, snapTimelineMinutes } from "./day-timeline";
+import {
+  arrangeDayTimelineTasks,
+  formatTimelineTime,
+  layoutDayTimelineTasks,
+  snapTimelineMinutes
+} from "./day-timeline";
 
 describe("day timeline helpers", () => {
-  it("formats day boundaries and snaps starts to safe 15-minute values", () => {
+  it("formats day boundaries and snaps starts to the configured increment", () => {
     expect(formatTimelineTime(0)).toBe("00:00");
     expect(formatTimelineTime(1440)).toBe("24:00");
-    expect(snapTimelineMinutes(547)).toBe(540);
-    expect(snapTimelineMinutes(1439)).toBe(1425);
+    expect(snapTimelineMinutes(547)).toBe(545);
+    expect(snapTimelineMinutes(547, 15)).toBe(540);
+    expect(snapTimelineMinutes(1439)).toBe(1435);
+  });
+
+  it("fills flexible tasks in list order and flows them around fixed blocks", () => {
+    const arranged = arrangeDayTimelineTasks(
+      [
+        { id: "a", title: "A", plannedMinutes: 45 },
+        { id: "fixed", title: "Fixed", plannedMinutes: 30, plannedStartMinutes: 600 },
+        { id: "b", title: "B", plannedMinutes: 30 },
+        { id: "c", title: "C", plannedMinutes: 20 }
+      ],
+      540,
+      5
+    );
+
+    expect(
+      arranged.map(({ id, displayStartMinutes, fixed }) => ({
+        id,
+        displayStartMinutes,
+        fixed
+      }))
+    ).toEqual([
+      { id: "a", displayStartMinutes: 540, fixed: false },
+      { id: "fixed", displayStartMinutes: 600, fixed: true },
+      { id: "b", displayStartMinutes: 630, fixed: false },
+      { id: "c", displayStartMinutes: 660, fixed: false }
+    ]);
   });
 
   it("assigns deterministic lanes to overlapping task groups", () => {

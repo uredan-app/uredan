@@ -7,9 +7,10 @@ Reviewed: 2026-08-06
 A user can turn a selected day's task list into a realistic time plan, move a
 task earlier or later without changing its deadline, and see whether the plan
 fits their normal work window. This is an optional daily-planning action. Entry
-is a **Timeline** mode beside the existing Planner list; success means every
-scheduled block has an authoritative local start, due times remain visibly
-independent, and returning to Tasks preserves the original list journey.
+is a **Plan** button in the Planner header; success means every active task is
+immediately visible in list order, deliberate fixed starts remain authoritative,
+flexible tasks flow around them, due times remain independent, and **Done**
+returns to the original list journey.
 
 ## Existing journey and regression surface
 
@@ -19,11 +20,11 @@ complete work. Desktop uses a bounded continuous day rail; mobile uses one
 selected day. Planned duration is stored as minutes. Due date/time is an
 independent deadline property and does not move execution placement.
 
-The current journey, shared task controls, task repository, offline replica,
-task capability registry, Settings preferences, Storybook stories, and Planner
-end-to-end coverage were inspected. The supplied Sunsama capture was inspected
-at its original resolution. No paid live competitor account was available, so
-current official help material was used.
+The running production capture, current timeline, shared task controls, task
+repository, offline replica, capability registry, Settings preferences,
+Storybook stories, and Planner end-to-end coverage were inspected. The supplied
+Sunsama capture was inspected at its original resolution. No paid live
+competitor account was available, so current official help material was used.
 
 Adjacent regression surfaces are list-mode task movement, day totals, details
 and property focus, due-time editing, mobile day swipes, touch scrolling,
@@ -33,15 +34,17 @@ completed groups, 375 px layout, continuous desktop scrolling, and MCP schemas.
 ## Current pattern evidence
 
 - [Sunsama's official Timeboxing guide](https://help.sunsama.com/docs/usage-guides/timeboxing/)
-  was reviewed on 2026-08-06. It keeps tasks beside a calendar and schedules a
-  block by dragging; planned duration controls the resulting block length.
+  and [Timeboxing feature page](https://www.sunsama.com/features/timeboxing)
+  were revalidated on 2026-08-06. They use planned duration for block length,
+  allow direct calendar placement, lock deliberately placed tasks, and flow
+  other tasks around a locked block.
 - [Todoist's official Today guide](https://www.todoist.com/help/articles/plan-your-day-with-the-today-view-UVUXaiSs)
   was reviewed on 2026-08-06. Its Plan surface keeps unscheduled/all-day tasks
   available and creates a time slot by dragging to a specific hour.
 - [Todoist's official duration guide](https://www.todoist.com/help/articles/set-a-task-duration-L1kYkZv8d)
-  was reviewed on 2026-08-06. Its calendar uses 15-minute placement and supports
-  direct duration adjustment. Uredan reuses its existing duration control and
-  does not merge duration with due time.
+  was revalidated on 2026-08-06. Its calendar supports direct bottom-edge
+  duration adjustment. Uredan reuses its existing duration value and keeps it
+  independent from due time.
 
 The accepted Uredan due-date research remains authoritative: the compact
 calendar means deadline, due time is a saved local wall-clock value, and neither
@@ -55,62 +58,63 @@ field changes planned placement or creates a notification.
 2. Treat due time as the timeline start. Rejected because a deadline and an
    intended start answer different questions and would move one when editing the
    other.
-3. Derive starts from list order and duration without persistence. Rejected
-   because one task move would silently shift every later block and could not be
-   shared across devices or MCP clients.
-4. Add a selected-day Timeline mode with independent persisted starts. Chosen
-   because it preserves the list default, supports direct manipulation, and
-   keeps the existing task and deadline mental model.
+3. Persist a start for every task when Plan opens. Rejected because opening a
+   presentation mode would cause a batch mutation, stale versions, sync churn,
+   and surprising cross-device edits before the user changes anything.
+4. Derive every start only from list order. Rejected because a deliberate task
+   move could not remain fixed or be shared across devices and MCP clients.
+5. Derive flexible starts and persist only deliberate placements. Chosen: it
+   fills the day immediately, preserves list order, lets one fixed block flow
+   flexible work around it, and keeps canonical user edits cross-device.
 
 ## Recommended integration and before/after steps
 
 - Ordinary planning remains select day -> scan/add/move tasks; delta zero.
-- Time planning is select day -> Timeline -> choose a suggested start for an
-  unscheduled task; three new, intentional actions with no modal.
-- Moving a scheduled task is drag vertically -> drop. Keyboard is focus block ->
-  Arrow Up/Down (Shift for one hour); each move saves directly and is announced.
-- Clear time is task block menu -> Remove from timeline. Focus returns to that
-  task in the unscheduled list after confirmation from the server.
-- Desktop retains the task list at left and the 24-hour scale at right. Mobile's
-  Tasks/Timeline mode control swaps the content under the unchanged selected-day
-  strip; Back, browser refresh, and day navigation retain the selected day.
+- Time planning is select day -> **Plan**. Active tasks are placed from working
+  start in current list order with no modal and no write merely for opening.
+- Moving a block is drag vertically -> drop. Keyboard is focus block -> Arrow
+  Up/Down (Shift for one hour); the moved block becomes fixed and is announced.
+  Unfixed tasks recompute around all fixed intervals.
+- Resizing is drag the bottom handle, or focus it and use Up/Down. The existing
+  planned-duration value is saved; following flexible work reflows.
+- Clear time is the fixed block's automatic-placement action. Focus stays on
+  the block and it returns to its computed list-order position after save.
+- **Done** exits to the same selected day. Day navigation in Plan recomputes the
+  selected day's layout and does not make Plan a top-level destination.
 
 ## State, responsive, accessibility, and data contract
 
-- **Entry and exit:** Timeline is a labelled in-Planner mode. Tasks returns to
-  the existing list and focus returns to the mode trigger. No top-level route,
-  modal, or recurring prompt is added.
-- **Pointer, touch, and keyboard:** scheduled blocks drag directly and timeline
-  movement snaps to 15 minutes. Unscheduled tasks expose a labelled suggested
-  start action. Blocks are focusable and expose their time, duration, deadline,
-  overlap, and movement help. Up/Down commits a 15-minute move and Shift changes
-  60 minutes. Reduced motion requires no alternate behavior because placement
+- **Entry and exit:** Plan/Done is a labelled header action. It preserves the
+  selected day and returns focus to the same action. No top-level route, modal,
+  content-level mode switch, or recurring prompt is added.
+- **Pointer, touch, and keyboard:** blocks drag directly and movement and resize
+  snap to the saved 5/10/15/30-minute increment. Blocks and resize handles are
+  separately focusable and expose time, duration, deadline, fixed/flexible
+  state, overlap, and movement help. Arrow movement uses one increment and Shift
+  uses 60 minutes. Reduced motion needs no alternate behavior because placement
   has no transition animation.
-- **Responsive:** at 1280 px and wider, the selected-day list and scale are
-  adjacent. At narrower widths, Tasks and Timeline are mutually visible modes.
-  The scale has its own vertical scroll and starts near the workday without
-  hiding the full 24 hours. It has no page-level horizontal overflow at 375 px.
-- **Loading and empty:** stable scale rows remain visible. An empty day explains
-  that tasks must first be planned for the day. A day with no scheduled blocks
-  keeps its tasks in the unscheduled region and invites drag or keyboard
-  scheduling.
+- **Responsive:** at 1280 px and wider, an ordered day summary and scale are
+  adjacent. At narrower widths they stack, and the scale remains touch-scrollable
+  without page-level horizontal overflow at 375 px.
+- **Loading and empty:** stable scale rows remain visible while preferences load.
+  An empty day explains that tasks must first be planned for the day. A day with
+  no fixed blocks still displays all active tasks automatically.
 - **Disabled and read-only:** read-only users can inspect blocks and deadlines;
-  movement and removal actions are absent. Pending disables only the affected
-  task. Timeline changes remain unavailable in the offline restore shell until
-  its authoritative replica includes the new field; cached values remain
-  readable.
-- **Error and rollback:** the server response is authoritative. A failed move
-  restores only the attempted start, keeps unrelated task edits, announces the
-  failure, and leaves the task focusable for retry. No destructive state is
-  introduced.
-- **Overlaps and boundaries:** overlapping blocks use deterministic lanes and
-  text alternatives; they are not auto-moved. Starts may be outside working
-  hours. Blocks crossing midnight are clipped at the day edge with the full
-  duration still announced.
-- **Ownership:** `planned_start_minutes` is nullable, 0–1439, and must be a
-  multiple of 15. It is valid only with a planned date. Working start/end are
-  owner preferences, default 540/1020, with 0 <= start < end <= 1440. Server
-  writes derive the owner from validated auth, enforce entitlement and task
+  movement, resizing, and reset actions are absent. Pending disables only the
+  affected task. Offline restore remains read-only until its authoritative
+  replica is active.
+- **Error and rollback:** the server response is authoritative. A failed move or
+  resize restores only the attempted value, keeps unrelated edits, announces
+  failure, and leaves the task focusable for retry. No destructive state exists.
+- **Overlaps and boundaries:** fixed overlaps use deterministic lanes and text
+  alternatives. Flexible work skips fixed intervals in list order. Starts may
+  be outside working hours. Blocks crossing midnight are clipped at the day edge
+  with the full duration still announced.
+- **Ownership:** `planned_start_minutes` is nullable, 0–1439, and a multiple of
+  five. It is valid only with a planned date. Working start/end are owner
+  preferences, default 540/1020, with 0 <= start < end <= 1440. Planning
+  increment is owner-scoped, constrained to 5/10/15/30, and defaults to 5.
+  Server writes derive owner from validated auth, enforce entitlement and task
   version, and emit task sync revisions.
 - **Due-time authority:** only due date plus due time creates a strict deadline
   marker. Due time stays a local wall-clock value in the saved timezone. A
@@ -119,17 +123,19 @@ field changes planned placement or creates a notification.
 
 ## Verification plan
 
-- Unit-test minute validation, 15-minute snapping, display labels, work-hour
-  ranges, overlap lanes, midnight clipping, due markers, and placement clearing.
-- Integration-test additive migration defaults/checks, owner-scoped timeline
-  writes, exact version conflicts, read-only rejection, replica serialization,
-  and dedicated working-hours read/update behavior.
-- Add Storybook interaction/accessibility coverage for empty, scheduled,
-  overlapping, due-time, outside-hours, read-only, pending/error, narrow, long
-  title, keyboard, touch, and reduced-motion states.
-- End-to-end test desktop task-to-timeline drag, vertical movement, removal,
-  due-time independence, work-hours Settings, 375 px switching and scrolling,
-  keyboard movement/focus, reload persistence, and failed-save rollback.
+- Unit-test five-minute validation, configurable snapping, deterministic
+  list-order placement around fixed intervals, display labels, work-hour ranges,
+  overlap lanes, midnight clipping, due markers, resizing, and placement reset.
+- Integration-test the additive preference migration, owner-scoped timeline and
+  planning-increment writes, exact version conflicts, read-only rejection,
+  replica serialization, and working-hours behavior.
+- Add Storybook interaction/accessibility coverage for empty, automatic, fixed,
+  overlapping, due-time, outside-hours, read-only, pending, narrow, long-title,
+  keyboard, touch, and reduced-motion states.
+- End-to-end test header Plan/Done, initial automatic layout, vertical movement,
+  fixed-task reflow, duration resize, automatic-placement reset, due-time
+  independence, Settings, 375 px scrolling, keyboard focus, reload persistence,
+  and failed-save rollback.
 - Re-run list Planner capture, reorder, day swipe, due edits, duration totals,
   details, rollover, offline restore, read-only, MCP parity, migrations,
   formatting, architecture, lint, typecheck, unit, Storybook, build, and focused

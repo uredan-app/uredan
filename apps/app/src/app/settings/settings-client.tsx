@@ -118,6 +118,7 @@ export type SettingsClientProps = {
   resumeMcp?: boolean;
   timezone: string;
   workingHours: { startMinutes: number; endMinutes: number };
+  planningIncrementMinutes: 5 | 10 | 15 | 30;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -217,6 +218,7 @@ export function SettingsClient({
   resumeMcp = false,
   timezone,
   workingHours,
+  planningIncrementMinutes,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
@@ -258,6 +260,11 @@ export function SettingsClient({
   const [workingHoursPending, setWorkingHoursPending] = useState(false);
   const [workingHoursError, setWorkingHoursError] = useState<string | null>(null);
   const [workingHoursMessage, setWorkingHoursMessage] = useState<string | null>(null);
+  const [planningIncrement, setPlanningIncrement] = useState(planningIncrementMinutes);
+  const [savedPlanningIncrement, setSavedPlanningIncrement] = useState(planningIncrementMinutes);
+  const [planningIncrementPending, setPlanningIncrementPending] = useState(false);
+  const [planningIncrementError, setPlanningIncrementError] = useState<string | null>(null);
+  const [planningIncrementMessage, setPlanningIncrementMessage] = useState<string | null>(null);
   const [mismatchDismissed, setMismatchDismissed] = useState(false);
   const [savedAppearance, setSavedAppearance] = useState(() =>
     normalizeAppearancePreferences(appearance)
@@ -280,7 +287,8 @@ export function SettingsClient({
     browserTimezone !== null &&
     browserTimezone !== canonicalBrowserTimezone(savedTimezone) &&
     !mismatchDismissed;
-  const preferencePending = appearancePending || timezonePending || workingHoursPending;
+  const preferencePending =
+    appearancePending || timezonePending || workingHoursPending || planningIncrementPending;
   const signOutWarning = offlineCaptureSignOutWarning(offlineQueueState);
   const handleOfflineQueueStateChange = useCallback((state: RouteQuickAddOfflineQueueState) => {
     setOfflineQueueState(state);
@@ -560,6 +568,34 @@ export function SettingsClient({
     }
   }
 
+  async function savePlanningIncrement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPlanningIncrementPending(true);
+    setPlanningIncrementError(null);
+    setPlanningIncrementMessage(null);
+    try {
+      const response = await fetch("/api/preferences/planning-increment", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planningIncrementMinutes: planningIncrement })
+      });
+      const payload = (await response.json()) as {
+        planningIncrementMinutes?: 5 | 10 | 15 | 30;
+        error?: string;
+      };
+      if (!response.ok || payload.planningIncrementMinutes === undefined) {
+        throw new Error(payload.error ?? "Planning increment could not be updated.");
+      }
+      setSavedPlanningIncrement(payload.planningIncrementMinutes);
+      setPlanningIncrement(payload.planningIncrementMinutes);
+      setPlanningIncrementMessage("Planning increment saved.");
+    } catch (error) {
+      setPlanningIncrementError(errorMessage(error, "Planning increment could not be updated."));
+    } finally {
+      setPlanningIncrementPending(false);
+    }
+  }
+
   async function saveAppearance(
     property: "colorMode" | "visualTheme",
     value: ColorMode | VisualTheme
@@ -821,6 +857,58 @@ export function SettingsClient({
               {workingHoursMessage ? (
                 <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
                   {workingHoursMessage}
+                </p>
+              ) : null}
+            </form>
+
+            <form onSubmit={savePlanningIncrement} className="mt-5 max-w-xl border-t pt-5">
+              <div className="flex items-center gap-2">
+                <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Planning increment</span>
+              </div>
+              <p
+                id="profile-planning-increment-description"
+                className="mt-1 text-sm text-muted-foreground"
+              >
+                Sets the rounding used when moving or resizing tasks in Plan. Five minutes keeps the
+                day compact by default.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">Round to</span>
+                  <select
+                    className="h-10 min-w-40 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    value={planningIncrement}
+                    disabled={preferencePending}
+                    aria-describedby="profile-planning-increment-description"
+                    onChange={(event) => {
+                      setPlanningIncrement(Number(event.currentTarget.value) as 5 | 10 | 15 | 30);
+                      setPlanningIncrementError(null);
+                      setPlanningIncrementMessage(null);
+                    }}
+                  >
+                    {[5, 10, 15, 30].map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {minutes} minutes
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  type="submit"
+                  disabled={preferencePending || planningIncrement === savedPlanningIncrement}
+                >
+                  {planningIncrementPending ? "Saving…" : "Save increment"}
+                </Button>
+              </div>
+              {planningIncrementError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {planningIncrementError}
+                </p>
+              ) : null}
+              {planningIncrementMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {planningIncrementMessage}
                 </p>
               ) : null}
             </form>

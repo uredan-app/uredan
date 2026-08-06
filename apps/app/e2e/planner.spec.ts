@@ -244,53 +244,61 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
-test("plans a selected day on the timeline with keyboard movement and removal", async ({
+test("plans a selected day from the header with automatic layout, movement, resize, and reset", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  const timeline = page.getByLabel("24-hour task timeline");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  const timeline = page.getByLabel("24-hour day plan");
   await expect(timeline).toBeVisible();
   await expect(page.getByText("09:00–17:00", { exact: true })).toBeVisible();
   await expectNoDocumentOverflow(page);
 
-  const unscheduled = page.getByLabel("Tasks without a timeline start");
-  const focusTask = unscheduled
-    .locator("div")
-    .filter({ hasText: "Shape the day before it shapes you" })
-    .first();
-  await focusTask.getByRole("button", { name: "Add at 09:00" }).click();
-
   const block = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, planned 09:00/
+    name: /Shape the day before it shapes you, automatic at 09:00/
   });
   await expect(block).toBeVisible();
   await block.focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, planned 09:15/
+      name: /Shape the day before it shapes you, fixed at 09:05/
     })
   ).toBeFocused();
   await expect(plannerActionStatus(page)).toContainText(
-    "Shape the day before it shapes you moved to 09:15."
+    "Shape the day before it shapes you moved to 09:05."
+  );
+
+  const resize = timeline.getByRole("button", {
+    name: /Resize Shape the day before it shapes you/
+  });
+  await resize.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Shape the day before it shapes you resized to 50 minutes."
   );
 
   await page
     .getByRole("button", {
-      name: "Remove Shape the day before it shapes you from timeline"
+      name: "Return Shape the day before it shapes you to automatic placement"
     })
     .click();
-  await expect(focusTask.getByRole("button", { name: /Add at/ })).toBeVisible();
+  await expect(
+    timeline.getByRole("button", {
+      name: /Shape the day before it shapes you, automatic at 09:00/
+    })
+  ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
     "Shape the day before it shapes you removed from the timeline."
   );
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Plan", exact: true })).toBeVisible();
   await expectNoAxeViolations(page, "main");
 });
 
-test("configures the working window used by Timeline", async ({ page }, testInfo) => {
+test("configures the working window and planning increment", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -309,6 +317,20 @@ test("configures the working window used by Timeline", async ({ page }, testInfo
   await page.getByRole("button", { name: "Save hours" }).click();
   await expect((await response).status()).toBe(200);
   await expect(page.getByRole("status").filter({ hasText: "Working hours saved." })).toBeVisible();
+
+  const increment = page.getByLabel("Round to");
+  await expect(increment).toHaveValue("5");
+  await increment.selectOption("10");
+  const incrementResponse = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "PATCH" &&
+      new URL(candidate.url()).pathname === "/api/preferences/planning-increment"
+  );
+  await page.getByRole("button", { name: "Save increment" }).click();
+  await expect((await incrementResponse).status()).toBe(200);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Planning increment saved." })
+  ).toBeVisible();
 });
 
 test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({

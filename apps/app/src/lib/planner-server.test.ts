@@ -125,6 +125,7 @@ beforeEach(() => {
     visualTheme: null,
     workingHoursStartMinutes: null,
     workingHoursEndMinutes: null,
+    planningIncrementMinutes: null,
     weeklyReviewCompletedWeekStart: null,
     trialStartedAt: null,
     trialEndsAt: null,

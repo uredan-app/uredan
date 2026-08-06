@@ -129,6 +129,10 @@ const taskApplicationDispatch: Record<
     application.getWorkingHours(principal, input),
   "planning.working_hours_update": (application, principal, input) =>
     application.updateWorkingHours(principal, input),
+  "planning.increment_read": (application, principal, input) =>
+    application.getPlanningIncrement(principal, input),
+  "planning.increment_update": (application, principal, input) =>
+    application.updatePlanningIncrement(principal, input),
   "tasks.clear_due": (application, principal, input) => application.clearDue(principal, input),
   "tasks.trash": (application, principal, input) => application.trash(principal, input),
   "tasks.restore": (application, principal, input) => application.restore(principal, input),
@@ -200,6 +204,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "planning.timeline_update": "Update task timeline start",
   "planning.working_hours_read": "Read working hours",
   "planning.working_hours_update": "Update working hours",
+  "planning.increment_read": "Read planning increment",
+  "planning.increment_update": "Update planning increment",
   "tasks.clear_due": "Clear task due date",
   "tasks.trash": "Move task to Trash",
   "tasks.restore": "Restore task",

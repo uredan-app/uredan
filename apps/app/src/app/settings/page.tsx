@@ -96,6 +96,7 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
         resumeMcp={resumeMcp}
         timezone={timezone}
         workingHours={{ startMinutes: 540, endMinutes: 1020 }}
+        planningIncrementMinutes={5}
         user={{
           id: session.user.id,
           name: session.user.name ?? session.user.email,
@@ -121,16 +122,18 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
   const context = await getReadablePlannerContext(requestHeaders);
   const applicationRuntime = createApplicationServerRuntime(requestHeaders);
   const taskApplication = await getReadableBrowserTaskApplication(requestHeaders);
-  const [preferencesResult, workingHoursResult, mcpAccess] = await Promise.all([
-    applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
-    taskApplication.application.getWorkingHours(taskApplication.principal, {}),
-    settingsMcpAccess({
-      mockAuth: false,
-      ownerId: session.user.id,
-      readOnly: !context.entitlement.canWrite,
-      resumeMcp
-    })
-  ]);
+  const [preferencesResult, workingHoursResult, planningIncrementResult, mcpAccess] =
+    await Promise.all([
+      applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
+      taskApplication.application.getWorkingHours(taskApplication.principal, {}),
+      taskApplication.application.getPlanningIncrement(taskApplication.principal, {}),
+      settingsMcpAccess({
+        mockAuth: false,
+        ownerId: session.user.id,
+        readOnly: !context.entitlement.canWrite,
+        resumeMcp
+      })
+    ]);
   const preferences = preferencesResult.preferences;
   const appearance = normalizeAppearancePreferences({
     colorMode: preferences.colorMode,
@@ -150,6 +153,7 @@ async function SettingsPageContent({ searchParams }: SettingsPageProps) {
       resumeMcp={resumeMcp}
       timezone={preferences.timezone}
       workingHours={workingHoursResult.workingHours}
+      planningIncrementMinutes={planningIncrementResult.planningIncrementMinutes}
       user={{
         id: context.session.user.id,
         name: context.session.user.name ?? context.session.user.email,

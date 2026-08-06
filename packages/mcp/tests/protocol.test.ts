@@ -40,6 +40,8 @@ const applicationMethodByCapability = {
   "planning.timeline_update": "setTimeline",
   "planning.working_hours_read": "getWorkingHours",
   "planning.working_hours_update": "updateWorkingHours",
+  "planning.increment_read": "getPlanningIncrement",
+  "planning.increment_update": "updatePlanningIncrement",
   "tasks.trash": "trash",
   "tasks.restore": "restore",
   "tasks.delete_v2": "delete",
@@ -128,12 +130,14 @@ function createPorts(): TaskApplicationPorts {
       ensure: vi.fn().mockResolvedValue({
         timezone: "Europe/Zagreb",
         workingHoursStartMinutes: 540,
-        workingHoursEndMinutes: 1020
+        workingHoursEndMinutes: 1020,
+        planningIncrementMinutes: 5
       }),
       updateWorkingHours: vi.fn().mockResolvedValue({
         workingHoursStartMinutes: 540,
         workingHoursEndMinutes: 1020
-      })
+      }),
+      updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 5 })
     },
     entitlements: {
       evaluate: vi.fn().mockResolvedValue({ canWrite: true })
