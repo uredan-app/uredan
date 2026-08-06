@@ -74,6 +74,9 @@ export const Today: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("July 27")).toBeVisible();
+    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
+      "45m"
+    );
     await userEvent.type(
       canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" }),
       "Call Ana"
@@ -103,9 +106,17 @@ export const Empty: Story = {
   args: { tasks: [] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("0 minutes remaining planned time")).toHaveTextContent("0m");
     await expect(canvas.getByRole("textbox", { name: /Add task to/ })).toBeVisible();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
     await expect(canvasElement.querySelector('[data-slot="empty-state"]')).not.toBeInTheDocument();
+  }
+};
+export const UnavailablePlannedTime: Story = {
+  args: { tasks: [], remainingMinutes: null },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText("Planned time unavailable")).toHaveTextContent("—");
   }
 };
 export const WeeklyBacklog: Story = {

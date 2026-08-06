@@ -5002,6 +5002,7 @@ export function PlannerClient({
                         "MMMM d, yyyy"
                       )}`}
                       tasks={backlogTasks}
+                      remainingMinutes={backlogRemainingMinutes}
                       readOnly={readOnly || !backlogLoaded}
                       emptyTitle="Nothing waiting this week"
                       emptyDescription="Keep flexible work here until it belongs on a day."
@@ -5139,6 +5140,7 @@ export function PlannerClient({
                           dateSubLabel={format(parseISO(date), "MMMM d")}
                           dateAccessibleLabel={dateLabels[date] ?? date}
                           tasks={dayTasks}
+                          remainingMinutes={dateLoaded ? calculateRemainingMinutes(dayTasks) : null}
                           isToday={date === today}
                           readOnly={readOnly || !dateLoaded}
                           onSwipePrevious={

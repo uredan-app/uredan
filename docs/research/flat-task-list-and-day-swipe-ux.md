@@ -647,3 +647,112 @@ behavior stay unchanged.
 - Re-run desktop header/navigation coverage and the mobile navigation
   regression, plus formatting, architecture, MCP parity, lint, typecheck,
   relevant app tests, and the authenticated app build.
+
+## Narrow follow-up: Planner workload and task-card reading order
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+The single Uredan user should see each loaded day's remaining planned workload
+while scanning the desktop Planner, read complete task titles without opening
+details, and find an assigned estimate beside the title it qualifies. The
+completion action should remain a single action-row control even when other
+properties wrap. These are high-frequency scan and completion behaviors.
+Success means the existing Planner journey gains no step, dialog, destination,
+or mutation while restoring the accepted workload cue and legible card
+hierarchy.
+
+### Existing journey and regression surface
+
+The user-provided authenticated production capture was inspected and traced
+through `PlannerClient`, shared `DayColumn` and `TaskCard`, Storybook stories,
+component tests, and Planner end-to-end coverage. Desktop day headers currently
+show only the relative day and date. `DayColumn` still owns the canonical
+incomplete-minute calculation, and the mobile planning strip still exposes the
+same total, but the desktop header rendering was removed when day columns were
+flattened. Task titles use single-line truncation, while assigned duration sits
+among wrapping action controls. The completion control is centered against the
+entire wrapping action area instead of belonging to its first row.
+
+The unchanged standard journey is open Planner -> scan workload and tasks ->
+inspect, edit, complete, plan, or reorder a task. The step and focus-transition
+delta is zero. Adjacent regression surfaces are Backlog, loaded and unloaded
+days, empty and completed groups, long titles and notes, assigned and unassigned
+duration, read-only cards, narrow Planner/Braindump/Tasks projections, keyboard
+focus order, touch targets, drag handles, multi-select, and context menus.
+
+### Current pattern evidence
+
+This document's accepted Uredan translation already states that each day
+header sums remaining planned minutes, task cards are title-first, and mobile
+shows the total once in its planning strip. The product UI guide also requires
+compact hours-and-minutes formatting and shared raised task rows. The supplied
+production view confirms defects inside that exact accepted pattern, not a new
+workflow. Additional competitor research would not change the least-disruptive
+integration.
+
+### Options and rejected alternatives
+
+1. Keep workload visible only in the mobile strip. Rejected because it removes
+   an accepted desktop planning cue where the user compares adjacent days.
+2. Add a new workload bar or summary panel. Rejected because it duplicates the
+   day header, adds visual weight, and creates a new scanning surface.
+3. Truncate or clamp titles to preserve fixed-height cards. Rejected because it
+   hides primary task content and forces routine detail opening.
+4. Restore the compact total in the existing desktop header, let the shared
+   title grow naturally, place assigned duration beside it, and align completion
+   to the first action row. Chosen because it restores information hierarchy
+   without adding a control or step.
+
+### Recommended integration and before/after steps
+
+- Desktop before: read day/date -> infer workload from individual cards.
+  Desktop after: read day/date and the right-aligned remaining total -> scan
+  complete task titles and their adjacent assigned estimates.
+- Card before: scan a clipped title -> search wrapping metadata for duration ->
+  use a completion control centered across that metadata. Card after: scan the
+  full title and top-right duration -> use completion in the first action row.
+- Unassigned duration remains available in the existing action controls; once
+  assigned, the same anchored control moves beside the title. Opening details,
+  saving duration, completion, planning, selection, context menus, drag, and
+  focus return keep their current interaction semantics.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and tablet: loaded Backlog/day headers show remaining incomplete
+  planned time, including `0m`; loading or failed groups show an unavailable
+  value. Assigned duration stays at the top-right while the title wraps without
+  a line limit. Completion aligns to the first action row when properties wrap.
+- Below 768 px: the desktop day header remains omitted and totals stay only in
+  the existing planning strip. The shared task-card hierarchy applies without
+  creating horizontal overflow; long titles grow the card vertically.
+- Keyboard and touch: the assigned duration control follows the title/details
+  control in visual and DOM order. Completion remains one accessible target in
+  the following action row. Focus rings, labels, minimum touch targets, drag,
+  swipe exclusion, selection, and context-menu behavior remain intact.
+- Empty, completed, disabled, and read-only: empty loaded groups show `0m`;
+  completed task estimates do not count. Read-only cards render the assigned
+  estimate without making it editable. Existing completed disclosure and
+  disabled mutation semantics remain unchanged.
+- Loading and error: unavailable groups never claim `0m`; existing loading and
+  error messages remain. Rollback and destructive behavior are unchanged
+  because this work adds no mutation.
+- Reduced motion, branding, ownership, schema, browser capabilities, server
+  authority, and MCP parity are unchanged.
+
+### Verification plan
+
+- Component and Storybook: assert incomplete-only totals with compact duration
+  formatting, loaded-empty and unavailable states, full long-title wrapping,
+  assigned duration placement, unassigned duration action placement, and
+  one-row completion alignment with wrapped actions.
+- End to end at 1280 px: verify right-aligned day totals update after duration
+  and completion changes; inspect a dense card with a long title and multiple
+  action rows for layout and overflow.
+- End to end at 375 px: retain one total in the planning strip, verify the long
+  title and assigned duration fit without horizontal overflow, and rerun
+  completion, details, planning, drag, selection, and context-menu coverage.
+- Run formatting, architecture, MCP parity, lint, typecheck, UI/app tests,
+  Storybook interaction/accessibility coverage, production builds, and the
+  relevant Chromium Planner suite.
