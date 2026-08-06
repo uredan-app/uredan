@@ -74,6 +74,10 @@ import {
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import {
+  duplicateIncompleteChecklistItems,
+  duplicateTaskCreatePayload
+} from "@/lib/task-duplication";
+import {
   changeTaskSelection,
   isTextEditingTarget,
   selectionForContextMenu,
@@ -86,6 +90,7 @@ import {
   taskSystemConflictTask
 } from "@/lib/task-system-request";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
+import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { move } from "@dnd-kit/helpers";
 import {
   DragDropProvider,
@@ -125,7 +130,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  InlineError,
   formatPlannedDuration,
   OfflineCaptureStatus,
   QuickAddPanel,
@@ -134,6 +138,7 @@ import {
   SelectItem,
   SelectTrigger,
   TaskCard,
+  TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
@@ -163,6 +168,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  CopyPlusIcon,
   CreditCardIcon,
   EllipsisIcon,
   InboxIcon,
@@ -259,8 +265,13 @@ const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
+  "planner-notice",
+  "planner-local-storage-error",
+  "planner-offline-capture-error",
+  "planner-offline-delete-undo",
   "planner-date-loading",
   "planner-task-toggle",
+  "planner-task-duplicate",
   "planner-task-placement",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",
@@ -1041,6 +1052,16 @@ type PlanningInsertionSlotProps = {
   terminal?: boolean;
 };
 
+type DuplicateChecklistPayload = {
+  taskVersion: number;
+  items: Array<{
+    id: string;
+    title: string;
+    completed: boolean;
+    version: number;
+  }>;
+};
+
 function DropZone({
   id,
   label,
@@ -1102,7 +1123,7 @@ function PlanningInsertionSlot({
       className={cn(
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
-          ? "-my-5 h-10 data-[drop-target]:my-0 data-[drop-target]:h-3"
+          ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-3"
           : group === BRAINDUMP_GROUP
             ? "-my-1.5 h-3 data-[drop-target]:my-0"
             : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
@@ -1136,6 +1157,8 @@ type SortableTaskProps = {
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
+  onDuplicate: (task: PlannerTask) => void | Promise<void>;
+  duplicateDisabled: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
@@ -1178,6 +1201,8 @@ function SortableTask({
   onEdit,
   onContextMenuOpen,
   onCopySelection,
+  onDuplicate,
+  duplicateDisabled,
   onToggleSelectionCompletion,
   onMoveSelection,
   onUpdate,
@@ -1410,7 +1435,12 @@ function SortableTask({
             {multipleTasksSelected ? `${contextTaskCount} tasks selected` : task.title}
           </ContextMenuLabel>
           {!multipleTasksSelected ? (
-            <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
+            <>
+              <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
+              <ContextMenuItem disabled={duplicateDisabled} onClick={() => void onDuplicate(task)}>
+                <CopyPlusIcon /> Duplicate task
+              </ContextMenuItem>
+            </>
           ) : null}
           <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
             <CheckIcon />
@@ -1473,6 +1503,8 @@ export function PlannerClient({
   const alphaNoticeFocusTargetId = useId();
   const alphaNoticeFocusTargetRef = useRef<HTMLSpanElement>(null);
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
+  const completionCelebrationEnabled = useCompletionCelebrationPreference();
+  const [completionCelebrationBurst, setCompletionCelebrationBurst] = useState(0);
   const plannerAppearance = runtimeAppearance;
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
@@ -1794,6 +1826,45 @@ export function PlannerClient({
       for (const id of PLANNER_NOTIFICATION_IDS) notifications.dismiss(id);
     };
   }, []);
+
+  useEffect(() => {
+    if (!notice) {
+      notifications.dismiss("planner-notice");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.message(notice, { id: "planner-notice" });
+    });
+  }, [notice, showPlannerNotification]);
+
+  useEffect(() => {
+    const message = [localRestoreError, localSaveError].filter(Boolean).join(" ");
+    if (!message) {
+      notifications.dismiss("planner-local-storage-error");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.error("Planner storage is unavailable", {
+        id: "planner-local-storage-error",
+        description: message,
+        duration: Number.POSITIVE_INFINITY
+      });
+    });
+  }, [localRestoreError, localSaveError, showPlannerNotification]);
+
+  useEffect(() => {
+    if (!offlineCaptureError) {
+      notifications.dismiss("planner-offline-capture-error");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.error("Offline capture needs attention", {
+        id: "planner-offline-capture-error",
+        description: offlineCaptureError.message,
+        duration: Number.POSITIVE_INFINITY
+      });
+    });
+  }, [offlineCaptureError, showPlannerNotification]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -2775,9 +2846,13 @@ export function PlannerClient({
   async function toggleSelectedTasksCompletion() {
     const selectedTasks = selectedTasksInVisibleOrder();
     const completed = !selectedTasks.every((task) => task.completed);
+    let changed = false;
     for (const task of selectedTasks) {
-      if (task.completed !== completed) await toggleTask(task);
+      if (task.completed !== completed) {
+        changed = (await toggleTask(task, { celebrate: false })) || changed;
+      }
     }
+    if (completed && changed) setCompletionCelebrationBurst((current) => current + 1);
   }
 
   async function moveSelectedTasks(destination: string | null) {
@@ -2953,7 +3028,12 @@ export function PlannerClient({
 
   async function createTask(
     input: CreateTaskInput,
-    options: { openDetails?: boolean } = {}
+    options: {
+      openDetails?: boolean;
+      projection?: Partial<
+        Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
+      >;
+    } = {}
   ): Promise<void> {
     if (!ensureWritable()) return;
 
@@ -2973,7 +3053,8 @@ export function PlannerClient({
       dueTime: input.dueTime ?? null,
       completed: false,
       rolloverCount: 0,
-      sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024
+      sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024,
+      ...options.projection
     };
     const keys = [
       taskQueueKey(optimisticTask.id),
@@ -3180,6 +3261,141 @@ export function PlannerClient({
     return submitResult;
   }
 
+  async function duplicateTask(task: PlannerTask): Promise<void> {
+    if (!ensureWritable() || quickAddOffline) return;
+    const source = currentTask(task);
+    const placement = taskGroup(source);
+
+    if (!usesLiveMutationTransport || mutations?.onCreateTask) {
+      try {
+        await createTask(
+          {
+            title: source.title,
+            notes: source.notes,
+            plannedMinutes: source.plannedMinutes,
+            plannedStartMinutes: null,
+            priority: source.priority,
+            plannedDate: source.plannedDate,
+            backlogWeekStart: source.backlogWeekStart,
+            dueDate: source.dueDate,
+            dueTime: source.dueTime
+          },
+          {
+            projection: {
+              listId: source.listId ?? null,
+              labels: [...(source.labels ?? [])],
+              labelIds: [...(source.labelIds ?? [])]
+            }
+          }
+        );
+        setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
+      } catch {
+        showPlannerNotification(() => {
+          notifications.error("Task wasn’t duplicated", {
+            id: "planner-task-duplicate",
+            description: "The original task was not changed. Try again."
+          });
+        });
+      }
+      return;
+    }
+
+    try {
+      const checklist = await readJson<DuplicateChecklistPayload>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(source.id)}/checklist`, {
+          cache: "no-store"
+        })
+      );
+      let duplicated = taskSystemTaskToPlannerTask(
+        (
+          await readJson<{ task: TaskSystemTaskPayload }>(
+            await fetch("/api/task-system/tasks", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(duplicateTaskCreatePayload(source, createTaskId()))
+            })
+          )
+        ).task
+      );
+
+      const metadataFailures: string[] = [];
+      if ((source.labelIds?.length ?? 0) > 0) {
+        try {
+          const assignment = await assignQuickAddLabels({
+            taskId: duplicated.id,
+            expectedTaskVersion: duplicated.version ?? 0,
+            labelIds: source.labelIds ?? [],
+            idempotencyKey: createTaskId()
+          });
+          duplicated = {
+            ...duplicated,
+            version: assignment.taskVersion,
+            labelIds: assignment.labels.map(({ id }) => id),
+            labels: assignment.labels.map(({ name }) => name)
+          };
+        } catch {
+          metadataFailures.push("labels");
+        }
+      }
+
+      const checklistItems = duplicateIncompleteChecklistItems(checklist.items, createTaskId);
+      if (checklistItems.length > 0) {
+        try {
+          const duplicatedChecklist = await readJson<DuplicateChecklistPayload>(
+            await fetch(`/api/task-system/tasks/${encodeURIComponent(duplicated.id)}/checklist`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                expectedTaskVersion: duplicated.version ?? 0,
+                command: {
+                  kind: "add_many",
+                  expectedItemCount: 0,
+                  idempotencyKey: createTaskId(),
+                  items: checklistItems
+                }
+              })
+            })
+          );
+          duplicated = {
+            ...duplicated,
+            version: duplicatedChecklist.taskVersion,
+            checklistProgress: {
+              completed: 0,
+              total: duplicatedChecklist.items.length
+            }
+          };
+        } catch {
+          metadataFailures.push("checklist");
+        }
+      }
+
+      const keys = [
+        taskQueueKey(duplicated.id),
+        plannerListKey(duplicated.plannedDate, duplicated.backlogWeekStart),
+        plannerOrganizationKey()
+      ];
+      const mutationId = beginMutation({ kind: "create", task: duplicated }, keys);
+      confirmMutation(mutationId, [duplicated]);
+      setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
+
+      if (metadataFailures.length > 0) {
+        showPlannerNotification(() => {
+          notifications.error("Task duplicated with fewer details", {
+            id: "planner-task-duplicate",
+            description: `Its ${metadataFailures.join(" and ")} could not be copied. The original task was not changed.`
+          });
+        });
+      }
+    } catch {
+      showPlannerNotification(() => {
+        notifications.error("Task wasn’t duplicated", {
+          id: "planner-task-duplicate",
+          description: "The original task was not changed. Try again."
+        });
+      });
+    }
+  }
+
   async function retryOfflineCapture(itemId: string) {
     try {
       await offlineQuickAdd.retry(itemId);
@@ -3211,7 +3427,7 @@ export function PlannerClient({
     }
   }
 
-  async function undoOfflineCaptureDelete() {
+  const undoOfflineCaptureDelete = useCallback(async () => {
     if (!offlineDeleteUndo) return;
     try {
       await offlineQuickAdd.undoDelete(offlineDeleteUndo.id);
@@ -3222,7 +3438,23 @@ export function PlannerClient({
         error instanceof Error ? error.message : "The local capture could not be restored."
       );
     }
-  }
+  }, [offlineDeleteUndo, offlineQuickAdd]);
+
+  useEffect(() => {
+    if (!offlineDeleteUndo) {
+      notifications.dismiss("planner-offline-delete-undo");
+      return;
+    }
+    showPlannerNotification(() => {
+      notifications.action(`Deleted “${offlineDeleteUndo.title}” from this device`, {
+        id: "planner-offline-delete-undo",
+        action: {
+          label: "Undo",
+          onClick: () => void undoOfflineCaptureDelete()
+        }
+      });
+    });
+  }, [offlineDeleteUndo, showPlannerNotification, undoOfflineCaptureDelete]);
 
   async function updateTask(task: PlannerTask, values: UpdateTaskInput): Promise<void> {
     if (!ensureWritable()) return;
@@ -3283,8 +3515,11 @@ export function PlannerClient({
     [setMutationState]
   );
 
-  async function toggleTask(task: PlannerTask) {
-    if (!ensureWritable()) return;
+  async function toggleTask(
+    task: PlannerTask,
+    options: { celebrate?: boolean } = {}
+  ): Promise<boolean> {
+    if (!ensureWritable()) return false;
 
     const selectedTask = currentTask(task);
     const completed = !selectedTask.completed;
@@ -3334,6 +3569,10 @@ export function PlannerClient({
           ? `${selectedTask.title} marked complete. The next occurrence was created.`
           : `${selectedTask.title} marked ${completed ? "complete" : "incomplete"}.`
       );
+      if (completed && options.celebrate !== false) {
+        setCompletionCelebrationBurst((current) => current + 1);
+      }
+      return true;
     } catch (error) {
       failMutation(mutationId);
       const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
@@ -3348,6 +3587,7 @@ export function PlannerClient({
         taskGroup(selectedTask),
         "[data-task-completion]:not([disabled])"
       );
+      return false;
     }
   }
 
@@ -4695,6 +4935,8 @@ export function PlannerClient({
           }
           onContextMenuOpen={handleTaskContextMenuOpen}
           onCopySelection={copySelectedTasks}
+          onDuplicate={duplicateTask}
+          duplicateDisabled={readOnly || quickAddOffline || placementControlsDisabled}
           onToggleSelectionCompletion={toggleSelectedTasksCompletion}
           onMoveSelection={moveSelectedTasks}
           onMove={moveTaskToGroup}
@@ -4760,6 +5002,10 @@ export function PlannerClient({
         {appearance ? (
           <ThemePreferenceSync appearance={appearance} timeZone={user.timeZone} />
         ) : null}
+        <TaskCompletionCelebration
+          burst={completionCelebrationBurst}
+          enabled={completionCelebrationEnabled}
+        />
         <p id={instructionsId} className="sr-only">
           To move a task with the keyboard, focus its Move control and press Space or Enter. Use the
           arrow keys to choose a position, then press Space or Enter again to drop. Press Escape to
@@ -5010,29 +5256,6 @@ export function PlannerClient({
         </Dialog>
 
         <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4">
-          {offlineCaptureError ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
-            >
-              {offlineCaptureError.message}
-            </div>
-          ) : null}
-
-          {offlineDeleteUndo ? (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-            >
-              <span className="min-w-0 truncate">
-                Deleted device-local capture “{offlineDeleteUndo.title}”.
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={undoOfflineCaptureDelete}>
-                Undo
-              </Button>
-            </div>
-          ) : null}
-
           {billingMode === "live" && entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
@@ -5051,28 +5274,6 @@ export function PlannerClient({
               onRetry={retryReplicaSync}
               onReview={reviewReplicaConflicts}
             />
-          ) : null}
-
-          {notice ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-4 rounded-lg border bg-muted/80 px-3 py-2 text-sm text-foreground"
-            >
-              <span>{notice}</span>
-              <button
-                type="button"
-                className="shrink-0 rounded px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setNotice(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-
-          {localRestoreError || localSaveError ? (
-            <InlineError>
-              {[localRestoreError, localSaveError].filter(Boolean).join(" ")}
-            </InlineError>
           ) : null}
 
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
@@ -5400,6 +5601,10 @@ export function PlannerClient({
                             }
                             onContextMenuOpen={handleTaskContextMenuOpen}
                             onCopySelection={copySelectedTasks}
+                            onDuplicate={duplicateTask}
+                            duplicateDisabled={
+                              readOnly || quickAddOffline || placementControlsDisabled
+                            }
                             onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                             onMoveSelection={moveSelectedTasks}
                             onMove={(selectedTask, destination) =>
@@ -5542,6 +5747,10 @@ export function PlannerClient({
                                 }
                                 onContextMenuOpen={handleTaskContextMenuOpen}
                                 onCopySelection={copySelectedTasks}
+                                onDuplicate={duplicateTask}
+                                duplicateDisabled={
+                                  readOnly || quickAddOffline || placementControlsDisabled
+                                }
                                 onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                                 onMoveSelection={moveSelectedTasks}
                                 onMove={(selectedTask, destination) =>

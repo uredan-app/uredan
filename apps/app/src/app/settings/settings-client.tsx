@@ -27,6 +27,7 @@ import {
 } from "@uredan/brand";
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogClose,
   DialogContent,
@@ -69,6 +70,10 @@ import {
 } from "react";
 
 import { ThemePreferenceSync, useThemeRuntime } from "@/components/theme-runtime";
+import {
+  setCompletionCelebrationEnabled,
+  useCompletionCelebrationPreference
+} from "@/lib/completion-celebration-preference";
 import { NotificationSettings } from "./notification-settings";
 
 import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
@@ -228,6 +233,7 @@ export function SettingsClient({
   const visualThemeRadioName = useId();
   const visualThemeDescriptionId = useId();
   const themeRuntime = useThemeRuntime();
+  const completionCelebration = useCompletionCelebrationPreference();
   const appearancePhase = themeRuntime.phase;
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
@@ -1060,6 +1066,29 @@ export function SettingsClient({
                 );
               })}
             </div>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5">
+            <legend className="text-sm font-medium">Task completion</legend>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
+              <Checkbox
+                checked={completionCelebration}
+                onCheckedChange={(checked) => setCompletionCelebrationEnabled(checked)}
+                aria-describedby="task-completion-confetti-description"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  Task completion confetti on this device
+                </span>
+                <span
+                  id="task-completion-confetti-description"
+                  className="mt-0.5 block text-xs leading-5 text-muted-foreground"
+                >
+                  Show a brief confetti fall after a task is completed. Reduced-motion settings
+                  always suppress the effect.
+                </span>
+              </span>
+            </label>
           </fieldset>
 
           {appearanceError ? (

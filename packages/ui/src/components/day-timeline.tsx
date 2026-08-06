@@ -202,10 +202,17 @@ export function DayTimeline({
     }));
     return arrangeDayTimelineTasks(
       previewedTasks,
-      workingHours.startMinutes,
+      Math.max(workingHours.startMinutes, currentMinutes ?? workingHours.startMinutes),
       planningIncrementMinutes
     );
-  }, [durationPreview, movePreview, planningIncrementMinutes, tasks, workingHours.startMinutes]);
+  }, [
+    currentMinutes,
+    durationPreview,
+    movePreview,
+    planningIncrementMinutes,
+    tasks,
+    workingHours.startMinutes
+  ]);
   const fixedTaskIds = useMemo(
     () => new Set(tasks.filter((task) => task.plannedStartMinutes != null).map((task) => task.id)),
     [tasks]
@@ -224,8 +231,12 @@ export function DayTimeline({
   useEffect(() => {
     const viewport = scrollRef.current;
     if (!viewport) return;
-    viewport.scrollTop = Math.max(0, ((workingHours.startMinutes - 60) / 60) * HOUR_HEIGHT);
-  }, [workingHours.startMinutes]);
+    const automaticStart = Math.max(
+      workingHours.startMinutes,
+      currentMinutes ?? workingHours.startMinutes
+    );
+    viewport.scrollTop = Math.max(0, ((automaticStart - 60) / 60) * HOUR_HEIGHT);
+  }, [currentMinutes, workingHours.startMinutes]);
 
   useEffect(
     () => () => {
@@ -340,7 +351,14 @@ export function DayTimeline({
             </li>
           ) : (
             arrangedTasks.map((task) => (
-              <li key={task.id} className="rounded-lg border bg-background/90 px-3 py-2.5">
+              <li
+                key={task.id}
+                data-timeline-fixed={task.fixed || undefined}
+                className={cn(
+                  "rounded-lg border px-3 py-2.5",
+                  task.fixed ? "border-primary/60 bg-primary/10" : "border-border bg-background/90"
+                )}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 text-sm font-medium leading-5">{task.title}</p>
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -444,13 +462,17 @@ export function DayTimeline({
                 <div
                   role="button"
                   tabIndex={0}
+                  data-timeline-fixed={task.fixed || undefined}
                   title={task.title}
                   aria-label={`${task.title}, ${task.fixed ? "fixed" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`}
                   aria-disabled={readOnly || pending}
                   aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
                   className={cn(
-                    "h-full min-h-8 select-none overflow-hidden rounded-lg border border-primary/40 bg-accent px-2 py-1 text-left shadow-sm outline-none",
+                    "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
                     "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                    task.fixed
+                      ? "border-primary/60 bg-primary/15"
+                      : "border-border bg-background/95",
                     !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
                     (readOnly || pending) && "opacity-70"
                   )}

@@ -44,10 +44,15 @@ Desktop planner:
   day in the rail. At wide desktop widths Plan keeps an ordered task summary on
   the left and a vertically scrollable 24-hour scale on the right. It does not
   add a top-level destination or replace the continuous rail.
-- Plan lays active tasks out from working-hours start in their current list
-  order. A deliberately moved block becomes fixed; flexible tasks flow around
-  fixed blocks. Bottom-edge resize changes the existing planned duration.
-  Placement and resize use the saved 5/10/15/30-minute increment, default 5.
+- Plan lays active tasks out in their current list order. For Today, flexible
+  work begins at the later of working-hours start or now rounded up to the
+  saved planning increment; other days begin at working-hours start. A
+  deliberately moved block becomes fixed and retains its exact time even when
+  it is earlier than now; flexible tasks flow around fixed blocks. Fixed blocks
+  use a distinct semantic tint and the visible word **Fixed**, while automatic
+  blocks remain neutral. Bottom-edge resize changes the existing planned
+  duration. Placement and resize use the saved 5/10/15/30-minute increment,
+  default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
@@ -291,6 +296,11 @@ before dismissal.
   action-row height and stays aligned to that row when the remaining actions
   wrap. Keep effective control targets accessible while avoiding empty
   padding around the compact anatomy.
+- A dense day keeps one vertical content scroller. Its terminal reorder target
+  may overlap the lower edge of the last active card for hit testing, but must
+  not use negative bottom spacing that pulls the Completed disclosure over the
+  card. Active tasks, the Completed disclosure, and expanded completed tasks
+  remain in normal document order inside that scroller.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -386,7 +396,11 @@ existing meaning: clear any batch selection and open that task's details.
 
 Right-clicking an unselected task selects only it; right-clicking within an
 existing selection preserves the group. The context menu may reuse details,
-completion, execution-placement, and copy actions. Multiple selected tasks add
+completion, execution-placement, copy, and single-task Duplicate actions.
+Duplicate creates an active copy in the same planning and List context, copies
+content, estimate, priority, deadline, labels, and incomplete checklist titles,
+and clears completion, rollover history, fixed timeline start, recurrence, and
+reminder state. Multiple selected tasks add
 Markdown-checklist and plain-text copy actions in visible selection order.
 Clipboard actions are presentation-only. Mutating actions remain disabled for
 read-only rows and use the existing optimistic, server-authoritative task
@@ -812,7 +826,9 @@ the authoritative transition.
 ### Action notifications
 
 Use the shared notification layer for asynchronous action feedback that is not
-tied to a field, open confirmation, failed list, or persistent system state.
+tied to a field, open confirmation, or failed list. It is also the persistent
+overlay surface for Planner sync state so delayed or rejected changes never
+shift the day rail.
 Examples include a failed completion or reorder, checkout or billing-portal
 launch failure, and recoverable destructive actions such as Move to Trash.
 
@@ -835,9 +851,12 @@ launch failure, and recoverable destructive actions such as Move to Trash.
 - Keep validation, retained-draft, popover, destructive-confirmation, and
   auto-save errors beside their recovery control. Never duplicate the same
   failure inline and in a notification.
-- Keep failed list/page loads and offline, delayed, rejected, conflict,
-  entitlement, and unsafe-storage states in their persistent contextual
-  surfaces.
+- Keep failed list/page loads and entitlement states in their persistent
+  contextual surfaces. Show offline, delayed, rejected, conflict, and
+  unsafe-storage Planner sync state in one stable, deduplicated overlay
+  notification. Pending failures remain until Retry, Review, dismissal, or
+  resolution; returning to idle dismisses the notification. Sanitize transport
+  and validation details into actionable product language.
 - Route notifications from an open modal through a scoped instance of the same
   toaster mounted inside that modal. This keeps the message in the modal
   accessibility tree and focus boundary; do not leave visually overlaid
@@ -851,6 +870,22 @@ launch failure, and recoverable destructive actions such as Move to Trash.
 
 The complete decision and verification contract is recorded in
 `docs/research/action-notifications-ux.md`.
+
+### Task completion celebration
+
+A confirmed task completion may emit one short confetti fall from the top of
+the visual viewport. The effect is a pointer-transparent, `aria-hidden`
+presentation layer and never delays mutation confirmation, changes focus,
+repeats the status announcement, or alters Planner geometry. Reopening a task,
+an optimistic state that later rolls back, and a failed completion do not
+celebrate.
+
+Settings exposes **Task completion confetti on this device**, enabled by
+default. This is a device-local presentation preference rather than task or
+account data. `prefers-reduced-motion: reduce` always suppresses the effect even
+when the device setting remains enabled. The effect removes itself after its
+bounded animation and never introduces sound, scores, streaks, or a recurring
+prompt.
 
 ### Offline and synchronization
 

@@ -41,6 +41,12 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", { name: /Prepare the launch brief, fixed at 09:00/ });
+    await expect(block).toHaveAttribute("data-timeline-fixed", "true");
+    await expect(canvas.getByText("60 min · Fixed").closest("li")).toHaveAttribute(
+      "data-timeline-fixed",
+      "true"
+    );
+    await expect(canvas.getByText("45 min · Automatic")).toBeVisible();
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);

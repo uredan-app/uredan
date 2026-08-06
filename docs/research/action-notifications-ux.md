@@ -282,3 +282,30 @@ schema, ownership, entitlement, or browser/MCP capability change.
 Verification covers each move input mode, the polite destination announcement,
 absence of a success notification inside and outside task details, failure
 rollback, route cleanup, Trash Undo, accessibility, and mobile visual baselines.
+
+## Narrow follow-up: stable Planner recovery overlays
+
+Reviewed: 2026-08-06
+
+The supplied desktop captures show the replica failure count and a raw sync
+validation error inserted as rows between the application header and Planner.
+Their brief appearance relocates every day column. The existing global Sonner
+surface already provides safe-area placement, deduplication, keyboard access,
+and route cleanup, so adding a second reserved status strip was rejected.
+
+Planner sync, storage, offline-capture, generic action, and device-local Undo
+feedback now use stable notification IDs outside document flow. Passive messages
+retain the standard timeout. Pending offline work, conflicts, and storage
+failures remain persistent; Retry, Review, or Undo stays available when the state
+has a recovery action. Returning to idle dismisses the matching notification.
+Structured validation payloads are replaced by concise recovery copy instead of
+exposing schema internals. Billing state and field/list validation remain inline
+because they describe persistent page context or a control that must be fixed.
+
+The standard task and sync flows gain no step, focus move, or data mutation.
+Notification actions remain keyboard reachable, the Planner rail keeps identical
+geometry before and after feedback, and mobile offsets keep messages above bottom
+navigation. Existing authoritative rollback, ownership, entitlement, and MCP
+contracts are unchanged. Verification covers stable layout bounds, one sanitized
+notification per ID, persistent recovery actions, idle cleanup, route cleanup,
+and narrow viewport accessibility.

@@ -300,6 +300,24 @@ test("opens task details from non-interactive task-card space", async ({ page },
   ).toBeFocused();
 });
 
+test("duplicates one task from its desktop context menu", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The fine-pointer context-menu reference covers task duplication."
+  );
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const day = page.locator('[data-task-group="2026-07-27"]');
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await menu.getByRole("menuitem", { name: "Duplicate task" }).click();
+
+  await expect(day.locator("[data-task-id]").filter({ hasText: title })).toHaveCount(2);
+  await expect(plannerActionStatus(page)).toContainText(`Duplicated ${title}`);
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
+});
+
 test("keeps the rollover count visible inside the final task-card action", async ({
   page
 }, testInfo) => {
@@ -374,6 +392,7 @@ test("plans a selected day from the header with automatic layout, movement, resi
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
   await gotoPlanner(page);
 
   await page.getByRole("button", { name: "Plan", exact: true }).click();
@@ -383,18 +402,25 @@ test("plans a selected day from the header with automatic layout, movement, resi
   await expectNoDocumentOverflow(page);
 
   const block = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, automatic at 09:00/
+    name: /Shape the day before it shapes you, automatic at 10:05/
   });
   await expect(block).toBeVisible();
+  await expect(block).not.toHaveAttribute("data-timeline-fixed");
   await block.focus();
   await page.keyboard.press("ArrowDown");
+  const fixedBlock = timeline.getByRole("button", {
+    name: /Shape the day before it shapes you, fixed at 10:10/
+  });
+  await expect(fixedBlock).toBeFocused();
+  await expect(fixedBlock).toHaveAttribute("data-timeline-fixed", "true");
   await expect(
-    timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, fixed at 09:05/
-    })
-  ).toBeFocused();
+    page
+      .getByRole("list", { name: "Tasks in day planning order" })
+      .getByText("Fixed", { exact: false })
+      .first()
+  ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
-    "Shape the day before it shapes you moved to 09:05."
+    "Shape the day before it shapes you moved to 10:10."
   );
 
   const resize = timeline.getByRole("button", {
@@ -413,7 +439,7 @@ test("plans a selected day from the header with automatic layout, movement, resi
     .click();
   await expect(
     timeline.getByRole("button", {
-      name: /Shape the day before it shapes you, automatic at 09:00/
+      name: /Shape the day before it shapes you, automatic at 10:05/
     })
   ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
@@ -457,6 +483,46 @@ test("configures the working window and planning increment", async ({ page }, te
   await expect(
     page.getByRole("status").filter({ hasText: "Planning increment saved." })
   ).toBeVisible();
+});
+
+test("celebrates confirmed completion and persists the device opt-out", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the device-local celebration preference."
+  );
+  await gotoPlanner(page);
+
+  await plannerTask(page, "demo-focus")
+    .getByRole("button", {
+      name: "Complete: Shape the day before it shapes you"
+    })
+    .click();
+  const celebration = page.locator('[data-slot="task-completion-celebration"]');
+  await expect(celebration).toBeVisible();
+  await expect(celebration).toHaveAttribute("aria-hidden", "true");
+  await expect(celebration).toHaveCSS("pointer-events", "none");
+  await expect(celebration).toBeHidden({ timeout: 3_000 });
+
+  await page.goto(`${APP_URL}/settings`);
+  const preference = page.getByRole("checkbox", {
+    name: /Task completion confetti on this device/
+  });
+  await expect(preference).toBeChecked();
+  await preference.click();
+  await expect(preference).not.toBeChecked();
+  await page.reload();
+  await expect(preference).not.toBeChecked();
+
+  await gotoPlanner(page);
+  await plannerTask(page, "demo-review")
+    .getByRole("button", {
+      name: "Complete: Review launch notes"
+    })
+    .click();
+  await expect(plannerActionStatus(page)).toContainText("Review launch notes marked complete.");
+  await expect(celebration).toHaveCount(0);
 });
 
 test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({
@@ -1753,12 +1819,49 @@ test("shows completed planner tasks by default and still allows local collapse",
   await expect(completedTask).toHaveCount(0);
 });
 
+test("keeps the Completed disclosure below the final task in a dense day", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers dense day-column scrolling and insertion geometry."
+  );
+  await gotoPlanner(page);
+
+  const day = page.locator('[data-task-group="2026-07-27"]');
+  const composer = day.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" });
+  for (let index = 1; index <= 8; index += 1) {
+    await composer.fill(`Dense task ${index}`);
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+  }
+
+  await plannerTask(page, "demo-review", "2026-07-27")
+    .getByRole("button", { name: "Complete: Review launch notes" })
+    .click();
+  const finalCard = day
+    .locator('[data-task-id] article[data-slot="task-card"]')
+    .filter({ hasText: "Dense task 8" });
+  const completed = day.getByRole("button", { name: "Completed, 1" });
+  await completed.scrollIntoViewIfNeeded();
+  const [finalCardBox, completedBox] = await Promise.all([
+    finalCard.boundingBox(),
+    completed.boundingBox()
+  ]);
+  expect(finalCardBox).not.toBeNull();
+  expect(completedBox).not.toBeNull();
+  expect(completedBox!.y).toBeGreaterThanOrEqual(finalCardBox!.y + finalCardBox!.height);
+});
+
 test("rolls back a failed completion and reports it as one notification", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
 
   await gotoPlanner(page, { failMutations: true });
+  const rail = page.locator("[data-planner-scroll-container]");
+  const railBefore = await rail.boundingBox();
+  expect(railBefore).not.toBeNull();
 
   const completion = plannerTask(page, "demo-focus").getByRole("button", {
     name: "Complete: Shape the day before it shapes you"
@@ -1772,6 +1875,7 @@ test("rolls back a failed completion and reports it as one notification", async 
   await expect(notification).toContainText("Your latest planner changes were kept. Try again.");
   await expect(completion).toHaveAccessibleName("Complete: Shape the day before it shapes you");
   await expect(completion).toBeFocused();
+  await expect.poll(async () => (await rail.boundingBox())?.y ?? null).toBe(railBefore!.y);
   await expectNoDocumentOverflow(page);
 
   if (isCompactLayout(page)) {
