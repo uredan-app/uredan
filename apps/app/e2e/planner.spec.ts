@@ -142,6 +142,71 @@ async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void
   });
 }
 
+test("uses native desktop selection and copies the task context as Markdown", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Fine-pointer context menus and platform modifier selection need one desktop reference."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoPlanner(page);
+
+  const firstTask = plannerTask(page, "demo-focus", "2026-07-27");
+  const secondTask = plannerTask(page, "demo-review", "2026-07-27");
+  const firstDetails = plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  );
+  const secondDetails = plannerTaskDetails(
+    page,
+    "demo-review",
+    "Review launch notes",
+    "2026-07-27"
+  );
+
+  await firstDetails.click({ button: "right" });
+  const singleMenu = page.getByRole("menu", {
+    name: "Actions for Shape the day before it shapes you"
+  });
+  await expect(singleMenu).toBeVisible();
+  await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "- [ ] Shape the day before it shapes you"
+  );
+
+  await page.keyboard.press("Escape");
+  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+
+  await firstDetails.click({ modifiers: ["Meta"] });
+  await secondDetails.click({ modifiers: ["Shift"] });
+  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+  await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
+
+  await secondDetails.click({ button: "right" });
+  const multiMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  await expect(multiMenu.getByText("2 tasks selected")).toBeVisible();
+  await expect(multiMenu.getByRole("menuitem", { name: "Open details" })).toHaveCount(0);
+  await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "- [ ] Shape the day before it shapes you\n- [ ] Review launch notes"
+  );
+
+  await page.keyboard.press("Escape");
+  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+  await expect(secondTask.getByRole("article")).not.toHaveAttribute("data-selected");
+
+  await firstDetails.click();
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
+  ).toBeVisible();
+});
+
 test("updates an explicit saved timezone from the nonblocking device mismatch prompt", async ({
   page,
   context
@@ -1997,6 +2062,20 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 }, testInfo) => {
   test.skip(!isCompactLayout(page), "Compact-layout behavior is below 768 CSS pixels.");
   await gotoPlanner(page);
+
+  const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
+  await expect(
+    mobileTask.getByRole("button", {
+      name: "More actions for Shape the day before it shapes you. Change planned date"
+    })
+  ).toBeVisible();
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).dispatchEvent("contextmenu");
+  await expect(page.locator('[data-slot="context-menu-content"]')).toHaveCount(0);
 
   const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
   const mobileNavigationItems = mobileNavigation.locator(":scope > *");

@@ -7,6 +7,7 @@ import {
   type PlannerTask
 } from "@/lib/planner";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import {
   resolveBackgroundRefreshFocusTarget,
@@ -24,6 +25,8 @@ import {
   taskSystemConflictTask
 } from "@/lib/task-system-request";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { copyTasksToClipboard } from "@/lib/task-copy";
+import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
 import {
   taskInspectorHistoryTaskId,
   withTaskInspectorHistory,
@@ -49,6 +52,12 @@ import {
   BraindumpToggle,
   Button,
   Checkbox,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
   Dialog,
   DialogClose,
   DialogContent,
@@ -105,6 +114,7 @@ import {
   ArrowUpIcon,
   BookmarkPlusIcon,
   CheckIcon,
+  CopyIcon,
   EllipsisIcon,
   FolderInputIcon,
   PencilIcon,
@@ -120,6 +130,7 @@ import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
   useId,
@@ -1221,6 +1232,9 @@ export function TasksClient({
   } | null>(null);
   const [listRemovalConfirmation, setListRemovalConfirmation] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
+  const desktopFinePointer = useDesktopFinePointer();
+  const taskSelectionScopeRef = useRef<HTMLDivElement>(null);
+  const selectionAnchorRef = useRef<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [batchSaving, setBatchSaving] = useState(false);
   const [completedGroupExpanded, setCompletedGroupExpanded] = useState(true);
@@ -2095,6 +2109,40 @@ export function TasksClient({
   }, [quickAddReadOnly]);
 
   useEffect(() => {
+    if (!desktopFinePointer || selectedTaskIds.size === 0) return;
+
+    function onSelectionKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        selectionAnchorRef.current = null;
+        setSelectionMode(false);
+        setSelectedTaskIds(new Set());
+        setStatusMessage("Task selection cleared.");
+        return;
+      }
+      if (isEditableTarget(event.target)) return;
+      if (event.defaultPrevented) return;
+      if (
+        event.key.toLocaleLowerCase() !== "a" ||
+        (!event.metaKey && !event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+
+      const taskIds = visibleTaskIds(taskSelectionScopeRef.current);
+      if (taskIds.length === 0) return;
+      event.preventDefault();
+      setSelectionMode(true);
+      setSelectedTaskIds(new Set(taskIds));
+      setStatusMessage(`${taskIds.length} tasks selected.`);
+    }
+
+    document.addEventListener("keydown", onSelectionKeyDown);
+    return () => document.removeEventListener("keydown", onSelectionKeyDown);
+  }, [desktopFinePointer, selectedTaskIds.size]);
+
+  useEffect(() => {
     function restoreInspectorFromHistory(taskId: string): boolean {
       const task = [...tasksRef.current, ...braindumpTasksRef.current].find(
         (candidate) => candidate.id === taskId
@@ -2903,7 +2951,84 @@ export function TasksClient({
     }
   }
 
+  function clearTaskSelection() {
+    selectionAnchorRef.current = null;
+    setSelectionMode(false);
+    setSelectedTaskIds(new Set());
+  }
+
+  function selectedTasksInVisibleOrder(): PlannerTask[] {
+    const tasksById = new Map(tasksRef.current.map((task) => [task.id, task]));
+    return visibleTaskIds(taskSelectionScopeRef.current).flatMap((taskId) => {
+      if (!selectedTaskIds.has(taskId)) return [];
+      const task = tasksById.get(taskId);
+      return task ? [task] : [];
+    });
+  }
+
+  function handleTaskActivation(task: PlannerTask, event?: ReactMouseEvent<HTMLButtonElement>) {
+    if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+      event.preventDefault();
+      const next = changeTaskSelection(
+        selectedTaskIds,
+        task.id,
+        visibleTaskIds(taskSelectionScopeRef.current),
+        selectionAnchorRef.current,
+        event
+      );
+      selectionAnchorRef.current = next.anchorId;
+      setSelectionMode(next.selectedIds.size > 0);
+      setSelectedTaskIds(next.selectedIds);
+      setStatusMessage(
+        `${next.selectedIds.size} ${next.selectedIds.size === 1 ? "task" : "tasks"} selected.`
+      );
+      return;
+    }
+
+    clearTaskSelection();
+    openTaskInspector(task);
+  }
+
+  function handleTaskContextMenuOpen(task: PlannerTask) {
+    const next = selectionForContextMenu(selectedTaskIds, task.id);
+    selectionAnchorRef.current = next.anchorId;
+    setSelectionMode(true);
+    setSelectedTaskIds(next.selectedIds);
+  }
+
+  async function copySelectedTasks(format: "markdown" | "plain") {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    try {
+      await copyTasksToClipboard(selectedTasks, format);
+      setStatusMessage(
+        `Copied ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"} as ${format === "markdown" ? "Markdown" : "plain text"}.`
+      );
+    } catch {
+      setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  async function toggleSelectedTasksCompletion() {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    const completed = !selectedTasks.every((task) => task.completed);
+    for (const task of selectedTasks) {
+      if (task.completed !== completed) {
+        await mutateTask(task, "complete", { completed }, false);
+      }
+    }
+    clearTaskSelection();
+  }
+
+  async function moveSelectedTasks(destination: string | null) {
+    for (const task of selectedTasksInVisibleOrder()) {
+      await moveInspectedTask(task, destination);
+    }
+    clearTaskSelection();
+  }
+
   function toggleTaskSelection(taskId: string, selected: boolean) {
+    selectionAnchorRef.current = taskId;
     setSelectedTaskIds((current) => {
       const next = new Set(current);
       if (selected) next.add(taskId);
@@ -4703,6 +4828,9 @@ export function TasksClient({
       ]
     }
   ];
+  const selectedVisibleTasks = tasks.filter((task) => selectedTaskIds.has(task.id));
+  const contextSelectionAllCompleted =
+    selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const taskLibraryActions = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -4779,10 +4907,7 @@ export function TasksClient({
               variant="ghost"
               size="sm"
               disabled={batchSaving}
-              onClick={() => {
-                setSelectionMode(false);
-                setSelectedTaskIds(new Set());
-              }}
+              onClick={clearTaskSelection}
             >
               Cancel
             </Button>
@@ -4793,7 +4918,11 @@ export function TasksClient({
             variant="outline"
             size="sm"
             disabled={readOnly}
-            onClick={() => setSelectionMode(true)}
+            onClick={() => {
+              selectionAnchorRef.current = null;
+              setSelectedTaskIds(new Set());
+              setSelectionMode(true);
+            }}
           >
             Select
           </Button>
@@ -4807,7 +4936,9 @@ export function TasksClient({
 
   return (
     <div
+      ref={taskSelectionScopeRef}
       data-tasks-shell
+      data-task-selection-scope="tasks"
       data-tasks-ready={clientReady ? "true" : "false"}
       data-uredan-theme-scope
       className="uredan-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
@@ -6227,6 +6358,13 @@ export function TasksClient({
                             selectedView === "trash" ||
                             taskSelectionMode ||
                             taskPending;
+                          const contextTaskCount = selected ? selectedTaskIds.size : 1;
+                          const multipleTasksSelected = contextTaskCount > 1;
+                          const contextMutationDisabled =
+                            taskViewReadOnly ||
+                            selectedView === "trash" ||
+                            taskPending ||
+                            batchSaving;
                           return (
                             <div
                               key={task.id}
@@ -6244,126 +6382,180 @@ export function TasksClient({
                                   }
                                 />
                               ) : null}
-                              <TaskCard
-                                task={{
-                                  ...task,
-                                  listName: list?.name ?? null,
-                                  dueLabel: due?.label ?? null,
-                                  dueState: due?.state ?? null,
-                                  labels: task.labels,
-                                  labelColorTokens: task.labelIds?.map(
-                                    (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
-                                  ),
-                                  reminderLabel: task.reminder
-                                    ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
-                                    : null,
-                                  reminderStatus: task.reminder?.status ?? null,
-                                  reminderTimeZone: task.reminder?.timezone ?? null
+                              <ContextMenu
+                                disabled={!desktopFinePointer || selectedView === "trash"}
+                                onOpenChange={(open) => {
+                                  if (open) handleTaskContextMenuOpen(task);
                                 }}
-                                selected={selected || activeInspectedTask?.id === task.id}
-                                readOnly={taskCardReadOnly}
-                                durationControl={
-                                  taskCardReadOnly ? undefined : (
-                                    <TaskDurationPicker
-                                      value={task.plannedMinutes ?? null}
-                                      taskTitle={task.title}
-                                      onSelect={(plannedMinutes) =>
-                                        updateInspectedTask(task, { plannedMinutes })
-                                      }
+                              >
+                                <ContextMenuTrigger
+                                  render={
+                                    <div
+                                      data-task-selection-id={task.id}
+                                      className="min-w-0 flex-1"
                                     />
-                                  )
-                                }
-                                priorityControl={
-                                  taskCardReadOnly ? undefined : (
-                                    <TaskPriorityPicker
-                                      value={task.priority}
-                                      taskTitle={task.title}
-                                      onSelect={(priority) =>
-                                        updateInspectedTask(task, { priority })
-                                      }
-                                    />
-                                  )
-                                }
-                                dueControl={
-                                  taskCardReadOnly ? undefined : (
-                                    <TaskDayPicker
-                                      value={task.dueDate ?? null}
-                                      options={dueOptions}
-                                      trigger="icon"
-                                      triggerText={due?.label ?? null}
-                                      triggerLabel={`Due date for ${task.title}: ${task.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(task.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
-                                      title="Due date"
-                                      customDateLabel="Choose a due date"
-                                      selectionErrorMessage="Due date could not be changed. Try again."
-                                      className={
-                                        due?.state === "overdue"
-                                          ? "gap-1 px-2 text-error-foreground"
-                                          : due?.state === "today"
-                                            ? "gap-1 px-2 text-warning-foreground"
-                                            : "gap-1 px-2 text-muted-foreground"
-                                      }
-                                      onSelect={(dueDate) =>
-                                        setInspectedTaskDue(
-                                          task,
-                                          dueDate,
-                                          dueDate ? (task.dueTime ?? null) : null
-                                        )
-                                      }
-                                    />
-                                  )
-                                }
-                                labelControl={
-                                  taskCardReadOnly ? undefined : (
-                                    <TaskLabelPickerPopover
-                                      taskTitle={task.title}
-                                      labels={labels}
-                                      selectedIds={task.labelIds ?? []}
-                                      loading={metadataLoading}
-                                      offline={mode === "live" && !offlineQuickAdd.online}
-                                      allowCreate={false}
-                                      onToggle={(option, isSelected) => {
-                                        const label = labelsById.get(option.id);
-                                        if (!label) {
-                                          return Promise.reject(
-                                            new Error("That label is no longer available.")
-                                          );
-                                        }
-                                        return toggleTaskCardLabel(task, label, isSelected);
-                                      }}
-                                    />
-                                  )
-                                }
-                                planningControl={
-                                  taskCardReadOnly ? undefined : (
-                                    <TaskDayPicker
-                                      value={
-                                        task.plannedDate ??
-                                        (task.backlogWeekStart
-                                          ? `backlog:${task.backlogWeekStart}`
-                                          : null)
-                                      }
-                                      options={planningOptions}
-                                      trigger="icon"
-                                      triggerIcon={<EllipsisIcon aria-hidden="true" />}
-                                      triggerLabel={`More actions for ${task.title}. Change planned date`}
-                                      title="Plan task"
-                                      className="md:hidden"
-                                      onSelect={(destination) =>
-                                        moveInspectedTask(task, destination)
-                                      }
-                                    />
-                                  )
-                                }
-                                onEdit={
-                                  taskSelectionMode ? undefined : () => openTaskInspector(task)
-                                }
-                                onToggle={(selectedTask) => {
-                                  void mutateTask(task, "complete", {
-                                    completed: !selectedTask.completed
-                                  });
-                                }}
-                                className="min-w-0 flex-1"
-                              />
+                                  }
+                                >
+                                  <TaskCard
+                                    task={{
+                                      ...task,
+                                      listName: list?.name ?? null,
+                                      dueLabel: due?.label ?? null,
+                                      dueState: due?.state ?? null,
+                                      labels: task.labels,
+                                      labelColorTokens: task.labelIds?.map(
+                                        (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
+                                      ),
+                                      reminderLabel: task.reminder
+                                        ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
+                                        : null,
+                                      reminderStatus: task.reminder?.status ?? null,
+                                      reminderTimeZone: task.reminder?.timezone ?? null
+                                    }}
+                                    selected={selected || activeInspectedTask?.id === task.id}
+                                    readOnly={taskCardReadOnly}
+                                    durationControl={
+                                      taskCardReadOnly ? undefined : (
+                                        <TaskDurationPicker
+                                          value={task.plannedMinutes ?? null}
+                                          taskTitle={task.title}
+                                          onSelect={(plannedMinutes) =>
+                                            updateInspectedTask(task, { plannedMinutes })
+                                          }
+                                        />
+                                      )
+                                    }
+                                    priorityControl={
+                                      taskCardReadOnly ? undefined : (
+                                        <TaskPriorityPicker
+                                          value={task.priority}
+                                          taskTitle={task.title}
+                                          onSelect={(priority) =>
+                                            updateInspectedTask(task, { priority })
+                                          }
+                                        />
+                                      )
+                                    }
+                                    dueControl={
+                                      taskCardReadOnly ? undefined : (
+                                        <TaskDayPicker
+                                          value={task.dueDate ?? null}
+                                          options={dueOptions}
+                                          trigger="icon"
+                                          triggerText={due?.label ?? null}
+                                          triggerLabel={`Due date for ${task.title}: ${task.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(task.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
+                                          title="Due date"
+                                          customDateLabel="Choose a due date"
+                                          selectionErrorMessage="Due date could not be changed. Try again."
+                                          className={
+                                            due?.state === "overdue"
+                                              ? "gap-1 px-2 text-error-foreground"
+                                              : due?.state === "today"
+                                                ? "gap-1 px-2 text-warning-foreground"
+                                                : "gap-1 px-2 text-muted-foreground"
+                                          }
+                                          onSelect={(dueDate) =>
+                                            setInspectedTaskDue(
+                                              task,
+                                              dueDate,
+                                              dueDate ? (task.dueTime ?? null) : null
+                                            )
+                                          }
+                                        />
+                                      )
+                                    }
+                                    labelControl={
+                                      taskCardReadOnly ? undefined : (
+                                        <TaskLabelPickerPopover
+                                          taskTitle={task.title}
+                                          labels={labels}
+                                          selectedIds={task.labelIds ?? []}
+                                          loading={metadataLoading}
+                                          offline={mode === "live" && !offlineQuickAdd.online}
+                                          allowCreate={false}
+                                          onToggle={(option, isSelected) => {
+                                            const label = labelsById.get(option.id);
+                                            if (!label) {
+                                              return Promise.reject(
+                                                new Error("That label is no longer available.")
+                                              );
+                                            }
+                                            return toggleTaskCardLabel(task, label, isSelected);
+                                          }}
+                                        />
+                                      )
+                                    }
+                                    planningControl={
+                                      taskCardReadOnly ? undefined : (
+                                        <TaskDayPicker
+                                          value={
+                                            task.plannedDate ??
+                                            (task.backlogWeekStart
+                                              ? `backlog:${task.backlogWeekStart}`
+                                              : null)
+                                          }
+                                          options={planningOptions}
+                                          trigger="icon"
+                                          triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                                          triggerLabel={`More actions for ${task.title}. Change planned date`}
+                                          title="Plan task"
+                                          className="md:hidden"
+                                          onSelect={(destination) =>
+                                            moveInspectedTask(task, destination)
+                                          }
+                                        />
+                                      )
+                                    }
+                                    onEdit={(_, event) => handleTaskActivation(task, event)}
+                                    onToggle={(selectedTask) => {
+                                      void mutateTask(task, "complete", {
+                                        completed: !selectedTask.completed
+                                      });
+                                    }}
+                                    className="w-full min-w-0"
+                                  />
+                                </ContextMenuTrigger>
+                                <ContextMenuContent
+                                  aria-label={`Actions for ${multipleTasksSelected ? `${contextTaskCount} selected tasks` : task.title}`}
+                                >
+                                  <ContextMenuLabel className="max-w-72 truncate">
+                                    {multipleTasksSelected
+                                      ? `${contextTaskCount} tasks selected`
+                                      : task.title}
+                                  </ContextMenuLabel>
+                                  {!multipleTasksSelected ? (
+                                    <ContextMenuItem onClick={() => handleTaskActivation(task)}>
+                                      Open details
+                                    </ContextMenuItem>
+                                  ) : null}
+                                  <ContextMenuItem
+                                    disabled={contextMutationDisabled}
+                                    onClick={() => void toggleSelectedTasksCompletion()}
+                                  >
+                                    <CheckIcon />
+                                    {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
+                                  </ContextMenuItem>
+                                  <ContextMenuItem
+                                    onClick={() => void copySelectedTasks("markdown")}
+                                  >
+                                    <CopyIcon /> Copy as Markdown
+                                  </ContextMenuItem>
+                                  <ContextMenuItem onClick={() => void copySelectedTasks("plain")}>
+                                    <CopyIcon /> Copy as plain text
+                                  </ContextMenuItem>
+                                  <ContextMenuSeparator />
+                                  <ContextMenuLabel>Plan</ContextMenuLabel>
+                                  {planningOptions.map((option) => (
+                                    <ContextMenuItem
+                                      key={option.value ?? "none"}
+                                      disabled={contextMutationDisabled}
+                                      onClick={() => void moveSelectedTasks(option.value)}
+                                    >
+                                      <CalendarDaysIcon /> {option.label}
+                                    </ContextMenuItem>
+                                  ))}
+                                </ContextMenuContent>
+                              </ContextMenu>
                               {taskSelectionMode ? null : selectedView === "trash" ? (
                                 <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
                                   <Button

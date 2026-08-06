@@ -377,6 +377,54 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
 });
 
+test("activates Tasks batch selection from native modifiers and right-click", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Fine-pointer context menus and platform modifier selection need one desktop reference."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoTasks(page);
+  await selectTaskView(page, "All");
+
+  const first = page.getByRole("button", { name: "View details for Review launch notes" });
+  const second = page.getByRole("button", {
+    name: "View details for Shape the day before it shapes you"
+  });
+  await first.click({ modifiers: ["Meta"] });
+  await page.keyboard.press("Meta+A");
+  const selectableTasks = page.locator("[data-task-selection-id]");
+  await expect(page.getByText(`${await selectableTasks.count()} selected`)).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+  await first.click({ modifiers: ["Meta"] });
+  await second.click({ modifiers: ["Meta"] });
+
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Select Review launch notes" })).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: "Select Shape the day before it shapes you" })
+  ).toBeChecked();
+
+  await second.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  await expect(menu.getByText("2 tasks selected")).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain("- [ ] Review launch notes");
+  expect(copied).toContain("- [ ] Shape the day before it shapes you");
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("2 selected")).toHaveCount(0);
+  await first.click();
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Review launch notes" })
+  ).toBeVisible();
+});
+
 test("offers immediate Trash undo and restores focus to the task", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);

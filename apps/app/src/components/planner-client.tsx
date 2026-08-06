@@ -53,6 +53,7 @@ import {
   withoutTaskInspectorHistory
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
+import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import {
@@ -71,6 +72,13 @@ import {
   plannerRangePlacementIsBlocked
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { copyTasksToClipboard } from "@/lib/task-copy";
+import {
+  changeTaskSelection,
+  isTextEditingTarget,
+  selectionForContextMenu,
+  visibleTaskIds
+} from "@/lib/task-selection";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -96,6 +104,12 @@ import {
   BraindumpToggle,
   Button,
   calculateRemainingMinutes,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
   DayColumn,
   DismissibleAlphaBanner,
   Dialog,
@@ -142,8 +156,10 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 import {
   CalendarDaysIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CopyIcon,
   CreditCardIcon,
   EllipsisIcon,
   InboxIcon,
@@ -160,6 +176,7 @@ import Link from "next/link";
 import {
   Fragment,
   type ReactNode,
+  type MouseEvent as ReactMouseEvent,
   type UIEvent,
   useCallback,
   useEffect,
@@ -1024,6 +1041,10 @@ type SortableTaskProps = {
   group: string;
   readOnly: boolean;
   selected: boolean;
+  bulkSelected: boolean;
+  contextMenuEnabled: boolean;
+  contextSelectionCount: number;
+  contextSelectionAllCompleted: boolean;
   placementPending: boolean;
   dayOptions: TaskDayOption[];
   dueOptions: TaskDayOption[];
@@ -1034,7 +1055,11 @@ type SortableTaskProps = {
   labelsOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
-  onEdit: (task: PlannerTask) => void;
+  onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLButtonElement>) => void;
+  onContextMenuOpen: (task: PlannerTask) => void;
+  onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
+  onToggleSelectionCompletion: () => void | Promise<void>;
+  onMoveSelection: (destination: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
   onSetDue: (
     task: PlannerTask,
@@ -1058,6 +1083,10 @@ function SortableTask({
   group,
   readOnly,
   selected,
+  bulkSelected,
+  contextMenuEnabled,
+  contextSelectionCount,
+  contextSelectionAllCompleted,
   placementPending,
   dayOptions,
   dueOptions,
@@ -1069,6 +1098,10 @@ function SortableTask({
   instructionsId,
   onToggle,
   onEdit,
+  onContextMenuOpen,
+  onCopySelection,
+  onToggleSelectionCompletion,
+  onMoveSelection,
   onUpdate,
   onSetDue,
   onToggleLabel,
@@ -1125,6 +1158,8 @@ function SortableTask({
   });
 
   const projectedTask = taskCardProjection(task, today, listName, labelsById);
+  const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
+  const multipleTasksSelected = contextTaskCount > 1;
 
   return (
     <div
@@ -1136,135 +1171,178 @@ function SortableTask({
         isDropping && "opacity-70"
       )}
     >
-      <div
-        ref={ref}
-        data-task-view={taskViewId(group, task.id)}
-        className={cn(
-          "relative transition-opacity motion-reduce:transition-none",
-          isDragging && "z-20 opacity-95"
-        )}
+      <ContextMenu
+        disabled={!contextMenuEnabled}
+        onOpenChange={(open) => {
+          if (open) onContextMenuOpen(task);
+        }}
       >
-        <TaskCard
-          task={projectedTask}
-          readOnly={readOnly}
-          selected={selected}
-          onToggle={() => onToggle(task)}
-          onEdit={() => onEdit(task)}
-          durationControl={
-            inlinePropertiesDisabled ? undefined : (
-              <TaskDurationPicker
-                value={task.plannedMinutes ?? null}
-                taskTitle={task.title}
-                onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
-              />
-            )
+        <ContextMenuTrigger
+          render={
+            <div
+              ref={ref}
+              data-task-view={taskViewId(group, task.id)}
+              data-task-selection-id={task.id}
+              className={cn(
+                "relative transition-opacity motion-reduce:transition-none",
+                isDragging && "z-20 opacity-95"
+              )}
+            />
           }
-          priorityControl={
-            inlinePropertiesDisabled ? undefined : (
-              <TaskPriorityPicker
-                value={task.priority}
-                taskTitle={task.title}
-                onSelect={(priority) => onUpdate(task, { priority })}
-              />
-            )
-          }
-          dueControl={
-            inlinePropertiesDisabled ? undefined : (
-              <TaskDayPicker
-                value={task.dueDate ?? null}
-                options={dueOptions}
-                trigger="icon"
-                triggerText={dueLabel}
-                triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
-                title="Due date"
-                customDateLabel="Choose a due date"
-                selectionErrorMessage="Due date could not be changed. Try again."
-                className={cn(
-                  "gap-1 px-2",
-                  dueState === "overdue"
-                    ? "text-error-foreground"
-                    : dueState === "today"
-                      ? "text-warning-foreground"
-                      : "text-muted-foreground"
-                )}
-                onSelect={(dueDate) =>
-                  onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
-                }
-              />
-            )
-          }
-          labelControl={
-            inlinePropertiesDisabled ? undefined : (
-              <TaskLabelPickerPopover
-                taskTitle={task.title}
-                labels={resolvedLabelOptions}
-                selectedIds={task.labelIds ?? []}
-                loading={labelsLoading}
-                offline={labelsOffline}
-                allowCreate={false}
-                onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
-              />
-            )
-          }
-          listControl={
-            inlinePropertiesDisabled ? undefined : (
-              <Select
-                value={task.listId ?? "braindump"}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  void Promise.resolve(
-                    onAssignList(task, value === "braindump" ? null : value)
-                  ).catch(() => undefined);
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label={`List for ${task.title}: ${listName ?? "Braindump"}`}
-                  className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
+        >
+          <TaskCard
+            task={projectedTask}
+            readOnly={readOnly}
+            selected={selected}
+            onToggle={() => onToggle(task)}
+            onEdit={(_, event) => onEdit(task, event)}
+            durationControl={
+              inlinePropertiesDisabled ? undefined : (
+                <TaskDurationPicker
+                  value={task.plannedMinutes ?? null}
+                  taskTitle={task.title}
+                  onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
+                />
+              )
+            }
+            priorityControl={
+              inlinePropertiesDisabled ? undefined : (
+                <TaskPriorityPicker
+                  value={task.priority}
+                  taskTitle={task.title}
+                  onSelect={(priority) => onUpdate(task, { priority })}
+                />
+              )
+            }
+            dueControl={
+              inlinePropertiesDisabled ? undefined : (
+                <TaskDayPicker
+                  value={task.dueDate ?? null}
+                  options={dueOptions}
+                  trigger="icon"
+                  triggerText={dueLabel}
+                  triggerLabel={`Due date for ${task.title}: ${dueAccessibleValue}`}
+                  title="Due date"
+                  customDateLabel="Choose a due date"
+                  selectionErrorMessage="Due date could not be changed. Try again."
+                  className={cn(
+                    "gap-1 px-2",
+                    dueState === "overdue"
+                      ? "text-error-foreground"
+                      : dueState === "today"
+                        ? "text-warning-foreground"
+                        : "text-muted-foreground"
+                  )}
+                  onSelect={(dueDate) =>
+                    onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
+                  }
+                />
+              )
+            }
+            labelControl={
+              inlinePropertiesDisabled ? undefined : (
+                <TaskLabelPickerPopover
+                  taskTitle={task.title}
+                  labels={resolvedLabelOptions}
+                  selectedIds={task.labelIds ?? []}
+                  loading={labelsLoading}
+                  offline={labelsOffline}
+                  allowCreate={false}
+                  onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
+                />
+              )
+            }
+            listControl={
+              inlinePropertiesDisabled ? undefined : (
+                <Select
+                  value={task.listId ?? "braindump"}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    void Promise.resolve(
+                      onAssignList(task, value === "braindump" ? null : value)
+                    ).catch(() => undefined);
+                  }}
                 >
-                  <ListIcon aria-hidden="true" />
-                  {listName ? (
-                    <span className="max-w-20 truncate text-[0.6875rem]">{listName}</span>
-                  ) : null}
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectItem value="braindump">Braindump</SelectItem>
-                  {listOptions.map((list) => (
-                    <SelectItem key={list.id} value={list.id}>
-                      {list.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )
-          }
-          planningControl={
-            inlinePropertiesDisabled ? undefined : (
-              <TaskDayPicker
-                value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
-                options={dayOptions}
-                trigger="icon"
-                triggerIcon={<EllipsisIcon aria-hidden="true" />}
-                triggerLabel={`More actions for ${task.title}. Change planned date`}
-                title="Plan task"
-                disabled={placementPending}
-                className="md:hidden"
-                onSelect={(destination) => onMove(task, destination)}
-              />
-            )
-          }
-        />
-        <button
-          ref={handleRef}
-          type="button"
-          disabled={dragDisabled}
-          data-task-keyboard-move-control
-          aria-label={`Move ${task.title}. Current list: ${taskGroupLabel(group)}`}
-          aria-describedby={instructionsId}
-          aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
-          className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        />
-      </div>
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={`List for ${task.title}: ${listName ?? "Braindump"}`}
+                    className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
+                  >
+                    <ListIcon aria-hidden="true" />
+                    {listName ? (
+                      <span className="max-w-20 truncate text-[0.6875rem]">{listName}</span>
+                    ) : null}
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    <SelectItem value="braindump">Braindump</SelectItem>
+                    {listOptions.map((list) => (
+                      <SelectItem key={list.id} value={list.id}>
+                        {list.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )
+            }
+            planningControl={
+              inlinePropertiesDisabled ? undefined : (
+                <TaskDayPicker
+                  value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
+                  options={dayOptions}
+                  trigger="icon"
+                  triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                  triggerLabel={`More actions for ${task.title}. Change planned date`}
+                  title="Plan task"
+                  disabled={placementPending}
+                  className="md:hidden"
+                  onSelect={(destination) => onMove(task, destination)}
+                />
+              )
+            }
+          />
+          <button
+            ref={handleRef}
+            type="button"
+            disabled={dragDisabled}
+            data-task-keyboard-move-control
+            aria-label={`Move ${task.title}. Current list: ${taskGroupLabel(group)}`}
+            aria-describedby={instructionsId}
+            aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
+            className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent
+          aria-label={`Actions for ${multipleTasksSelected ? `${contextTaskCount} selected tasks` : task.title}`}
+        >
+          <ContextMenuLabel className="max-w-72 truncate">
+            {multipleTasksSelected ? `${contextTaskCount} tasks selected` : task.title}
+          </ContextMenuLabel>
+          {!multipleTasksSelected ? (
+            <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
+          ) : null}
+          <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
+            <CheckIcon />
+            {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => void onCopySelection("markdown")}>
+            <CopyIcon /> Copy as Markdown
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => void onCopySelection("plain")}>
+            <CopyIcon /> Copy as plain text
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuLabel>Plan</ContextMenuLabel>
+          {dayOptions.map((option) => (
+            <ContextMenuItem
+              key={option.value ?? "none"}
+              disabled={readOnly || placementPending}
+              onClick={() => void onMoveSelection(option.value)}
+            >
+              <CalendarDaysIcon /> {option.label}
+            </ContextMenuItem>
+          ))}
+        </ContextMenuContent>
+      </ContextMenu>
       {isDragging ? (
         <div
           aria-hidden="true"
@@ -1377,6 +1455,10 @@ export function PlannerClient({
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
   const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
   const [inspectedTaskViewGroup, setInspectedTaskViewGroup] = useState<string | null>(null);
+  const desktopFinePointer = useDesktopFinePointer();
+  const plannerSelectionScopeRef = useRef<HTMLDivElement>(null);
+  const selectionAnchorRef = useRef<string | null>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
   const placementPendingRef = useRef(false);
@@ -1756,6 +1838,39 @@ export function PlannerClient({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [quickAddReadOnly, weeklyReviewOpen]);
+
+  useEffect(() => {
+    if (!desktopFinePointer || selectedTaskIds.size === 0) return;
+
+    function onSelectionKeyDown(event: KeyboardEvent) {
+      if (isEditableOrOverlayTarget(event.target)) return;
+      if (event.key === "Escape") {
+        selectionAnchorRef.current = null;
+        setSelectedTaskIds(new Set());
+        setActionAnnouncement("Task selection cleared.");
+        return;
+      }
+      if (event.defaultPrevented) return;
+      if (
+        event.key.toLocaleLowerCase() !== "a" ||
+        (!event.metaKey && !event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        isTextEditingTarget(event.target)
+      ) {
+        return;
+      }
+
+      const taskIds = visibleTaskIds(plannerSelectionScopeRef.current);
+      if (taskIds.length === 0) return;
+      event.preventDefault();
+      setSelectedTaskIds(new Set(taskIds));
+      setActionAnnouncement(`${taskIds.length} tasks selected.`);
+    }
+
+    document.addEventListener("keydown", onSelectionKeyDown);
+    return () => document.removeEventListener("keydown", onSelectionKeyDown);
+  }, [desktopFinePointer, selectedTaskIds.size]);
 
   useEffect(() => {
     if (offlineRestore) return;
@@ -2484,6 +2599,84 @@ export function PlannerClient({
 
   function currentTask(task: PlannerTask): PlannerTask {
     return resolvePlannerTaskReference(groupsRef.current, task, resolvedTaskIdsRef.current);
+  }
+
+  function clearTaskSelection() {
+    selectionAnchorRef.current = null;
+    setSelectedTaskIds(new Set());
+  }
+
+  function selectedTasksInVisibleOrder(): PlannerTask[] {
+    const tasksById = new Map(
+      flattenTaskGroups(groupsRef.current).map((task) => [task.id, currentTask(task)])
+    );
+    return visibleTaskIds(plannerSelectionScopeRef.current).flatMap((taskId) => {
+      if (!selectedTaskIds.has(taskId)) return [];
+      const task = tasksById.get(taskId);
+      return task ? [task] : [];
+    });
+  }
+
+  function handleTaskActivation(
+    task: PlannerTask,
+    viewGroup: string,
+    event?: ReactMouseEvent<HTMLButtonElement>
+  ) {
+    if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+      event.preventDefault();
+      const next = changeTaskSelection(
+        selectedTaskIds,
+        task.id,
+        visibleTaskIds(plannerSelectionScopeRef.current),
+        selectionAnchorRef.current,
+        event
+      );
+      selectionAnchorRef.current = next.anchorId;
+      setSelectedTaskIds(next.selectedIds);
+      setActionAnnouncement(
+        `${next.selectedIds.size} ${next.selectedIds.size === 1 ? "task" : "tasks"} selected.`
+      );
+      return;
+    }
+
+    clearTaskSelection();
+    openInspectTask(task, viewGroup);
+  }
+
+  function handleTaskContextMenuOpen(task: PlannerTask) {
+    const next = selectionForContextMenu(selectedTaskIds, task.id);
+    selectionAnchorRef.current = next.anchorId;
+    setSelectedTaskIds(next.selectedIds);
+  }
+
+  async function copySelectedTasks(format: "markdown" | "plain") {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    try {
+      await copyTasksToClipboard(selectedTasks, format);
+      setActionAnnouncement(
+        `Copied ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"} as ${format === "markdown" ? "Markdown" : "plain text"}.`
+      );
+    } catch {
+      setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  async function toggleSelectedTasksCompletion() {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    const completed = !selectedTasks.every((task) => task.completed);
+    for (const task of selectedTasks) {
+      if (task.completed !== completed) await toggleTask(task);
+    }
+  }
+
+  async function moveSelectedTasks(destination: string | null) {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    for (const task of selectedTasks) {
+      if (taskGroup(currentTask(task)) !== (destination ?? BRAINDUMP_GROUP)) {
+        await moveTaskToGroup(task, destination);
+      }
+    }
   }
 
   function currentReplica(): PlannerReplica {
@@ -4153,6 +4346,11 @@ export function PlannerClient({
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const completedBraindumpTasks =
     completedBraindumpStatus === "loaded" ? braindumpTasks.filter((task) => task.completed) : [];
+  const selectedVisibleTasks = flattenTaskGroups(groups).filter((task) =>
+    selectedTaskIds.has(task.id)
+  );
+  const contextSelectionAllCompleted =
+    selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
   const backlogRemainingMinutes = backlogLoaded ? calculateRemainingMinutes(backlogTasks) : null;
   const currentRangePagination = rangePagination.key === visibleRangeKey ? rangePagination : null;
@@ -4185,7 +4383,13 @@ export function PlannerClient({
           index={taskIndex}
           group={BRAINDUMP_GROUP}
           readOnly={readOnly}
-          selected={activeInspectedTask?.id === plannerTask.id}
+          selected={
+            activeInspectedTask?.id === plannerTask.id || selectedTaskIds.has(plannerTask.id)
+          }
+          bulkSelected={selectedTaskIds.has(plannerTask.id)}
+          contextMenuEnabled={desktopFinePointer}
+          contextSelectionCount={selectedTaskIds.size}
+          contextSelectionAllCompleted={contextSelectionAllCompleted}
           placementPending={placementControlsDisabled}
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
@@ -4196,7 +4400,13 @@ export function PlannerClient({
           labelsOffline={quickAddOffline}
           instructionsId={instructionsId}
           onToggle={(selectedTask) => void toggleTask(selectedTask)}
-          onEdit={(selectedTask) => openInspectTask(selectedTask, BRAINDUMP_GROUP)}
+          onEdit={(selectedTask, event) =>
+            handleTaskActivation(selectedTask, BRAINDUMP_GROUP, event)
+          }
+          onContextMenuOpen={handleTaskContextMenuOpen}
+          onCopySelection={copySelectedTasks}
+          onToggleSelectionCompletion={toggleSelectedTasksCompletion}
+          onMoveSelection={moveSelectedTasks}
           onMove={moveTaskToGroup}
           onUpdate={updateTask}
           onSetDue={setTaskDue}
@@ -4248,7 +4458,9 @@ export function PlannerClient({
       onDragEnd={handleDragEnd}
     >
       <div
+        ref={plannerSelectionScopeRef}
         className="uredan-app-canvas flex min-h-dvh flex-col text-foreground md:h-dvh md:min-h-0 md:overflow-hidden"
+        data-task-selection-scope="planner"
         data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
         data-visual-theme={plannerAppearance.visualTheme}
@@ -4810,7 +5022,13 @@ export function PlannerClient({
                             index={index}
                             group={backlogGroup}
                             readOnly={readOnly || !backlogLoaded}
-                            selected={activeInspectedTask?.id === task.id}
+                            selected={
+                              activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id)
+                            }
+                            bulkSelected={selectedTaskIds.has(task.id)}
+                            contextMenuEnabled={desktopFinePointer}
+                            contextSelectionCount={selectedTaskIds.size}
+                            contextSelectionAllCompleted={contextSelectionAllCompleted}
                             placementPending={placementControlsDisabled}
                             dayOptions={taskDayOptions}
                             dueOptions={quickAddDueOptions}
@@ -4823,9 +5041,13 @@ export function PlannerClient({
                             onToggle={(selectedTask) =>
                               void toggleTask(selectedTask as PlannerTask)
                             }
-                            onEdit={(selectedTask) =>
-                              openInspectTask(selectedTask as PlannerTask, backlogGroup)
+                            onEdit={(selectedTask, event) =>
+                              handleTaskActivation(selectedTask as PlannerTask, backlogGroup, event)
                             }
+                            onContextMenuOpen={handleTaskContextMenuOpen}
+                            onCopySelection={copySelectedTasks}
+                            onToggleSelectionCompletion={toggleSelectedTasksCompletion}
+                            onMoveSelection={moveSelectedTasks}
                             onMove={(selectedTask, destination) =>
                               moveTaskToGroup(selectedTask as PlannerTask, destination)
                             }
@@ -4940,7 +5162,14 @@ export function PlannerClient({
                                 index={index}
                                 group={date}
                                 readOnly={readOnly || !dateLoaded}
-                                selected={activeInspectedTask?.id === task.id}
+                                selected={
+                                  activeInspectedTask?.id === task.id ||
+                                  selectedTaskIds.has(task.id)
+                                }
+                                bulkSelected={selectedTaskIds.has(task.id)}
+                                contextMenuEnabled={desktopFinePointer}
+                                contextSelectionCount={selectedTaskIds.size}
+                                contextSelectionAllCompleted={contextSelectionAllCompleted}
                                 placementPending={placementControlsDisabled}
                                 dayOptions={taskDayOptions}
                                 dueOptions={quickAddDueOptions}
@@ -4953,9 +5182,13 @@ export function PlannerClient({
                                 onToggle={(selectedTask) =>
                                   void toggleTask(selectedTask as PlannerTask)
                                 }
-                                onEdit={(selectedTask) =>
-                                  openInspectTask(selectedTask as PlannerTask, date)
+                                onEdit={(selectedTask, event) =>
+                                  handleTaskActivation(selectedTask as PlannerTask, date, event)
                                 }
+                                onContextMenuOpen={handleTaskContextMenuOpen}
+                                onCopySelection={copySelectedTasks}
+                                onToggleSelectionCompletion={toggleSelectedTasksCompletion}
+                                onMoveSelection={moveSelectedTasks}
                                 onMove={(selectedTask, destination) =>
                                   moveTaskToGroup(selectedTask as PlannerTask, destination)
                                 }

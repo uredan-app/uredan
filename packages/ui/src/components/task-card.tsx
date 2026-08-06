@@ -45,7 +45,7 @@ export type TaskCardTask = {
 export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask) => void | Promise<void>;
-  onEdit?: (task: TaskCardTask) => void;
+  onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLButtonElement>) => void;
   durationControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
@@ -133,7 +133,7 @@ function TaskCard({
         disabled={!onEdit}
         aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
         aria-pressed={onEdit ? selected : undefined}
-        onClick={() => onEdit?.(task)}
+        onClick={(event) => onEdit?.(task, event)}
         className="flex min-h-11 w-full min-w-0 flex-col justify-center rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:min-h-9"
       >
         <span
