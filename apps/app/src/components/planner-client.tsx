@@ -1131,7 +1131,7 @@ type SortableTaskProps = {
   labelsOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask) => void;
-  onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLButtonElement>) => void;
+  onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
   onToggleSelectionCompletion: () => void | Promise<void>;
@@ -2723,7 +2723,7 @@ export function PlannerClient({
   function handleTaskActivation(
     task: PlannerTask,
     viewGroup: string,
-    event?: ReactMouseEvent<HTMLButtonElement>
+    event?: ReactMouseEvent<HTMLElement>
   ) {
     if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
       event.preventDefault();

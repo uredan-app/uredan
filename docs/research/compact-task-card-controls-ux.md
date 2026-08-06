@@ -231,10 +231,10 @@ A user can scan and manipulate frequent task rows without labels, grip glyphs,
 or unexplained gaps changing the action order. A completed row remains one tap
 or click from reopening, unset properties stay discoverable, and a task can be
 dragged from its title surface or card space that does not perform another
-action. A stationary title click continues to open details. The
-ambient theme remains visible through navigation and the Braindump rail, and
-the desktop horizontal scrollbar stays at the viewport's bottom inset. Success
-adds no planning step or destination.
+action. A stationary primary click on the title or any non-interactive card
+space opens details. The ambient theme remains visible through navigation and
+the Braindump rail, and the desktop horizontal scrollbar stays at the
+viewport's bottom inset. Success adds no planning step or destination.
 
 ### Existing journey and regression surface
 
@@ -274,8 +274,9 @@ would not change the choice.
 3. Use the sortable wrapper for pointer starts from the title/card surface while
    retaining one card-sized, non-glyph keyboard Move control after ordinary
    controls. Chosen because secondary interactive descendants can opt out of
-   pointer activation, a stationary title click still opens details, focus
-   order stays valid, and keyboard drag retains a named, visible focus target.
+   pointer activation, a stationary primary click on the title or any
+   non-interactive card space opens details, focus order stays valid, and
+   keyboard drag retains a named, visible focus target.
 4. Collapse unset controls when idle. Rejected because opening a portalled
    picker could collapse its anchor and because the action positions would
    still shift between idle, hover, and focus. Always-visible compact icons are
@@ -293,8 +294,8 @@ would not change the choice.
   step delta zero. Accessible names remain Complete or Reopen plus the title.
 - Pointer move: find grip -> pick up -> choose insertion -> drop becomes start
   on the title/card surface -> choose insertion -> drop, one targeting
-  simplification without a new command. A stationary title click remains the
-  details action.
+  simplification without a new command. A stationary click on the title or
+  non-interactive card surface remains the details action.
 - Keyboard move: Tab to Move -> Space/Enter -> arrows -> Space/Enter remains the
   same command count. The visual focus treatment moves from a grip to the card.
 - Property edit, details, mobile placement, capture, cancellation, rollback,
@@ -309,9 +310,10 @@ would not change the choice.
 
 - **Desktop, mobile, pointer, and touch:** the title/card surface activates
   pointer drag after the existing mouse threshold or touch hold; a stationary
-  title click opens details. Secondary interactive descendants never start
-  drag, touch movement before activation preserves vertical scrolling, and
-  mobile day swipe continues to ignore every task row.
+  primary click or tap on the title or non-interactive card space opens
+  details. Secondary interactive descendants never open details or start drag,
+  touch movement before activation preserves vertical scrolling, and mobile
+  day swipe continues to ignore every task row.
 - **Keyboard and focus:** the Move control follows card actions in DOM order,
   retains full instructions and pickup/destination/drop/cancel announcements,
   and draws the standard ring around the whole card without a persistent glyph.
@@ -338,9 +340,10 @@ would not change the choice.
   and completed states, stable unset-control order, no-priority hover color,
   Planner placeholder copy, narrow width, long title, read-only, and focus.
 - End to end, verify pointer drag from title and non-interactive card surfaces,
-  ignored pointer starts on completion and property controls, stationary details
-  clicks, keyboard and touch movement, announcements, rollback, mobile swipe
-  exclusion, and read-only behavior.
+  ignored pointer starts on completion and property controls, stationary
+  details clicks across non-interactive card space, keyboard and touch
+  movement, announcements, rollback, mobile swipe exclusion, and read-only
+  behavior.
 - At 375, 768, 1280, and 1440 px, verify translucent top/planning/bottom chrome,
   desktop and mobile Braindump surfaces, ambient-theme contrast, safe areas,
   dense-column reachability, and no document overflow.
@@ -348,6 +351,82 @@ would not change the choice.
   within the intended 16 px viewport inset. Run accessibility, Chromium and
   WebKit layout, visual baselines, formatting, architecture, MCP parity, lint,
   typecheck, unit tests, Storybook, and product builds.
+
+## Narrow follow-up: whole-card details activation
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A Planner user can open task details with a stationary primary click or tap on
+the title, notes, metadata text, or otherwise empty non-interactive space inside
+the task card. This is a frequent inspection action. Success removes the need
+to target only the title without adding a new control, focus stop, or step.
+
+### Existing journey and regression surface
+
+The supplied August 6 Planner captures, the shared `TaskCard`, Planner and
+Tasks compositions, Storybook stories, and pointer/touch end-to-end coverage
+were revalidated. The title is currently a labelled details button, while the
+surrounding card surface is already the pointer-drag activator. Therefore a
+stationary click on padding or action-row gaps does nothing even though the
+same point can begin a task drag.
+
+This is the exact card-surface pattern accepted above, so additional product
+comparison would not change the decision. Adjacent risks are duplicate details
+activation from the title button, accidental details after drag, stolen
+completion/property clicks, desktop modifier selection, right-click context
+menus, mobile day swipe exclusion, touch-hold movement, keyboard focus order,
+and consistency between Planner and Tasks.
+
+### Options and rejected alternatives
+
+1. Expand the title button over the whole card. Rejected because an interactive
+   button cannot validly contain completion and property buttons.
+2. Add a second transparent card-sized button. Rejected because it would
+   overlap controls and duplicate the existing labelled keyboard action.
+3. Route bubbled stationary clicks from the semantic card and reject every
+   interactive descendant. Chosen because it reuses the existing details
+   callback, preserves valid nested semantics and focus order, and lets the
+   drag sensor keep its existing movement threshold.
+
+### Recommended integration and before/after steps
+
+- Pointer details: target title -> click becomes target any non-interactive card
+  space -> click; step delta zero with a larger hit area.
+- Keyboard details remains Tab to the labelled **View details** title button ->
+  Enter/Space. The article does not become a nested button or a new focus stop.
+- Completion, properties, mobile overflow, right-click, and modifier selection
+  keep their existing callbacks. A drag remains movement rather than details.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and mobile use the shared behavior. Primary stationary click/tap
+  opens details; secondary buttons, links, inputs, editable content, and marked
+  exclusions do not bubble into details.
+- Read-only task values still open details because inspection is available;
+  mutation controls retain their disabled state. Loading, empty, error,
+  rollback, reduced-motion, and destructive behavior do not change.
+- Focus enters through the existing labelled title button and returns through
+  the established inspector contract. The click expansion adds no ARIA role or
+  focusable element.
+- The existing details state and URL/history behavior remain authoritative.
+  No task field, schema, ownership, entitlement, browser capability, or MCP
+  contract changes.
+
+### Verification plan
+
+- Add a shared TaskCard interaction story that clicks title, notes, and empty
+  non-interactive card space once each, while completion retains its own
+  callback and does not open details.
+- On Planner desktop, click non-interactive card padding and assert the details
+  dialog opens once; repeat with Control/Command and Shift to preserve native
+  multi-selection rather than opening details.
+- Re-run pointer reorder from non-interactive card space and assert no details
+  dialog opens after drop. Re-run property-control exclusion and right-click.
+- At 375 px, tap the task text to open details, then re-run mobile day swipe
+  exclusion and touch-hold task movement. Recheck Tasks-list details, exact
+  desktop empty-space activation, and keyboard title activation.
 
 ## Narrow follow-up: hours-and-minutes duration display and entry
 

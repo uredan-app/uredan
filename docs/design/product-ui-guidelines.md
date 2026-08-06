@@ -325,8 +325,9 @@ A compact task row contains:
    date when set. It is visually plain text, never a badge or chip.
 6. Card-surface pointer drag from the title surface or non-interactive space for
    execution placement and order, plus a card-sized, focus-visible keyboard
-   Move control without a persistent glyph. A stationary title click still
-   opens details.
+   Move control without a persistent glyph. A stationary primary click or tap
+   on the title or any non-interactive card space opens details through the
+   same action.
 7. A mobile ellipsis control for execution placement and other overflow
    actions when needed.
 
@@ -497,11 +498,11 @@ no-placement order. The same card surface and keyboard movement contract cover
 both outcomes.
 
 Do not show a persistent grip glyph. Pointer drag begins on the title/card
-surface or non-interactive card space; a stationary title click still opens
-details. Completion, property, placement, and other secondary controls, plus
-links, fields, editable content, and marked no-drag regions, retain their own
-click or touch behavior. Require a brief hold before touch dragging and retain
-vertical scrolling before activation. The keyboard Move control follows the
+surface or non-interactive card space; a stationary primary click or tap on
+either opens details. Completion, property, placement, and other secondary
+controls, plus links, fields, editable content, and marked no-drag regions,
+retain their own click or touch behavior. Require a brief hold before touch
+dragging and retain vertical scrolling before activation. The keyboard Move control follows the
 ordinary card controls in focus order, names the task and current destination,
 and paints the shared focus ring around the card. Pointer and keyboard
 reordering use the same atomic command, including exact placement before or

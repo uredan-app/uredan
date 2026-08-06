@@ -212,8 +212,14 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await page.keyboard.press("Escape");
   await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
 
-  await firstDetails.click({ modifiers: ["Meta"] });
-  await secondDetails.click({ modifiers: ["Shift"] });
+  const firstCardPoint = await nonInteractiveTaskCardPoint(page, firstTask);
+  await page.keyboard.down("Meta");
+  await page.mouse.click(firstCardPoint.x, firstCardPoint.y);
+  await page.keyboard.up("Meta");
+  const secondCardPoint = await nonInteractiveTaskCardPoint(page, secondTask);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(secondCardPoint.x, secondCardPoint.y);
+  await page.keyboard.up("Shift");
   await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected", "true");
   await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
 
@@ -234,6 +240,28 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(
     page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
   ).toBeVisible();
+});
+
+test("opens task details from non-interactive task-card space", async ({ page }, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Exact empty-card-space pointer targeting runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const point = await nonInteractiveTaskCardPoint(page, task);
+  await page.mouse.click(point.x, point.y);
+
+  const inspector = plannerTaskInspector(page);
+  await expect(
+    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Close" }).click();
+  await expect(inspector).toBeHidden();
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-07-27")
+  ).toBeFocused();
 });
 
 test("updates an explicit saved timezone from the nonblocking device mismatch prompt", async ({
@@ -1980,6 +2008,7 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
     await page.mouse.move(1, 1, { steps: 3 });
     await expect(plannerDragStatus(page)).toBeEmpty();
     await page.mouse.up();
+    await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
   }
 });
 
@@ -2028,6 +2057,8 @@ test("reorders the first task to the end through a visible pointer insertion gap
     .not.toBe("rgba(0, 0, 0, 0)");
 
   await page.mouse.up();
+
+  await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
 
   await expect(plannerActionStatus(page)).toHaveText(
     "Moved Shape the day before it shapes you to Monday, July 27, 2026."
@@ -2291,6 +2322,8 @@ test("activates touch dragging only after the card hold delay", async ({ page },
     type: "touchEnd",
     touchPoints: []
   });
+
+  await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
 
   const todayTasks = page.locator(
     '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'

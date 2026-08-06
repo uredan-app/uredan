@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
 import { TaskListIcon } from "./task-list-icon";
@@ -57,6 +57,29 @@ export const Default: Story = {
     await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
     await expect(args.onToggle).toHaveBeenCalledWith(task);
     await expect(canvas.getByRole("img", { name: "High priority" })).toBeVisible();
+  }
+};
+
+export const WholeCardDetails: Story = {
+  args: {
+    onEdit: fn(),
+    onToggle: fn()
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const notes = canvas.getByText(task.notes);
+    const completion = canvas.getByRole("button", { name: `Complete: ${task.title}` });
+
+    fireEvent.click(card);
+    await expect(args.onEdit).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(notes);
+    await expect(args.onEdit).toHaveBeenCalledTimes(2);
+
+    await userEvent.click(completion);
+    await expect(args.onToggle).toHaveBeenCalledWith(task);
+    await expect(args.onEdit).toHaveBeenCalledTimes(2);
   }
 };
 

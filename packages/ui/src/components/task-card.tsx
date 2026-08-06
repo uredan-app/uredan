@@ -19,6 +19,8 @@ import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-co
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+const taskCardDetailsExcludedSelector =
+  'a, button, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), [data-no-task-card-details]';
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
@@ -46,7 +48,7 @@ export type TaskCardTask = {
 export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask) => void | Promise<void>;
-  onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLButtonElement>) => void;
+  onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
   durationControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
@@ -122,6 +124,19 @@ function TaskCard({
       data-slot="task-card"
       data-completed={task.completed || undefined}
       data-selected={selected || undefined}
+      onClick={(event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (
+          !onEdit ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          target?.closest(taskCardDetailsExcludedSelector)
+        ) {
+          return;
+        }
+
+        onEdit(task, event);
+      }}
       className={cn(
         taskCardSurfaceClassName,
         "data-[completed]:bg-muted/50 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:shadow-[0_0_0_1px_var(--ring)]",

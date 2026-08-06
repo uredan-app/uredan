@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
 
@@ -27,6 +27,27 @@ async function openTaskFilters(page: Page) {
     await disclosure.click();
   }
   await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+}
+
+async function clickNonInteractiveTaskCardSpace(page: Page, details: Locator) {
+  const card = details.locator("xpath=ancestor::article");
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+  const point = {
+    x: box!.x + box!.width - 4,
+    y: box!.y + box!.height / 2
+  };
+  const interactive = await page.evaluate(({ x, y }) => {
+    const target = document.elementFromPoint(x, y);
+    return Boolean(
+      target?.closest(
+        'a, button, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"])'
+      )
+    );
+  }, point);
+  expect(interactive).toBe(false);
+
+  await page.mouse.click(point.x, point.y);
 }
 
 async function selectTask(page: Page, name: string) {
@@ -233,7 +254,12 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
-  await page.getByRole("button", { name: "View details for Review launch notes" }).click();
+  const details = page.getByRole("button", { name: "View details for Review launch notes" });
+  if (isCompactLayout(page)) {
+    await details.click();
+  } else {
+    await clickNonInteractiveTaskCardSpace(page, details);
+  }
   const inspector = page.locator("[data-task-inspector]");
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
   await expect(

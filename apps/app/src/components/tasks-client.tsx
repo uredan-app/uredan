@@ -2976,7 +2976,7 @@ export function TasksClient({
     });
   }
 
-  function handleTaskActivation(task: PlannerTask, event?: ReactMouseEvent<HTMLButtonElement>) {
+  function handleTaskActivation(task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) {
     if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
       event.preventDefault();
       const next = changeTaskSelection(
