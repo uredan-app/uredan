@@ -244,3 +244,137 @@ placement contracts remain unchanged.
 Verification asserts empty and populated totals, completed-minute exclusion,
 loading semantics, fixed-button geometry, selected Backlog contrast, 375 px
 overflow, accessibility, and the existing week-navigation journey.
+
+## Narrow follow-up: desktop access across the continuous rail
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A desktop user scanning the continuous day rail can open the Backlog that
+belongs to any mounted Monday-Sunday week without leaving the dates in view or
+pretending that those tasks already belong to a day. This is a routine planning
+action whenever work is held at week-level intent. Success means the matching
+canonical Backlog is visible, writable when entitled, and collapsible at the
+week boundary while every task retains exactly one Planner placement.
+
+### Existing journey and regression surface
+
+The supplied authenticated Planner and the repository's 1280 px baseline were
+inspected on August 7, 2026. Planner aligns Today as the first visible day, so
+the active range's complete Backlog and earlier days normally sit to the left.
+The bounded 28-day rail mounts later weeks, but their Backlogs are not rendered
+until one of those weeks becomes the range start. A user scanning across the
+Sunday-Monday boundary therefore sees the new week's days without its
+week-level work. The existing route to that Backlog requires changing the
+seven-day range and scrolling back before Monday, which loses the continuous
+scan context.
+
+The standard Planner journey remains entry -> scan days -> act on a task or
+composer. Adjacent regression surfaces are Today alignment, horizontal
+recycling, previous/next week navigation, drag panning, task movement and
+ordering, loading and pagination guards, task-details focus recovery, the
+Timeline inspector, mobile's fixed Backlog segment, read-only access, and
+reduced motion. A local baseline Playwright run was initially unavailable
+because this clean worktree did not yet contain a production build; the
+checked-in rendered baseline, supplied authenticated product, code, and
+existing browser coverage exposed the current journey.
+
+### Current pattern evidence
+
+[Sunsama's Backlog guide](https://help.sunsama.com/docs/usage-guides/backlog/)
+was revalidated on 2026-08-07. Its desktop backlog is available through an
+explicit panel toggle, keeps rough time buckets separate from dated columns,
+and lets tasks move from that backlog into a day. Uredan should retain the
+nearby disclosure and direct movement pattern without copying Sunsama's global
+backlog, folders, or shortcuts.
+
+[Todoist's calendar-layout guide](https://www.todoist.com/help/articles/use-the-calendar-layout-in-todoist-lPHRQTu0o)
+was revalidated on 2026-08-07. Its desktop calendar exposes one **No date**
+control that expands a nearby sidebar, then supports dragging an undated task
+onto a day. This supports an explicit contextual reservoir instead of
+repeating unscheduled task rows inside every date.
+
+Both current products disclose a separate list beside planning dates. Neither
+supports duplicating backlog work inside each day as an unordered pre-list,
+and neither requires a modal or top-level destination for the task.
+
+### Options and rejected alternatives
+
+1. **Repeat the week's Backlog tasks inside every day.** Rejected because the
+   same canonical task would look placed in multiple day columns, day ordering
+   would become ambiguous, and routine planning controls would be duplicated.
+2. **Render a complete Backlog column before every mounted Monday.** Rejected
+   because three additional full-width columns interrupt continuous date
+   scanning even when their Backlogs are empty.
+3. **Add a separate persistent header or destination control.** Rejected
+   because one global action cannot clearly identify which of several mounted
+   weeks it owns and would duplicate the existing week-local surface.
+4. **Use a compact expandable Backlog disclosure at each later week
+   boundary.** Chosen because it keeps week ownership visible, expands the
+   existing canonical list at the point of use, preserves the day rail, and
+   adds no duplicate projection or navigation destination.
+
+### Recommended integration and before/after steps
+
+The range-start Backlog remains a complete first column. Immediately before
+every later mounted Monday, desktop renders a compact separator with the
+relative week, **Backlog**, and that Backlog's remaining planned time. One
+activation expands the full Backlog column in place with its existing composer,
+tasks, completed disclosure, ordering, drop target, empty guidance, and error
+state. Its header action collapses it and returns focus to the compact
+disclosure. Independent week disclosures keep local presentation state without
+changing the bounded range or persisted task data.
+
+- Before: scan into a later week -> change the seven-day range -> scroll before
+  Monday -> use Backlog.
+- After: scan into a later week -> expand Backlog at the boundary -> use
+  Backlog. The navigation and recovery detour is removed.
+- Range-start Backlog, day planning, task details, and mobile Backlog: step
+  delta 0.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and tablet rail:** the compact disclosure is a normal flex item
+  immediately before Monday. Expanding changes only that item's width; the
+  complete Planner scroller, week order, and day columns remain intact.
+- **Mobile and touch:** below 768 px, later-week disclosures are absent. The
+  fixed selected-week Backlog segment, weekday strip, swipe navigation, and
+  bottom navigation remain unchanged. At desktop-width touch layouts, the
+  disclosure keeps the same 44 px minimum target and direct activation.
+- **Keyboard and focus:** the disclosure is a labelled button with
+  `aria-expanded`. Enter or Space expands it and moves focus to the equivalent
+  collapse control; collapsing returns focus to the remounted disclosure.
+  Backlog task and composer order then follow the existing keyboard contract.
+- **Loading and error:** the compact disclosure shows an unavailable total
+  while its range is not loaded. It remains expandable so the full canonical
+  loading or retry message is visible without a modal.
+- **Empty:** an empty expanded Backlog retains **Nothing waiting this week**,
+  its contextual explanation, and its composer. The compact state still shows
+  `0m` after loading.
+- **Disabled and read-only:** disclosure and collapse remain available. The
+  existing entitlement, pagination, and placement guards disable every
+  mutation while preserving readable tasks.
+- **Reduced motion:** no expansion animation is added, so the state change is
+  immediate.
+- **Rollback and destructive behavior:** expanding and collapsing are local
+  presentation state. Task mutations continue to use their existing
+  server-authoritative optimistic rollback; no destructive action is added.
+- **Data and parity:** `planned_date`, `backlog_week_start`, ownership, sort
+  keys, browser application capabilities, and MCP schemas do not change. The
+  change renders Backlog groups already returned for the bounded range.
+
+### Verification plan
+
+- Add browser coverage that finds the following week's compact disclosure at
+  the Sunday-Monday boundary, verifies its relative label and `0m` total,
+  expands it by keyboard, checks focus on the collapse control, creates a task
+  in the matching canonical Backlog, then collapses and verifies focus return.
+- Verify an expanded non-empty Backlog preserves task controls, ordering, drag
+  destinations, exact week isolation, loading/error/read-only guards, and
+  completed disclosure through the existing Planner suites.
+- Recheck Today alignment, previous/next navigation, 28-day recycling, pointer
+  panning, Timeline follow, task-details scroll preservation, mobile's fixed
+  Backlog, 375 px overflow, 768/1280/1440 layouts, reduced motion, formatting,
+  architecture, MCP parity, lint, typecheck, Storybook, build, and focused
+  Chromium/WebKit Planner coverage.

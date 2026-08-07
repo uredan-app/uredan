@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-07-31
-- Amended: 2026-08-07 (bounded desktop Today alignment)
+- Amended: 2026-08-07 (bounded desktop Today alignment and mounted-week
+  Backlog disclosure)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -61,6 +62,14 @@ Backlog for the active range remains before its day columns and changes when
 the range advances by a week. This does not turn Backlog into a top-level
 destination or change its canonical `backlog_week_start` placement.
 
+For every later Monday already mounted in the bounded desktop range, a compact
+week-boundary Backlog disclosure appears immediately before that Monday. It
+shows the relative week and remaining planned time, and expands the same
+canonical Backlog list in place for creation, inspection, movement, and
+ordering. Collapsing restores the compact boundary without moving or copying
+tasks into a day. Mobile retains its fixed Backlog segment for the selected
+week, and the first range Backlog retains its complete column.
+
 Every desktop day header shows a relative name (`Today`, `Tomorrow`, or the
 weekday) with a quieter month-and-day label underneath. Its accessible name
 continues to include weekday, month, day, and year.
@@ -86,6 +95,9 @@ legibility.
   though the perceived rail is continuous.
 - Week navigation remains available as a coarse seven-day jump and for
   keyboard users who do not use horizontal scrolling.
+- A user scanning later mounted weeks can open the matching Backlog at its week
+  boundary without replacing the continuous rail or navigating away from the
+  dates in view.
 - Mouse users can traverse the rail from its board surface without adding a
   mode, while card drag, native scrollbars, focus, and mobile gestures keep
   distinct ownership.
