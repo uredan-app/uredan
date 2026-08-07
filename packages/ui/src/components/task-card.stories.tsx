@@ -55,7 +55,10 @@ export const Default: Story = {
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     );
     await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
-    await expect(args.onToggle).toHaveBeenCalledWith(task);
+    await expect(args.onToggle).toHaveBeenCalledTimes(1);
+    await expect(args.onToggle!.mock.calls[0]?.[0]).toEqual(task);
+    await expect(args.onToggle!.mock.calls[0]?.[1]?.x).toBeGreaterThan(0);
+    await expect(args.onToggle!.mock.calls[0]?.[1]?.y).toBeGreaterThan(0);
     await expect(canvas.getByRole("img", { name: "High priority" })).toBeVisible();
   }
 };
@@ -120,7 +123,10 @@ export const WholeCardDetails: Story = {
     await expect(args.onEdit).toHaveBeenCalledTimes(2);
 
     await userEvent.click(completion);
-    await expect(args.onToggle).toHaveBeenCalledWith(task);
+    await expect(args.onToggle).toHaveBeenCalledTimes(1);
+    await expect(args.onToggle!.mock.calls[0]?.[0]).toEqual(task);
+    await expect(args.onToggle!.mock.calls[0]?.[1]?.x).toBeGreaterThan(0);
+    await expect(args.onToggle!.mock.calls[0]?.[1]?.y).toBeGreaterThan(0);
     await expect(args.onEdit).toHaveBeenCalledTimes(2);
   }
 };

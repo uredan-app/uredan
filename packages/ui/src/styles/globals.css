@@ -241,45 +241,6 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   outline-offset: 2px;
 }
 
-@keyframes uredan-confetti-fall {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -8vh, 0) rotate(0deg);
-  }
-
-  8% {
-    opacity: 1;
-  }
-
-  88% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--uredan-confetti-drift), 108dvh, 0)
-      rotate(var(--uredan-confetti-rotation));
-  }
-}
-
-.uredan-confetti-piece {
-  position: absolute;
-  top: -1rem;
-  width: 0.45rem;
-  height: 0.75rem;
-  background: var(--uredan-confetti-color);
-  animation: uredan-confetti-fall var(--uredan-confetti-duration) cubic-bezier(0.2, 0.65, 0.45, 1)
-    var(--uredan-confetti-delay) both;
-  will-change: transform, opacity;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .uredan-confetti-piece {
-    display: none;
-    animation: none;
-  }
-}
-
 @media (max-width: 600px) {
   .uredan-notification-toaster [data-sonner-toast][data-styled="true"] {
     flex-wrap: wrap;

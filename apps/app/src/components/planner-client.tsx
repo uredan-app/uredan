@@ -158,6 +158,7 @@ import {
   type BraindumpCompletedStatus,
   type TaskLabelOption,
   type TaskCardTask,
+  type TaskCompletionOrigin,
   type TaskDayOption
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
@@ -1164,7 +1165,7 @@ type SortableTaskProps = {
   labelsLoading: boolean;
   labelsOffline: boolean;
   instructionsId: string;
-  onToggle: (task: PlannerTask) => void;
+  onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
@@ -1312,7 +1313,7 @@ function SortableTask({
             deemphasized={deemphasized}
             readOnly={readOnly}
             selected={selected}
-            onToggle={() => onToggle(task)}
+            onToggle={(_, origin) => onToggle(task, origin)}
             onEdit={(_, event) => onEdit(task, event)}
             durationControl={
               readOnly ? undefined : (
@@ -1534,7 +1535,10 @@ export function PlannerClient({
     return () => window.clearInterval(intervalId);
   }, [user.timeZone]);
   const completionCelebrationEnabled = useCompletionCelebrationPreference();
-  const [completionCelebrationBurst, setCompletionCelebrationBurst] = useState(0);
+  const [completionCelebration, setCompletionCelebration] = useState<{
+    burst: number;
+    origin?: TaskCompletionOrigin;
+  }>({ burst: 0 });
   const plannerAppearance = runtimeAppearance;
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
@@ -2912,7 +2916,9 @@ export function PlannerClient({
         changed = (await toggleTask(task, { celebrate: false })) || changed;
       }
     }
-    if (completed && changed) setCompletionCelebrationBurst((current) => current + 1);
+    if (completed && changed) {
+      setCompletionCelebration((current) => ({ burst: current.burst + 1 }));
+    }
   }
 
   async function moveSelectedTasks(destination: string | null) {
@@ -3577,7 +3583,7 @@ export function PlannerClient({
 
   async function toggleTask(
     task: PlannerTask,
-    options: { celebrate?: boolean } = {}
+    options: { celebrate?: boolean; celebrationOrigin?: TaskCompletionOrigin } = {}
   ): Promise<boolean> {
     if (!ensureWritable()) return false;
 
@@ -3630,7 +3636,10 @@ export function PlannerClient({
           : `${selectedTask.title} marked ${completed ? "complete" : "incomplete"}.`
       );
       if (completed && options.celebrate !== false) {
-        setCompletionCelebrationBurst((current) => current + 1);
+        setCompletionCelebration((current) => ({
+          burst: current.burst + 1,
+          origin: options.celebrationOrigin
+        }));
       }
       return true;
     } catch (error) {
@@ -5026,7 +5035,9 @@ export function PlannerClient({
           labelsLoading={quickAddLabelsLoading}
           labelsOffline={quickAddOffline}
           instructionsId={instructionsId}
-          onToggle={(selectedTask) => void toggleTask(selectedTask)}
+          onToggle={(selectedTask, origin) =>
+            void toggleTask(selectedTask, { celebrationOrigin: origin })
+          }
           onEdit={(selectedTask, event) =>
             handleTaskActivation(selectedTask, BRAINDUMP_GROUP, event)
           }
@@ -5100,7 +5111,8 @@ export function PlannerClient({
           <ThemePreferenceSync appearance={appearance} timeZone={user.timeZone} />
         ) : null}
         <TaskCompletionCelebration
-          burst={completionCelebrationBurst}
+          burst={completionCelebration.burst}
+          origin={completionCelebration.origin}
           enabled={completionCelebrationEnabled}
         />
         <p id={instructionsId} className="sr-only">
@@ -5719,8 +5731,10 @@ export function PlannerClient({
                               labelsLoading={quickAddLabelsLoading}
                               labelsOffline={quickAddOffline}
                               instructionsId={instructionsId}
-                              onToggle={(selectedTask) =>
-                                void toggleTask(selectedTask as PlannerTask)
+                              onToggle={(selectedTask, origin) =>
+                                void toggleTask(selectedTask as PlannerTask, {
+                                  celebrationOrigin: origin
+                                })
                               }
                               onEdit={(selectedTask, event) =>
                                 handleTaskActivation(
@@ -5876,8 +5890,10 @@ export function PlannerClient({
                                   labelsLoading={quickAddLabelsLoading}
                                   labelsOffline={quickAddOffline}
                                   instructionsId={instructionsId}
-                                  onToggle={(selectedTask) =>
-                                    void toggleTask(selectedTask as PlannerTask)
+                                  onToggle={(selectedTask, origin) =>
+                                    void toggleTask(selectedTask as PlannerTask, {
+                                      celebrationOrigin: origin
+                                    })
                                   }
                                   onEdit={(selectedTask, event) =>
                                     handleTaskActivation(selectedTask as PlannerTask, date, event)
