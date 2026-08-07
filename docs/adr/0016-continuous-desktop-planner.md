@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-07-31
-- Amended: 2026-08-07 (inset desktop Today alignment)
+- Amended: 2026-08-07 (bounded desktop Today alignment)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -29,8 +29,9 @@ The interaction evidence and regression plan are recorded in
 
 On desktop, the planner uses one horizontally scrolling, continuous day rail.
 Opening the planner and activating the centered Today control align Today as
-the first visible day column with a 32 px inward inset from the visible rail
-edge. Previous and next controls move by seven days,
+the first visible day column with one 12 px inter-column gutter inward from the
+visible rail edge. Mounted earlier days end at or before that edge so none of
+their cards remain visible. Previous and next controls move by seven days,
 while horizontal scrolling loads later day columns in week-sized increments.
 The client keeps a bounded 28-day DOM and data window and recycles elapsed
 columns at the far edge so the interaction can continue without unbounded

@@ -206,9 +206,16 @@ export const ContextualPlanAction: Story = {
     const action = canvasElement.querySelector<HTMLElement>(
       '[data-slot="day-column-header-action"]'
     );
+    const plannedTime = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="day-column-planned-time"]'
+    );
     const button = canvas.getByRole("button", { name: "Plan Monday, July 27, 2026" });
     await expect(header).not.toBeNull();
     await expect(action).not.toBeNull();
+    await expect(plannedTime).not.toBeNull();
+    await expect(
+      Boolean(action!.compareDocumentPosition(plannedTime!) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
     await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("0"));
     button.focus();
     await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("1"));

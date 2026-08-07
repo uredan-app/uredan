@@ -38,9 +38,9 @@ Desktop planner:
 
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
-  activating the centered Today control, with a 32 px inward desktop inset
-  from the visible rail edge so the recovered day does not feel flush against
-  the page or pinned Braindump.
+  activating the centered Today control, with one 12 px inter-column gutter
+  inward from the visible rail edge. This keeps the recovered day from feeling
+  flush without exposing any mounted earlier-day column or task card.
 - Keep the task rail as the default Planner view. **Plan** belongs to each
   loaded day header and opens that day's in-context timeline; it is not a
   duplicate global-header action. **Done** lives in the focused Timeline card
@@ -50,8 +50,10 @@ Desktop planner:
   destination or replace the continuous rail.
 - On desktop fine pointers, keep each day's **Plan** action visually quiet until
   its day header is hovered or contains keyboard focus. The planned-time total
-  remains visible. Do not remove Plan from the tab order; focusing the action
-  reveals it. Coarse pointers keep it visible because hover is unavailable.
+  remains visible at the header's trailing edge. Place Plan immediately before
+  that total so hiding or revealing the action never offsets the total. Do not
+  remove Plan from the tab order; focusing the action reveals it. Coarse
+  pointers keep it visible because hover is unavailable.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a

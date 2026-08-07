@@ -44,6 +44,19 @@ async function plannerDayInset(page: Page, date: string): Promise<number> {
   }, date);
 }
 
+async function plannerDayTrailingEdge(page: Page, date: string): Promise<number> {
+  return page.evaluate((targetDate) => {
+    const day = document.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
+    const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    if (!day || !scroller) throw new Error(`Planner day ${targetDate} is not rendered.`);
+
+    const visibleRailEdge =
+      rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left;
+    return day.getBoundingClientRect().right - visibleRailEdge;
+  }, date);
+}
+
 test("reviews the previous week once before opening Monday Planner", async ({
   page,
   context
@@ -981,11 +994,22 @@ test("reveals the desktop Plan action on header hover and keyboard focus", async
 
   const dayHeader = page.locator('[data-task-group="2026-07-27"] [data-slot="day-column-header"]');
   const planAction = dayHeader.locator('[data-slot="day-column-header-action"]');
+  const plannedTime = dayHeader.locator('[data-slot="day-column-planned-time"]');
   const plan = dayPlanButton(page);
   await expect(planAction).toHaveCSS("opacity", "0");
+  const [hiddenPlanBox, restingTimeBox] = await Promise.all([
+    planAction.boundingBox(),
+    plannedTime.boundingBox()
+  ]);
+  expect(hiddenPlanBox).not.toBeNull();
+  expect(restingTimeBox).not.toBeNull();
+  expect(hiddenPlanBox!.x + hiddenPlanBox!.width).toBeLessThanOrEqual(restingTimeBox!.x);
 
   await dayHeader.hover();
   await expect(planAction).toHaveCSS("opacity", "1");
+  const revealedTimeBox = await plannedTime.boundingBox();
+  expect(revealedTimeBox).not.toBeNull();
+  expect(revealedTimeBox!.x).toBeCloseTo(restingTimeBox!.x, 1);
   await page.mouse.move(0, 0);
   await expect(planAction).toHaveCSS("opacity", "0");
 
@@ -1137,16 +1161,16 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
 
     const todayInset = () => plannerDayInset(page, "2026-07-27");
-    await expect.poll(todayInset).toBeGreaterThanOrEqual(30);
-    await expect.poll(todayInset).toBeLessThanOrEqual(34);
+    await expect.poll(todayInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(todayInset).toBeLessThanOrEqual(14);
 
     const scroller = page.locator("[data-planner-scroll-container]");
     await scroller.evaluate((element) => {
       element.scrollLeft += 480;
     });
     await page.getByRole("button", { name: "This week" }).click();
-    await expect.poll(todayInset).toBeGreaterThanOrEqual(30);
-    await expect.poll(todayInset).toBeLessThanOrEqual(34);
+    await expect.poll(todayInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(todayInset).toBeLessThanOrEqual(14);
 
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
@@ -1174,8 +1198,8 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   if (!isCompactLayout(page)) {
     const currentInset = () => plannerDayInset(page, "2026-07-27");
 
-    await expect.poll(currentInset).toBeGreaterThanOrEqual(30);
-    await expect.poll(currentInset).toBeLessThanOrEqual(34);
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(currentInset).toBeLessThanOrEqual(14);
 
     await page.getByRole("button", { name: "Uredan Hide Braindump" }).click();
     const scroller = page.locator("[data-planner-scroll-container]");
@@ -1183,9 +1207,53 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
       element.scrollLeft += 480;
     });
     await page.getByRole("button", { name: "This week" }).click();
-    await expect.poll(currentInset).toBeGreaterThanOrEqual(30);
-    await expect.poll(currentInset).toBeLessThanOrEqual(34);
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
+    await expect.poll(currentInset).toBeLessThanOrEqual(14);
   }
+});
+
+test("keeps earlier desktop days outside the Today recovery inset", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Desktop browser references verify the late-week rail boundary."
+  );
+  await context.addCookies([
+    {
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
+      value: "2026-07-27",
+      url: APP_URL
+    }
+  ]);
+  await page.goto(`${APP_URL}/planner?start=2026-07-31`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(
+    plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you")
+  ).toBeVisible();
+
+  const assertRecoveredToday = async () => {
+    await expect.poll(() => plannerDayInset(page, "2026-07-31")).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerDayInset(page, "2026-07-31")).toBeLessThanOrEqual(14);
+    await expect.poll(() => plannerDayTrailingEdge(page, "2026-07-30")).toBeLessThanOrEqual(1);
+  };
+
+  await assertRecoveredToday();
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  await scroller.evaluate((element) => {
+    element.scrollLeft += 480;
+  });
+  await page.getByRole("button", { name: "This week" }).click();
+  await assertRecoveredToday();
+
+  await page.getByRole("button", { name: "Uredan Hide Braindump" }).click();
+  await scroller.evaluate((element) => {
+    element.scrollLeft += 480;
+  });
+  await page.getByRole("button", { name: "This week" }).click();
+  await assertRecoveredToday();
 });
 
 test("pans the continuous desktop rail by dragging empty board space", async ({

@@ -184,16 +184,18 @@ A desktop user opening Planner or activating the centered current-range control
 recovers Today with a small amount of breathing room before the day column.
 This happens on every Planner entry and whenever the user returns from another
 week. Success means Today remains the first visible day without looking flush
-against the page edge or the pinned Braindump.
+against the page edge or the pinned Braindump, while every mounted earlier-day
+column and task card remains fully outside the viewport.
 
 ### Existing journey and regression surface
 
 The supplied authenticated Planner and current continuous-rail implementation
 were inspected. Initial entry and the centered range control already call the
-same instant `alignPlannerDate` path. With Braindump expanded, that path leaves
-only a 12 px gutter after the pinned rail; with Braindump collapsed, it aligns
-the day directly to the scroller edge. The standard journey is unchanged:
-Planner entry -> scan Today, or another week -> centered range control -> Today.
+same instant `alignPlannerDate` path. The first follow-up made that path use a
+32 px inset in both Braindump states. The supplied late-week Planner view shows
+that this exceeds the 12 px gap between day columns, leaving a strip of the
+previous day and its cards visible. The standard journey is unchanged: Planner
+entry -> scan Today, or another week -> centered range control -> Today.
 
 Adjacent regressions are expanded and collapsed Braindump geometry, previous
 and next week navigation, bounded range recycling, Timeline scroll-follow,
@@ -210,17 +212,17 @@ existing navigation or interaction decision.
 
 ### Options and rejected alternatives
 
-1. Keep the current flush/12 px alignment. Rejected because the supplied view
-   looks visually unbalanced, especially when Braindump is collapsed.
-2. Center Today. Rejected because it hides useful upcoming-day runway and
-   breaks the accepted first-visible-day recovery model.
-3. Use the standard 32 px major-region spacing after either visible rail edge.
-   Chosen because it creates a stable, modest inset in both Braindump states
-   while preserving Today as the leading day.
+1. Keep the 32 px inset. Rejected because it is wider than the day-column gap
+   and exposes the preceding day and task cards.
+2. Remove the inset. Rejected because Today again looks flush against the
+   scroller edge when Braindump is collapsed.
+3. Use the existing 12 px inter-column gutter after either visible rail edge.
+   Chosen because it preserves quiet breathing room while placing the previous
+   day's trailing edge exactly outside the visible rail.
 
 ### Recommended integration and before/after steps
 
-The existing alignment helper uses one 32 px desktop inset after the pinned
+The existing alignment helper uses one 12 px desktop inset after the pinned
 Braindump when present, otherwise after the planner scroller edge. Initial
 mount, current-range recovery, and existing programmatic date alignment reuse
 that helper. No control, step, focus transition, announcement, or persisted
@@ -247,8 +249,10 @@ preference is added. Standard-flow step delta: zero.
 
 ### Verification plan
 
-- End-to-end assert the 32 px Today inset on initial desktop load and again
+- End-to-end assert the 12 px Today inset on initial desktop load and again
   after moving away and activating the centered current-range control.
+- Use a late-week Today with mounted earlier days and assert the immediately
+  preceding column ends at or before the visible rail edge.
 - Cover both expanded and collapsed Braindump alignment, while retaining the
   existing mobile Today-in-viewport test.
 - Re-run horizontal pan, week navigation, range recycling, Timeline follow,
@@ -489,3 +493,51 @@ would not change the established decision.
 - Re-run terminal empty-space placement, cross-day pointer movement, keyboard
   reorder, failed-reorder rollback, reduced-motion, mobile, formatting, lint,
   typecheck, architecture, MCP parity, application tests, and the app build.
+
+## Narrow follow-up: stable day-header planned-time edge
+
+### User outcome and frequency
+
+Desktop users can scan each day's planned-time total at one consistent trailing
+position whether or not the contextual Plan action is revealed. This is visible
+on every Planner visit and changes no interaction step.
+
+### Existing journey and regression surface
+
+The supplied Planner view and shared `DayColumn` were inspected. Plan is already
+correctly hidden only by opacity on fine-pointer desktop and revealed by header
+hover or keyboard focus, but it currently follows the duration in the flex row.
+Its reserved width therefore pushes the always-visible duration inward even
+while Plan is visually hidden. The regression surface is desktop header
+alignment, hover and focus disclosure, coarse-pointer visibility, long duration
+labels, and the separate mobile floating Plan action.
+
+### Current pattern evidence and options
+
+The accepted contextual-Plan pattern in this brief and the product UI guide is
+still exact, so additional product research would not change this narrow visual
+ordering correction. Removing Plan's reserved width would shift the duration on
+reveal; placing Plan after the duration preserves the current offset. Placing
+Plan before the duration is chosen because the total can stay anchored while
+Plan keeps its existing disclosure, focus, and hit-target behavior.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, pointer, keyboard, and focus:** Plan remains in DOM and tab order,
+  reveals on hover or `focus-within`, and sits immediately before the duration.
+- **Coarse pointer and mobile:** coarse-pointer desktop keeps Plan visible;
+  mobile retains the separate floating Plan control and hidden desktop header.
+- **Loading, empty, error, disabled, read-only, reduced motion, and long text:**
+  the duration keeps the trailing edge for every value, Plan retains its current
+  disabled state, and only the existing opacity transition is involved.
+- **Data, rollback, and destructive behavior:** not applicable; no task,
+  preference, capability, mutation, or server state changes.
+
+### Verification plan
+
+- Storybook asserts Plan precedes the planned-time total in DOM order while
+  retaining hidden-at-rest and focus-reveal behavior.
+- Desktop E2E asserts Plan is left of the total and the total's horizontal
+  position does not move across hover disclosure.
+- Recheck coarse-pointer visibility, mobile floating Plan placement, formatting,
+  lint, typecheck, accessibility, and the focused Planner tests.
