@@ -104,9 +104,15 @@ Desktop planner:
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,
   focus, exact date-only values, and reduced-motion preference.
-- The active range's Weekly Backlog remains before its day columns. It holds
-  tasks intended for that Monday-Sunday week without a committed day and
-  changes with seven-day range navigation.
+- The active range's Weekly Backlog remains a complete column before its day
+  columns. It holds tasks intended for that Monday-Sunday week without a
+  committed day and changes with seven-day range navigation. Every later
+  Monday already mounted in the continuous desktop rail starts with a compact
+  week-boundary Backlog disclosure showing its relative week and remaining
+  planned time. Activating it expands that week's canonical Backlog column in
+  place before Monday; collapsing returns focus to the same disclosure. Do not
+  duplicate Backlog tasks inside day columns or reserve a complete empty
+  Backlog column for every mounted week.
 - Day columns are 288–320 px wide and separated by open gutters rather than
   enclosing borders.
 - Each visible desktop column shows the relative day or weekday, then a quiet

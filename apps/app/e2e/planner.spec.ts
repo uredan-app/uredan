@@ -1257,6 +1257,58 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   }
 });
 
+test("expands a following week's Backlog at its desktop rail boundary", async ({ page }) => {
+  test.skip(
+    isCompactLayout(page),
+    "The continuous week-boundary disclosure belongs to tablet and desktop rails."
+  );
+  await gotoPlanner(page);
+
+  const weekStart = "2026-08-03";
+  const group = `backlog:${weekStart}`;
+  const showBacklog = page.getByRole("button", {
+    name: "Show Backlog for week of August 3, 2026"
+  });
+  await showBacklog.scrollIntoViewIfNeeded();
+  await expect(showBacklog).toBeVisible();
+  await expect(showBacklog).toHaveAttribute("aria-expanded", "false");
+  await expect(showBacklog).toHaveAttribute("aria-description", "0 minutes remaining planned time");
+  await expect(showBacklog).toContainText("Next week");
+  await expect(showBacklog).toContainText("Backlog");
+  await expect(showBacklog).toContainText("0m");
+
+  await showBacklog.press("Enter");
+  const collapseBacklog = page.getByRole("button", {
+    name: "Collapse Backlog for week of August 3, 2026"
+  });
+  const backlog = page.getByRole("region", {
+    name: "Weekly backlog for August 3, 2026 tasks"
+  });
+  await expect(backlog).toBeVisible();
+  await expect(collapseBacklog).toBeFocused();
+  await expect(collapseBacklog).toHaveAttribute("aria-expanded", "true");
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+
+  const title = "Prepare the following week";
+  const composer = plannerComposer(page, group).getByRole("textbox", {
+    name: "Add task to Weekly backlog for August 3, 2026"
+  });
+  await composer.fill(title);
+  await composer.press("Enter");
+  await expect(
+    backlog.getByRole("button", { name: `View details for ${title}`, exact: true })
+  ).toBeVisible();
+
+  await collapseBacklog.press("Enter");
+  const restoredShowBacklog = page.getByRole("button", {
+    name: "Show Backlog for week of August 3, 2026"
+  });
+  await expect(restoredShowBacklog).toBeFocused();
+  await expect(backlog).toHaveCount(0);
+  await expect(restoredShowBacklog).toHaveAttribute("aria-expanded", "false");
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+});
+
 test("keeps earlier desktop days outside the Today recovery inset", async ({
   page,
   context
@@ -1415,6 +1467,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
     "Runs on the mobile browser references."
   );
   await gotoPlanner(page);
+  await expect(page.locator('[data-week-backlog-boundary="2026-08-03"]')).toBeHidden();
 
   const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
   const backlog = planningNavigation.getByRole("button", {
