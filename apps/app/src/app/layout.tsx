@@ -2,6 +2,7 @@ import "@fontsource-variable/figtree";
 import "./globals.css";
 
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
+import favicon from "@uredan/brand/assets/favicon.svg";
 import { AlphaNoticeBootScript } from "@uredan/ui";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
@@ -25,6 +26,13 @@ export const metadata: Metadata = {
   applicationName: "Uredan",
   manifest: "/manifest.webmanifest",
   icons: {
+    icon: [
+      {
+        url: favicon.src,
+        sizes: "any",
+        type: "image/svg+xml"
+      }
+    ],
     apple: [
       {
         url: "/icons/apple-touch-icon.png",

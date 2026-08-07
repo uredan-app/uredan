@@ -363,3 +363,87 @@ additional competitor research would not change the decision.
   an authenticated planner response. If no authorized browser identity is
   available, report that completion as unverified rather than inferring it from
   anonymous health checks.
+
+## Browser favicon compatibility repair
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+Every browser tab for the authenticated application should show the static
+Uredan day mark beside its document title. The identity is encountered on every
+visit and while switching tabs; success means current Edge, Chromium, WebKit,
+and other standards-compatible browsers receive an explicit favicon link and a
+valid image response.
+
+### Existing journey and regression surface
+
+This is a narrow repair of the accepted app identity, not a new workflow. The
+existing journey remains `open app -> sign in when needed -> planner`, with no
+added step, control, focus transition, or persistent state. The regression
+surface is limited to root metadata, the static brand asset, the Apple touch
+icon, installable manifest metadata, and browser head output on signed-out and
+authenticated routes.
+
+On 2026-08-07 the production planner redirected signed-out access to the
+existing sign-in page, whose HTML contained the manifest and Apple touch icon
+but no `rel="icon"` link for either a default Chromium or Edge user agent. The
+app's generated `/icon` endpoint still returned a valid PNG. The public website
+did emit its generated icon link, isolating the failure to the authenticated
+app's root metadata composition rather than image delivery or an Edge-only
+rendering limitation.
+
+### Current pattern evidence
+
+The accepted brand guide already requires favicons to use the static `day`
+mark, and the brand package already owns that optimized asset. Next.js 16.3's
+checked-in dependency documentation confirms that a complete `metadata.icons`
+group emits the browser icon and Apple touch links, including explicit type and
+size attributes. The existing rebrand brief already identifies favicons and
+browser metadata as part of the identity regression surface. Additional
+competitor research would not affect this standards-based repair.
+
+### Options and rejected alternatives
+
+1. Keep relying on the generated icon route without changing metadata.
+   Rejected because the production head proves that the current Apple-only
+   `metadata.icons` declaration does not publish that route as a favicon.
+2. Add an explicit link to the generated route.
+   Rejected because it would keep a hand-recreated gradient in application
+   code instead of using the canonical static brand asset.
+3. Import the optimized brand favicon into the app's complete root icon
+   metadata group beside the existing Apple touch icon.
+   Selected because it removes duplicate logo rendering, produces a hashed
+   cacheable asset link, and preserves the already-tested installable icon
+   paths.
+
+### Recommended integration and before/after steps
+
+- Before: open app -> browser renders a generic fallback -> sign in or planner.
+- After: open app -> browser renders the Uredan day mark -> sign in or planner.
+- Standard-flow step delta: zero.
+
+Replace the generated root icon route with an import of the canonical optimized
+static SVG. Declare both the favicon and the existing Apple touch icon in root
+metadata so the explicit icon group remains complete across browsers.
+
+### State, responsive, accessibility, and data contract
+
+The metadata is identical at desktop, 375 px mobile, touch, keyboard, high
+zoom, and reduced motion. Loading, empty, error, disabled, read-only, rollback,
+destructive, focus, entitlement, ownership, authentication, task, billing, and
+MCP states do not apply because the favicon is static document metadata and has
+no interactive or data-bearing behavior. A failed asset request leaves the
+browser's ordinary generic fallback and does not affect app access.
+
+### Verification plan
+
+- Assert that the rendered app head includes one `rel="icon"` link with the
+  static SVG's type and a successful image response.
+- Preserve and re-run the existing Apple touch icon and installable manifest
+  assertions.
+- Build the app so Next.js validates and emits the imported metadata asset.
+- Exercise the focused browser contract in Chromium and WebKit at the existing
+  375 px reference viewport; Edge uses the same Chromium metadata behavior.
+- After merge and release, verify the canonical app HTML and favicon response
+  before treating production as fixed.

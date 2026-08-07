@@ -459,6 +459,30 @@ test("mobile website extends its canvas while keeping content in the safe area",
   await expectNoDocumentOverflow(page);
 });
 
+test("app publishes the static brand favicon to browser tabs", async ({
+  page,
+  request
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "The root metadata contract needs one mobile reference per browser engine."
+  );
+
+  await gotoPlanner(page);
+
+  const favicon = page.locator('link[rel="icon"]');
+  await expect(favicon).toHaveCount(1);
+  await expect(favicon).toHaveAttribute("type", "image/svg+xml");
+  await expect(favicon).toHaveAttribute("sizes", "any");
+
+  const href = await favicon.getAttribute("href");
+  expect(href).toBeTruthy();
+
+  const faviconResponse = await request.get(new URL(href!, APP_URL).toString());
+  expect(faviconResponse.ok()).toBe(true);
+  expect(faviconResponse.headers()["content-type"]).toContain("image/svg+xml");
+});
+
 test("app exposes an installable manifest and a private offline planner shell", async ({
   context,
   page,
