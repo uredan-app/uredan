@@ -597,8 +597,8 @@ control. On mobile, the task ellipsis exposes a compact non-drag destination
 list; on every viewport the labelled task-details field remains available:
 
 - Move to Today or Tomorrow.
-- Move to one week from Today.
 - Move to the visible week's Backlog.
+- Move to next week's Backlog.
 - Remove from plan.
 - Choose any valid calendar date.
 
@@ -1034,9 +1034,10 @@ The complete interaction and recovery contract is recorded in
   recycling. When the pinned Braindump is visible, retain its earlier visual
   and keyboard position.
 - Focused task shortcuts supplement visible controls and the approved Base UI
-  context menu. Keep `E` for complete/reopen, `T` for Tomorrow, Shift+D for
-  Duplicate, Command/Ctrl+C for Markdown copy, and both `.` and Shift+F10 for
-  the full task action menu. Expose them with `aria-keyshortcuts` and menu
+  context menu. Keep `E` for complete/reopen, `T` for Tomorrow, `B` for next
+  week's Backlog, Shift+D for Duplicate, Command/Ctrl+C for Markdown copy, and
+  both `.` and Shift+F10 for the full task action menu. Expose them with
+  `aria-keyshortcuts` and menu
   labels; never run them from text editing or overlay contexts.
 - Every actionable context-menu item starts with a Lucide icon. Section labels
   and separators are structural and do not receive icons.

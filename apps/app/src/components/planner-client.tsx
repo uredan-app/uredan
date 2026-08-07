@@ -175,8 +175,9 @@ import {
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
-  CalendarDaysIcon,
   CalendarClockIcon,
+  CalendarDaysIcon,
+  CalendarMinusIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -695,21 +696,28 @@ function taskGroupLabel(
 
 function createTaskDayOptions(dates: string[], today: string): TaskDayOption[] {
   const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-  const nextWeek = format(addDays(parseISO(today), 7), "yyyy-MM-dd");
   const weekStart = getPlannerWeekStart(dates[0] ?? today);
   const currentWeekStart = getPlannerWeekStart(today);
+  const nextWeekStart = format(addDays(parseISO(currentWeekStart), 7), "yyyy-MM-dd");
+  const visibleBacklog: TaskDayOption = {
+    value: weeklyBacklogGroup(weekStart),
+    label:
+      weekStart === currentWeekStart
+        ? "This week’s backlog"
+        : weekStart === nextWeekStart
+          ? "Next week’s backlog"
+          : `${format(parseISO(weekStart), "MMM d")} backlog`
+  };
+  const nextWeekBacklog: TaskDayOption = {
+    value: weeklyBacklogGroup(nextWeekStart),
+    label: "Next week’s backlog"
+  };
 
   return [
     { value: today, label: "Today" },
     { value: tomorrow, label: "Tomorrow" },
-    { value: nextWeek, label: "In one week" },
-    {
-      value: weeklyBacklogGroup(weekStart),
-      label:
-        weekStart === currentWeekStart
-          ? "This week’s backlog"
-          : `${format(parseISO(weekStart), "MMM d")} backlog`
-    },
+    visibleBacklog,
+    ...(visibleBacklog.value === nextWeekBacklog.value ? [] : [nextWeekBacklog]),
     {
       value: null,
       label: "Remove from plan"
@@ -1791,12 +1799,13 @@ function SortableTask({
           {dayOptions.map((option) => (
             <ContextMenuItem
               key={option.value ?? "none"}
-              icon={<CalendarDaysIcon />}
+              icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
               disabled={readOnly || placementPending}
               onClick={() => void onMoveSelection(option.value)}
             >
               {option.label}
               {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+              {option.label === "Next week’s backlog" ? <ContextMenuShortcut keys={["B"]} /> : null}
             </ContextMenuItem>
           ))}
         </ContextMenuContent>
@@ -2491,7 +2500,10 @@ export function PlannerClient({
 
   useEffect(() => {
     function onTaskShortcut(event: KeyboardEvent) {
-      const action = taskKeyboardShortcutAction(event, { duplicate: true });
+      const action = taskKeyboardShortcutAction(event, {
+        duplicate: true,
+        nextWeekBacklog: true
+      });
       if (!action || isEditableOrOverlayTarget(event.target) || dragGroupsRef.current) return;
 
       const target = event.target;
@@ -2555,6 +2567,18 @@ export function PlannerClient({
           void moveSelectedTasks(tomorrow);
         } else {
           void moveTaskToGroup(task, tomorrow);
+        }
+        return;
+      }
+
+      if (action === "move-next-week-backlog") {
+        const currentWeekStart = getPlannerWeekStart(today);
+        const nextWeekStart = format(addDays(parseISO(currentWeekStart), 7), "yyyy-MM-dd");
+        const destination = weeklyBacklogGroup(nextWeekStart);
+        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+          void moveSelectedTasks(destination);
+        } else {
+          void moveTaskToGroup(task, destination);
         }
         return;
       }

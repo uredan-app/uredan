@@ -1,9 +1,14 @@
-export const PLANNER_TASK_ARIA_KEYSHORTCUTS = ". Shift+F10 E T Shift+D Control+C Meta+C";
+export const PLANNER_TASK_ARIA_KEYSHORTCUTS = ". Shift+F10 E T B Shift+D Control+C Meta+C";
 
 export const TASK_ARIA_KEYSHORTCUTS = ". Shift+F10 E T Control+C Meta+C";
 
 export type TaskKeyboardShortcutAction =
-  "open-actions" | "toggle-completion" | "move-tomorrow" | "duplicate" | "copy-markdown";
+  | "open-actions"
+  | "toggle-completion"
+  | "move-tomorrow"
+  | "move-next-week-backlog"
+  | "duplicate"
+  | "copy-markdown";
 
 export type TaskKeyboardShortcutEvent = Pick<
   KeyboardEvent,
@@ -12,7 +17,7 @@ export type TaskKeyboardShortcutEvent = Pick<
 
 export function taskKeyboardShortcutAction(
   event: TaskKeyboardShortcutEvent,
-  options: { duplicate?: boolean } = {}
+  options: { duplicate?: boolean; nextWeekBacklog?: boolean } = {}
 ): TaskKeyboardShortcutAction | null {
   if (event.defaultPrevented || event.repeat || event.altKey) return null;
 
@@ -25,6 +30,9 @@ export function taskKeyboardShortcutAction(
   if (platformModifier) return null;
   if (key === "e" && !event.shiftKey) return "toggle-completion";
   if (key === "t" && !event.shiftKey) return "move-tomorrow";
+  if (key === "b" && !event.shiftKey && options.nextWeekBacklog) {
+    return "move-next-week-backlog";
+  }
   if (key === "d" && event.shiftKey && options.duplicate) return "duplicate";
   return null;
 }
