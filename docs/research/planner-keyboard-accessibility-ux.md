@@ -1,0 +1,174 @@
+# Planner keyboard accessibility UX impact
+
+Reviewed: 2026-08-07
+
+## User outcome and frequency
+
+Keyboard users can enter the desktop Planner at the first day that is actually
+in view, then perform frequent task actions without opening a pointer-only
+surface. The target user plans with Tab and task-focused shortcuts repeatedly
+throughout the day. Success means entering or leaving the virtualized 28-day
+rail never focuses a recycled day hidden to the left, never moves the visual
+scroll anchor, and never loads an adjacent date range as a side effect of focus.
+Focused tasks expose complete/reopen, move to Tomorrow, duplicate, copy, and the
+full action menu from the keyboard.
+
+The insertion points are the existing Planner tab sequence, task-card details
+control, and Base UI context menu. This extends the accepted continuous-day,
+task-card, drag, context-menu, and duplication patterns. It adds no destination,
+modal, recurring step, server capability, or mobile-only control.
+
+## Existing journey and regression surface
+
+The desktop rail renders 28 chronological days in DOM order and recycles seven
+days at either horizontal edge. Visual entry aligns Today, or the user's current
+scroll position, without changing that DOM order. After the last header or
+notice control, native Tab therefore chooses the first rendered Backlog/day
+composer even when it is thousands of pixels off-screen to the left. The
+browser scrolls that target into view, reaches the recycle threshold, and loads
+older days. In a 1280 px mock-product audit after forward pagination, one Tab
+moved `scrollLeft` from 5,338 to 2,100 and focused the off-screen Backlog rather
+than the leading visible day.
+
+Task rows already expose visible Details and Complete controls. Pointer users
+can right-click for Details, Duplicate, completion, copy, and planning actions.
+The standard keyboard Context Menu command, Shift+F10, did not open the Base UI
+menu in Chromium during the audit, leaving those secondary actions without an
+equivalent keyboard path. Quick Add already uses `Q`; task movement already
+uses Space/Enter, arrow keys, and Escape from its dedicated Move control.
+
+The authenticated production account was not used for writes. The current
+journey was inspected in code and in the deterministic mock product at 1280 px;
+existing Playwright, unit, Storybook, and accessibility coverage provide the
+repeatable verification surface. The adjacent regression surface is header and
+notice tab order, expanded Braindump entry, forward and reverse Tab, horizontal
+scroll anchoring and seven-day recycling, task details, completion, planning,
+duplication, multi-selection, clipboard access, keyboard drag, overlays,
+read-only access, and the 375 px touch layout.
+
+## Current pattern evidence
+
+- [Todoist keyboard shortcuts](https://www.todoist.com/help/articles/use-keyboard-shortcuts-in-todoist-Wyovn2)
+  (reviewed 2026-08-07) uses task focus as the action scope, `E` to complete,
+  `T` for date actions, `.` for more task actions, Escape to cancel, and
+  J/K or arrows for task navigation. It suppresses task shortcuts while text is
+  being edited.
+- [Asana keyboard shortcuts](https://help.asana.com/s/article/keyboard-shortcuts)
+  (reviewed 2026-08-07) uses platform-native Command/Ctrl+C to copy selected
+  tasks and Command/Ctrl+Enter to complete selected tasks. Its task shortcuts
+  are contextual to the current selection rather than global mutations.
+- [Asana task actions](https://help.asana.com/s/article/task-actions)
+  (reviewed 2026-08-07) retains visible/contextual task actions and supports
+  native Shift-click plus Command/Ctrl-click multi-selection. Shortcuts
+  supplement rather than remove the pointer and visible-control paths.
+- The accepted Uredan
+  [task context menu research](./task-context-menu-multi-select-ux.md),
+  [duplication research](./planner-feedback-and-duplication-ux.md), and
+  [continuous-day research](./continuous-planner-days-ux.md) already define
+  Base UI menu behavior, duplicate semantics, 28-day recycling, focus
+  preservation, and mobile exclusions. Those decisions remain applicable.
+
+## Options and rejected alternatives
+
+1. Reorder the DOM so the visible day comes first. Rejected because it breaks
+   chronological drag order, range recycling, and the continuous visual rail.
+2. Make every off-screen day inert. Rejected because horizontal scrolling
+   would repeatedly remove meaningful content from the accessibility tree and
+   require stateful DOM churn during scroll.
+3. Let focus land off-screen, then repair the scroll. Rejected because it still
+   causes a disorienting focus/scroll flash and can race the recycle boundary.
+4. At the Tab boundary only, detect that the browser's next target belongs to a
+   recycled group hidden left of the visible rail, then focus the first
+   interactive control in the leading visible day with `preventScroll`.
+   Chosen because ordinary Tab order inside every visible day is unchanged,
+   expanded Braindump remains first when visible, and focus never activates
+   pagination. Reverse Tab skips hidden-left groups back to the preceding
+   visible page control.
+5. Add a permanent shortcut toolbar or help modal. Rejected because context
+   menu shortcut labels and `aria-keyshortcuts` make the small set discoverable
+   without a new surface or standard-flow step.
+6. Use Command/Ctrl+D for Duplicate. Rejected because it conflicts with the
+   browser bookmark command. Use contextual Shift+D instead; duplication has
+   no stable cross-product standard. Keep `E` for complete/reopen, `T` for the
+   direct Tomorrow action, Command/Ctrl+C for Markdown copy, and both `.` and
+   Shift+F10 for the full action menu.
+
+## Recommended integration and before/after steps
+
+The standard header-to-planner journey remains **Tab through page controls ->
+first control in the leading visible day** (zero step delta). When expanded,
+the pinned Braindump keeps its existing earlier visual and tab position. When
+focus leaves that rail and the next DOM candidate is hidden to the left, it
+continues directly into the leading visible day. Shift+Tab from that day's first
+control returns to the preceding visible page control instead of visiting
+recycled days.
+
+With focus anywhere on a task card and no editor or overlay active:
+
+- `.` or Shift+F10 opens the existing task action menu at the focused card;
+- `E` completes an active task or reopens a completed task;
+- `T` moves the task, or the active task selection, to Tomorrow;
+- Shift+D duplicates one focused task using the accepted reset semantics;
+- Command/Ctrl+C copies the focused task or active selection as Markdown.
+
+Existing Enter, Space, arrow, Escape, Quick Add `Q`, modifier selection, and
+pointer/touch behavior do not change. The action menu shows the new shortcuts
+beside the matching items and remains the route to all less frequent actions.
+
+## State, responsive, accessibility, and data contract
+
+- **Focus and announcements:** focus moves with `preventScroll`, and the
+  leading day remains fully visible. Action success or failure uses the existing
+  polite status/notification paths. Context-menu Escape returns focus to the
+  invoking task. `aria-keyshortcuts` exposes the contextual commands without
+  lengthening every task's accessible name.
+- **Keyboard conflicts:** shortcuts are ignored in inputs, textareas, selects,
+  contenteditable regions, dialogs, menus, listboxes, and while drag or an
+  existing handler has consumed the event. Letter shortcuts require no
+  Command/Ctrl/Alt modifier except the explicit copy chord. Repeated keydown is
+  ignored.
+- **Selection:** complete, Tomorrow, and copy apply to the active selection
+  when the focused card is selected. Duplicate remains single-task, matching
+  the existing menu. Escape and Command/Ctrl+A retain their accepted selection
+  meanings.
+- **Desktop and mobile:** the rail boundary repair applies only to the desktop
+  horizontal planner. Focused-task commands are hardware-keyboard compatible,
+  while the 375 px touch journey retains its visible details, completion, and
+  ellipsis controls with no long-press menu.
+- **Loading and empty:** an empty leading day focuses its composer when
+  writable or its labelled day region as a fallback. Loading dates do not
+  become writable. Range requests continue to be triggered by deliberate
+  navigation or scrolling, never focus.
+- **Disabled/read-only/offline:** copy, details, and the action menu remain
+  available. Mutation shortcuts do not run when the corresponding existing
+  action is disabled; the current status channel announces that changes are
+  unavailable. Duplicate remains disabled offline under its accepted contract.
+- **Error/rollback:** every shortcut calls the existing optimistic and
+  server-authoritative operation. Existing rollback, conflict, notification,
+  and partial-duplication behavior remains authoritative.
+- **Reduced motion:** focus repair does not animate or scroll. The existing
+  menu already removes transitions under reduced motion.
+- **Destructive behavior:** no delete shortcut is added. Moving and completion
+  retain their existing recovery behavior; duplication and copy do not alter
+  the source.
+- **Data and MCP:** the tab boundary, key recognition, clipboard formatting,
+  and menu opening are presentation-only. Task mutations reuse the same
+  registered browser/application capabilities and schemas; no capability or
+  ownership input changes.
+
+## Verification plan
+
+- Add pure unit coverage for shortcut recognition and exclusion rules.
+- Add shared TaskCard Storybook coverage for exposed `aria-keyshortcuts`; keep
+  existing focus, disabled, narrow, and reduced-motion stories green.
+- Add desktop Planner Playwright coverage that forward pagination followed by
+  Tab focuses the leading visible day without changing `scrollLeft`, loading
+  previous dates, or moving the visible anchor. Cover reverse Tab and expanded
+  Braindump entry.
+- Add desktop task coverage for `.`, Shift+F10, menu focus return, `E`, `T`,
+  Shift+D, Command/Ctrl+C, active multi-selection, read-only suppression, and
+  text-editor exclusion.
+- Re-run existing details, completion, duplication, context selection,
+  keyboard drag, Quick Add, mobile ellipsis/swipe, axe, formatting,
+  architecture, MCP, lint, typecheck, unit, Storybook, app build, and focused
+  Chromium/WebKit gates.

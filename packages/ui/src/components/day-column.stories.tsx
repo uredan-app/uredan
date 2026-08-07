@@ -106,6 +106,9 @@ export const Empty: Story = {
   args: { tasks: [] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" })
+    ).toHaveAttribute("tabindex", "-1");
     await expect(canvas.getByLabelText("0 minutes remaining planned time")).toHaveTextContent("0m");
     await expect(canvas.getByRole("textbox", { name: /Add task to/ })).toBeVisible();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();

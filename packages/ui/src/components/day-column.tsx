@@ -165,13 +165,14 @@ function DayColumn({
       data-past={isPast || undefined}
       data-swipe-navigation={swipeEnabled || undefined}
       aria-label={`${dateAccessibleLabel} tasks`}
+      tabIndex={-1}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => {
         swipeOriginRef.current = null;
       }}
       className={cn(
-        "flex min-h-[30rem] w-full min-w-0 flex-col bg-transparent sm:min-w-72",
+        "flex min-h-[30rem] w-full min-w-0 flex-col rounded-lg bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-w-72",
         swipeEnabled && "touch-pan-y",
         className
       )}

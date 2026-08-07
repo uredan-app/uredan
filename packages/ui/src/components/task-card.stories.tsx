@@ -41,7 +41,8 @@ const meta = {
   args: {
     task,
     onToggle: fn(),
-    onEdit: fn()
+    onEdit: fn(),
+    keyboardShortcuts: ". Shift+F10 E T Shift+D Control+C Meta+C"
   }
 } satisfies Meta<typeof TaskCard>;
 
@@ -54,6 +55,9 @@ export const Default: Story = {
     await expect(canvasElement.querySelector("button")).toBe(
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     );
+    await expect(
+      canvas.getByRole("button", { name: `View details for ${task.title}` })
+    ).toHaveAttribute("aria-keyshortcuts", ". Shift+F10 E T Shift+D Control+C Meta+C");
     await userEvent.click(canvas.getByRole("button", { name: `Complete: ${task.title}` }));
     await expect(args.onToggle).toHaveBeenCalledTimes(1);
     await expect(args.onToggle!.mock.calls[0]?.[0]).toEqual(task);
