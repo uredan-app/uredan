@@ -143,6 +143,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  SidePanel,
   TaskCard,
   TaskCompletionCelebration,
   TaskDayPicker,
@@ -5760,8 +5761,8 @@ export function PlannerClient({
           ) : null}
           <div
             className={cn(
-              "min-h-0 min-w-0 md:flex-1",
-              plannerMode === "timeline" ? "hidden" : "block md:flex md:gap-3"
+              "min-h-0 min-w-0 md:relative md:flex-1",
+              plannerMode === "timeline" ? "hidden" : "block md:flex"
             )}
           >
             <div
@@ -6186,34 +6187,22 @@ export function PlannerClient({
               </div>
             </div>
             {timelinePanelOpen ? (
-              <aside
+              <SidePanel
                 id="planner-timeline-panel"
-                aria-label={`Timeline for ${dateLabels[selectedDate] ?? selectedDate}`}
+                ariaLabel={`Timeline for ${dateLabels[selectedDate] ?? selectedDate}`}
+                side="right"
+                heading={`${getPlannerDayLabel(selectedDate, today)} timeline`}
+                description={format(parseISO(selectedDate), "MMMM d")}
+                icon={<CalendarClockIcon data-timeline-panel-icon />}
+                closeLabel="Collapse Timeline"
+                onClose={() => {
+                  setTimelinePanelOpen(false);
+                  requestAnimationFrame(() => timelinePanelToggleRef.current?.focus());
+                }}
                 data-timeline-panel-surface
-                className="hidden min-h-0 w-[20rem] shrink-0 flex-col overflow-hidden rounded-xl border bg-card/90 text-card-foreground shadow-sm md:flex 2xl:w-[22rem]"
+                className="absolute bottom-2 right-0 top-0 hidden w-[20rem] md:flex 2xl:w-[22rem]"
+                contentClassName="overflow-hidden"
               >
-                <div className="flex min-h-12 items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold">
-                      {getPlannerDayLabel(selectedDate, today)} timeline
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {format(parseISO(selectedDate), "MMMM d")}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Close timeline"
-                    onClick={() => {
-                      setTimelinePanelOpen(false);
-                      requestAnimationFrame(() => timelinePanelToggleRef.current?.focus());
-                    }}
-                  >
-                    <XIcon />
-                  </Button>
-                </div>
                 <DayTimeline
                   variant="panel"
                   tasks={selectedTimelineTasks}
@@ -6228,9 +6217,9 @@ export function PlannerClient({
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
                   }
-                  className="min-h-0 flex-1 border-t border-border/70"
+                  className="min-h-0 flex-1"
                 />
-              </aside>
+              </SidePanel>
             ) : null}
           </div>
         </main>

@@ -119,6 +119,13 @@ test("keeps the desktop Braindump familiar and the New List editor anchored", as
   const braindump = page.getByRole("complementary", { name: "Braindump" });
   await expect(braindump).toBeVisible();
   await expect(braindump.locator("[data-braindump-panel-icon]")).toBeVisible();
+  await expect(braindump).toHaveAttribute("data-slot", "side-panel");
+  await expect(braindump).toHaveAttribute("data-side", "left");
+  await expect(
+    braindump
+      .getByRole("button", { name: "Collapse Braindump" })
+      .locator("[data-side-panel-collapse-icon='left']")
+  ).toBeVisible();
 
   const createList = page.getByRole("button", { name: "Create a List" });
   await createList.click();

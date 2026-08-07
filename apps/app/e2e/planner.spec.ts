@@ -657,6 +657,18 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+  await expect(panel.locator("[data-timeline-panel-icon]")).toBeVisible();
+  await expect(
+    panel
+      .getByRole("button", { name: "Collapse Timeline" })
+      .locator("[data-side-panel-collapse-icon='right']")
+  ).toBeVisible();
+  await expect(panel).toHaveAttribute("data-slot", "side-panel");
+  await expect(panel).toHaveAttribute("data-side", "right");
+  await expect(panel).toHaveCSS("position", "absolute");
+  await expect(panel).toHaveCSS("z-index", "30");
+  await expect(panel).toHaveCSS("background-color", /(rgba?|oklab)\(/);
+  await expect(panel).toHaveCSS("animation-duration", "0.2s");
   await expect(panel).toHaveCSS("border-top-width", "1px");
   expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
   await expect(panel.locator("[data-timeline-surface]")).toHaveCSS("border-top-width", "0px");
@@ -676,7 +688,17 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
         region.closest("[data-timeline-panel-surface]")?.hasAttribute("data-timeline-panel-surface")
       )
   ).toBe(true);
-  expect((await plannerScroller.boundingBox())!.width).toBeLessThan(scrollerWidthBefore);
+  expect((await plannerScroller.boundingBox())!.width).toBe(scrollerWidthBefore);
+  const [panelBox, scrollerBox] = await Promise.all([
+    panel.boundingBox(),
+    plannerScroller.boundingBox()
+  ]);
+  expect(panelBox).not.toBeNull();
+  expect(scrollerBox).not.toBeNull();
+  expect(panelBox!.x).toBeGreaterThan(scrollerBox!.x);
+  expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(
+    scrollerBox!.x + scrollerBox!.width + 1
+  );
   await expectNoAxeViolations(page, "main");
   const mondayScrollLeft = await plannerScroller.evaluate((scroller) => scroller.scrollLeft);
 
@@ -712,7 +734,7 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
   expect((await timelineCanvas.boundingBox())!.height).toBeLessThan(heightBefore);
 
-  await panel.getByRole("button", { name: "Close timeline" }).click();
+  await panel.getByRole("button", { name: "Collapse Timeline" }).click();
   await expect(panel).toHaveCount(0);
   await expect(toggle).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -722,6 +744,27 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await expect(page.getByRole("complementary", { name: /Timeline for/ })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+});
+
+test("removes desktop side-panel entrance motion when reduced motion is requested", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared side-panel motion preference."
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await gotoPlanner(page);
+
+  await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCSS(
+    "animation-duration",
+    "0s"
+  );
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: /Timeline for/ })).toHaveCSS(
+    "animation-duration",
+    "0s"
+  );
 });
 
 test("keeps the timeline inspector desktop-only while retaining zoom in mobile Plan", async ({
@@ -1125,9 +1168,17 @@ test("collapses and restores the desktop Braindump without changing the planner 
 
   const scroller = page.locator("[data-planner-scroll-container]");
   const planner = page.getByRole("region", { name: "Weekly planner" });
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
   const toggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
   await expect(toggle.locator("[data-braindump-toggle-icon]")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(braindump).toHaveAttribute("data-slot", "side-panel");
+  await expect(braindump).toHaveAttribute("data-side", "left");
+  await expect(
+    braindump
+      .getByRole("button", { name: "Collapse Braindump" })
+      .locator("[data-side-panel-collapse-icon='left']")
+  ).toBeVisible();
   const before = await scroller.evaluate((element) => element.scrollLeft);
   const plannerBefore = await planner.boundingBox();
   expect(plannerBefore).not.toBeNull();

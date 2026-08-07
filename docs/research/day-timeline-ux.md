@@ -250,8 +250,9 @@ mobile, read-only state, and failed-save rollback.
    become another draggable day-like column and break the single-scroller
    contract.
 3. Add a reversible desktop inspector outside the rail. Chosen because it keeps
-   task context visible, follows the existing non-modal panel hierarchy, and
-   returns all width when closed.
+   task context visible and follows the existing non-modal panel hierarchy. The
+   2026-08-07 extension below refines its geometry to overlay the full-width
+   rail instead of reserving a separate flex column.
 4. Treat zoom as a planning preference. Rejected because pixels per hour are
    local presentation; syncing them would conflate display density with the
    server-authoritative 5/10/15/30-minute planning increment.
@@ -487,3 +488,100 @@ and reduced motion.
 - Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, build, and
   focused desktop/mobile Planner journeys, including rail recycling and the
   existing dense-day Completed geometry.
+
+## Shared desktop side-panel shell and motion extension
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A desktop user can open Braindump or Timeline and recognize the same calm,
+bounded side-panel pattern: the underlying Planner remains continuous, the
+panel is visually distinct without repainting the ambient theme, and its
+feature and collapse controls are predictable on either edge. These panels are
+optional, frequently toggled context surfaces. Success means Timeline no longer
+clips day content at a separate layout boundary, both panel headers use the
+same anatomy, and entry motion explains where the panel came from without
+adding a step.
+
+### Existing journey and regression surface
+
+The current Planner journey is header toggle -> inspect or capture in the side
+panel -> collapse and return focus to the same header toggle. Braindump already
+uses a near-translucent desktop surface, Inbox header icon, mirrored-left
+collapse glyph, sticky placement, and a flat mobile destination. Timeline uses
+an independent opaque card in a separate flex column with a generic Close glyph;
+the supplied screenshot shows the rail clipped at that column and the panel
+edge reading like a second ambient canvas.
+
+This is a narrow extension of the accepted Braindump and Timeline inspector
+patterns above, so the current Uredan code, Storybook stories, production
+screenshot, ADR 0022, and accepted research are the directly applicable pattern
+evidence. Another competitor workflow would not change the choice of an
+existing non-modal side panel. Adjacent regressions are sticky Braindump drag
+targets, Timeline scroll tracking and zoom, horizontal panning and scrollbar,
+header/popover stacking, focus return, Tasks-page Braindump, 375 px mobile,
+dark and ambient themes, empty/loading/read-only/error states, and reduced
+motion.
+
+### Options and rejected alternatives
+
+1. Raise Timeline's z-index and retain the split flex column. Rejected because
+   the rail would still terminate at the panel and the visual seam would remain.
+2. Copy Braindump classes into Timeline. Rejected because future panels could
+   drift again and neither header anatomy nor layering would be authoritative.
+3. Repaint the ambient gradient behind Timeline like the sticky Braindump mask.
+   Rejected because the right panel is an overlay and must not create a second
+   gradient origin or hide underlying context.
+4. Introduce one shared side-panel shell and overlay Timeline above the full
+   rail. Chosen because it centralizes surface, layer, header, mirrored collapse,
+   and motion conventions while preserving the existing feature content.
+
+### Recommended integration and before/after steps
+
+- The standard flow remains one open action and one collapse action; step delta
+  is zero.
+- `SidePanel` in `@uredan/ui` owns the semantic complementary surface, feature
+  icon, title/description, mirrored collapse icon, common layer, and edge-aware
+  entry motion. Braindump and Timeline compose their existing content inside it.
+- Timeline becomes a right-edge overlay inside the Planner task-mode region.
+  The horizontal rail keeps its complete width and continues behind the panel;
+  closing reveals the same content and scroll position.
+- Collapse returns focus to the exact header toggle. Opening does not move
+  focus, change the selected day, or announce passive scroll-follow updates.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and mobile:** side-panel card treatment and slide motion apply at
+  768 px and wider. Timeline remains absent on mobile; the dedicated Braindump
+  mobile destination keeps its flat transparent outer surface.
+- **Layering and themes:** panels use semantic `background`, `border`, and
+  foreground tokens with restrained blur and overlay shadow at the inspector
+  layer. The app header and portalled menus/popovers remain above them. Panels
+  never recreate the ambient gradient.
+- **Keyboard, focus, pointer, and touch:** each panel is a labelled
+  complementary region. The labelled collapse button is a normal 44 px
+  effective target with the edge-mirrored glyph. Focus return, drag exclusion,
+  timeline block controls, zoom, and touch behavior stay unchanged.
+- **Motion:** desktop entry uses only a short inward translate and opacity over
+  the accepted 200 ms overlay duration. `prefers-reduced-motion: reduce`
+  removes the animation. No continuous or task-content motion is added.
+- **Loading, empty, error, disabled, read-only, rollback, and destructive:** the
+  shell preserves stable geometry while each existing panel content owns these
+  states. Toggling is local presentation state with no failure, rollback, or
+  destructive path.
+- **Data authority:** no task, preference, schema, capability, MCP, ownership,
+  entitlement, offline, or persistence contract changes.
+
+### Verification plan
+
+- Add shared SidePanel Storybook coverage for left/right headers, mirrored
+  collapse controls, semantic surface/layer, narrow use, and reduced motion.
+- Retain Braindump stories and end-to-end focus/scroll tests while asserting the
+  shared shell and header convention on Planner and Tasks.
+- Extend Timeline end-to-end coverage to assert the shared shell/icon,
+  right-collapse glyph, overlay geometry, full-width rail behind it, stacking,
+  animation/reduced motion, zoom, scroll-follow date, close/focus return, and
+  mobile absence.
+- Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, build, and
+  focused desktop/mobile Planner and Tasks journeys.

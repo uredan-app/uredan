@@ -118,6 +118,30 @@ body {
   z-index: 60;
 }
 
+@keyframes uredan-side-panel-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+}
+
+@keyframes uredan-side-panel-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
+  }
+}
+
+@media (min-width: 768px) {
+  [data-slot="side-panel"][data-side="left"] {
+    animation: uredan-side-panel-in-left var(--uredan-motion-overlay) var(--uredan-ease-out);
+  }
+
+  [data-slot="side-panel"][data-side="right"] {
+    animation: uredan-side-panel-in-right var(--uredan-motion-overlay) var(--uredan-ease-out);
+  }
+}
+
 html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   display: none;
 }

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
+- Amended: 2026-08-07 (shared side-panel shell and overlay geometry)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -47,15 +48,16 @@ Accept one in-context **Plan** mode for a selected planned day.
   in-Planner mode, not a top-level destination or recurring step. **Done**
   returns to the continuous list for the same selected day.
 - On desktop, the task-list Planner may also show a reversible **Timeline**
-  inspector docked at the right edge. The inspector represents the currently
-  leading visible Planner day, keeps the continuous list rail visible, and uses
-  the same timeline blocks and authoritative writes as Plan. Its date header,
-  Close action, zoom controls, and time scale form one raised semantic-card
-  surface instead of separating the header onto the ambient canvas. Horizontal
-  rail scrolling updates its day after a small leading-edge offset so exact
-  column alignment is unnecessary. It is absent below 768 px, where Plan
-  remains the single timeline entry point. Opening, closing, or following the
-  visible day does not move a task or persist planning data.
+  inspector at the right edge. The inspector represents the currently leading
+  visible Planner day, overlays rather than truncates the full-width continuous
+  list rail, and uses the same timeline blocks and authoritative writes as
+  Plan. Its date header, feature icon, mirrored collapse action, zoom controls,
+  and time scale use the shared near-translucent side-panel shell instead of
+  painting another ambient canvas or separating the header. Horizontal rail
+  scrolling updates its day after a small leading-edge offset so exact column
+  alignment is unnecessary. It is absent below 768 px, where Plan remains the
+  single timeline entry point. Opening, closing, or following the visible day
+  does not move a task or persist planning data.
 - Timeline scale zoom is device-local presentation state. Plus and minus
   controls change only the number of pixels per hour within bounded steps; they
   do not change the saved planning increment, task duration, fixed start,
