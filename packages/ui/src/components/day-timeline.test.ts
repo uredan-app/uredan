@@ -42,6 +42,40 @@ describe("day timeline helpers", () => {
     ]);
   });
 
+  it("keeps an automatic task after the scheduled task that precedes it in list order", () => {
+    const arranged = arrangeDayTimelineTasks(
+      [
+        { id: "first", title: "First", plannedMinutes: 30 },
+        {
+          id: "scheduled",
+          title: "Scheduled",
+          plannedMinutes: 5,
+          plannedStartMinutes: 1320
+        },
+        { id: "after", title: "After", plannedMinutes: 15 },
+        {
+          id: "scheduled-again",
+          title: "Scheduled again",
+          plannedMinutes: 5,
+          plannedStartMinutes: 1380
+        },
+        { id: "after-again", title: "After again", plannedMinutes: 15 }
+      ],
+      760,
+      5
+    );
+
+    expect(
+      arranged.map(({ id, displayStartMinutes, fixed }) => ({ id, displayStartMinutes, fixed }))
+    ).toEqual([
+      { id: "first", displayStartMinutes: 760, fixed: false },
+      { id: "scheduled", displayStartMinutes: 1320, fixed: true },
+      { id: "after", displayStartMinutes: 1325, fixed: false },
+      { id: "scheduled-again", displayStartMinutes: 1380, fixed: true },
+      { id: "after-again", displayStartMinutes: 1385, fixed: false }
+    ]);
+  });
+
   it("rounds flexible work up from a later today anchor without moving fixed work", () => {
     const arranged = arrangeDayTimelineTasks(
       [

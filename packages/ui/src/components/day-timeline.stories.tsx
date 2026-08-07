@@ -116,6 +116,31 @@ export const ThemedFixedStart: Story = {
   }
 };
 
+export const ListOrderAroundLateScheduledStart: Story = {
+  args: {
+    currentMinutes: null,
+    workingHours: { startMinutes: 760, endMinutes: 1020 },
+    tasks: [
+      { id: "first", title: "First automatic task", plannedMinutes: 30 },
+      {
+        id: "scheduled-late",
+        title: "Late scheduled task",
+        plannedMinutes: 5,
+        plannedStartMinutes: 1320
+      },
+      { id: "after", title: "Automatic task after scheduled work", plannedMinutes: 15 }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", {
+        name: /Automatic task after scheduled work, automatic at 22:05/
+      })
+    ).toBeVisible();
+  }
+};
+
 export const Panel: Story = {
   decorators: [
     (Story) => (

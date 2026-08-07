@@ -688,3 +688,74 @@ return.
   details, duration, due, recurrence, offline, read-only, accessibility,
   architecture, MCP, format, lint, typecheck, unit, Storybook, build, and focused
   desktop/mobile Planner suites.
+
+## Automatic placement list-order repair
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A user opening Plan sees automatic tasks arranged in the same sequence as the
+day's task cards, even when a scheduled task much later in the day appears
+between them. This applies on every Plan or Timeline render. Success means a
+task listed after a 22:00 scheduled task is placed after that task, rather than
+filling an earlier open slot and visually reversing the list order.
+
+### Existing journey and regression surface
+
+The accepted journey remains day **Plan** -> inspect automatic placement ->
+optionally reorder, schedule, resize, or clear a start -> **Done**. Scheduled
+starts remain authoritative and automatic starts remain derived presentation
+state. The existing algorithm already skips scheduled intervals that overlap an
+automatic task, but it does not advance its automatic cursor when it encounters
+a non-overlapping scheduled task in list order. That lets a later automatic
+task appear before an earlier scheduled card.
+
+This is a narrow repair of ADR 0022 and the accepted Sunsama/Todoist evidence at
+the start of this document; another competitor comparison would not alter the
+existing deterministic list-order decision. Adjacent regressions are multiple
+scheduled blocks, a scheduled block before the current-time anchor, overlap
+avoidance, midnight clipping, duration fallback, list reorder, Plan/inspector
+parity, zoom, pointer/keyboard scheduling, read-only rendering, and rollback.
+
+### Options and rejected alternatives
+
+1. Sort the Plan summary by clock time. Rejected because it hides the mismatch
+   instead of preserving the user-controlled task order.
+2. Fill every available gap before a scheduled block. Rejected because a later
+   card can then appear earlier on the scale, contradicting deterministic list
+   order.
+3. Advance automatic placement past each scheduled block as it is encountered
+   in list order. Chosen because scheduled times remain unchanged while later
+   automatic work never crosses that ordering boundary.
+
+### Recommended integration and before/after steps
+
+The standard flow and step count do not change. During derived layout, a
+scheduled task keeps its saved start and advances the automatic cursor to at
+least its end. The next automatic task starts from that cursor and continues to
+skip any remaining scheduled interval. Reordering the cards recomputes the same
+rule immediately; no task write occurs merely from opening Plan.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, touch, keyboard, focus, and reduced motion:** no
+  controls, focus transitions, gestures, announcements, or animation change.
+  Plan and the desktop inspector consume the same corrected arrangement.
+- **Loading, empty, disabled, read-only, error, rollback, and destructive:** no
+  state or recovery surface changes. Derived placement remains available for
+  inspection in read-only mode, and failed explicit mutations retain their
+  existing task-scoped rollback. There is no destructive behavior.
+- **Data authority:** scheduled `planned_start_minutes`, list sort order,
+  duration, working hours, and planning increment keep their existing
+  server-authoritative contracts. Automatic starts remain unpersisted
+  presentation state, so browser/MCP schemas and offline data do not change.
+
+### Verification plan
+
+- Unit-test an automatic task after a much-later scheduled task, multiple
+  scheduled boundaries, and the existing overlap/current-time cases.
+- Exercise the shared DayTimeline Storybook interaction to confirm the summary
+  and scale reflect the same corrected arrangement.
+- Re-run focused Planner Plan/Done and inspector journeys plus format,
+  architecture, MCP, lint, typecheck, unit tests, and the application build.

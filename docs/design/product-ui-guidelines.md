@@ -82,6 +82,11 @@ Desktop planner:
   up to the saved planning increment; other days begin at working-hours start.
   A deliberately moved block becomes scheduled and retains its exact time even
   when it is earlier than now; flexible tasks flow around scheduled blocks.
+  Preserve the complete task-list sequence while deriving automatic starts:
+  after a scheduled task is encountered in list order, the next automatic task
+  begins no earlier than that scheduled block's end. A later list item must not
+  appear earlier on the scale merely because open time exists before the
+  scheduled block.
   Scheduled blocks use the selected visual theme's flat planning-accent tint
   plus the visible word **Scheduled**, while automatic blocks remain neutral.
   Put time metadata above

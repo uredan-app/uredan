@@ -127,6 +127,10 @@ export function arrangeDayTimelineTasks(
 
   return activeTasks.map((task) => {
     if (task.plannedStartMinutes != null) {
+      flexibleCursor = Math.max(
+        flexibleCursor,
+        Math.min(DAY_MINUTES, task.plannedStartMinutes + taskDuration(task))
+      );
       return { ...task, displayStartMinutes: task.plannedStartMinutes, fixed: true };
     }
     const displayStartMinutes = nextFlexibleStart(
