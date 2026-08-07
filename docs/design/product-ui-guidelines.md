@@ -908,12 +908,14 @@ The complete decision and verification contract is recorded in
 
 ### Task completion celebration
 
-A confirmed task completion may emit one short confetti fall from the top of
-the visual viewport. The effect is a pointer-transparent, `aria-hidden`
-presentation layer and never delays mutation confirmation, changes focus,
-repeats the status announcement, or alters Planner geometry. Reopening a task,
-an optimistic state that later rolls back, and a failed completion do not
-celebrate.
+A confirmed task completion may emit one short confetti spray from the center
+of the completion button that was activated. Mouse, touch, and keyboard
+activation use the same button bounds; completion paths without an activated
+button use the visual viewport center. The effect is a pointer-transparent,
+`aria-hidden` presentation layer and never delays mutation confirmation,
+changes focus, repeats the status announcement, or alters Planner geometry.
+Reopening a task, an optimistic state that later rolls back, and a failed
+completion do not celebrate.
 
 Settings exposes **Task completion confetti on this device**, enabled by
 default. This is a device-local presentation preference rather than task or

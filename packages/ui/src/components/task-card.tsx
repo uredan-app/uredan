@@ -26,6 +26,11 @@ const taskCardDetailsExcludedSelector =
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
+export type TaskCompletionOrigin = Readonly<{
+  x: number;
+  y: number;
+}>;
+
 export type TaskCardTask = {
   id: string;
   title: string;
@@ -51,7 +56,7 @@ export type TaskCardTask = {
 
 export type TaskCardProps = {
   task: TaskCardTask;
-  onToggle?: (task: TaskCardTask) => void | Promise<void>;
+  onToggle?: (task: TaskCardTask, origin: TaskCompletionOrigin) => void | Promise<void>;
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
   durationControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
@@ -250,8 +255,12 @@ function TaskCard({
           className={cn("text-muted-foreground", task.completed && "hover:text-success")}
           onClick={
             onToggle
-              ? () => {
-                  void onToggle(task);
+              ? (event) => {
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  void onToggle(task, {
+                    x: bounds.left + bounds.width / 2,
+                    y: bounds.top + bounds.height / 2
+                  });
                 }
               : undefined
           }

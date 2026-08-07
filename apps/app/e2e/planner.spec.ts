@@ -635,15 +635,27 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
   );
   await gotoPlanner(page);
 
-  await plannerTask(page, "demo-focus")
-    .getByRole("button", {
-      name: "Complete: Shape the day before it shapes you"
-    })
-    .click();
+  const completeButton = plannerTask(page, "demo-focus").getByRole("button", {
+    name: "Complete: Shape the day before it shapes you"
+  });
+  const buttonBounds = await completeButton.boundingBox();
+  const viewport = page.viewportSize();
+  expect(buttonBounds).not.toBeNull();
+  expect(viewport).not.toBeNull();
+  await completeButton.click();
   const celebration = page.locator('[data-slot="task-completion-celebration"]');
   await expect(celebration).toBeVisible();
   await expect(celebration).toHaveAttribute("aria-hidden", "true");
   await expect(celebration).toHaveCSS("pointer-events", "none");
+  await expect(celebration.locator("canvas")).toBeVisible();
+  expect(Number(await celebration.getAttribute("data-celebration-origin-x"))).toBeCloseTo(
+    (buttonBounds!.x + buttonBounds!.width / 2) / viewport!.width,
+    3
+  );
+  expect(Number(await celebration.getAttribute("data-celebration-origin-y"))).toBeCloseTo(
+    (buttonBounds!.y + buttonBounds!.height / 2) / viewport!.height,
+    3
+  );
   await expect(celebration).toBeHidden({ timeout: 3_000 });
 
   await page.goto(`${APP_URL}/settings`);

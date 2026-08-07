@@ -1084,7 +1084,7 @@ export function SettingsClient({
                   id="task-completion-confetti-description"
                   className="mt-0.5 block text-xs leading-5 text-muted-foreground"
                 >
-                  Show a brief confetti fall after a task is completed. Reduced-motion settings
+                  Show a brief confetti burst from the completed task. Reduced-motion settings
                   always suppress the effect.
                 </span>
               </span>
