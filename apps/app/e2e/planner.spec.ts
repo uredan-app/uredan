@@ -27,6 +27,10 @@ test.use({ serviceWorkers: "block" });
 const taskCardInteractiveSelector =
   'a[href], button:not([data-task-card-details]), input, textarea, select, summary, [role="button"], [role="link"], [contenteditable="true"]';
 
+function dayPlanButton(page: Page, date = "Monday, July 27, 2026"): Locator {
+  return page.getByRole("button", { name: `Plan ${date}`, exact: true });
+}
+
 test("reviews the previous week once before opening Monday Planner", async ({
   page,
   context
@@ -538,7 +542,7 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
   await expect(page.getByLabel("Time zone")).toHaveValue(deviceTimezone);
 });
 
-test("plans a selected day from the header with automatic layout, movement, resize, and reset", async ({
+test("plans a day from its contextual header with full-height cards, movement, resize, and reset", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -546,10 +550,41 @@ test("plans a selected day from the header with automatic layout, movement, resi
   await page.context().addCookies([{ name: "uredan_visual_theme", value: "ocean", url: APP_URL }]);
   await gotoPlanner(page);
 
-  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  const planButton = dayPlanButton(page);
+  await expect(planButton).toBeVisible();
+  if (!isCompactLayout(page)) {
+    await expect(dayPlanButton(page, "Tuesday, July 28, 2026")).toBeVisible();
+  }
+  await expect(
+    page.locator("header").first().getByRole("button", { name: "Plan", exact: true })
+  ).toHaveCount(0);
+  await planButton.click();
   const timeline = page.getByLabel("24-hour day plan");
+  const done = page.getByRole("button", { name: "Done", exact: true });
   await expect(timeline).toBeVisible();
+  await expect(done).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Today timeline" })).toBeVisible();
+  await expect(
+    page.locator("[data-timeline-card-header]").getByText("July 27", { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.locator("[data-timeline-card-header] [data-timeline-header-icon]")
+  ).toBeVisible();
+  await expect(page.locator('[data-day-plan-task-list] [data-slot="task-card"]')).toHaveCount(2);
+  await expect(
+    page
+      .locator('[data-day-plan-task-list] [data-task-id="demo-focus"]')
+      .getByRole("button", { name: /Priority for Shape the day before it shapes you/ })
+  ).toBeVisible();
   await expect(page.getByText("09:00–17:00", { exact: true })).toBeVisible();
+  if (!isCompactLayout(page)) {
+    const planSurface = page.locator('[data-day-timeline-variant="full"]');
+    const surfaceBox = await planSurface.boundingBox();
+    expect(surfaceBox).not.toBeNull();
+    expect(surfaceBox!.y + surfaceBox!.height).toBeGreaterThanOrEqual(
+      page.viewportSize()!.height - 20
+    );
+  }
   await expectNoDocumentOverflow(page);
 
   const block = timeline.getByRole("button", {
@@ -560,7 +595,7 @@ test("plans a selected day from the header with automatic layout, movement, resi
   await block.focus();
   await page.keyboard.press("ArrowUp");
   const fixedBlock = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, fixed at 10:00/
+    name: /Shape the day before it shapes you, scheduled at 10:00/
   });
   await expect(fixedBlock).toBeFocused();
   await expect(fixedBlock).toHaveAttribute("data-timeline-fixed", "true");
@@ -584,16 +619,14 @@ test("plans a selected day from the header with automatic layout, movement, resi
     await fixedBlock.evaluate((element) => getComputedStyle(element).backgroundColor)
   ).not.toBe(await automaticBlock.evaluate((element) => getComputedStyle(element).backgroundColor));
   await expect(
-    page
-      .getByRole("list", { name: "Tasks in day planning order" })
-      .getByText("Fixed", { exact: false })
-      .first()
+    page.locator('[data-day-plan-task-list] [data-task-card-start-time="10:00"]')
   ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
     "Shape the day before it shapes you moved to 10:00."
   );
 
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await done.click();
+  await expect(planButton).toBeFocused();
   const plannerCard = plannerTask(page, "demo-focus", "2026-07-27");
   const cardStart = plannerCard.locator('[data-task-card-start-time="10:00"]');
   const cardTitle = plannerCard.locator('[data-slot="task-card-title"]');
@@ -606,7 +639,7 @@ test("plans a selected day from the header with automatic layout, movement, resi
     plannerCard.locator('[data-task-card-optional-control="duration"][data-assigned="true"]')
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await dayPlanButton(page).click();
 
   const resize = timeline.getByRole("button", {
     name: /Resize Shape the day before it shapes you/
@@ -631,7 +664,74 @@ test("plans a selected day from the header with automatic layout, movement, resi
     "Shape the day before it shapes you removed from the timeline."
   );
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Plan", exact: true })).toBeVisible();
+  await expect(dayPlanButton(page)).toBeFocused();
+  await expectNoAxeViolations(page, "main");
+});
+
+test("reorders full Plan task cards and drops one onto a snapped scheduled start", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers direct list-to-timeline planning."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+
+  const planList = page.locator("[data-day-plan-task-list]");
+  const taskRows = planList.locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(taskRows).toHaveCount(2);
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+
+  const firstTask = planList.locator('[data-task-id="demo-focus"]');
+  const moveControl = firstTask.locator("[data-task-keyboard-move-control]");
+  await moveControl.focus();
+  await moveControl.press("Space");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /^(?:Picked up )?Shape the day before it shapes you(?:\.|, Monday, July 27, 2026, position 1 of 2\.)$/
+  );
+  await page.keyboard.press("ArrowDown");
+  await expect(plannerDragStatus(page)).toHaveText(
+    /Shape the day before it shapes you, Monday, July 27, 2026, position 2 of 2\./
+  );
+  await page.keyboard.press("Space");
+  await expect(taskRows.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(taskRows.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(plannerActionStatus(page)).toHaveText(
+    /Moved Shape the day before it shapes you.*Monday, July 27, 2026/
+  );
+  await expect(planList.locator('[data-task-id="demo-focus"]')).not.toHaveAttribute(
+    "data-task-dropping",
+    "true"
+  );
+
+  const taskToSchedule = planList.locator('[data-task-id="demo-review"]');
+  const scheduleStart = await nonInteractiveTaskCardPoint(page, taskToSchedule);
+  const target = page.locator('[data-timeline-drop-slot="2026-07-27:690"]');
+  const targetBox = await target.boundingBox();
+  expect(targetBox).not.toBeNull();
+  await page.mouse.move(scheduleStart.x, scheduleStart.y);
+  await page.mouse.down();
+  await page.mouse.move(scheduleStart.x + 12, scheduleStart.y + 8, { steps: 3 });
+  await expect(taskToSchedule.locator("[data-task-drag-source-ghost]")).toBeVisible();
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
+    steps: 16
+  });
+  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await expect(plannerDragStatus(page)).toHaveText("Review launch notes, schedule at 11:30.");
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText("Review launch notes moved to 11:30.");
+  await expect(
+    page
+      .getByRole("region", { name: "24-hour day plan" })
+      .getByRole("button", { name: /Review launch notes, scheduled at 11:30/ })
+  ).toBeVisible();
+  await expect(
+    planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="11:30"]')
+  ).toBeVisible();
   await expectNoAxeViolations(page, "main");
 });
 
@@ -741,7 +841,7 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expectNoDocumentOverflow(page);
 
   await toggle.click();
-  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await dayPlanButton(page).click();
   await expect(page.getByRole("complementary", { name: /Timeline for/ })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
 });
@@ -777,7 +877,7 @@ test("keeps the timeline inspector desktop-only while retaining zoom in mobile P
   await gotoPlanner(page);
 
   await expect(page.getByRole("button", { name: "Timeline", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await dayPlanButton(page).click();
   const timeline = page.getByRole("region", { name: "24-hour day plan" });
   await expect(timeline).toBeVisible();
   await expect(page.getByRole("button", { name: "Zoom in timeline" })).toBeVisible();
@@ -1376,6 +1476,36 @@ test("focuses contextual capture and opens created task details in a responsive 
   await expect(createdTaskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("inserts contextual day and Braindump captures directly below their composers", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared contextual capture order."
+  );
+  await gotoPlanner(page);
+
+  const dayComposer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await dayComposer.fill("Newest day task");
+  await dayComposer.press("Enter");
+  const dayTasks = page
+    .locator('[data-task-group="2026-07-27"]')
+    .locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(dayTasks.nth(0)).toContainText("Newest day task");
+
+  const braindumpComposer = plannerComposer(page, "braindump").getByRole("textbox", {
+    name: "Add task to Braindump"
+  });
+  await braindumpComposer.fill("Newest Braindump task");
+  await braindumpComposer.press("Enter");
+  const braindumpTasks = page
+    .locator('[data-task-group="braindump"]')
+    .locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(braindumpTasks.nth(0)).toContainText("Newest Braindump task");
+});
+
 test("supports the account menu by keyboard and discloses the read-only contract", async ({
   page
 }, testInfo) => {
@@ -1688,6 +1818,54 @@ test("opening task details preserves the desktop horizontal day position", async
 
   await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
+});
+
+test("presents clear repeat defaults and explicit boundaries", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  const unrelatedNotification = page.getByRole("button", { name: "Dismiss notification" });
+  if (await unrelatedNotification.isVisible()) await unrelatedNotification.click();
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
+
+  const repeatPattern = inspector.getByRole("combobox", {
+    name: "Repeat pattern",
+    exact: true
+  });
+  await expect(repeatPattern).toHaveText("Daily");
+  await expect(inspector.getByRole("combobox", { name: "Repeat from" })).toHaveText("Planned date");
+  await expect(inspector.getByPlaceholder("No limit")).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: "Change repeat end date: No end date" })
+  ).toBeVisible();
+  await expect(
+    inspector.getByText(
+      "Only the current task appears in Planner. The next task is created after this one is completed, skipped, or moved to Trash."
+    )
+  ).toHaveCount(1);
+
+  await repeatPattern.click();
+  await page.getByRole("option", { name: "Selected weekdays" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await expect(
+    inspector.getByText("Every week · One task at a time", { exact: true })
+  ).toBeVisible();
+
+  await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
+  const repeatTrigger = page.getByRole("button", {
+    name: "Repeat for Shape the day before it shapes you: Repeating task"
+  });
+  await expect(repeatTrigger).toBeVisible();
+  await repeatTrigger.click();
+  const repeatPopover = page.getByRole("dialog", {
+    name: "Repeat settings for Shape the day before it shapes you"
+  });
+  await expect(repeatPopover.getByRole("combobox", { name: "Repeat pattern" })).toBeVisible();
+  await expect(repeatPopover.getByRole("button", { name: /^(Add|Save) repeat$/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(repeatTrigger).toBeFocused();
 });
 
 test("manages checklist, labels, recurrence, and reminder from task details", async ({
@@ -2629,7 +2807,7 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
   }
 });
 
-test("reorders the first task to the end through a visible pointer insertion gap", async ({
+test("reorders the first task to the end from empty space through a card-height insertion gap", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -2648,7 +2826,9 @@ test("reorders the first task to the end through a visible pointer insertion gap
   const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
   const trailingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
   const destinationBox = await destinationTask.boundingBox();
+  const todayBox = await today.boundingBox();
   expect(destinationBox).not.toBeNull();
+  expect(todayBox).not.toBeNull();
 
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
@@ -2661,12 +2841,12 @@ test("reorders the first task to the end through a visible pointer insertion gap
   await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
-    destinationBox!.y + destinationBox!.height + 8,
+    Math.min(todayBox!.y + todayBox!.height - 80, destinationBox!.y + destinationBox!.height + 240),
     { steps: 12 }
   );
 
   await expect(trailingInsertion).toHaveAttribute("data-drop-target", "true");
-  await expect(trailingInsertion).toHaveCSS("height", "12px");
+  await expect(trailingInsertion).toHaveCSS("height", "80px");
   await expect(trailingInsertion).toHaveCSS("margin-top", "0px");
   await expect(trailingInsertion).toHaveCSS("margin-bottom", "0px");
   await expect

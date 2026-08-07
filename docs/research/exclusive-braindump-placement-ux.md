@@ -136,3 +136,102 @@ visible after horizontal scrolling.
   its bordered panel.
 - Run format, lint, typecheck, unit, architecture, MCP parity, Storybook, app
   and web builds, and responsive Chromium/WebKit coverage.
+
+## Narrow follow-up: terminal placement and capture order
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A user who releases a dragged task in the natural empty space below a Planner
+list places it last, while a task submitted through the composer at the top of
+that list appears immediately below the composer. Both are frequent direct
+manipulation and capture actions; success is visible without a second reorder.
+
+### Existing journey and regression surface
+
+The authenticated Planner capture supplied on 2026-08-07 and the current
+Planner client, replica, repository, shared DayColumn, and pointer end-to-end
+coverage were inspected. The list-wide drop target has no explicit insertion
+index, so a same-list release far below the last card can be interpreted as the
+first position. The terminal insertion gap also expands to only 12 px, which is
+too small to preview a card landing. Creation currently appends in the
+optimistic client, offline replica, and authoritative repository even though
+the composer stays above the list.
+
+Adjacent regressions are exact day, Backlog, and Braindump order; completed
+disclosures; empty and dense destinations; pointer and keyboard drag; mock,
+live, and offline creation; focus retention; optimistic rollback; position-key
+sync; task capability parity; and repeated rapid capture.
+
+### Current pattern evidence
+
+The accepted direct-manipulation research above remains exact and applicable:
+it already requires the trailing target to accept a release in natural empty
+space without reserving idle layout height, an insertion gap instead of an
+optimistically landed card, a keyboard-equivalent move, and server-authoritative
+rollback. The existing composer contract also keeps capture at the top and
+restores focus after submit. This follow-up corrects those established patterns
+rather than adding a new workflow, so additional competitor research would not
+change the decision.
+
+### Options and rejected alternatives
+
+1. Reserve one task-card height below every list. Rejected because it adds
+   permanent empty layout and contradicts the accepted trailing-target rule.
+2. Let the broad list target use the drag library's implicit same-list
+   placement. Rejected because empty space then has an ambiguous start/end
+   meaning.
+3. Give each broad list target its terminal index and mirror that target in the
+   terminal insertion slot. Chosen because the natural empty area reliably
+   means "last" while idle layout stays unchanged.
+4. Prepend only in React and let persistence append. Rejected because the task
+   would jump after acknowledgement or refresh and offline behavior would
+   diverge.
+
+### Recommended integration and before/after steps
+
+- Reorder to end remains pick up -> move below the last task -> drop. The broad
+  destination and terminal slot resolve to the same terminal index. Step delta:
+  zero.
+- The insertion slot stays compact at rest and expands to at least the compact
+  task-card height only while targeted. No interactive control or focus stop is
+  added.
+- Contextual day, Backlog, and Braindump capture remains type -> Enter/click.
+  The new task appears first, directly under the composer. Step delta: zero.
+- Global browser and MCP creation use the same prepend default; the offline
+  replica assigns a matching leading position key so synchronization preserves
+  the local order.
+
+### State, responsive, accessibility, and data contract
+
+- **Pointer and touch:** natural empty space maps to the terminal index on every
+  writable Planner destination. Touch activation and scrolling are unchanged.
+- **Keyboard:** the existing Move control keeps exact insertion announcements;
+  the terminal target is the same last position and no new focus stop appears.
+- **Responsive and reduced motion:** the targeted gap uses the existing semantic
+  surface at compact and desktop widths; height changes are immediate under
+  reduced motion.
+- **Empty, completed, loading, read-only, and destructive:** empty writable
+  destinations still accept a drop at index zero; completed disclosure order
+  is unchanged; disabled/loading/read-only targets remain inert; neither action
+  is destructive.
+- **Success, error, rollback, and offline:** successful order is stable through
+  acknowledgement and refresh. Failed create or reorder removes only its
+  optimistic layer and preserves the draft or prior order. Offline prepend uses
+  the canonical replica/outbox rather than a presentation-only queue.
+- **Data and parity:** creation changes the default position within the selected
+  placement and optional List; ownership, placement, due data, and lifecycle do
+  not change. Browser and MCP adapters continue through the same application
+  and repository contract.
+
+### Verification plan
+
+- Unit-test authoritative and replica creation before existing destination
+  tasks, including Braindump organization order and position-key sync.
+- End-to-end test day and Braindump composers inserting first, plus a pointer
+  released well below the final card showing a card-height terminal gap and
+  persisting last position.
+- Re-run keyboard reorder, cross-destination drag, completed disclosure,
+  read-only, failure rollback, offline capture, responsive Planner, MCP parity,
+  architecture, formatting, lint, typecheck, and relevant builds/tests.

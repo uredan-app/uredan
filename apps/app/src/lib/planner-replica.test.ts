@@ -477,6 +477,43 @@ describe("planner browser replica", () => {
     reopened.close();
   });
 
+  it("creates a task before existing tasks in its Planner destination", async () => {
+    const databaseName = `replica-create-first-${crypto.randomUUID()}`;
+    const existing = task({
+      title: "Existing capture",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, {
+        mode: "mock",
+        initialTasks: [existing]
+      })
+    );
+
+    await replica.initialize();
+    const created = await replica.create({
+      title: "Newest capture",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+
+    expect(replica.getSnapshot().tasks.map(({ title }) => title)).toEqual([
+      "Newest capture",
+      "Existing capture"
+    ]);
+    expect(created.sortKey).toBeLessThan(
+      replica.getSnapshot().tasks.find(({ id }) => id === existing.id)!.sortKey
+    );
+    expect(
+      replica.getSnapshot().syncTasks[0]!.positionKey <
+        replica.getSnapshot().syncTasks[1]!.positionKey
+    ).toBe(true);
+
+    await replica.purge();
+    replica.close();
+  });
+
   it("commits the projected task and semantic outbox mutation atomically", async () => {
     const databaseName = `replica-atomic-${crypto.randomUUID()}`;
     const replica = createPlannerReplica(options(databaseName, { initialTasks: [task()] }));
@@ -799,7 +836,7 @@ describe("planner browser replica", () => {
     const absentSeed = seededPlannerTask({
       id: "00000000-0000-4000-8000-000000000002",
       title: "Deleted before sync",
-      sortKey: 2048
+      sortKey: 1024
     });
     const firstRemoteTask = task({
       id: presentSeed.id,
@@ -1544,7 +1581,7 @@ describe("planner browser replica", () => {
       plannedDate: null,
       dueDate: "2026-08-03",
       dueTime: "09:30",
-      sortKey: 2048
+      sortKey: 1024
     });
     expect(replica.getSnapshot().tasks.find(({ id }) => id === braindumpTask.id)).toMatchObject({
       backlogWeekStart: null,

@@ -188,6 +188,30 @@ function fakeDatabase(options: {
 }
 
 describe("task repository reorder validation", () => {
+  it("assigns a new task a leading Planner sort key by default", async () => {
+    const existing = task(firstTaskId, null, 2048);
+    const fake = fakeDatabase({
+      selectedTasks: [],
+      createdTask: task(secondTaskId, null, 0),
+      headRevision: 1n,
+      lastSortKey: existing.sortKey
+    });
+    const repository = createTaskRepository(fake.database);
+
+    const created = await repository.create(ownerId, {
+      title: "Newest capture",
+      plannedDate: null
+    });
+
+    expect(fake.insertedTaskValues).toContainEqual(
+      expect.objectContaining({
+        sortKey: 1024,
+        positionKey: positionKeyFromLegacySortKey(1024)
+      })
+    );
+    expect(created.sortKey).toBeLessThan(existing.sortKey);
+  });
+
   it("accepts the exact union across affected final lists", () => {
     expect(() =>
       assertExactAffectedTaskUnion(

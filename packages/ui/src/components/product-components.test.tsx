@@ -317,8 +317,8 @@ describe("shared product components", () => {
     expect(html).toContain("bg-transparent");
     expect(html).toContain("text-warning-foreground");
     expect(html).toContain(`aria-label="View details for ${task.title}"`);
-    expect(html).toContain('aria-description="Fixed at 15:20, passed"');
-    expect(getTaskMetadata({ ...task, plannedStartMinutes: 920 })).toContain("Fixed at 15:20");
+    expect(html).toContain('aria-description="Scheduled at 15:20, passed"');
+    expect(getTaskMetadata({ ...task, plannedStartMinutes: 920 })).toContain("Scheduled at 15:20");
 
     const hidden = renderToStaticMarkup(
       <TaskCard task={{ ...task, plannedStartMinutes: 920, plannedStartPassed: true }} />
@@ -438,6 +438,20 @@ describe("shared product components", () => {
       'aria-label="View details for Prepare weekly review. Repeating task, paused"'
     );
     expect(paused).toContain(">Paused<");
+  });
+
+  it("uses a supplied recurrence action in the standard task action order", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, recurrenceStatus: "active" }}
+        recurrenceControl={<button type="button">Repeat control</button>}
+      />
+    );
+
+    expect(html).toContain('data-task-card-property-control="recurrence"');
+    expect(html).toContain(">Repeat control<");
+    expect(html).not.toContain('role="img" aria-label="Repeating task"');
+    expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Repeat control<"));
   });
 
   it("renders a reminder summary without hiding its timezone or delivery state", () => {

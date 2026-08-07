@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 ## Product principle
 
@@ -39,11 +39,13 @@ Desktop planner:
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
   activating the centered Today control.
-- Keep the task rail as the default Planner view. **Plan** is a header action
-  that opens an in-context selected-day timeline; **Done** returns to the same
-  day in the rail. At wide desktop widths Plan keeps an ordered task summary on
-  the left and a vertically scrollable 24-hour scale on the right. It does not
-  add a top-level destination or replace the continuous rail.
+- Keep the task rail as the default Planner view. **Plan** belongs to each
+  loaded day header and opens that day's in-context timeline; it is not a
+  duplicate global-header action. **Done** lives in the focused Timeline card
+  header and returns to the same day in the rail. At wide desktop widths Plan
+  keeps the day's canonical, reorderable task cards on the left and a
+  vertically scrollable 24-hour scale on the right. It does not add a top-level
+  destination or replace the continuous rail.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a
@@ -71,13 +73,23 @@ Desktop planner:
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the
   visible time anchor, and leaves planning increments, working hours, task
   duration, due time, and saved placement unchanged.
-- Plan lays active tasks out in their current list order. For Today, flexible
-  work begins at the later of working-hours start or now rounded up to the
-  saved planning increment; other days begin at working-hours start. A
-  deliberately moved block becomes fixed and retains its exact time even when
-  it is earlier than now; flexible tasks flow around fixed blocks. Fixed blocks
-  use the selected visual theme's flat planning-accent tint plus the visible
-  word **Fixed**, while automatic blocks remain neutral. Put time metadata above
+- Plan lays active tasks out in their current list order. The left list reuses
+  the same complete task-card controls, context menu, selection, details, and
+  pointer/keyboard reorder contract as the day rail. A task card may be dragged
+  onto the scale to save a specific start; keyboard users can focus the same
+  automatic Timeline block and move it with the existing arrow commands. For
+  Today, flexible work begins at the later of working-hours start or now rounded
+  up to the saved planning increment; other days begin at working-hours start.
+  A deliberately moved block becomes scheduled and retains its exact time even
+  when it is earlier than now; flexible tasks flow around scheduled blocks.
+  Preserve the complete task-list sequence while deriving automatic starts:
+  after a scheduled task is encountered in list order, the next automatic task
+  begins no earlier than that scheduled block's end. A later list item must not
+  appear earlier on the scale merely because open time exists before the
+  scheduled block.
+  Scheduled blocks use the selected visual theme's flat planning-accent tint
+  plus the visible word **Scheduled**, while automatic blocks remain neutral.
+  Put time metadata above
   the block title instead of compressing it beside the title. Bottom-edge resize changes the existing planned
   duration. Placement and resize use the saved 5/10/15/30-minute increment,
   default 5.
@@ -131,8 +143,8 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- The header Plan/Done action swaps the selected day's content without adding a
-  second mobile-only mode control. Plan keeps the existing date strip and bottom
+- The selected day's compact header exposes its contextual **Plan** action;
+  **Done** remains inside the focused Timeline card. Plan keeps the existing date strip and bottom
   navigation, owns vertical scrolling for its 24-hour scale, and introduces no
   horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
@@ -325,9 +337,10 @@ before dismissal.
   title row's top-right edge. When a task has a persisted Timeline start, show
   its transparent `HH:mm` text above the title. For an incomplete task on Today,
   change only that text to the semantic warning color after the start passes;
-  future starts and completed tasks keep the planning-accent treatment. The completion control occupies only the first
-  action-row height and stays aligned to that row when the remaining actions
-  wrap. Keep effective control targets accessible while avoiding empty
+  future starts and completed tasks keep the planning-accent treatment. The completion control is the first item in
+  the same wrapping action group as the remaining task actions. It occupies
+  only one action-row height, and every wrapped line begins at the action
+  group's leading edge rather than after a reserved completion column. Keep effective control targets accessible while avoiding empty
   padding around the compact anatomy.
 - A dense day keeps one vertical content scroller. Its terminal reorder target
   may overlap the lower edge of the last active card for hit testing, but must
@@ -367,16 +380,20 @@ A compact task row contains:
    is immediately visible without relying on the title alone.
 4. Stable clock, priority-circle, List, due-date, and Labels control slots on
    writable rows. On a desktop fine pointer, a truly unset duration, List, due
-   date, or Labels action may be visually hidden at rest and revealed by card
-   hover or `focus-within`; its DOM position and width remain reserved so card
-   anatomy never shifts. Touch layouts keep every writable action visible. A
+   date, or Labels action may collapse to zero visual width at rest and be
+   revealed by card hover or `focus-within`; its DOM order remains stable so
+   keyboard traversal and property order stay predictable without leaving
+   unexplained gaps between assigned values. Touch layouts keep every writable action visible. A
    set duration adds a compact planned-time value: minutes below one hour and
    hours plus any remaining minutes from one hour onward. No priority remains
    visible because its clearly visible two-pixel neutral ring is the defined
    value. Visible picker options and accessible names state priority in text.
    The Labels action shows at most two assigned names with their small colored
    tag glyph on the left plus a count; its anchored picker retains visible
-   names and checkbox semantics. Assigned values and the passive rollover
+   names and checkbox semantics. An active or paused repeat uses the same
+   16 px action icon as the other task properties and opens its anchored repeat
+   settings editor; Escape closes the popover and returns focus to the repeat
+   trigger. Assigned values and the passive rollover
    counter never become hover-only.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
@@ -439,7 +456,7 @@ existing selection preserves the group. The context menu may reuse details,
 completion, execution-placement, copy, and single-task Duplicate actions.
 Duplicate creates an active copy in the same planning and List context, copies
 content, estimate, priority, deadline, labels, and incomplete checklist titles,
-and clears completion, rollover history, fixed timeline start, recurrence, and
+and clears completion, rollover history, scheduled timeline start, recurrence, and
 reminder state. Multiple selected tasks add
 Markdown-checklist and plain-text copy actions in visible selection order.
 Clipboard actions are presentation-only. Mutating actions remain disabled for
@@ -523,7 +540,10 @@ step for routine planning.
 
 The shared inline composer inherits its destination from the containing day,
 weekly Backlog, List, or Braindump. Enter creates a task and keeps capture
-available. Command/Ctrl + Enter creates the task and opens its details.
+available. A created task is inserted first in that destination, immediately
+below its top-mounted composer; the optimistic client, offline replica, browser,
+and MCP paths preserve the same order after acknowledgement or refresh.
+Command/Ctrl + Enter creates the task and opens its details.
 Escape clears and leaves the composer. A successful ordinary submit restores
 title focus even when its revealed submit control was activated; an async
 completion never steals focus after the user moves elsewhere.
@@ -580,7 +600,9 @@ overwrite a newer edit or move. During hover, keep the dragged task as the
 moving object, retain a quiet non-interactive ghost at its source, and open only
 the destination insertion gap between surrounding rows. The trailing target
 after the last task must accept a pointer released in the natural empty space
-below that task without reserving idle layout height. Do not render the task as
+below that task without reserving idle layout height. Treat the broad empty
+destination area as that same terminal index, and expand the visible terminal
+gap to at least the compact task-card height only while it is targeted. Do not render the task as
 landed in the destination before drop or outline the whole destination with the
 shared focus ring.
 
@@ -651,6 +673,16 @@ controls distinguish **This task**, **Future tasks**, and **All tasks** without
 a confirmation modal. All means the template plus the current active
 occurrence; completed history is never rewritten. Skip, pause, resume, and stop
 are direct and offer Undo where applicable.
+
+Use sentence-case product labels in every Repeat field and selected value;
+never expose storage tokens such as `daily` or `planned_date`. Optional repeat
+boundaries must not look like missing form content: show **No limit** for an
+unset occurrence count and **No end date** for an unset date, group both under
+one quiet ending section, and use the shared Calendar for date selection. Keep
+one concise one-task-at-a-time explanation at the start of the expanded editor
+instead of repeating equivalent helper copy below its actions. Labels explain
+the field, placeholders explain an empty value, and helper text is reserved for
+rules that affect the result.
 
 Keep that one-active-occurrence behavior visible without reopening the full
 editor. An active collapsed summary pairs the schedule with **One task at a

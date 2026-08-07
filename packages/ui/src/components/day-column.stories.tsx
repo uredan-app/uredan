@@ -191,3 +191,18 @@ export const SwipeNavigation: Story = {
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
 };
+
+export const ContextualPlanAction: Story = {
+  args: {
+    headerAction: (
+      <button type="button" aria-label="Plan Monday, July 27, 2026">
+        Plan
+      </button>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Plan Monday, July 27, 2026" })).toBeVisible();
+    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toBeVisible();
+  }
+};

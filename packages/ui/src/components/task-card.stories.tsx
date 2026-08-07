@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { TaskDayPicker } from "./task-day-picker";
 import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
+import { TaskRecurrencePopover } from "./task-recurrence-control";
 
 const task = {
   id: "task-1",
@@ -298,6 +299,41 @@ export const PausedRepeating: Story = {
   }
 };
 
+export const InteractiveRepeating: Story = {
+  args: {
+    task: { ...task, recurrenceStatus: "active" }
+  },
+  render: (args) => (
+    <TaskCard
+      {...args}
+      recurrenceControl={
+        <TaskRecurrencePopover taskTitle={task.title} status="active">
+          <div>Repeat settings</div>
+        </TaskRecurrencePopover>
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const screen = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: `Repeat for ${task.title}: Repeating task`
+    });
+    const icon = trigger.querySelector("svg")!;
+
+    await expect(icon.getBoundingClientRect().width).toBe(16);
+    await userEvent.click(trigger);
+    await waitFor(async () => {
+      await expect(
+        screen.getByRole("dialog", { name: `Repeat settings for ${task.title}` })
+      ).toBeVisible();
+      await expect(screen.getByText("Repeat settings")).toBeVisible();
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(trigger));
+  }
+};
+
 export const SuspendedReminder: Story = {
   args: {
     task: {
@@ -371,9 +407,12 @@ export const InlineControls: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const list = canvas.getByRole("button", { name: "List for task: No list" });
+    const list = canvasElement.querySelector<HTMLButtonElement>(
+      'button[aria-label="List for task: No list"]'
+    )!;
     const listSlot = list.closest<HTMLElement>('[data-task-card-optional-control="list"]')!;
     await expect(getComputedStyle(listSlot).opacity).toBe("0");
+    await expect(listSlot.getBoundingClientRect().width).toBe(0);
     canvas.getByRole("button", { name: `Priority for ${task.title}: High priority` }).focus();
     await waitFor(async () => {
       await expect(list).toBeVisible();
@@ -420,9 +459,10 @@ export const UnsetControlsKeepStableOrder: Story = {
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
-    const cardBounds = card.getBoundingClientRect();
     await expect(getComputedStyle(duration).opacity).toBe("0");
     await expect(getComputedStyle(due).opacity).toBe("0");
+    await expect(duration.getBoundingClientRect().width).toBe(0);
+    await expect(due.getBoundingClientRect().width).toBe(0);
     await expect(getComputedStyle(priority).opacity).toBe("1");
     await expect(priority.compareDocumentPosition(duration)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await expect(duration.compareDocumentPosition(due)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -430,8 +470,9 @@ export const UnsetControlsKeepStableOrder: Story = {
     await waitFor(async () => {
       await expect(getComputedStyle(duration).opacity).toBe("1");
       await expect(getComputedStyle(due).opacity).toBe("1");
+      await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
+      await expect(due.getBoundingClientRect().width).toBeGreaterThan(0);
     });
-    await expect(card.getBoundingClientRect()).toEqual(cardBounds);
   }
 };
 
@@ -446,6 +487,8 @@ export const MobileUnsetControlsStayVisible: Story = {
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
     await expect(getComputedStyle(duration).opacity).toBe("1");
     await expect(getComputedStyle(due).opacity).toBe("1");
+    await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
+    await expect(due.getBoundingClientRect().width).toBeGreaterThan(0);
   }
 };
 
@@ -512,6 +555,7 @@ export const NarrowLongTitle: Story = {
       name: "Complete: Prepare the unusually detailed weekly review with every open question and decision"
     });
     const actionRow = card.querySelector<HTMLElement>('[data-slot="task-card-action-row"]')!;
+    const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
     const titleStyle = getComputedStyle(title);
     const detailsStyle = getComputedStyle(details);
     const [detailsBox, durationBox, completionBox, actionRowBox] = [
@@ -529,6 +573,17 @@ export const NarrowLongTitle: Story = {
     await expect(Math.abs(durationBox.top - detailsBox.top)).toBeLessThanOrEqual(4);
     await expect(completionBox.height).toBeLessThanOrEqual(44);
     await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
+    await expect(actions.firstElementChild).toBe(completion);
+    const wrappedActions = [...actions.children]
+      .map((element) => (element as HTMLElement).getBoundingClientRect())
+      .filter((bounds) => bounds.top >= completionBox.bottom - 1);
+    await expect(wrappedActions.length).toBeGreaterThan(0);
+    await expect(
+      Math.abs(
+        Math.min(...wrappedActions.map((bounds) => bounds.left)) -
+          actions.getBoundingClientRect().left
+      )
+    ).toBeLessThanOrEqual(1);
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }
 };

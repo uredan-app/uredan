@@ -544,13 +544,28 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     return (lastTask?.sortKey ?? 0) + SORT_KEY_STEP;
   }
 
-  async function nextOrganizationSortKey(
+  async function firstPlanSortKey(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    placement: TaskPlacement
+  ): Promise<number> {
+    const [firstTask] = await taskDatabase
+      .select({ sortKey: tasks.sortKey })
+      .from(tasks)
+      .where(listCondition(ownerId, placement))
+      .orderBy(asc(tasks.sortKey))
+      .limit(1);
+
+    return firstTask ? firstTask.sortKey - SORT_KEY_STEP : SORT_KEY_STEP;
+  }
+
+  async function firstOrganizationSortKey(
     taskDatabase: TaskRepositoryDatabase<TQueryResult>,
     ownerId: string,
     listId: string | null
   ): Promise<number> {
     const effectiveSortKey = sql<number>`coalesce(${taskOrganization.sortKey}, ${tasks.sortKey})`;
-    const [lastTask] = await taskDatabase
+    const [firstTask] = await taskDatabase
       .select({ sortKey: effectiveSortKey })
       .from(tasks)
       .leftJoin(
@@ -563,10 +578,10 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           listId === null ? isNull(taskOrganization.listId) : eq(taskOrganization.listId, listId)
         )
       )
-      .orderBy(desc(effectiveSortKey))
+      .orderBy(asc(effectiveSortKey))
       .limit(1);
 
-    return (lastTask?.sortKey ?? 0) + SORT_KEY_STEP;
+    return firstTask ? firstTask.sortKey - SORT_KEY_STEP : SORT_KEY_STEP;
   }
 
   async function getRequiredActiveView(
@@ -617,13 +632,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           });
     const sortKey =
       parsed.sortKey ??
-      (await nextPlanSortKey(taskDatabase, ownerId, {
+      (await firstPlanSortKey(taskDatabase, ownerId, {
         plannedDate: parsed.plannedDate,
         backlogWeekStart: parsed.backlogWeekStart
       }));
     const organizationSortKey =
       metadata.organizationSortKey ??
-      (await nextOrganizationSortKey(taskDatabase, ownerId, metadata.listId));
+      (await firstOrganizationSortKey(taskDatabase, ownerId, metadata.listId));
     const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
     let created: Task | undefined;
     try {

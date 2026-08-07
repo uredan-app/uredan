@@ -8,14 +8,16 @@ import {
   SquareIcon,
   Undo2Icon
 } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { Checkbox } from "./checkbox";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
+import { TaskDayPicker } from "./task-day-picker";
 
 export type TaskRecurrenceKind = "daily" | "weekly" | "monthly" | "yearly" | "after_completion";
 
@@ -88,6 +90,16 @@ export type TaskRecurrenceControlProps = {
   ) => void | Promise<void>;
   undoLabel?: string | null;
   onUndo?: () => void | Promise<void>;
+  initiallyEditing?: boolean;
+  escapeClosesEditor?: boolean;
+  className?: string;
+};
+
+export type TaskRecurrencePopoverProps = {
+  taskTitle: string;
+  status: "active" | "paused";
+  disabled?: boolean;
+  children: ReactNode;
   className?: string;
 };
 
@@ -111,6 +123,41 @@ const weekdays = [
   { value: 6, label: "Sat" },
   { value: 7, label: "Sun" }
 ] as const;
+
+const recurrenceKindLabels: Record<TaskRecurrenceKind, string> = {
+  daily: "Daily",
+  weekly: "Selected weekdays",
+  monthly: "Monthly",
+  yearly: "Yearly",
+  after_completion: "After completion"
+};
+
+const anchorKindLabels = {
+  planned_date: "Planned date",
+  due_date: "Due date"
+} as const;
+
+const monthLabels = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec"
+] as const;
+
+function formatEndDate(value: string): string {
+  const [year, month, day] = value.split("-").map(Number);
+  const monthLabel = month === undefined ? undefined : monthLabels[month - 1];
+  if (!year || !monthLabel || !day) return value;
+  return `${monthLabel} ${day}, ${year}`;
+}
 
 function draftFor(
   recurrence: TaskRecurrenceValue | null,
@@ -208,11 +255,13 @@ function TaskRecurrenceControl({
   onUpdateDefaults,
   undoLabel,
   onUndo,
+  initiallyEditing = false,
+  escapeClosesEditor = true,
   className
 }: TaskRecurrenceControlProps) {
   const labelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initiallyEditing);
   const [draft, setDraft] = useState(() => draftFor(recurrence, defaultAnchorKind));
   const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
   const disabled = loading || pending || readOnly || offline;
@@ -245,7 +294,7 @@ function TaskRecurrenceControl({
       aria-labelledby={labelId}
       className={cn("space-y-3", className)}
       onKeyDown={(event) => {
-        if (!editing || event.key !== "Escape") return;
+        if (!escapeClosesEditor || !editing || event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         closeEditor();
@@ -275,7 +324,7 @@ function TaskRecurrenceControl({
         >
           <Repeat2Icon />
           {editing
-            ? "Close repeat editor"
+            ? "Close repeat settings"
             : recurrence && recurrence.status !== "stopped"
               ? "Edit repeat"
               : "Add repeat"}
@@ -289,8 +338,8 @@ function TaskRecurrenceControl({
             completed, skipped, or moved to Trash.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Pattern
+            <label className="grid gap-1.5 text-xs font-medium">
+              Repeat pattern
               <Select
                 value={draft.kind}
                 disabled={disabled}
@@ -301,7 +350,7 @@ function TaskRecurrenceControl({
                 }}
               >
                 <SelectTrigger aria-label="Repeat pattern" className="w-full">
-                  <SelectValue />
+                  <SelectValue>{recurrenceKindLabels[draft.kind]}</SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   <SelectItem value="daily">Daily</SelectItem>
@@ -312,7 +361,7 @@ function TaskRecurrenceControl({
                 </SelectContent>
               </Select>
             </label>
-            <label className="grid gap-1 text-xs text-muted-foreground">
+            <label className="grid gap-1.5 text-xs font-medium">
               Repeat every
               <span className="flex items-center gap-2">
                 <Input
@@ -329,32 +378,16 @@ function TaskRecurrenceControl({
                     }))
                   }
                 />
-                <span>{intervalUnit(draft.kind, draft.interval)}</span>
+                <span className="text-sm font-normal text-muted-foreground">
+                  {intervalUnit(draft.kind, draft.interval)}
+                </span>
               </span>
             </label>
           </div>
-          <label className="grid gap-1 text-xs text-muted-foreground">
-            End after occurrences (optional)
-            <Input
-              type="number"
-              min={1}
-              max={10_000}
-              value={draft.occurrenceCount}
-              disabled={disabled}
-              className="w-32"
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  occurrenceCount: event.currentTarget.value
-                }))
-              }
-            />
-            <span>Includes the current occurrence. The first end boundary reached wins.</span>
-          </label>
 
           {draft.kind === "weekly" ? (
             <fieldset className="space-y-1.5">
-              <legend className="text-xs text-muted-foreground">Weekdays</legend>
+              <legend className="text-xs font-medium">Weekdays</legend>
               <div className="flex flex-wrap gap-1">
                 {weekdays.map((weekday) => {
                   const selected = draft.weekdays.includes(weekday.value);
@@ -388,7 +421,7 @@ function TaskRecurrenceControl({
           {draft.kind === "monthly" || draft.kind === "yearly" ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {draft.kind === "yearly" ? (
-                <label className="grid gap-1 text-xs text-muted-foreground">
+                <label className="grid gap-1.5 text-xs font-medium">
                   Month
                   <Input
                     type="number"
@@ -405,7 +438,7 @@ function TaskRecurrenceControl({
                   />
                 </label>
               ) : null}
-              <label className="grid gap-1 text-xs text-muted-foreground">
+              <label className="grid gap-1.5 text-xs font-medium">
                 Day of month
                 <Input
                   type="number"
@@ -424,41 +457,82 @@ function TaskRecurrenceControl({
             </div>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              Schedule anchor
-              <Select
-                value={draft.anchorKind}
-                disabled={disabled || Boolean(recurrence)}
-                onValueChange={(value) => {
-                  if (value === "planned_date" || value === "due_date") {
-                    setDraft((current) => ({ ...current, anchorKind: value }));
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="Repeat schedule anchor" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectItem value="planned_date">Planned date</SelectItem>
-                  <SelectItem value="due_date" disabled={!dueAnchorAvailable}>
-                    Due date
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              End date (optional)
-              <Input
-                type="date"
-                value={draft.endsOn}
-                disabled={disabled}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, endsOn: event.currentTarget.value }))
+          <label className="grid gap-1.5 text-xs font-medium sm:max-w-72">
+            Repeat from
+            <Select
+              value={draft.anchorKind}
+              disabled={disabled || Boolean(recurrence)}
+              onValueChange={(value) => {
+                if (value === "planned_date" || value === "due_date") {
+                  setDraft((current) => ({ ...current, anchorKind: value }));
                 }
-              />
-            </label>
-          </div>
+              }}
+            >
+              <SelectTrigger aria-label="Repeat from" className="w-full">
+                <SelectValue>{anchorKindLabels[draft.anchorKind]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                <SelectItem value="planned_date">Planned date</SelectItem>
+                <SelectItem value="due_date" disabled={!dueAnchorAvailable}>
+                  {dueAnchorAvailable ? "Due date" : "Due date (add one first)"}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium">Ends</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5 text-xs font-medium">
+                <span>End date</span>
+                <TaskDayPicker
+                  value={draft.endsOn || null}
+                  options={[
+                    { label: "No end date", value: null },
+                    ...(draft.endsOn
+                      ? [{ label: formatEndDate(draft.endsOn), value: draft.endsOn }]
+                      : [])
+                  ]}
+                  onSelect={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      endsOn: typeof value === "string" ? value : ""
+                    }))
+                  }
+                  triggerLabel="Change repeat end date"
+                  title="Repeat end date"
+                  description="Choose the last date this repeat can create a task."
+                  customDateLabel="Choose an end date"
+                  disabled={disabled}
+                />
+              </div>
+              <label className="grid gap-1.5 text-xs font-medium">
+                Stop after
+                <span className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={10_000}
+                    value={draft.occurrenceCount}
+                    placeholder="No limit"
+                    disabled={disabled}
+                    className="w-32"
+                    onChange={(event) =>
+                      setDraft((current) => ({
+                        ...current,
+                        occurrenceCount: event.currentTarget.value
+                      }))
+                    }
+                  />
+                  <span className="text-sm font-normal text-muted-foreground">tasks</span>
+                </span>
+              </label>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              The current task counts toward the limit. If you set both, whichever comes first ends
+              the repeat.
+            </p>
+          </fieldset>
 
           <div className="flex justify-end gap-2">
             <Button
@@ -482,7 +556,7 @@ function TaskRecurrenceControl({
         <div className="space-y-3">
           {onUpdateDefaults ? (
             <fieldset className="space-y-2 rounded-lg border border-border p-3">
-              <legend className="px-1 text-xs font-medium">Task edit scope</legend>
+              <legend className="px-1 text-xs font-medium">Apply task changes to</legend>
               <div className="flex flex-wrap gap-3 text-xs">
                 <label className="inline-flex min-h-10 items-center gap-2">
                   <input
@@ -531,18 +605,18 @@ function TaskRecurrenceControl({
                   }}
                 >
                   {editScope === "future"
-                    ? "Apply current task to future tasks"
-                    : "Apply current task to all tasks"}
+                    ? "Use this task for future tasks"
+                    : "Use this task for all tasks"}
                 </Button>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Ordinary task edits affect only this occurrence.
+                  Task changes normally apply only to this task.
                 </p>
               )}
               {editScope === "all" ? (
                 <p className="text-xs text-muted-foreground">
-                  All updates the current active task and future defaults. Completed history stays
-                  unchanged.
+                  This updates the current task and the defaults for future tasks. Completed history
+                  stays unchanged.
                 </p>
               ) : null}
             </fieldset>
@@ -628,14 +702,8 @@ function TaskRecurrenceControl({
       ) : null}
       {editing && currentRule && !onUpdateDefaults ? (
         <p className="text-xs leading-5 text-muted-foreground">
-          Changes here apply to this and future occurrences. Ordinary task edits affect only this
+          Repeat changes apply to this task and future tasks. Other task changes apply only to this
           task.
-        </p>
-      ) : null}
-      {editing ? (
-        <p className="text-xs leading-5 text-muted-foreground">
-          The next occurrence is created only when the current one is completed, skipped, or moved
-          to Trash.
         </p>
       ) : null}
       {editing && offline ? (
@@ -648,4 +716,42 @@ function TaskRecurrenceControl({
   );
 }
 
-export { TaskRecurrenceControl };
+function TaskRecurrencePopover({
+  taskTitle,
+  status,
+  disabled = false,
+  children,
+  className
+}: TaskRecurrencePopoverProps) {
+  const [open, setOpen] = useState(false);
+  const stateLabel = status === "paused" ? "Repeating task, paused" : "Repeating task";
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        disabled={disabled}
+        aria-label={`Repeat for ${taskTitle}: ${stateLabel}`}
+        data-task-recurrence-trigger
+        className={buttonVariants({
+          variant: "ghost",
+          size: "icon-sm",
+          className: "text-muted-foreground"
+        })}
+      >
+        <Repeat2Icon className="!size-4" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={`Repeat settings for ${taskTitle}`}
+        className={cn(
+          "max-h-[min(42rem,calc(100dvh-2rem))] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto p-4",
+          className
+        )}
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export { TaskRecurrenceControl, TaskRecurrencePopover };

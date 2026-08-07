@@ -294,6 +294,10 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
 
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .uredan-task-card-unset-control {
+    visibility: hidden;
+    width: 0;
+    min-width: 0;
+    overflow: hidden;
     pointer-events: none;
     opacity: 0;
   }
@@ -301,6 +305,9 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   [data-slot="task-card"]:hover .uredan-task-card-unset-control,
   [data-slot="task-card"]:focus-within .uredan-task-card-unset-control,
   [data-slot="task-card"][data-selected] .uredan-task-card-unset-control {
+    visibility: visible;
+    width: auto;
+    overflow: visible;
     pointer-events: auto;
     opacity: 1;
   }

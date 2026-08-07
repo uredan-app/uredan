@@ -95,6 +95,8 @@ type TaskAdvancedPropertiesProps = {
   mode: "mock" | "live";
   readOnly: boolean;
   online: boolean;
+  display?: "all" | "recurrence";
+  recurrenceInitiallyEditing?: boolean;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -194,6 +196,8 @@ function TaskAdvancedProperties({
   mode,
   readOnly,
   online,
+  display = "all",
+  recurrenceInitiallyEditing = false,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const taskVersionRef = useRef(task.version ?? 1);
@@ -1206,6 +1210,41 @@ function TaskAdvancedProperties({
       ? null
       : reminder;
   const recurrenceControlValue = recurrenceValue(recurrence);
+  const recurrenceControl = (
+    <TaskRecurrenceControl
+      key={`recurrence:${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
+      recurrence={recurrenceControlValue}
+      defaultAnchorKind={task.dueDate ? "due_date" : "planned_date"}
+      dueAnchorAvailable={Boolean(task.dueDate)}
+      loading={loading.recurrence}
+      pending={pending === "recurrence"}
+      readOnly={readOnly}
+      offline={!online}
+      error={errors.recurrence}
+      initiallyEditing={recurrenceInitiallyEditing}
+      escapeClosesEditor={display !== "recurrence"}
+      onSave={saveRecurrence}
+      onSkip={(value) => applyRecurrenceAction(value, "skip")}
+      onPause={(value) => applyRecurrenceAction(value, "pause")}
+      onResume={(value) => applyRecurrenceAction(value, "resume")}
+      onStop={(value) => applyRecurrenceAction(value, "stop")}
+      onUpdateDefaults={updateRecurrenceDefaults}
+      undoLabel={
+        recurrenceUndo
+          ? recurrenceUndo.kind === "skip"
+            ? "Skipped this occurrence."
+            : recurrenceUndo.kind === "pause"
+              ? "Paused this series."
+              : "Stopped repeating."
+          : null
+      }
+      onUndo={undoRecurrenceAction}
+    />
+  );
+
+  if (display === "recurrence") {
+    return <div data-task-recurrence-card-editor>{recurrenceControl}</div>;
+  }
 
   return (
     <div className="space-y-5 border-t border-border pt-5">
@@ -1241,33 +1280,7 @@ function TaskAdvancedProperties({
           onCreate={createAndApplyLabel}
         />
       </div>
-      <TaskRecurrenceControl
-        key={`recurrence:${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
-        recurrence={recurrenceControlValue}
-        defaultAnchorKind={task.dueDate ? "due_date" : "planned_date"}
-        dueAnchorAvailable={Boolean(task.dueDate)}
-        loading={loading.recurrence}
-        pending={pending === "recurrence"}
-        readOnly={readOnly}
-        offline={!online}
-        error={errors.recurrence}
-        onSave={saveRecurrence}
-        onSkip={(value) => applyRecurrenceAction(value, "skip")}
-        onPause={(value) => applyRecurrenceAction(value, "pause")}
-        onResume={(value) => applyRecurrenceAction(value, "resume")}
-        onStop={(value) => applyRecurrenceAction(value, "stop")}
-        onUpdateDefaults={updateRecurrenceDefaults}
-        undoLabel={
-          recurrenceUndo
-            ? recurrenceUndo.kind === "skip"
-              ? "Skipped this occurrence."
-              : recurrenceUndo.kind === "pause"
-                ? "Paused this series."
-                : "Stopped repeating."
-            : null
-        }
-        onUndo={undoRecurrenceAction}
-      />
+      {recurrenceControl}
       <TaskReminderControl
         key={`reminder:${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
         reminder={visibleReminder}

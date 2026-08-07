@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { DayTimeline } from "./day-timeline";
+import { TaskCard } from "./task-card";
 
 const onChangeStart = fn();
 const onChangeDuration = fn();
@@ -28,6 +29,8 @@ const meta = {
     tasks,
     workingHours: { startMinutes: 540, endMinutes: 1020 },
     currentMinutes: 615,
+    heading: "Today timeline",
+    description: "August 7",
     planningIncrementMinutes: 5,
     onChangeStart,
     onChangeDuration
@@ -40,14 +43,19 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const block = canvas.getByRole("button", { name: /Prepare the launch brief, fixed at 09:00/ });
+    const block = canvas.getByRole("button", {
+      name: /Prepare the launch brief, scheduled at 09:00/
+    });
     await expect(block).toHaveAttribute("data-timeline-fixed", "true");
     await expect(block).toHaveAttribute("data-timeline-tone", "theme");
-    await expect(canvas.getByText("60 min · Fixed").closest("li")).toHaveAttribute(
+    await expect(canvas.getByText("60 min · Scheduled").closest("li")).toHaveAttribute(
       "data-timeline-fixed",
       "true"
     );
     await expect(canvas.getByText("45 min · Automatic")).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Today timeline" })).toBeVisible();
+    await expect(canvas.getByText("August 7", { exact: true })).toBeVisible();
+    await expect(canvasElement.querySelector("[data-timeline-header-icon]")).toBeVisible();
     block.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeStart).toHaveBeenCalledWith("brief", 545);
@@ -108,6 +116,31 @@ export const ThemedFixedStart: Story = {
   }
 };
 
+export const ListOrderAroundLateScheduledStart: Story = {
+  args: {
+    currentMinutes: null,
+    workingHours: { startMinutes: 760, endMinutes: 1020 },
+    tasks: [
+      { id: "first", title: "First automatic task", plannedMinutes: 30 },
+      {
+        id: "scheduled-late",
+        title: "Late scheduled task",
+        plannedMinutes: 5,
+        plannedStartMinutes: 1320
+      },
+      { id: "after", title: "Automatic task after scheduled work", plannedMinutes: 15 }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", {
+        name: /Automatic task after scheduled work, automatic at 22:05/
+      })
+    ).toBeVisible();
+  }
+};
+
 export const Panel: Story = {
   decorators: [
     (Story) => (
@@ -131,6 +164,29 @@ export const Panel: Story = {
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: { className: "max-w-[23rem]" }
+};
+
+export const CanonicalTaskList: Story = {
+  args: {
+    headerAction: <button type="button">Done</button>,
+    taskList: (
+      <div className="grid gap-2">
+        {tasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={{ ...task, completed: false, priority: "none", rolloverCount: 0 }}
+            showPlannedStart
+          />
+        ))}
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(canvasElement.querySelectorAll('[data-slot="task-card"]')).toHaveLength(2);
+    await expect(canvasElement.querySelector("[data-day-plan-task-list]")).toBeVisible();
+  }
 };
 
 export const Empty: Story = { args: { tasks: [] } };

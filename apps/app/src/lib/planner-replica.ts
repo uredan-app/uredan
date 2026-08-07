@@ -1192,7 +1192,7 @@ export class PlannerReplica {
       const destination = records
         .flatMap(({ task }) => (task && hasPlacement(task, input) ? [task] : []))
         .sort(compareTasks);
-      const positionKey = positionKeyBetween(destination.at(-1)?.positionKey ?? null, null);
+      const positionKey = positionKeyBetween(null, destination[0]?.positionKey ?? null);
       if (!positionKey) throw new Error("The destination needs position compaction.");
       return {
         taskId,
