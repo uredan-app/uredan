@@ -132,9 +132,9 @@ export const brandTokens = {
       { offset: 1, color: "#fb923c" }
     ],
     day: [
-      { offset: 0, color: "#0ea5e9" },
-      { offset: 0.55, color: "#22d3ee" },
-      { offset: 1, color: "#fde68a" }
+      { offset: 0, color: "#0284c7" },
+      { offset: 0.55, color: "#38bdf8" },
+      { offset: 1, color: "#bae6fd" }
     ],
     sunset: [
       { offset: 0, color: "#7c3aed" },

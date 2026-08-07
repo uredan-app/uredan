@@ -9,6 +9,7 @@
   "scripts": {
     "build": "turbo run build",
     "build:products": "turbo run build --filter=@uredan/app --filter=@uredan/web",
+    "brand:icons": "node scripts/generate-brand-icons.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm check:architecture && pnpm mcp:check && pnpm plugins:check",
     "check:architecture": "node scripts/check-architecture.mjs",
     "clean": "turbo run clean",
@@ -38,6 +39,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.5.0",
     "prettier": "^3.9.0",
+    "sharp": "0.35.3",
     "turbo": "^2.10.7",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.48.1",

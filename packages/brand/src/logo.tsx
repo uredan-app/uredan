@@ -48,7 +48,7 @@ const aspectRatios = {
 function GradientMark({ instanceId, phase }: { instanceId: string; phase: LogoPhase }) {
   const stops = brandTokens.gradient[phase];
   const gradientId = `uredan-${phase}-${instanceId}-gradient`;
-  const highlightId = `uredan-${phase}-${instanceId}-highlight`;
+  const shadowId = `uredan-${phase}-${instanceId}-shadow`;
 
   return (
     <>
@@ -65,20 +65,25 @@ function GradientMark({ instanceId, phase }: { instanceId: string; phase: LogoPh
             <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
           ))}
         </linearGradient>
-        <radialGradient
-          id={highlightId}
-          cx="43.52"
-          cy="17.92"
-          r="24"
-          gradientUnits="userSpaceOnUse"
+        <filter
+          id={shadowId}
+          x="0"
+          y="0"
+          width="64"
+          height="64"
+          colorInterpolationFilters="sRGB"
+          filterUnits="userSpaceOnUse"
         >
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.72" />
-          <stop offset="0.42" stopColor="#ffffff" stopOpacity="0.14" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-        </radialGradient>
+          <feDropShadow
+            dx="0"
+            dy="0.5"
+            floodColor="#0c0a09"
+            floodOpacity="0.18"
+            stdDeviation="0.5"
+          />
+        </filter>
       </defs>
-      <circle cx="32" cy="32" r="30" fill={`url(#${gradientId})`} />
-      <circle cx="32" cy="32" r="30" fill={`url(#${highlightId})`} />
+      <circle cx="32" cy="32" r="30" fill={`url(#${gradientId})`} filter={`url(#${shadowId})`} />
     </>
   );
 }

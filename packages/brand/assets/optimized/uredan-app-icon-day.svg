@@ -1,17 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
   <defs>
     <linearGradient id="a" x1="24" y1="72" x2="72" y2="24" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0ea5e9"/>
-      <stop offset=".55" stop-color="#22d3ee"/>
-      <stop offset="1" stop-color="#fde68a"/>
+      <stop stop-color="#0284c7"/>
+      <stop offset=".55" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#bae6fd"/>
     </linearGradient>
-    <radialGradient id="b" cx="59.52" cy="33.92" r="24" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff" stop-opacity=".72"/>
-      <stop offset=".42" stop-color="#fff" stop-opacity=".14"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
+    <filter id="b" x="0" y="0" width="96" height="96" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy=".75" stdDeviation=".75" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
   </defs>
   <rect width="96" height="96" fill="#fff"/>
-  <circle cx="48" cy="48" r="30" fill="url(#a)"/>
-  <circle cx="48" cy="48" r="30" fill="url(#b)"/>
+  <circle cx="48" cy="48" r="26" fill="url(#a)" filter="url(#b)"/>
 </svg>

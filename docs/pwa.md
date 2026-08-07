@@ -140,7 +140,8 @@ The app manifest defines:
 
 - `/planner` as the launch URL and `/` as its navigation scope;
 - standalone display with a deterministic light neutral splash background;
-- fixed day-phase 192 px, 512 px, maskable, and Apple touch icons;
+- fixed day-phase 192 px and 512 px general icons, matching 192 px and 512 px
+  maskable icons, and a 180 px Apple touch icon;
 - productivity categorization and English metadata.
 
 The static manifest and checked-in icons do not derive color mode or phase from
