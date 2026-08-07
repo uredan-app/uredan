@@ -58,6 +58,7 @@ export type TaskCardProps = {
   task: TaskCardTask;
   onToggle?: (task: TaskCardTask, origin: TaskCompletionOrigin) => void | Promise<void>;
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
+  keyboardShortcuts?: string;
   durationControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
@@ -121,6 +122,7 @@ function TaskCard({
   task,
   onToggle,
   onEdit,
+  keyboardShortcuts,
   durationControl,
   priorityControl,
   dueControl,
@@ -184,6 +186,7 @@ function TaskCard({
           type="button"
           data-task-card-details
           disabled={!onEdit}
+          aria-keyshortcuts={keyboardShortcuts}
           aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
           aria-description={
             plannedStartLabel

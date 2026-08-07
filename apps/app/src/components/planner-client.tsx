@@ -84,6 +84,11 @@ import {
   visibleTaskIds
 } from "@/lib/task-selection";
 import {
+  openTaskContextMenuFromKeyboard,
+  PLANNER_TASK_ARIA_KEYSHORTCUTS,
+  taskKeyboardShortcutAction
+} from "@/lib/task-keyboard-shortcuts";
+import {
   isTaskSystemConflict,
   readTaskSystemJson,
   taskSystemConflictMessage,
@@ -114,6 +119,7 @@ import {
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
   DayColumn,
   DayTimeline,
@@ -288,6 +294,8 @@ const PLANNER_SELECTION_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id]';
 const PLANNER_PAN_EXCLUDED_SELECTOR =
   'a, button, input, textarea, select, summary, label, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [data-task-id], [data-planner-left-rail], [data-no-planner-pan]';
+const PLANNER_TABBABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 type PlannerPanOrigin = {
   pointerId: number;
@@ -296,6 +304,56 @@ type PlannerPanOrigin = {
   startScrollLeft: number;
   panning: boolean;
 };
+
+function isVisibleTabStop(element: HTMLElement): boolean {
+  if (element.tabIndex < 0 || element.closest("[inert]")) return false;
+  if (element.getClientRects().length === 0) return false;
+  const style = window.getComputedStyle(element);
+  return style.visibility !== "hidden" && style.display !== "none";
+}
+
+function plannerKeyboardAnchorLeft(container: HTMLElement): number {
+  const containerRect = container.getBoundingClientRect();
+  const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
+  return pinnedRail?.getBoundingClientRect().right ?? containerRect.left;
+}
+
+function plannerGroupIsHiddenLeft(element: HTMLElement, container: HTMLElement): boolean {
+  const group = element.closest<HTMLElement>("[data-task-group]");
+  return Boolean(
+    group && group.getBoundingClientRect().right <= plannerKeyboardAnchorLeft(container) + 1
+  );
+}
+
+function leadingVisiblePlannerDay(
+  container: HTMLElement,
+  dates: readonly string[]
+): HTMLElement | null {
+  const anchorLeft = plannerKeyboardAnchorLeft(container);
+  const containerRight = container.getBoundingClientRect().right;
+  return (
+    dates
+      .map((date) => container.querySelector<HTMLElement>(`[data-task-group="${date}"]`))
+      .find((day) => {
+        if (!day) return false;
+        const bounds = day.getBoundingClientRect();
+        return bounds.left >= anchorLeft - 1 && bounds.left < containerRight - 1;
+      }) ?? null
+  );
+}
+
+function focusLeadingVisiblePlannerDay(container: HTMLElement, dates: readonly string[]): boolean {
+  const leadingDay = leadingVisiblePlannerDay(container, dates);
+  if (!leadingDay) return false;
+
+  const target =
+    Array.from(leadingDay.querySelectorAll<HTMLElement>(PLANNER_TABBABLE_SELECTOR)).find(
+      isVisibleTabStop
+    ) ?? leadingDay.querySelector<HTMLElement>('[data-slot="day-column"]');
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  return true;
+}
 
 function pointerTargetsNativeScrollbar(target: Element, clientX: number, clientY: number) {
   let current: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
@@ -1313,6 +1371,7 @@ function SortableTask({
             deemphasized={deemphasized}
             readOnly={readOnly}
             selected={selected}
+            keyboardShortcuts={PLANNER_TASK_ARIA_KEYSHORTCUTS}
             onToggle={(_, origin) => onToggle(task, origin)}
             onEdit={(_, event) => onEdit(task, event)}
             durationControl={
@@ -1455,15 +1514,18 @@ function SortableTask({
               <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
               <ContextMenuItem disabled={duplicateDisabled} onClick={() => void onDuplicate(task)}>
                 <CopyPlusIcon /> Duplicate task
+                <ContextMenuShortcut>⇧D</ContextMenuShortcut>
               </ContextMenuItem>
             </>
           ) : null}
           <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
             <CheckIcon />
             {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
+            <ContextMenuShortcut>E</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem onClick={() => void onCopySelection("markdown")}>
             <CopyIcon /> Copy as Markdown
+            <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem onClick={() => void onCopySelection("plain")}>
             <CopyIcon /> Copy as plain text
@@ -1477,6 +1539,7 @@ function SortableTask({
               onClick={() => void onMoveSelection(option.value)}
             >
               <CalendarDaysIcon /> {option.label}
+              {option.label === "Tomorrow" ? <ContextMenuShortcut>T</ContextMenuShortcut> : null}
             </ContextMenuItem>
           ))}
         </ContextMenuContent>
@@ -2082,6 +2145,175 @@ export function PlannerClient({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [quickAddReadOnly, weeklyReviewOpen]);
+
+  useEffect(() => {
+    if (isNarrowViewport) return;
+
+    function onPlannerTabBoundary(event: KeyboardEvent) {
+      if (
+        event.key !== "Tab" ||
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        (event.target instanceof HTMLElement &&
+          Boolean(event.target.closest("[role='dialog'], [role='menu'], [role='listbox']")))
+      ) {
+        return;
+      }
+
+      const container = plannerScrollRef.current;
+      const activeElement = document.activeElement;
+      if (!container || !(activeElement instanceof HTMLElement)) return;
+
+      const tabStops = Array.from(
+        document.querySelectorAll<HTMLElement>(PLANNER_TABBABLE_SELECTOR)
+      ).filter(isVisibleTabStop);
+      const currentIndex = tabStops.indexOf(activeElement);
+      if (currentIndex < 0) return;
+
+      const direction = event.shiftKey ? -1 : 1;
+      const nextTarget = tabStops[currentIndex + direction];
+
+      if (event.shiftKey) {
+        const leadingDay = leadingVisiblePlannerDay(container, dates);
+        const leadingTarget = leadingDay
+          ? (Array.from(leadingDay.querySelectorAll<HTMLElement>(PLANNER_TABBABLE_SELECTOR)).find(
+              isVisibleTabStop
+            ) ?? leadingDay.querySelector<HTMLElement>('[data-slot="day-column"]'))
+          : null;
+        if (leadingTarget === activeElement) {
+          event.preventDefault();
+          for (let index = currentIndex - 1; index >= 0; index -= 1) {
+            const candidate = tabStops[index];
+            if (!candidate) continue;
+            if (container.contains(candidate)) {
+              const group = candidate.closest<HTMLElement>("[data-task-group]");
+              if (
+                group?.dataset.taskGroup !== BRAINDUMP_GROUP ||
+                plannerGroupIsHiddenLeft(candidate, container)
+              ) {
+                continue;
+              }
+            }
+            candidate.focus({ preventScroll: true });
+            return;
+          }
+        }
+      }
+
+      if (
+        !nextTarget ||
+        !container.contains(nextTarget) ||
+        !plannerGroupIsHiddenLeft(nextTarget, container)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      if (!event.shiftKey && focusLeadingVisiblePlannerDay(container, dates)) return;
+
+      for (let index = currentIndex - 1; index >= 0; index -= 1) {
+        const candidate = tabStops[index];
+        if (
+          !candidate ||
+          (container.contains(candidate) && plannerGroupIsHiddenLeft(candidate, container))
+        ) {
+          continue;
+        }
+        candidate.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    document.addEventListener("keydown", onPlannerTabBoundary, true);
+    return () => document.removeEventListener("keydown", onPlannerTabBoundary, true);
+  }, [dates, isNarrowViewport]);
+
+  useEffect(() => {
+    function onTaskShortcut(event: KeyboardEvent) {
+      const action = taskKeyboardShortcutAction(event, { duplicate: true });
+      if (!action || isEditableOrOverlayTarget(event.target) || dragGroupsRef.current) return;
+
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const trigger = target.closest<HTMLElement>(
+        '[data-slot="context-menu-trigger"][data-task-selection-id]'
+      );
+      if (!trigger || !plannerSelectionScopeRef.current?.contains(trigger)) return;
+
+      const taskId = trigger.dataset.taskSelectionId;
+      const task = flattenTaskGroups(groupsRef.current).find(
+        (candidate) => candidate.id === taskId
+      );
+      if (!task) return;
+
+      if (action === "open-actions") {
+        if (!desktopFinePointer) return;
+        event.preventDefault();
+        openTaskContextMenuFromKeyboard(trigger);
+        return;
+      }
+
+      if (action === "copy-markdown") {
+        event.preventDefault();
+        const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
+        void copyTasksToClipboard(tasksToCopy, "markdown")
+          .then(() => {
+            setActionAnnouncement(
+              `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
+            );
+          })
+          .catch(() => {
+            setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+          });
+        return;
+      }
+
+      event.preventDefault();
+      if (readOnly) {
+        setActionAnnouncement("Task changes are unavailable in read-only mode.");
+        return;
+      }
+
+      if (action === "toggle-completion") {
+        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+          void toggleSelectedTasksCompletion();
+        } else {
+          void toggleTask(task);
+        }
+        return;
+      }
+
+      if (placementControlsDisabled) {
+        setActionAnnouncement("Task planning actions are temporarily unavailable.");
+        return;
+      }
+
+      if (action === "move-tomorrow") {
+        const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+          void moveSelectedTasks(tomorrow);
+        } else {
+          void moveTaskToGroup(task, tomorrow);
+        }
+        return;
+      }
+
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        setActionAnnouncement("Duplicate works on one focused task at a time.");
+        return;
+      }
+      if (quickAddOffline) {
+        setActionAnnouncement("Duplicate is unavailable while offline.");
+        return;
+      }
+      void duplicateTask(task);
+    }
+
+    document.addEventListener("keydown", onTaskShortcut);
+    return () => document.removeEventListener("keydown", onTaskShortcut);
+  });
 
   useEffect(() => {
     if (!desktopFinePointer || selectedTaskIds.size === 0) return;

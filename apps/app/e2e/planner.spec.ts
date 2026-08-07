@@ -318,6 +318,156 @@ test("duplicates one task from its desktop context menu", async ({ page }, testI
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
 });
 
+test("enters the recycled desktop rail at its leading visible day without repagination", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Desktop browser references own the horizontal rail focus boundary."
+  );
+  await gotoPlanner(page);
+  await page.getByRole("button", { name: "Collapse Braindump" }).click();
+
+  const scroller = page.locator("[data-planner-scroll-container]");
+  await scroller.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth - element.clientWidth - 2;
+  });
+  await expect
+    .poll(() =>
+      scroller.evaluate((element) =>
+        Array.from(element.querySelectorAll<HTMLElement>("[data-task-group]"))
+          .map((group) => group.dataset.taskGroup)
+          .find((group) => /^\d{4}-\d{2}-\d{2}$/.test(group ?? ""))
+      )
+    )
+    .not.toBe("2026-07-27");
+
+  const before = await scroller.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const days = Array.from(element.querySelectorAll<HTMLElement>("[data-task-group]"));
+    const leadingDay = days.find((day) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day.dataset.taskGroup ?? "")) return false;
+      const dayBounds = day.getBoundingClientRect();
+      return dayBounds.left >= bounds.left - 1 && dayBounds.left < bounds.right - 1;
+    });
+    return {
+      leadingDate: leadingDay?.dataset.taskGroup ?? null,
+      scrollLeft: element.scrollLeft
+    };
+  });
+  expect(before.leadingDate).not.toBeNull();
+
+  const noticeDismissal = page.getByRole("button", { name: "Dismiss alpha notice" });
+  await noticeDismissal.focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.locator(`[data-task-group="${before.leadingDate}"] [data-slot="task-composer"] input`)
+  ).toBeFocused();
+  await expect
+    .poll(() =>
+      scroller.evaluate(
+        (element, expected) => Math.abs(element.scrollLeft - Number(expected)),
+        before.scrollLeft
+      )
+    )
+    .toBeLessThanOrEqual(1);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(noticeDismissal).toBeFocused();
+  await expect
+    .poll(() =>
+      scroller.evaluate(
+        (element, expected) => Math.abs(element.scrollLeft - Number(expected)),
+        before.scrollLeft
+      )
+    )
+    .toBeLessThanOrEqual(1);
+});
+
+test("runs frequent actions and opens the full task menu from a focused card", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers focused-task shortcut mutations and clipboard access."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const details = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  await expect(details).toHaveAttribute(
+    "aria-keyshortcuts",
+    ". Shift+F10 E T Shift+D Control+C Meta+C"
+  );
+  await details.focus();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  const duplicateItem = menu.getByRole("menuitem", { name: /Duplicate task/ });
+  await expect(duplicateItem).toContainText("⇧D");
+  await expect(duplicateItem).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: /Mark complete/ })).toContainText("E");
+  await expect(menu.getByRole("menuitem", { name: /Copy as Markdown/ })).toContainText("⌘/Ctrl C");
+  await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
+
+  await page.keyboard.press(".");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
+
+  await page.keyboard.press("Meta+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
+  await expect(plannerActionStatus(page)).toContainText("Copied 1 task as Markdown.");
+
+  await page.keyboard.press("e");
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+      name: `Reopen: ${title}`
+    })
+  ).toBeVisible();
+  const completedDetails = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  await completedDetails.focus();
+  await page.keyboard.press("e");
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+      name: `Complete: ${title}`
+    })
+  ).toBeVisible();
+
+  const reviewTitle = "Review launch notes";
+  await plannerTaskDetails(page, "demo-review", reviewTitle, "2026-07-27").focus();
+  await page.keyboard.press("t");
+  await expect(plannerTask(page, "demo-review", "2026-07-28")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-27")).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toContainText(
+    "Moved Review launch notes to Tuesday, July 28, 2026."
+  );
+
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
+  await page.keyboard.press("Shift+d");
+  await expect(
+    page.locator('[data-task-group="2026-07-27"] [data-task-id]').filter({ hasText: title })
+  ).toHaveCount(2);
+  await expect(plannerActionStatus(page)).toContainText(`Duplicated ${title}`);
+
+  await gotoPlanner(page, { readOnly: true });
+  const readOnlyDetails = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  await readOnlyDetails.focus();
+  await page.keyboard.press("e");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Task changes are unavailable in read-only mode."
+  );
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").getByRole("button", {
+      name: `Complete: ${title}`
+    })
+  ).toBeDisabled();
+});
+
 test("keeps the rollover count visible inside the final task-card action", async ({
   page
 }, testInfo) => {

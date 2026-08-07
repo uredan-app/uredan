@@ -457,6 +457,47 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   ).toBeVisible();
 });
 
+test("runs focused-task shortcuts in the task library", async ({ page, context }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers task-library shortcuts and clipboard access."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoTasks(page);
+
+  const title = "Review launch notes";
+  const details = page.getByRole("button", { name: `View details for ${title}` });
+  await expect(details).toHaveAttribute("aria-keyshortcuts", ". Shift+F10 E T Control+C Meta+C");
+  await details.focus();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Mark complete/ })).toContainText("E");
+  await expect(menu.getByRole("menuitem", { name: /Copy as Markdown/ })).toContainText("⌘/Ctrl C");
+  await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
+
+  await page.keyboard.press("Meta+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
+
+  await page.keyboard.press("e");
+  await expect(page.getByRole("button", { name: `View details for ${title}` })).toHaveCount(0);
+
+  await selectTaskView(page, "Completed");
+  const reopenedDetails = page.getByRole("button", { name: `View details for ${title}` });
+  await expect(page.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
+  await reopenedDetails.focus();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("button", { name: `View details for ${title}` })).toHaveCount(0);
+
+  await selectTaskView(page, "Today");
+  await expect(page.getByRole("button", { name: `Complete: ${title}` })).toBeVisible();
+  await page.getByRole("button", { name: `View details for ${title}` }).focus();
+  await page.keyboard.press("t");
+  await expect(page.getByRole("button", { name: `View details for ${title}` })).toHaveCount(0);
+});
+
 test("offers immediate Trash undo and restores focus to the task", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);

@@ -955,6 +955,16 @@ The complete interaction and recovery contract is recorded in
 - Use the paired 2 px semantic focus ring with a 2 px semantic background
   offset.
 - Preserve logical DOM order when columns scroll horizontally.
+- Enter the recycled desktop Planner rail at the first interactive control in
+  the leading visible day. A Tab or reverse-Tab boundary must not focus a day
+  hidden to the left, move the horizontal scroll anchor, or trigger range
+  recycling. When the pinned Braindump is visible, retain its earlier visual
+  and keyboard position.
+- Focused task shortcuts supplement visible controls and the approved Base UI
+  context menu. Keep `E` for complete/reopen, `T` for Tomorrow, Shift+D for
+  Duplicate, Command/Ctrl+C for Markdown copy, and both `.` and Shift+F10 for
+  the full task action menu. Expose them with `aria-keyshortcuts` and menu
+  labels; never run them from text editing or overlay contexts.
 - Announce drag pickup, destination, drop, and cancellation.
 - Announce the destination list and one-based position while moving.
 - Treat each rendered task as a view instance: canonical task ID plus

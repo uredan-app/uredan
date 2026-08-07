@@ -28,6 +28,11 @@ import { createDueDateOptions } from "@/lib/task-date-options";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
 import {
+  openTaskContextMenuFromKeyboard,
+  TASK_ARIA_KEYSHORTCUTS,
+  taskKeyboardShortcutAction
+} from "@/lib/task-keyboard-shortcuts";
+import {
   taskInspectorHistoryTaskId,
   withTaskInspectorHistory,
   withoutTaskInspectorHistory
@@ -57,6 +62,7 @@ import {
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
   Dialog,
   DialogClose,
@@ -2113,6 +2119,76 @@ export function TasksClient({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [quickAddReadOnly]);
+
+  useEffect(() => {
+    function onTaskShortcut(event: KeyboardEvent) {
+      const action = taskKeyboardShortcutAction(event);
+      if (!action || isEditableTarget(event.target)) return;
+
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const trigger = target.closest<HTMLElement>(
+        '[data-slot="context-menu-trigger"][data-task-selection-id]'
+      );
+      if (!trigger || !taskSelectionScopeRef.current?.contains(trigger)) return;
+
+      const taskId = trigger.dataset.taskSelectionId;
+      const task = tasksRef.current.find((candidate) => candidate.id === taskId);
+      if (!task) return;
+
+      if (action === "open-actions") {
+        if (!desktopFinePointer || selectedView === "trash") return;
+        event.preventDefault();
+        openTaskContextMenuFromKeyboard(trigger);
+        return;
+      }
+
+      if (action === "copy-markdown") {
+        event.preventDefault();
+        const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
+        void copyTasksToClipboard(tasksToCopy, "markdown")
+          .then(() => {
+            setStatusMessage(
+              `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
+            );
+          })
+          .catch(() => {
+            setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
+          });
+        return;
+      }
+
+      event.preventDefault();
+      const mutationDisabled =
+        taskViewReadOnly || selectedView === "trash" || pendingTaskId === task.id || batchSaving;
+      if (mutationDisabled) {
+        setStatusMessage("Task changes are currently unavailable.");
+        return;
+      }
+
+      if (action === "toggle-completion") {
+        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+          void toggleSelectedTasksCompletion();
+        } else {
+          void mutateTask(task, "complete", { completed: !task.completed });
+        }
+        return;
+      }
+
+      if (action === "move-tomorrow") {
+        const tomorrow = planningOptions.find((option) => option.label === "Tomorrow")?.value;
+        if (!tomorrow) return;
+        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+          void moveSelectedTasks(tomorrow);
+        } else {
+          void moveInspectedTask(task, tomorrow);
+        }
+      }
+    }
+
+    document.addEventListener("keydown", onTaskShortcut);
+    return () => document.removeEventListener("keydown", onTaskShortcut);
+  });
 
   useEffect(() => {
     if (!desktopFinePointer || selectedTaskIds.size === 0) return;
@@ -6500,6 +6576,7 @@ export function TasksClient({
                                     }}
                                     selected={selected || activeInspectedTask?.id === task.id}
                                     readOnly={taskCardReadOnly}
+                                    keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
                                     durationControl={
                                       taskCardReadOnly ? undefined : (
                                         <TaskDurationPicker
@@ -6620,11 +6697,13 @@ export function TasksClient({
                                   >
                                     <CheckIcon />
                                     {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
+                                    <ContextMenuShortcut>E</ContextMenuShortcut>
                                   </ContextMenuItem>
                                   <ContextMenuItem
                                     onClick={() => void copySelectedTasks("markdown")}
                                   >
                                     <CopyIcon /> Copy as Markdown
+                                    <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
                                   </ContextMenuItem>
                                   <ContextMenuItem onClick={() => void copySelectedTasks("plain")}>
                                     <CopyIcon /> Copy as plain text
@@ -6638,6 +6717,9 @@ export function TasksClient({
                                       onClick={() => void moveSelectedTasks(option.value)}
                                     >
                                       <CalendarDaysIcon /> {option.label}
+                                      {option.label === "Tomorrow" ? (
+                                        <ContextMenuShortcut>T</ContextMenuShortcut>
+                                      ) : null}
                                     </ContextMenuItem>
                                   ))}
                                 </ContextMenuContent>
