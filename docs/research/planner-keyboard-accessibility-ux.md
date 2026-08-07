@@ -172,3 +172,56 @@ beside the matching items and remains the route to all less frequent actions.
   keyboard drag, Quick Add, mobile ellipsis/swipe, axe, formatting,
   architecture, MCP, lint, typecheck, unit, Storybook, app build, and focused
   Chromium/WebKit gates.
+
+## Narrow follow-up: next-week backlog command
+
+Reviewed: 2026-08-07
+
+### Outcome, evidence, and decision
+
+The task action menu should move focused or selected work directly to next
+week's Backlog without assigning an arbitrary day. This is a frequent planning
+action in the existing menu and adds no destination or standard-flow step. The
+current **In one week** command is lower value because it invents a specific
+date, while the accepted [weekly Backlog research](./weekly-backlog-ux.md)
+already defines week-level intent. The deterministic Planner and current code
+show the insertion point; the accepted Uredan context-menu and keyboard
+research above remains the exact interaction pattern, so no new external
+workflow research is required.
+
+Keeping **In one week** and adding another row was rejected because it
+preserves the low-value command and lengthens the menu. Replacing it without a
+shortcut was rejected because the requested frequent path would remain
+pointer-menu-only. The chosen option keeps the visible week's Backlog,
+replaces **In one week** with **Next week's backlog**, assigns the unused
+contextual `B` key, and uses a calendar-minus icon for **Remove from plan** so
+the row communicates removal rather than another calendar destination. When
+the visible week is already next week, the one matching Backlog row is reused
+instead of rendering duplicate destinations.
+
+The pointer path remains **open task actions -> choose a Backlog**. The keyboard
+path is **focus a task -> press B**. Both apply to the active multi-selection
+under the existing selection rules. The visible menu exposes the shortcut and
+`aria-keyshortcuts` publishes it on the task card.
+
+### States and regression plan
+
+- Keyboard handling is suppressed in editors, dialogs, menus, listboxes,
+  consumed events, modifier chords, and repeated keydown. Read-only or
+  placement-pending states retain the existing disabled feedback.
+- Desktop fine-pointer users see the context menu hint. Mobile and touch users
+  retain the existing task-day picker and do not gain a hardware-keyboard hint
+  in the layout. Focus return, Escape, loading, empty groups, and reduced
+  motion are unchanged.
+- The command uses the current optimistic, owner-scoped placement mutation.
+  Existing loading, error rollback, conflict, offline-replica, and success
+  announcement behavior remains authoritative. Removing a plan is reversible
+  placement, not deletion, and gains no destructive shortcut.
+- No schema, capability, MCP contract, List membership, due date, or recurring
+  behavior changes.
+
+Verification covers pure shortcut recognition and exclusions, context-menu
+labels/icons/hints, `aria-keyshortcuts`, moving a focused task to next week's
+Backlog, duplicate-destination prevention, and the existing Planner menu,
+selection, date picker, read-only, mobile, Storybook, architecture, MCP,
+typecheck, lint, build, and focused browser journeys.

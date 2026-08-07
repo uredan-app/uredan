@@ -91,8 +91,8 @@ top-level destination or blocking planning flow.
    loading patterns, and adds no modal or top-level destination.
 
 The date picker remains the existing anchored popover. Its quick-move section
-becomes a short, single-line list for Today, Tomorrow, one week from today,
-the visible week's backlog, and **Remove from plan**. The last action clears
+becomes a short, single-line list for Today, Tomorrow, the visible week's
+backlog, next week's backlog, and **Remove from plan**. The last action clears
 execution placement and returns the Planner view to Braindump without changing
 List organization. The
 current destination is omitted from that action list. A divider and the shared

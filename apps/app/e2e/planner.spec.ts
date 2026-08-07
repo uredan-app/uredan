@@ -429,7 +429,7 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   const details = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
   await expect(details).toHaveAttribute(
     "aria-keyshortcuts",
-    ". Shift+F10 E T Shift+D Control+C Meta+C"
+    ". Shift+F10 E T B Shift+D Control+C Meta+C"
   );
   await details.focus();
   await page.keyboard.press("Shift+F10");
@@ -499,6 +499,51 @@ test("runs frequent actions and opens the full task menu from a focused card", a
       name: `Complete: ${title}`
     })
   ).toBeDisabled();
+});
+
+test("exposes next week's Backlog in the menu and moves a focused task with B", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the contextual next-week Backlog command."
+  );
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const details = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  await details.focus();
+  await page.keyboard.press("Shift+F10");
+
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /In one week/ })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /This week’s backlog/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Next week’s backlog/ })).toContainText("B");
+  await expect(
+    menu
+      .getByRole("menuitem", { name: /Remove from plan/ })
+      .locator('[data-slot="context-menu-item-icon"] svg')
+  ).toHaveClass(/lucide-calendar-minus/);
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
+
+  await page.keyboard.press("b");
+  await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toContainText(
+    "Moved Shape the day before it shapes you to Backlog for the week of August 3."
+  );
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  const movedTask = plannerTask(page, "demo-focus", "backlog:2026-08-03");
+  await expect(movedTask).toBeVisible();
+  await plannerTaskDetails(page, "demo-focus", title, "backlog:2026-08-03").focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(
+    page
+      .getByRole("menu", { name: `Actions for ${title}` })
+      .getByRole("menuitem", { name: /Next week’s backlog/ })
+  ).toHaveCount(1);
 });
 
 test("uses Apple shortcut notation and icons throughout the Planner task menu", async ({
