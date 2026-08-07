@@ -378,7 +378,15 @@ function TaskLabelPickerPopover({
           )}
         >
           <span className="flex min-w-0 items-center gap-2">
-            <TagIcon aria-hidden="true" className="text-muted-foreground" />
+            {loading || selectedLabels.length === 0 ? (
+              <TagIcon aria-hidden="true" className="text-muted-foreground" />
+            ) : (
+              <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true">
+                {selectedLabels.slice(0, 2).map((label) => (
+                  <LabelColorIcon key={label.id} colorToken={label.colorToken ?? "stone"} />
+                ))}
+              </span>
+            )}
             <span className="truncate">
               {loading
                 ? "Loading labels…"

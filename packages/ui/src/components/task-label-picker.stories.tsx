@@ -157,6 +157,9 @@ export const DetailsFieldAction: Story = {
       name: "Labels for Prepare weekly review: Deep work"
     });
     await expect(trigger).toHaveTextContent("Deep work");
+    await expect(
+      trigger.querySelector('[data-label-color="blue"][data-label-indicator="tag"]')
+    ).toBeInTheDocument();
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");

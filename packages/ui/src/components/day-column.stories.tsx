@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { DayColumn } from "./day-column";
 
@@ -138,6 +138,26 @@ export const WeeklyBacklog: Story = {
   }
 };
 export const ReadOnly: Story = { args: { readOnly: true } };
+export const PastDay: Story = {
+  args: { isToday: false, isPast: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const day = canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" });
+    const composer = day.querySelector<HTMLElement>('[data-slot="task-composer"]')!;
+    const cards = Array.from(day.querySelectorAll<HTMLElement>('[data-slot="task-card"]'));
+    const completedDisclosure = canvas.getByRole("button", { name: "Completed, 1" });
+
+    await expect(day).toHaveAttribute("data-past", "true");
+    await expect(getComputedStyle(completedDisclosure.parentElement!).borderTopWidth).toBe("0px");
+    await expect(getComputedStyle(composer).opacity).toBe("0.7");
+    await expect(cards).toHaveLength(2);
+    await expect(cards[0]).toHaveAttribute("data-deemphasized", "true");
+    await expect(getComputedStyle(cards[0]!).opacity).toBe("0.7");
+
+    canvas.getByRole("textbox", { name: /Add task to/ }).focus();
+    await waitFor(() => expect(getComputedStyle(composer).opacity).toBe("1"));
+  }
+};
 export const SwipeNavigation: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);

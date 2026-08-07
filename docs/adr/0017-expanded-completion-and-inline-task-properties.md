@@ -34,6 +34,13 @@ collapse a group locally. Completed tasks keep reduced visual emphasis, remain
 directly reopenable, and remain excluded from remaining planned-minute totals.
 The dedicated Completed view is unchanged.
 
+In Planner day columns, reduced emphasis uses task-card opacity instead of a
+different completed background. Hover and keyboard focus restore full opacity.
+Earlier-day task cards and that day's inline Add task composer use the same
+reversible opacity treatment so Today remains prominent without hiding prior
+context. The Completed disclosure stays on the flat day surface without a
+separator line.
+
 Compact task rows replace passive priority badges with one small priority
 circle: low, medium, and high use their existing semantic colors, while no
 priority uses an outlined circle. The control's accessible name and the
@@ -63,6 +70,9 @@ All controls preserve the established 44 px effective touch target, semantic
 focus treatment, popover focus return, pending/error behavior, read-only
 presentation, and reduced-motion behavior. No task field, storage contract,
 ownership rule, entitlement rule, capability schema, or MCP semantic changes.
+The completed Reopen action uses a filled semantic-success circle containing a
+contrasting checkmark, while its accessible name and title strike-through keep
+completion from depending on color alone.
 
 ## Consequences
 

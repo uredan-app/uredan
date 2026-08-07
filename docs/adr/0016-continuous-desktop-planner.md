@@ -39,6 +39,12 @@ navigate backward without losing context, but they begin outside the viewport.
 Mobile retains the accepted one-selected-day view, weekday strip, swipe
 shortcut, and week-boundary loading.
 
+When the optional desktop Timeline inspector from ADR 0022 is open, its day
+context follows horizontal rail navigation. The day crossing a small probe just
+inside the rail's leading visible edge becomes the inspector day, so users do
+not need to align a column pixel-perfectly. This presentation selection does
+not move focus, announce every scroll frame, or persist task data.
+
 With a desktop fine pointer, pressing and horizontally dragging
 non-interactive Weekly Backlog or day background pans this same rail directly.
 Task cards, controls, editable content, the pinned Braindump, and native

@@ -305,3 +305,185 @@ mobile, read-only state, and failed-save rollback.
   no horizontal overflow.
 - Re-run formatting, architecture, MCP, lint, typecheck, unit, Storybook,
   application build, and focused desktop/mobile Planner journeys.
+
+## Fixed-time hierarchy and theme treatment extension
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A user scanning the Planner or either Timeline surface can immediately see a
+task's deliberately saved start above its title, distinguish fixed work from
+automatic placement using the selected theme, and notice when Today's saved
+start has passed without mistaking it for a deadline. This is passive
+information shown on every relevant scan; it adds no command or recurring step.
+
+### Existing journey and regression surface
+
+The accepted flow remains Planner -> optionally Plan or open the desktop
+Timeline inspector -> move or resize a block -> return to the task rail. The
+shared `DayTimeline` already exposes start, duration, fixed/automatic text,
+keyboard movement, resize, and reset. The shared `TaskCard` already keeps
+duration at the title row's top-right. The supplied current-product captures
+and reference card were inspected; the accepted Sunsama evidence in this
+document still covers the exact fixed-block hierarchy, so another product
+comparison would not change the interaction.
+
+Adjacent regression surfaces are automatic versus fixed meaning, due-time
+independence, title wrapping, duration alignment, compact blocks, overlap lanes,
+all visual themes and color modes, Today versus future days, completion,
+keyboard focus, 375 px layout, zoom boundaries, and read-only/pending states.
+
+### Options and rejected alternatives
+
+1. Keep fixed blocks Stone gray. Rejected because it does not reflect the
+   selected theme and makes deliberate placement too similar to neutral work.
+2. Fill blocks with the ambient gradient. Rejected because gradients inside
+   task surfaces conflict with the brand contract and reduce predictable text
+   contrast.
+3. Use one flat planning accent derived from each curated theme. Chosen because
+   it provides theme recognition at low chroma while visible time and `Fixed`
+   text preserve non-color meaning.
+4. Treat a passed start as overdue. Rejected because a Timeline start is not a
+   deadline. Only the transparent time text receives warning color; due state
+   and task status remain unchanged.
+
+### Recommended integration and before/after steps
+
+- Planner scanning remains one step. A fixed task gains `HH:mm` above its title;
+  automatic tasks show no derived time outside Timeline.
+- Timeline blocks keep the same drag, resize, reset, and focus targets. Their
+  metadata line moves above the title, and fixed blocks use the theme planning
+  tint while automatic blocks remain neutral.
+- Zoom keeps the same plus, visible scale, and minus controls but drops the
+  enclosing border/background/shadow so it blends into the time scale.
+- There is no completion or cancellation step. The normal edit, reset, and
+  failed-mutation rollback paths remain authoritative.
+
+### State, responsive, accessibility, and data contract
+
+- **Responsive and input:** desktop, 375 px mobile Plan, pointer, touch,
+  keyboard movement/resize, and reduced motion retain the same geometry and
+  commands. Visible metadata may wrap, but controls and titles must not clip.
+- **Color and semantics:** fixed blocks retain visible time and `Fixed` text.
+  The theme tint never replaces focus, selection, priority, due, error,
+  success, or warning tokens. The time label has no badge fill or border.
+- **Time state:** only a persisted start on Today is compared with the user's
+  current local minute. If it is earlier and the task is incomplete, its time
+  text uses the warning token. Future-day and completed tasks do not warn.
+- **Loading, empty, disabled, read-only, error, rollback, and destructive:** no
+  state gains a new action. Existing stable scale, empty message, pending/read-
+  only controls, and server-authoritative rollback remain unchanged. There is
+  no destructive behavior.
+- **Data authority:** this is presentation of existing
+  `planned_start_minutes`; no schema, capability, MCP, ownership, entitlement,
+  persistence, due-time, or reminder contract changes.
+
+### Verification plan
+
+- Storybook covers a themed fixed block, a neutral automatic block, a passed
+  start, a future/completed start, transparent time text, borderless zoom,
+  narrow layout, long title, read-only, and reduced motion.
+- Unit coverage verifies Planner time formatting and warning-state semantics
+  without changing metadata ordering or fixed/automatic arrangement.
+- Focused Planner end-to-end coverage checks fixed time above the card title,
+  top-right duration, theme tint, warning color, zoom control appearance, Plan
+  and inspector parity, and 375 px overflow.
+- Re-run formatting, architecture, MCP, lint, typecheck, unit, Storybook,
+  application build, and focused desktop/mobile Planner journeys.
+
+## Viewport-following inspector and Planner history emphasis extension
+
+Reviewed: 2026-08-06
+
+### User outcome and frequency
+
+A desktop user can pan or scroll the day rail while the Timeline inspector is
+open and have the inspector follow the day now leading the visible task area.
+The inspector reads as one floating card instead of a detached heading and
+scale. Completed work and earlier days remain available but quieter, with full
+emphasis restored whenever the user points to or focuses a card. These are
+passive improvements to frequent Planner scanning and add no standard-flow
+step.
+
+### Existing journey and regression surface
+
+The accepted journey remains Planner -> optionally open Timeline -> scroll or
+pan the continuous rail -> inspect or adjust the leading day -> close Timeline.
+The rail already owns horizontal scroll, bounded seven-day recycling, direct
+pointer panning, Today alignment, keyboard navigation, and a sticky Braindump
+offset. `DayColumn`, `TaskComposer`, and `TaskCard` already own the completed
+disclosure and compact task anatomy. The supplied current-product capture was
+inspected at original resolution.
+
+The accepted Timeline inspector and continuous-rail research above covers this
+exact workflow, so another competitor comparison would not change the chosen
+panel or scrolling model. Adjacent regressions are Braindump expanded and
+collapsed offsets, panel open and closed widths, rail recycling, week arrows,
+Today, task focus, pointer panning, trackpad scrolling, past-day editing,
+completed reopening, dark mode, touch/mobile Plan, read-only state, dense days,
+and reduced motion.
+
+### Options and rejected alternatives
+
+1. Keep the detached header on the ambient canvas. Rejected because the title
+   appears to belong to the day rail while the controls and scale form a
+   separate card.
+2. Require clicking a day to update Timeline. Rejected because it adds a step
+   to an interaction whose primary navigation is already horizontal scrolling.
+3. Select the day only when its left edge exactly aligns. Rejected because
+   trackpads and pointer panning rarely stop at a precise pixel.
+4. Use a small probe inside the leading visible task area. Chosen because it
+   changes context predictably after a meaningful portion of the next column is
+   visible and works with or without the sticky Braindump rail.
+5. Change completed and past cards to another background. Rejected because it
+   adds nested surface colors; opacity preserves the semantic card and can be
+   fully restored at the point of interaction.
+
+### Recommended integration and before/after steps
+
+- Timeline entry and exit remain one toggle each. The header, Close action,
+  zoom, and scale now share one rounded card; there is no nested card.
+- While Timeline is open, horizontal rail scroll computes the day at a fixed
+  inward leading-edge probe and updates only the inspector context. No focus or
+  announcement fires for passive scroll tracking. Existing week/Today controls
+  continue to select and align their explicit date.
+- The Completed disclosure loses its top border. Completed cards and every card
+  or Add task composer in a day before Today render at reduced opacity, then
+  return to full opacity on pointer hover or keyboard focus.
+- A completed task's Reopen control keeps the same 44 px target and accessible
+  name but shows a green filled circle with a contrasting checkmark.
+
+### State, responsive, accessibility, and data contract
+
+- **Responsive and input:** the combined inspector and viewport tracking remain
+  desktop-only. Trackpad, scrollbar, pointer pan, week arrows, and Today share
+  the same leading-day result. Mobile retains selected-day Plan/Done and swipe.
+- **Focus and keyboard:** passive scrolling never moves focus. Hover and
+  `focus-within` both restore opacity, so keyboard users receive the same local
+  emphasis. Completion remains named Complete/Reopen and uses strike-through
+  plus shape in addition to green.
+- **Loading, empty, read-only, error, rollback, and destructive:** the combined
+  panel keeps the existing stable scale and empty/read-only/pending/error
+  behavior. Opacity does not disable controls. No destructive or rollback path
+  changes.
+- **Color, motion, and themes:** use semantic `bg-card`, shadow, success, and
+  foreground tokens in every mode. Opacity transitions use the existing short
+  hover duration and become immediate under reduced motion.
+- **Data authority:** viewport day tracking and opacity are presentation only.
+  No schema, capability, MCP, ownership, entitlement, placement, due, or
+  Timeline mutation contract changes.
+
+### Verification plan
+
+- Storybook covers a combined panel surface, borderless Completed disclosure,
+  completed opacity, focus restoration, past-day composer/card opacity, and the
+  filled Reopen icon in light/dark and reduced-motion states.
+- Component tests verify semantic states without relying only on screenshots.
+- Planner end-to-end coverage opens Timeline, scrolls far enough for the next
+  day to cross the leading probe, verifies date/task context, returns to the
+  prior day, checks panel containment, and exercises hover/focus opacity plus
+  the completed control.
+- Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, build, and
+  focused desktop/mobile Planner journeys, including rail recycling and the
+  existing dense-day Completed geometry.

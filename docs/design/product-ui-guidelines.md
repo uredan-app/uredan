@@ -46,11 +46,16 @@ Desktop planner:
   add a top-level destination or replace the continuous rail.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
-  follows the currently selected Planner day, uses the same task blocks and mutations as Plan, and
-  returns its width to the day rail when closed. Keep this inspector absent
-  below 768 px; mobile continues to use Plan/Done for the selected day.
+  follows the leading visible Planner day, using a small inward offset so a
+  user does not need pixel-perfect day alignment. Its date header, Close
+  action, zoom controls, and timeline share one rounded semantic card surface
+  that floats above the ambient canvas. It uses the same task blocks and
+  mutations as Plan and returns its width to the day rail when closed. Keep
+  this inspector absent below 768 px; mobile continues to use Plan/Done for
+  the selected day.
 - Every timeline exposes compact minus and plus controls with a visible scale
-  value. Zoom changes only pixels per hour in bounded steps, preserves the
+  value. Keep the control borderless and transparent so it reads as part of the
+  time scale. Zoom changes only pixels per hour in bounded steps, preserves the
   visible time anchor, and leaves planning increments, working hours, task
   duration, due time, and saved placement unchanged.
 - Plan lays active tasks out in their current list order. For Today, flexible
@@ -58,8 +63,9 @@ Desktop planner:
   saved planning increment; other days begin at working-hours start. A
   deliberately moved block becomes fixed and retains its exact time even when
   it is earlier than now; flexible tasks flow around fixed blocks. Fixed blocks
-  use a distinct semantic tint and the visible word **Fixed**, while automatic
-  blocks remain neutral. Bottom-edge resize changes the existing planned
+  use the selected visual theme's flat planning-accent tint plus the visible
+  word **Fixed**, while automatic blocks remain neutral. Put time metadata above
+  the block title instead of compressing it beside the title. Bottom-edge resize changes the existing planned
   duration. Placement and resize use the saved 5/10/15/30-minute increment,
   default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
@@ -303,7 +309,10 @@ before dismissal.
   it needs without clipping. Keep the same explicit vertical inset above and
   below a one-line or wrapped title instead of relying on a minimum height that
   compresses multi-line padding; keep an assigned planned-time control at the
-  title row's top-right edge. The completion control occupies only the first
+  title row's top-right edge. When a task has a persisted Timeline start, show
+  its transparent `HH:mm` text above the title. For an incomplete task on Today,
+  change only that text to the semantic warning color after the start passes;
+  future starts and completed tasks keep the planning-accent treatment. The completion control occupies only the first
   action-row height and stays aligned to that row when the remaining actions
   wrap. Keep effective control targets accessible while avoiding empty
   padding around the compact anatomy.
@@ -312,6 +321,11 @@ before dismissal.
   not use negative bottom spacing that pulls the Completed disclosure over the
   card. Active tasks, the Completed disclosure, and expanded completed tasks
   remain in normal document order inside that scroller.
+- Keep the Completed disclosure on the flat day surface without a separator
+  border. Completed Planner cards use reduced opacity rather than a different
+  card background; restore full opacity on hover and `focus-within`. Apply the
+  same reversible opacity to every task card and inline composer in a day before
+  Today, without dimming the day header or blocking any control.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -335,7 +349,9 @@ A compact task row contains:
 2. Optional notes plus one quiet metadata and property-control region.
 3. A second action row with an icon-only checkmark first. Its accessible name
    is **Complete** or **Reopen** plus the task title; completed state uses the
-   semantic green foreground as well as the struck title.
+   semantic green foreground as well as the struck title. Reopen renders a
+   filled semantic-success circle with a contrasting checkmark so completion
+   is immediately visible without relying on the title alone.
 4. Stable clock, priority-circle, List, due-date, and Labels control slots on
    writable rows. On a desktop fine pointer, a truly unset duration, List, due
    date, or Labels action may be visually hidden at rest and revealed by card
@@ -622,6 +638,14 @@ controls distinguish **This task**, **Future tasks**, and **All tasks** without
 a confirmation modal. All means the template plus the current active
 occurrence; completed history is never rewritten. Skip, pause, resume, and stop
 are direct and offer Undo where applicable.
+
+Keep that one-active-occurrence behavior visible without reopening the full
+editor. An active collapsed summary pairs the schedule with **One task at a
+time**; a paused summary names only its paused state. When the editor is open,
+state that the next task is created after the current one is completed,
+skipped, or moved to Trash. Do not render speculative future task cards or
+imply that the current rule has failed because future occurrences are not yet
+materialized.
 
 Reminder supports an exact local date/time independent of due fields or a
 bounded minutes-before-due rule when both due date and time exist. Setting it

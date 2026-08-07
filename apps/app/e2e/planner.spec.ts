@@ -393,6 +393,7 @@ test("plans a selected day from the header with automatic layout, movement, resi
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await page.context().addCookies([{ name: "uredan_visual_theme", value: "ocean", url: APP_URL }]);
   await gotoPlanner(page);
 
   await page.getByRole("button", { name: "Plan", exact: true }).click();
@@ -407,12 +408,31 @@ test("plans a selected day from the header with automatic layout, movement, resi
   await expect(block).toBeVisible();
   await expect(block).not.toHaveAttribute("data-timeline-fixed");
   await block.focus();
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
   const fixedBlock = timeline.getByRole("button", {
-    name: /Shape the day before it shapes you, fixed at 10:10/
+    name: /Shape the day before it shapes you, fixed at 10:00/
   });
   await expect(fixedBlock).toBeFocused();
   await expect(fixedBlock).toHaveAttribute("data-timeline-fixed", "true");
+  await expect(fixedBlock).toHaveAttribute("data-timeline-tone", "theme");
+  const fixedStart = fixedBlock.locator('[data-timeline-start-time="10:00"]');
+  await expect(fixedStart).toHaveAttribute("data-state", "past");
+  await expect(fixedStart).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const warningColor = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.className = "text-warning-foreground";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(fixedStart).toHaveCSS("color", warningColor);
+  const automaticBlock = timeline.getByRole("button", {
+    name: /Review launch notes, automatic/
+  });
+  expect(
+    await fixedBlock.evaluate((element) => getComputedStyle(element).backgroundColor)
+  ).not.toBe(await automaticBlock.evaluate((element) => getComputedStyle(element).backgroundColor));
   await expect(
     page
       .getByRole("list", { name: "Tasks in day planning order" })
@@ -420,8 +440,23 @@ test("plans a selected day from the header with automatic layout, movement, resi
       .first()
   ).toBeVisible();
   await expect(plannerActionStatus(page)).toContainText(
-    "Shape the day before it shapes you moved to 10:10."
+    "Shape the day before it shapes you moved to 10:00."
   );
+
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const plannerCard = plannerTask(page, "demo-focus", "2026-07-27");
+  const cardStart = plannerCard.locator('[data-task-card-start-time="10:00"]');
+  const cardTitle = plannerCard.locator('[data-slot="task-card-title"]');
+  await expect(cardStart).toBeVisible();
+  await expect(cardStart).toHaveAttribute("data-state", "past");
+  await expect(cardStart).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(cardStart).toHaveCSS("color", warningColor);
+  expect((await cardStart.boundingBox())!.y).toBeLessThan((await cardTitle.boundingBox())!.y);
+  await expect(
+    plannerCard.locator('[data-task-card-optional-control="duration"][data-assigned="true"]')
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
 
   const resize = timeline.getByRole("button", {
     name: /Resize Shape the day before it shapes you/
@@ -466,17 +501,62 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
   await toggle.click();
-  const panel = page.getByRole("complementary", {
-    name: "Timeline for Monday, July 27, 2026"
-  });
+  const panel = page.getByRole("complementary", { name: /Timeline for/ });
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("aria-label", "Timeline for Monday, July 27, 2026");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+  await expect(panel).toHaveCSS("border-top-width", "1px");
+  expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
+  await expect(panel.locator("[data-timeline-surface]")).toHaveCSS("border-top-width", "0px");
+  expect(
+    await panel
+      .getByRole("heading", { name: "Today timeline" })
+      .evaluate((heading) =>
+        heading
+          .closest("[data-timeline-panel-surface]")
+          ?.hasAttribute("data-timeline-panel-surface")
+      )
+  ).toBe(true);
+  expect(
+    await panel
+      .getByRole("region", { name: "24-hour day plan" })
+      .evaluate((region) =>
+        region.closest("[data-timeline-panel-surface]")?.hasAttribute("data-timeline-panel-surface")
+      )
+  ).toBe(true);
   expect((await plannerScroller.boundingBox())!.width).toBeLessThan(scrollerWidthBefore);
   await expectNoAxeViolations(page, "main");
+  const mondayScrollLeft = await plannerScroller.evaluate((scroller) => scroller.scrollLeft);
+
+  const scrollToTuesday = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]")!;
+    const leftRail = scroller.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const tuesday = scroller.querySelector<HTMLElement>('[data-task-group="2026-07-28"]')!;
+    const anchorLeft = leftRail
+      ? leftRail.getBoundingClientRect().right + 12
+      : scroller.getBoundingClientRect().left;
+    return tuesday.getBoundingClientRect().left - (anchorLeft + 72) + 8;
+  });
+  await plannerScroller.evaluate((scroller, delta) => {
+    scroller.scrollLeft += Number(delta);
+  }, scrollToTuesday);
+  await expect(panel).toHaveAttribute("aria-label", "Timeline for Tuesday, July 28, 2026");
+  await expect(panel.getByRole("heading", { name: "Tomorrow timeline" })).toBeVisible();
+  await expect(panel.getByText("Take a screen-free walk", { exact: true })).toBeVisible();
+
+  await plannerScroller.evaluate((scroller, scrollLeft) => {
+    scroller.scrollLeft = Number(scrollLeft);
+  }, mondayScrollLeft);
+  await expect(panel).toHaveAttribute("aria-label", "Timeline for Monday, July 27, 2026");
+  await expect(panel.getByRole("heading", { name: "Today timeline" })).toBeVisible();
 
   const timelineCanvas = panel.locator("[data-timeline-canvas]");
+  const zoomControls = panel.locator("[data-timeline-zoom-controls]");
+  await expect(zoomControls).toHaveCSS("border-top-width", "0px");
+  await expect(zoomControls).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(zoomControls).toHaveCSS("box-shadow", "none");
   const heightBefore = (await timelineCanvas.boundingBox())!.height;
   await panel.getByRole("button", { name: "Zoom out timeline" }).click();
   await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
@@ -1437,19 +1517,35 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     .getByRole("button", { name: "Labels for Shape the day before it shapes you: No labels" })
     .click();
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("combobox", { name: "Label color" }).click();
+  await page.getByRole("option", { name: "Rose" }).click();
   await page.getByRole("textbox", { name: "Label name" }).fill("Deep work");
   await page.getByRole("button", { name: "Create and apply" }).click();
   await expect(page.getByText("1 label applied")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
   await page.keyboard.press("Escape");
+  await expect(
+    inspector
+      .getByRole("button", {
+        name: "Labels for Shape the day before it shapes you: Deep work"
+      })
+      .locator('[data-label-color="rose"][data-label-indicator="tag"]')
+  ).toBeVisible();
 
   await inspector.getByRole("button", { name: "Add repeat" }).click();
   await inspector.getByRole("combobox", { name: "Repeat pattern", exact: true }).click();
   await page.getByRole("option", { name: "Selected weekdays" }).click();
   await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
-  await expect(inspector.getByText("Every week", { exact: true })).toBeVisible();
+  await expect(
+    inspector.getByText("Every week · One task at a time", { exact: true })
+  ).toBeVisible();
   await expect(inspector.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
   await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
+  await expect(
+    inspector.getByText(
+      "Only the current task appears in Planner. The next task is created after this one is completed, skipped, or moved to Trash."
+    )
+  ).toBeVisible();
   await inspector.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(inspector.getByText("Every week · Paused")).toBeVisible();
   await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
@@ -1917,6 +2013,54 @@ test("keeps the Completed disclosure below the final task in a dense day", async
   expect(finalCardBox).not.toBeNull();
   expect(completedBox).not.toBeNull();
   expect(completedBox!.y).toBeGreaterThanOrEqual(finalCardBox!.y + finalCardBox!.height);
+});
+
+test("de-emphasizes completed and past Planner cards until interaction", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers hover and keyboard focus restoration."
+  );
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  await task.getByRole("button", { name: "Complete: Shape the day before it shapes you" }).click();
+  const completedCard = task.locator('[data-slot="task-card"]');
+  const reopen = task.getByRole("button", { name: "Reopen: Shape the day before it shapes you" });
+  const completedState = reopen.locator('[data-task-completion-state="completed"]');
+
+  await expect(today.getByRole("button", { name: "Completed, 1" }).locator("..")).toHaveCSS(
+    "border-top-width",
+    "0px"
+  );
+  await expect(completedCard).toHaveCSS("opacity", "0.7");
+  await expect(completedState).toHaveCSS("background-color", /rgba?\([^)]+\)/);
+  await completedCard.hover();
+  await expect(completedCard).toHaveCSS("opacity", "1");
+  await page.mouse.move(0, 0);
+  await reopen.focus();
+  await expect(completedCard).toHaveCSS("opacity", "1");
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  const pastDay = page.locator('[data-task-group="2026-07-20"]');
+  const pastComposer = pastDay.locator('[data-slot="task-composer"]');
+  const pastInput = pastDay.getByRole("textbox", { name: "Add task to Monday, July 20, 2026" });
+  await expect(
+    pastDay.getByRole("region", { name: "Monday, July 20, 2026 tasks" })
+  ).toHaveAttribute("data-past", "true");
+  await expect(pastComposer).toHaveCSS("opacity", "0.7");
+  await pastInput.focus();
+  await expect(pastComposer).toHaveCSS("opacity", "1");
+  await pastInput.fill("Review archived notes");
+  await pastInput.press("Enter");
+  const pastTask = pastDay.locator('[data-slot="task-card"]').filter({
+    hasText: "Review archived notes"
+  });
+  await expect(pastTask).toHaveCSS("opacity", "0.7");
+  await pastTask.hover();
+  await expect(pastTask).toHaveCSS("opacity", "1");
 });
 
 test("rolls back a failed completion and reports it as one notification", async ({

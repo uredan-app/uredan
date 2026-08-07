@@ -65,8 +65,14 @@ export const Active: Story = {
   args: { recurrence },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByText("Every week · One task at a time")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Edit repeat" }));
+    await expect(
+      canvas.getByText(
+        "Only the current task appears in Planner. The next task is created after this one is completed, skipped, or moved to Trash."
+      )
+    ).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Pause" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(async () => {

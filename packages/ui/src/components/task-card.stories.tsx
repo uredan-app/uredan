@@ -60,6 +60,48 @@ export const Default: Story = {
   }
 };
 
+export const FixedStart: Story = {
+  decorators: [
+    (Story) => (
+      <div data-uredan-theme-scope data-visual-theme="ocean">
+        <Story />
+      </div>
+    )
+  ],
+  args: {
+    task: { ...task, plannedStartMinutes: 920 },
+    showPlannedStart: true
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const time = canvasElement.querySelector<HTMLElement>('[data-task-card-start-time="15:20"]')!;
+    const title = canvas.getByText(task.title, { exact: true });
+    const duration = canvas.getByText("45m", { exact: true });
+
+    await expect(time).toBeVisible();
+    await expect(time).toHaveAttribute("data-state", "scheduled");
+    await expect(getComputedStyle(time).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    await expect(time.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await expect(time.getBoundingClientRect().top).toBeLessThan(title.getBoundingClientRect().top);
+    await expect(duration.getBoundingClientRect().top).toBeLessThan(
+      title.getBoundingClientRect().top
+    );
+  }
+};
+
+export const PassedFixedStart: Story = {
+  args: {
+    task: { ...task, plannedStartMinutes: 920, plannedStartPassed: true },
+    showPlannedStart: true
+  },
+  play: async ({ canvasElement }) => {
+    const time = canvasElement.querySelector<HTMLElement>('[data-task-card-start-time="15:20"]')!;
+    await expect(time).toHaveAttribute("data-state", "past");
+    await expect(time).toHaveClass("text-warning-foreground");
+    await expect(getComputedStyle(time).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  }
+};
+
 export const WholeCardDetails: Story = {
   args: {
     onEdit: fn(),
@@ -87,7 +129,31 @@ export const Completed: Story = {
   args: { task: { ...task, completed: true, priority: "none" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: `Reopen: ${task.title}` })).toBeVisible();
+    const card = canvas.getByRole("article");
+    const reopen = canvas.getByRole("button", { name: `Reopen: ${task.title}` });
+    const completionState = reopen.querySelector<HTMLElement>(
+      '[data-task-completion-state="completed"]'
+    )!;
+
+    await expect(reopen).toBeVisible();
+    await expect(card).toHaveAttribute("data-deemphasized", "true");
+    await expect(getComputedStyle(card).opacity).toBe("0.7");
+    await expect(completionState).toHaveClass("bg-success", "text-background");
+
+    reopen.focus();
+    await waitFor(() => expect(getComputedStyle(card).opacity).toBe("1"));
+  }
+};
+
+export const Deemphasized: Story = {
+  args: { deemphasized: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    await expect(card).toHaveAttribute("data-deemphasized", "true");
+    await expect(getComputedStyle(card).opacity).toBe("0.7");
+    canvas.getByRole("button", { name: `View details for ${task.title}` }).focus();
+    await waitFor(() => expect(getComputedStyle(card).opacity).toBe("1"));
   }
 };
 

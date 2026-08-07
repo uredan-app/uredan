@@ -18,7 +18,7 @@ import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 const taskCardUnsetControlClassName =
   "uredan-task-card-unset-control transition-opacity motion-reduce:transition-none";
 const taskCardDetailsExcludedSelector =
@@ -31,6 +31,8 @@ export type TaskCardTask = {
   title: string;
   notes?: string | null;
   plannedMinutes?: number | null;
+  plannedStartMinutes?: number | null;
+  plannedStartPassed?: boolean;
   priority: TaskPriority;
   completed: boolean;
   rolloverCount: number;
@@ -57,6 +59,8 @@ export type TaskCardProps = {
   labelControl?: React.ReactNode;
   listControl?: React.ReactNode;
   planningControl?: React.ReactNode;
+  showPlannedStart?: boolean;
+  deemphasized?: boolean;
   selected?: boolean;
   readOnly?: boolean;
   className?: string;
@@ -68,10 +72,18 @@ const priorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
   high: "High"
 };
 
+function formatTaskStartTime(minutes: number): string {
+  const bounded = Math.max(0, Math.min(1439, minutes));
+  return `${String(Math.floor(bounded / 60)).padStart(2, "0")}:${String(bounded % 60).padStart(2, "0")}`;
+}
+
 function getTaskMetadata(task: TaskCardTask): string[] {
   const values: string[] = [];
   if (task.plannedMinutes) {
     values.push(formatPlannedDuration(task.plannedMinutes, "long"));
+  }
+  if (task.plannedStartMinutes != null) {
+    values.push(`Fixed at ${formatTaskStartTime(task.plannedStartMinutes)}`);
   }
   if (task.priority !== "none") {
     values.push(`${priorityLabels[task.priority]} priority`);
@@ -110,6 +122,8 @@ function TaskCard({
   labelControl,
   listControl,
   planningControl,
+  showPlannedStart = false,
+  deemphasized = false,
   selected = false,
   readOnly = false,
   className
@@ -120,6 +134,13 @@ function TaskCard({
       : task.recurrenceStatus === "active"
         ? "Repeating task"
         : null;
+  const plannedStartLabel =
+    !showPlannedStart || task.plannedStartMinutes == null
+      ? null
+      : formatTaskStartTime(task.plannedStartMinutes);
+  const plannedStartPassed = Boolean(
+    plannedStartLabel && task.plannedStartPassed && !task.completed
+  );
   const rolloverLabel = `Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`;
   const rolloverValueClassName =
     task.rolloverCount < 10
@@ -132,6 +153,7 @@ function TaskCard({
     <article
       data-slot="task-card"
       data-completed={task.completed || undefined}
+      data-deemphasized={task.completed || deemphasized || undefined}
       data-selected={selected || undefined}
       onClick={(event) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -148,7 +170,7 @@ function TaskCard({
       }}
       className={cn(
         taskCardSurfaceClassName,
-        "data-[completed]:bg-muted/50 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
+        "data-[deemphasized]:opacity-70 data-[deemphasized]:[&_.text-muted-foreground]:text-foreground data-[deemphasized]:hover:opacity-100 data-[deemphasized]:focus-within:opacity-100 data-[selected]:border-border-strong data-[selected]:bg-accent data-[selected]:opacity-100 data-[selected]:shadow-[0_0_0_1px_var(--ring)]",
         className
       )}
     >
@@ -158,10 +180,30 @@ function TaskCard({
           data-task-card-details
           disabled={!onEdit}
           aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
+          aria-description={
+            plannedStartLabel
+              ? `Fixed at ${plannedStartLabel}${plannedStartPassed ? ", passed" : ""}`
+              : undefined
+          }
           aria-pressed={onEdit ? selected : undefined}
           onClick={(event) => onEdit?.(task, event)}
           className="flex min-w-0 flex-1 flex-col rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2"
         >
+          {plannedStartLabel ? (
+            <span
+              data-slot="task-card-start-time"
+              data-task-card-start-time={plannedStartLabel}
+              data-state={plannedStartPassed ? "past" : "scheduled"}
+              className={cn(
+                "mb-0.5 block w-full bg-transparent text-[0.6875rem] font-semibold leading-4 tabular-nums",
+                plannedStartPassed
+                  ? "text-warning-foreground"
+                  : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
+              )}
+            >
+              {plannedStartLabel}
+            </span>
+          ) : null}
           <span
             data-slot="task-card-title"
             className={cn(
@@ -205,10 +247,7 @@ function TaskCard({
           disabled={readOnly || !onToggle}
           data-task-completion
           aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-          className={cn(
-            "text-muted-foreground",
-            task.completed && "text-success hover:text-success"
-          )}
+          className={cn("text-muted-foreground", task.completed && "hover:text-success")}
           onClick={
             onToggle
               ? () => {
@@ -217,7 +256,15 @@ function TaskCard({
               : undefined
           }
         >
-          <CheckIcon />
+          <span
+            data-task-completion-state={task.completed ? "completed" : "active"}
+            className={cn(
+              "grid size-5 place-items-center rounded-full",
+              task.completed && "bg-success text-background"
+            )}
+          >
+            <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
+          </span>
         </Button>
 
         <span
@@ -376,4 +423,4 @@ function TaskCard({
   );
 }
 
-export { TaskCard, getTaskMetadata, taskCardSurfaceClassName };
+export { formatTaskStartTime, TaskCard, getTaskMetadata, taskCardSurfaceClassName };

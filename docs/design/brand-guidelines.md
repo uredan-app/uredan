@@ -144,6 +144,12 @@ and the authenticated app or public website's curated ambient canvas. Do not
 use gradient body text, gradient-filled controls, gradients inside task cards
 or dialogs, arbitrary user-supplied colors, or continuously moving gradients.
 
+Each curated visual theme may expose one representative flat planning accent
+for fixed Timeline blocks. Use it only as a low-chroma surface/border tint and
+saved start-time accent alongside visible time and `Fixed` text. It does not
+recolor ordinary task cards or replace semantic warning, error, success,
+priority, focus, or selection colors.
+
 ## Typography
 
 Figtree is the product and brand typeface. Use the variable font when

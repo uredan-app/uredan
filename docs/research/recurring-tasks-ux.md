@@ -84,6 +84,33 @@ active occurrence, fixed or after-completion rules, and progressive task
 details. It does not copy natural-language parsing, nested recurring projects,
 calendar integration, or speculative future rows.
 
+### Production-summary clarification (2026-08-06)
+
+The authenticated production details view was rechecked from the supplied
+desktop capture after setting a daily rule. Its collapsed Repeat field showed
+only `Every day`, while the Planner correctly retained the current occurrence
+as the sole active task. The frequency-only summary can reasonably imply that
+future daily cards should already exist, especially after the longer helper
+copy was intentionally moved behind the progressive editor.
+
+The accepted Todoist, Things, and Microsoft To Do evidence above still applies,
+and no additional destination or editor is needed. Materializing every future
+task remains rejected because it would change canonical task identity,
+completion, per-occurrence edits, reminders, counts, pagination, and MCP
+semantics. Rendering non-canonical preview cards is also rejected because they
+would look actionable without having safe completion or edit behavior.
+
+The least disruptive correction is truthful summary copy in the existing
+Repeat field: an active rule reads its frequency followed by `One task at a
+time`; a paused rule continues to name the paused state. Opening Add/Edit repeat
+reveals one concise explanation that the next task is created after the current
+one is completed, skipped, or moved to Trash. This adds no standard-flow step,
+focus transition, mutation, optimistic state, server capability, schema, or
+responsive surface. Loading, error, read-only, offline, keyboard, touch, and
+reduced-motion behavior remain unchanged. Storybook and Planner E2E coverage
+must verify the collapsed summary, progressive explanation, and unchanged
+single active occurrence contract.
+
 ## Options and rejected alternatives
 
 1. **Reset the same task after completion.** Rejected because completion
