@@ -31,6 +31,19 @@ function dayPlanButton(page: Page, date = "Monday, July 27, 2026"): Locator {
   return page.getByRole("button", { name: `Plan ${date}`, exact: true });
 }
 
+async function plannerDayInset(page: Page, date: string): Promise<number> {
+  return page.evaluate((targetDate) => {
+    const day = document.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
+    const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
+    const scroller = document.querySelector<HTMLElement>("[data-planner-scroll-container]");
+    if (!day || !scroller) throw new Error(`Planner day ${targetDate} is not rendered.`);
+
+    const visibleRailEdge =
+      rail?.getBoundingClientRect().right ?? scroller.getBoundingClientRect().left;
+    return day.getBoundingClientRect().left - visibleRailEdge;
+  }, date);
+}
+
 test("reviews the previous week once before opening Monday Planner", async ({
   page,
   context
@@ -971,7 +984,7 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
   await expect(celebration).toHaveCount(0);
 });
 
-test("keeps Today left-aligned in a continuous dated rail and supports earlier days", async ({
+test("keeps Today inset in a continuous dated rail and supports earlier days", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -1003,19 +1016,18 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
     ).toHaveText("1h 10m");
     await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
 
-    const alignment = await page.evaluate(() => {
-      const today = document.querySelector<HTMLElement>('[data-task-group="2026-07-27"]');
-      const rail = document.querySelector<HTMLElement>("[data-planner-left-rail]");
-      if (!today || !rail) return null;
-      return {
-        today: today.getBoundingClientRect().left,
-        rail: rail.getBoundingClientRect().right
-      };
-    });
-    expect(alignment).not.toBeNull();
-    expect(Math.abs(alignment!.today - alignment!.rail - 12)).toBeLessThanOrEqual(2);
+    const todayInset = () => plannerDayInset(page, "2026-07-27");
+    await expect.poll(todayInset).toBeGreaterThanOrEqual(30);
+    await expect.poll(todayInset).toBeLessThanOrEqual(34);
 
     const scroller = page.locator("[data-planner-scroll-container]");
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
+    await page.getByRole("button", { name: "This week" }).click();
+    await expect.poll(todayInset).toBeGreaterThanOrEqual(30);
+    await expect.poll(todayInset).toBeLessThanOrEqual(34);
+
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
     });
@@ -1038,6 +1050,22 @@ test("keeps Today left-aligned in a continuous dated rail and supports earlier d
   await page.getByRole("button", { name: "Last week" }).click();
   await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+
+  if (!isCompactLayout(page)) {
+    const currentInset = () => plannerDayInset(page, "2026-07-27");
+
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(30);
+    await expect.poll(currentInset).toBeLessThanOrEqual(34);
+
+    await page.getByRole("button", { name: "Uredan Hide Braindump" }).click();
+    const scroller = page.locator("[data-planner-scroll-container]");
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
+    await page.getByRole("button", { name: "This week" }).click();
+    await expect.poll(currentInset).toBeGreaterThanOrEqual(30);
+    await expect.poll(currentInset).toBeLessThanOrEqual(34);
+  }
 });
 
 test("pans the continuous desktop rail by dragging empty board space", async ({

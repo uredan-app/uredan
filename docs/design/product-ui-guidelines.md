@@ -38,7 +38,9 @@ Desktop planner:
 
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
-  activating the centered Today control.
+  activating the centered Today control, with a 32 px inward desktop inset
+  from the visible rail edge so the recovered day does not feel flush against
+  the page or pinned Braindump.
 - Keep the task rail as the default Planner view. **Plan** belongs to each
   loaded day header and opens that day's in-context timeline; it is not a
   duplicate global-header action. **Done** lives in the focused Timeline card

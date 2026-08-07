@@ -111,6 +111,87 @@ seven-day jump controls, and one-day mobile selection remain intact.
 - Run formatting, architecture, MCP parity, lint, typecheck, relevant unit and
   Storybook tests, Storybook build, application build, and planner E2E checks.
 
+## Narrow follow-up: balanced Today recovery inset
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A desktop user opening Planner or activating the centered current-range control
+recovers Today with a small amount of breathing room before the day column.
+This happens on every Planner entry and whenever the user returns from another
+week. Success means Today remains the first visible day without looking flush
+against the page edge or the pinned Braindump.
+
+### Existing journey and regression surface
+
+The supplied authenticated Planner and current continuous-rail implementation
+were inspected. Initial entry and the centered range control already call the
+same instant `alignPlannerDate` path. With Braindump expanded, that path leaves
+only a 12 px gutter after the pinned rail; with Braindump collapsed, it aligns
+the day directly to the scroller edge. The standard journey is unchanged:
+Planner entry -> scan Today, or another week -> centered range control -> Today.
+
+Adjacent regressions are expanded and collapsed Braindump geometry, previous
+and next week navigation, bounded range recycling, Timeline scroll-follow,
+pointer panning, keyboard focus, task details scroll preservation, and mobile
+selected-day navigation.
+
+### Current pattern evidence
+
+The accepted continuous-day research and ADR above remain exact: programmatic
+Today recovery is desktop-only, instant, scroll-only, and keeps Today as the
+first visible day. This follow-up refines only the alignment spacing in the
+supplied Uredan surface, so another competitor comparison would not change the
+existing navigation or interaction decision.
+
+### Options and rejected alternatives
+
+1. Keep the current flush/12 px alignment. Rejected because the supplied view
+   looks visually unbalanced, especially when Braindump is collapsed.
+2. Center Today. Rejected because it hides useful upcoming-day runway and
+   breaks the accepted first-visible-day recovery model.
+3. Use the standard 32 px major-region spacing after either visible rail edge.
+   Chosen because it creates a stable, modest inset in both Braindump states
+   while preserving Today as the leading day.
+
+### Recommended integration and before/after steps
+
+The existing alignment helper uses one 32 px desktop inset after the pinned
+Braindump when present, otherwise after the planner scroller edge. Initial
+mount, current-range recovery, and existing programmatic date alignment reuse
+that helper. No control, step, focus transition, announcement, or persisted
+preference is added. Standard-flow step delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, pointer, keyboard, focus, and reduced motion:** alignment remains
+  an immediate `scrollLeft` adjustment. It never moves focus or announces a
+  passive scroll. Trackpad, scrollbar, pointer pan, and week controls retain
+  their existing behavior.
+- **Mobile and touch:** not applicable to the multi-column rail. The selected
+  day, centered weekday strip alignment, swipe navigation, and touch scrolling
+  are unchanged.
+- **Loading, empty, error, disabled, read-only, rollback, and destructive:**
+  task state does not affect the alignment. Navigation remains available in
+  every entitlement state, there is no mutation or rollback, and no
+  destructive action is introduced.
+- **Panels and recycling:** expanded/collapsed Braindump and optional Timeline
+  keep their existing geometry and date-follow logic. Range recycling still
+  preserves the user's live scroll anchor instead of reapplying Today.
+- **Data and parity:** no task, preference, browser capability, MCP schema, or
+  server-authoritative value changes.
+
+### Verification plan
+
+- End-to-end assert the 32 px Today inset on initial desktop load and again
+  after moving away and activating the centered current-range control.
+- Cover both expanded and collapsed Braindump alignment, while retaining the
+  existing mobile Today-in-viewport test.
+- Re-run horizontal pan, week navigation, range recycling, Timeline follow,
+  task-details scroll preservation, keyboard focus, formatting, architecture,
+  MCP parity, lint, typecheck, and the focused desktop Planner suite.
+
 ## Narrow follow-up: Braindump-to-planner dragging
 
 ### User outcome and frequency

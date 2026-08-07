@@ -281,6 +281,7 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
+const PLANNER_DATE_ALIGNMENT_INSET_PX = 32;
 const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
@@ -1875,7 +1876,7 @@ export function PlannerClient({
     const containerRect = container.getBoundingClientRect();
     const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
     const railRect = pinnedRail?.getBoundingClientRect();
-    const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
+    const anchorLeft = (railRect?.right ?? containerRect.left) + PLANNER_DATE_ALIGNMENT_INSET_PX;
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
