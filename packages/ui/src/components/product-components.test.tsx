@@ -14,6 +14,7 @@ import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer } from "./task-composer";
+import { TaskList } from "./task-list";
 import { formatPlannedDuration } from "./task-property-controls";
 import { getTrialTimeRemaining } from "./trial-banner";
 
@@ -159,6 +160,18 @@ describe("shared product components", () => {
     expect(html).toContain("bg-transparent");
     expect(html).toContain("md:bg-background/80");
     expect(html).toContain("md:backdrop-blur-xl");
+  });
+
+  it("uses one compact layout for shared task stacks", () => {
+    const html = renderToStaticMarkup(
+      <TaskList>
+        <TaskCard task={task} readOnly />
+        <TaskCard task={{ ...task, id: "task-2" }} readOnly />
+      </TaskList>
+    );
+
+    expect(html).toContain('data-slot="task-list"');
+    expect(html).toContain("gap-1.5");
   });
 
   it("calculates the exact trial countdown and expiry", () => {

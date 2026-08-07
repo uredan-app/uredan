@@ -105,6 +105,17 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
   await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);
+  const braindumpToggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
+  const [toggleBox, navigationBox] = await Promise.all([
+    braindumpToggle.boundingBox(),
+    navigation.boundingBox()
+  ]);
+  expect(toggleBox).not.toBeNull();
+  expect(navigationBox).not.toBeNull();
+  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  const resultTaskList = page.locator('[data-task-library-group] [data-slot="task-list"]').first();
+  await expect(resultTaskList).toBeVisible();
+  await expect(resultTaskList).toHaveCSS("row-gap", "6px");
 });
 
 test("keeps the desktop Braindump familiar and the New List editor anchored", async ({
@@ -810,8 +821,8 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   await expect(navigation).toHaveClass(/backdrop-blur-xl/);
   const navigationItems = navigation.locator(":scope > *");
   await expect(navigationItems).toHaveCount(3);
-  await expect(navigationItems.nth(0)).toContainText("Planner");
-  await expect(navigationItems.nth(1)).toContainText("Braindump");
+  await expect(navigationItems.nth(0)).toContainText("Braindump");
+  await expect(navigationItems.nth(1)).toContainText("Planner");
   await expect(navigationItems.nth(2)).toContainText("Tasks");
   await expect(navigation.getByRole("link", { name: "Planner" })).toBeVisible();
   await expect(navigation.getByRole("link", { name: "Braindump" })).toBeVisible();

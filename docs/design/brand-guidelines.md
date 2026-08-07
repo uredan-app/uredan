@@ -86,7 +86,10 @@ geometry, or make the gradient communicate expanded state. Mobile and
 administration-only routes retain their existing identity navigation. Keep the
 full time-adaptive mark visibly rendered at its standard 30 px product size in
 both expanded and collapsed states; generic control icon sizing must not
-shrink, mask, or replace it.
+shrink, mask, or replace it. Give the Inbox region the same 32 px compact
+navigation footprint and 16 px icon size as adjacent authenticated navigation
+items; its accessible label supplies the text, so no visible Braindump word is
+added to the desktop header.
 
 During the accepted alpha-access period, the primary website and authenticated
 app header identity may place one compact neutral **Alpha** text flag over the

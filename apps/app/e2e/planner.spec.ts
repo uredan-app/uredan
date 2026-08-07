@@ -3185,8 +3185,8 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
 
   await expect(mobileNavigation).toBeVisible();
   await expect(mobileNavigationItems).toHaveCount(3);
-  await expect(mobileNavigationItems.nth(0)).toContainText("Planner");
-  await expect(mobileNavigationItems.nth(1)).toContainText("Braindump");
+  await expect(mobileNavigationItems.nth(0)).toContainText("Braindump");
+  await expect(mobileNavigationItems.nth(1)).toContainText("Planner");
   await expect(mobileNavigationItems.nth(2)).toContainText("Tasks");
   await expect(mobileNavigation.getByRole("button", { name: "Account" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();

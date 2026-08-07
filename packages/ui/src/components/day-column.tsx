@@ -9,6 +9,7 @@ import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
+import { TaskList } from "./task-list";
 import { formatPlannedDuration } from "./task-property-controls";
 
 export type DayColumnProps = {
@@ -110,9 +111,7 @@ function DayColumn({
             />
           </Button>
           {completedOpen ? (
-            <div className="mt-1 grid gap-2" aria-label="Completed tasks">
-              {completedTasks.map(renderEntry)}
-            </div>
+            <TaskList className="mt-1">{completedTasks.map(renderEntry)}</TaskList>
           ) : null}
         </div>
       </>
@@ -208,7 +207,7 @@ function DayColumn({
 
       <div
         data-slot="day-column-content"
-        className="flex flex-1 flex-col gap-3 px-1 py-2 md:min-h-0 md:overflow-y-auto"
+        className="flex flex-1 flex-col gap-2 px-1 py-2 md:min-h-0 md:overflow-y-auto"
       >
         {onAddTask ? (
           <TaskComposer
@@ -225,16 +224,18 @@ function DayColumn({
           />
         ) : null}
 
-        {tasks.length === 0 && !children && emptyTitle ? (
-          <EmptyState
-            compact
-            icon={<CalendarPlusIcon />}
-            title={emptyTitle}
-            description={emptyDescription}
-            className="my-auto"
-          />
+        {tasks.length === 0 && !children ? (
+          emptyTitle ? (
+            <EmptyState
+              compact
+              icon={<CalendarPlusIcon />}
+              title={emptyTitle}
+              description={emptyDescription}
+              className="my-auto"
+            />
+          ) : null
         ) : (
-          taskContent
+          <TaskList>{taskContent}</TaskList>
         )}
       </div>
     </section>

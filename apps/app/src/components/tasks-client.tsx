@@ -91,6 +91,7 @@ import {
   LabelColorIcon,
   TaskLabelPickerPopover,
   TaskListIcon,
+  TaskList,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
@@ -5135,7 +5136,6 @@ export function TasksClient({
               />
             </AlphaIdentity>
           </span>
-          <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               <CalendarDaysIcon aria-hidden="true" />
@@ -6538,8 +6538,9 @@ export function TasksClient({
                         {group.label} <span className="font-normal">({group.tasks.length})</span>
                       </h2>
                     )}
-                    {groupVisible
-                      ? group.tasks.map((task) => {
+                    {groupVisible ? (
+                      <TaskList>
+                        {group.tasks.map((task) => {
                           const due = taskDueLabel(task, today);
                           const list = lists.find((candidate) => candidate.id === task.listId);
                           const selected = selectedTaskIds.has(task.id);
@@ -6797,8 +6798,9 @@ export function TasksClient({
                               )}
                             </div>
                           );
-                        })
-                      : null}
+                        })}
+                      </TaskList>
+                    ) : null}
                   </section>
                 );
               })}
@@ -6851,18 +6853,18 @@ export function TasksClient({
         className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         <Link
-          href="/planner"
-          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <CalendarDaysIcon className="size-5" aria-hidden="true" />
-          Planner
-        </Link>
-        <Link
           href="/planner?view=braindump"
           className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <InboxIcon className="size-5" aria-hidden="true" />
           Braindump
+        </Link>
+        <Link
+          href="/planner"
+          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <CalendarDaysIcon className="size-5" aria-hidden="true" />
+          Planner
         </Link>
         <Link
           href="/tasks/today"

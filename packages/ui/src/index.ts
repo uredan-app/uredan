@@ -38,6 +38,7 @@ export * from "./components/task-checklist";
 export * from "./components/task-composer";
 export * from "./components/task-day-picker";
 export * from "./components/task-library";
+export * from "./components/task-list";
 export * from "./components/task-list-icon";
 export * from "./components/task-label-picker";
 export * from "./components/task-reminder-control";

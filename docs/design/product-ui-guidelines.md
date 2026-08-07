@@ -114,10 +114,13 @@ Desktop planner:
   mobile destination. The authenticated desktop header identity toggles that
   rail on Planner and Tasks. Keep the brand mark unmodified and pair it with a
   separate Inbox glyph inside the same labelled control so the behavior is
-  visible. Collapsing removes the rail and its grid column completely; it does
-  not leave a restore strip or empty full-height surface. Preserve the state
-  while navigating between Planner and Tasks, keep focus on the header toggle,
-  and pin the expanded rail only along the horizontal scrolling axis.
+  visible. Size the Inbox action region and glyph like the adjacent compact
+  navigation items while keeping it icon-only; do not separate it from
+  navigation with an ornamental rule. Collapsing removes the rail and its grid
+  column completely; it does not leave a restore strip or empty full-height
+  surface. Preserve the state while navigating between Planner and Tasks, keep
+  focus on the header toggle, and pin the expanded rail only along the
+  horizontal scrolling axis.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
@@ -152,8 +155,9 @@ Mobile planner:
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
   navigation, bring the selected date into view without moving focus. Use
-  bottom navigation in the fixed order Planner, Braindump, Tasks. Keep Account
-  in the authenticated header instead of duplicating it in bottom navigation.
+  bottom navigation in the fixed order Braindump, Planner, Tasks. Planner
+  remains the default view when `/planner` opens. Keep Account in the
+  authenticated header instead of duplicating it in bottom navigation.
   The planning strip and bottom navigation use the same translucent semantic
   surface and restrained backdrop blur as the authenticated header.
 - Mark the active bottom-navigation item with `aria-current="page"` and a
@@ -223,6 +227,15 @@ Authenticated navigation and Tasks:
 - Search matches titles and notes. Use explicit Load more with stable cursor
   ordering rather than infinite scrolling. Manual order is available only
   where one stable destination owns that order.
+
+Task stacks:
+
+- Use the shared `TaskList` layout wherever canonical task cards are stacked
+  vertically, including Planner days, Braindump, Plan, and Tasks results.
+  Keep one compact 6 px card gap across these projections; composers, section
+  headings, empty states, and load/retry controls remain outside the task
+  stack and retain the 8 px layout rhythm. Drag insertion targets may expand
+  the shared gap but must return to the same compact rhythm when inactive.
 
 Week and day labels:
 

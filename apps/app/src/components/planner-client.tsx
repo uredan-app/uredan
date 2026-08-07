@@ -151,6 +151,7 @@ import {
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
+  TaskList,
   TaskListIcon,
   TaskPriorityPicker,
   TaskRecurrencePopover,
@@ -1236,9 +1237,7 @@ function PlanningInsertionSlot({
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
           ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-20"
-          : group === BRAINDUMP_GROUP
-            ? "-my-1.5 h-3 data-[drop-target]:my-0 data-[drop-target]:h-20"
-            : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
+          : "-my-0.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
       )}
     />
   );
@@ -5311,7 +5310,7 @@ export function PlannerClient({
           Add a task to this day before planning it.
         </p>
       ) : (
-        <div className="grid min-w-0 gap-2">
+        <TaskList>
           {selectedPlanTaskEntries.map(({ task, index }, entryIndex) => (
             <Fragment key={task.id}>
               <PlanningInsertionSlot
@@ -5370,7 +5369,7 @@ export function PlannerClient({
               ) : null}
             </Fragment>
           ))}
-        </div>
+        </TaskList>
       )}
     </DropZone>
   );
@@ -5662,8 +5661,6 @@ export function PlannerClient({
                 />
               </AlphaIdentity>
             </span>
-
-            <div className="hidden h-6 w-px bg-border sm:block" />
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               <Link
@@ -6607,20 +6604,6 @@ export function PlannerClient({
           >
             <button
               type="button"
-              aria-current={mobileView === "planner" ? "page" : undefined}
-              onClick={showPlannerMobileView}
-              className={cn(
-                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "planner"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-              )}
-            >
-              <CalendarDaysIcon className="size-5" aria-hidden="true" />
-              Planner
-            </button>
-            <button
-              type="button"
               aria-current={mobileView === "braindump" ? "page" : undefined}
               onClick={showBraindumpMobileView}
               className={cn(
@@ -6637,6 +6620,20 @@ export function PlannerClient({
                   {braindumpTasks.length}
                 </span>
               ) : null}
+            </button>
+            <button
+              type="button"
+              aria-current={mobileView === "planner" ? "page" : undefined}
+              onClick={showPlannerMobileView}
+              className={cn(
+                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "planner"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              )}
+            >
+              <CalendarDaysIcon className="size-5" aria-hidden="true" />
+              Planner
             </button>
             <Link
               href="/tasks/today"

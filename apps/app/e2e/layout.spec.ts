@@ -272,6 +272,24 @@ test("centers desktop week navigation and keeps planner controls compact", async
   await expect(primaryNavigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(
     1
   );
+  const braindumpToggle = header.getByRole("button", { name: "Uredan Hide Braindump" });
+  const toggleIcon = braindumpToggle.locator("[data-braindump-toggle-icon]");
+  const [toggleBox, navigationBox, toggleIconBox, toggleGlyphBox] = await Promise.all([
+    braindumpToggle.boundingBox(),
+    primaryNavigation.boundingBox(),
+    toggleIcon.boundingBox(),
+    toggleIcon.locator("svg").boundingBox()
+  ]);
+  expect(toggleBox).not.toBeNull();
+  expect(navigationBox).not.toBeNull();
+  expect(toggleIconBox).not.toBeNull();
+  expect(toggleGlyphBox).not.toBeNull();
+  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  expect(toggleIconBox!.width).toBe(32);
+  expect(toggleIconBox!.height).toBe(32);
+  expect(toggleGlyphBox!.width).toBe(16);
+  expect(toggleGlyphBox!.height).toBe(16);
+  await expect(toggleIcon).toHaveCSS("border-top-width", "0px");
 
   const composer = page.locator('[data-task-composer="braindump"]');
   const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });
@@ -290,6 +308,15 @@ test("centers desktop week navigation and keeps planner controls compact", async
     .getByRole("article")
     .first();
   await expect(taskCard).toHaveCSS("padding-top", "0px");
+  const braindumpTaskList = page
+    .getByRole("complementary", { name: "Braindump" })
+    .locator('[data-slot="task-list"]')
+    .first();
+  const dayTaskList = page
+    .locator('[data-task-group="2026-07-27"] [data-slot="task-list"]')
+    .first();
+  await expect(braindumpTaskList).toHaveCSS("row-gap", "6px");
+  await expect(dayTaskList).toHaveCSS("row-gap", "6px");
 });
 
 test("task date and details surfaces stay within every supported viewport", async ({

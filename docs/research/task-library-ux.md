@@ -615,13 +615,17 @@ and each browser request consume one page.
 
 Reviewed: 2026-08-02
 
+Amended: 2026-08-07 by the accepted navigation-density follow-up in
+[planner-task-library-polish-ux.md](./planner-task-library-polish-ux.md).
+
 ### User outcome and frequency
 
 On every mobile visit, the three frequent primary destinations stay in the
-same left-to-right order: **Planner**, **Braindump**, **Tasks**. The active
-destination is immediately visible, and Account remains available once in the
-authenticated header. Navigation takes one action before and after this
-change; no recurring step is added.
+same left-to-right order: **Braindump**, **Planner**, **Tasks**. Planner remains
+the default `/planner` view even though Braindump is the first compact action.
+The active destination is immediately visible, and Account remains available
+once in the authenticated header. Navigation takes one action before and after
+this change; no recurring step is added.
 
 ### Existing journey and regression surface
 
@@ -651,13 +655,14 @@ route-specific evidence.
    duplicated and consumes primary-navigation space.
 2. Let each route keep its own order and emphasize only the active item.
    Rejected because spatial movement persists between destinations.
-3. Keep Planner, Braindump, Tasks in one fixed order and move no capability.
-   Selected: Account is already present in the header, while a semantic accent
-   surface makes the current destination visible without a new color token.
+3. Keep the three destinations in one fixed order, place immediate capture
+   first, and preserve Planner as the default route state. Selected: Account is
+   already present in the header, while a semantic accent surface makes the
+   current destination visible without a new color token.
 
 ### Recommended integration and before/after steps
 
-Both mobile bars use three equal columns in the order Planner, Braindump,
+Both mobile bars use three equal columns in the order Braindump, Planner,
 Tasks. Planner and Braindump remain in-page buttons on the Planner route;
 Tasks remains a link. Tasks keeps three route links. The active item uses
 `aria-current="page"`, the existing accent surface, and accent foreground.

@@ -19,6 +19,7 @@ import {
 } from "react";
 
 import { cn } from "../lib/utils";
+import { TaskList } from "./task-list";
 
 const BASE_HOUR_HEIGHT = 96;
 const DAY_MINUTES = 1440;
@@ -424,8 +425,9 @@ export function DayTimeline({
               {taskList}
             </div>
           ) : (
-            <ol
-              className="mt-3 min-h-0 space-y-2 overflow-y-auto pr-1"
+            <TaskList
+              as="ol"
+              className="mt-3 min-h-0 overflow-y-auto pr-1"
               aria-label="Tasks in day planning order"
             >
               {arrangedTasks.length === 0 ? (
@@ -470,7 +472,7 @@ export function DayTimeline({
                   );
                 })
               )}
-            </ol>
+            </TaskList>
           )}
         </div>
       ) : null}

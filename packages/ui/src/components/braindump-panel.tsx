@@ -10,6 +10,7 @@ import { SidePanel } from "./side-panel";
 import { TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
+import { TaskList } from "./task-list";
 
 export type BraindumpCompletedStatus = "idle" | "loading" | "loaded" | "error";
 
@@ -108,7 +109,7 @@ function BraindumpPanel({
           className="my-auto"
         />
       ) : (
-        taskContent
+        <TaskList>{taskContent}</TaskList>
       )}
 
       {footer ? (
@@ -137,38 +138,36 @@ function BraindumpPanel({
           />
         </Button>
         {completedOpen ? (
-          <div className="grid gap-2 px-0.5 pb-1 pt-1">
-            {completedStatus === "loading" ? (
-              <p
-                role="status"
-                className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"
-              >
-                <LoaderCircleIcon
-                  className="size-3.5 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-                Loading completed thoughts…
+          completedStatus === "loading" ? (
+            <p
+              role="status"
+              className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"
+            >
+              <LoaderCircleIcon
+                className="size-3.5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              Loading completed thoughts…
+            </p>
+          ) : completedStatus === "error" ? (
+            <div className="space-y-2 px-2 py-2">
+              <p role="alert" className="text-xs text-error-foreground">
+                Completed thoughts could not be loaded.
               </p>
-            ) : completedStatus === "error" ? (
-              <div className="space-y-2 px-2 py-2">
-                <p role="alert" className="text-xs text-error-foreground">
-                  Completed thoughts could not be loaded.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void onLoadCompleted?.()}
-                >
-                  Retry
-                </Button>
-              </div>
-            ) : completedTasks.length > 0 ? (
-              completedContent
-            ) : (
-              <p className="px-2 py-3 text-xs text-muted-foreground">No completed thoughts yet.</p>
-            )}
-          </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void onLoadCompleted?.()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : completedTasks.length > 0 ? (
+            <TaskList className="px-0.5 pb-1 pt-1">{completedContent}</TaskList>
+          ) : (
+            <p className="px-2 py-3 text-xs text-muted-foreground">No completed thoughts yet.</p>
+          )
         ) : null}
       </section>
     </SidePanel>
