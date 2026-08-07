@@ -111,6 +111,86 @@ reduced-motion behavior remain unchanged. Storybook and Planner E2E coverage
 must verify the collapsed summary, progressive explanation, and unchanged
 single active occurrence contract.
 
+### Repeat editor language and form refinement (2026-08-07)
+
+#### User outcome and frequency
+
+When the occasional Repeat editor is open, the user can understand every
+selected value and optional boundary without interpreting implementation
+tokens or guessing what an empty field means. Success is a sentence-case,
+compact editor whose saved rule is unchanged.
+
+#### Existing journey and regression surface
+
+The standard flow remains **Add/Edit repeat** -> adjust the inline rule ->
+**Add/Save repeat**, with Cancel or Escape collapsing the editor and returning
+focus to the trigger. The production screenshot shows raw select values
+(`daily`, `planned_date`), blank optional-boundary controls, and duplicate
+one-task-at-a-time guidance. Adjacent regressions are rule serialization,
+planned/due anchor availability, weekly validation, scope controls, focus
+return, narrow task details, read-only/offline states, and the single active
+occurrence contract.
+
+#### Current pattern evidence
+
+The accepted Todoist, Things, and Microsoft To Do evidence above remains
+applicable because this is a language and hierarchy repair inside the existing
+editor, not a new recurrence workflow. Uredan's shared Select already supports
+explicit display content, and `TaskDayPicker` is the accepted keyboard- and
+touch-safe Calendar surface for product date values. Additional competitor
+research would not change those established product conventions.
+
+#### Options and rejected alternatives
+
+1. Leave native/raw values and add more helper text. Rejected because it makes
+   the editor longer without fixing the controls themselves.
+2. Replace the editor with recurrence presets or a new modal. Rejected because
+   it adds a surface and changes the accepted progressive flow.
+3. Keep the form and refine its display values, empty states, grouping, and
+   date picker. Selected because it removes ambiguity with no step or data
+   change.
+
+#### Recommended integration and before/after steps
+
+- Render sentence-case labels in both recurrence and anchor select triggers;
+  option values remain unchanged.
+- Present the optional end date and occurrence count together. Use **No end
+  date** and **No limit** as explicit empty states, with one short precedence
+  explanation.
+- Use the shared Calendar for end-date selection and keep clearing the date a
+  direct choice in that picker.
+- Keep the one-task-at-a-time explanation once at the top of the editor and
+  remove its duplicate footer.
+- Standard-flow step delta is zero. Save, Cancel, Escape, and focus return are
+  unchanged.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop and mobile use the same labels and vertically wrapping form. The
+  Calendar remains within the viewport and controls retain 44 px effective
+  targets.
+- Selects, count input, end-date trigger, scope radios, and actions keep their
+  existing keyboard order and accessible names. Reduced motion does not apply
+  because no new animation is introduced.
+- Loading, pending, error, read-only, and offline behavior remains unchanged.
+  Collapsed summaries stay readable, and explicit empty values are visible
+  whenever the editor is available.
+- Cancel and Escape discard the open draft presentation and return focus to
+  Add/Edit repeat. Failed saves retain the attempted rule and inline error.
+- No task, series, schema, capability, ownership, entitlement, MCP, or
+  persistence contract changes. The server remains authoritative.
+
+#### Verification plan
+
+- Extend Storybook interactions for sentence-case trigger values, explicit
+  empty boundaries, Calendar selection/clearing, focus return, active rules,
+  narrow layout, read-only, offline, loading, and error states.
+- Add a focused Planner details journey on desktop and 375 px mobile for the
+  refined defaults and weekly save, while retaining the existing create, pause,
+  and resume journey.
+- Re-run UI unit, Storybook accessibility, application type/lint, production
+  build, and focused recurrence browser checks.
+
 ## Options and rejected alternatives
 
 1. **Reset the same task after completion.** Rejected because completion

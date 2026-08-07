@@ -93,6 +93,7 @@ import {
   TaskListIcon,
   TaskPriorityIndicator,
   TaskPriorityPicker,
+  TaskRecurrencePopover,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
@@ -150,6 +151,7 @@ import {
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
+import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
 
 type TaskLibraryUrlState = {
@@ -1637,6 +1639,29 @@ export function TasksClient({
     );
     setCompletedBraindumpTasks((current) =>
       current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
+    );
+  }
+
+  function renderTaskRecurrenceControl(task: PlannerTask, disabled: boolean) {
+    if (!task.recurrenceStatus) return null;
+    return (
+      <TaskRecurrencePopover
+        taskTitle={task.title}
+        status={task.recurrenceStatus}
+        disabled={disabled}
+      >
+        <TaskAdvancedProperties
+          task={task}
+          today={today}
+          timeZone={timeZone}
+          mode={mode}
+          readOnly={disabled}
+          online={mode === "mock" || offlineQuickAdd.online}
+          display="recurrence"
+          recurrenceInitiallyEditing
+          onTaskMetadataChange={updateTaskMetadata}
+        />
+      </TaskRecurrencePopover>
     );
   }
 
@@ -4563,6 +4588,11 @@ export function TasksClient({
               />
             )
           }
+          recurrenceControl={
+            taskCardReadOnly || !plannerTask.recurrenceStatus
+              ? undefined
+              : renderTaskRecurrenceControl(plannerTask, false)
+          }
           planningControl={
             taskCardReadOnly ? undefined : (
               <TaskDayPicker
@@ -6647,6 +6677,11 @@ export function TasksClient({
                                           }}
                                         />
                                       )
+                                    }
+                                    recurrenceControl={
+                                      taskCardReadOnly || !task.recurrenceStatus
+                                        ? undefined
+                                        : renderTaskRecurrenceControl(task, false)
                                     }
                                     planningControl={
                                       taskCardReadOnly ? undefined : (

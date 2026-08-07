@@ -581,6 +581,84 @@ horizontal move across the existing threshold continues into board panning.
   responsive layout, accessibility, formatting, architecture, MCP parity,
   typecheck, tests, Storybook, and app build.
 
+## Narrow follow-up: collapsed unset actions and card-level Repeat settings
+
+Reviewed: 2026-08-07
+
+### User outcome and current-pattern evidence
+
+A user can scan only the properties a task actually has without empty actions
+leaving gaps between Priority, List, and Labels. When the compact action row
+wraps, every line begins at the same leading edge. A repeating task's repeat
+glyph is the same size and interaction class as the other property actions and
+opens the existing repeat settings in place.
+
+The supplied authenticated Planner capture, shared `TaskCard`, task-card
+stories, Planner and Tasks compositions, accepted compact-card research, and
+the existing `TaskRecurrenceControl` were rechecked. This is a narrow
+refinement of the accepted desktop quiet-action and anchored-property patterns;
+additional competitor research would not change the integration. The current
+opacity-only treatment leaves the full width of each unset control in the row,
+and completion is a sibling of the wrapping property group, so subsequent
+lines inherit a completion-width indent. Repeat is passive metadata with a
+12 px glyph even though standard property actions use a 16 px glyph.
+
+### Options, decision, and step delta
+
+1. Keep reserved widths and reduce gaps with negative margins. Rejected because
+   it preserves empty hit-target geometry and becomes fragile as values change.
+2. Remove unset controls from the DOM. Rejected because touch access, stable
+   property order, and keyboard discovery would diverge.
+3. Keep unset controls in stable DOM order, collapse their visual boxes to zero
+   width only at desktop fine-pointer rest, and restore them for card hover,
+   `focus-within`, or selection. Chosen because assigned values become adjacent
+   while touch controls and keyboard order remain intact.
+4. Keep Repeat passive or route through task details. Rejected because every
+   other card property opens an anchored editor and the extra details step is
+   unnecessary.
+5. Use a standard-size Repeat trigger with an anchored popover that reuses the
+   existing recurrence editor and mutations. Chosen for consistent focus,
+   error, offline, and conflict behavior.
+
+Completion becomes the first child of the same wrapping action group instead
+of a reserved leading column. Completing a task is unchanged. Editing repeat
+changes from open task details -> open Repeat -> edit to click Repeat -> edit,
+removing one navigation step.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine pointers collapse only truly unset duration, List, due date, and
+  Labels boxes. Hover, `focus-within`, and selected/context states restore the
+  controls before interaction. Assigned values, Priority, completion, Repeat,
+  reminders, checklist progress, and rollover never become hover-only.
+- Touch and narrow layouts keep all writable actions visible. Completion keeps
+  its existing effective target and joins the same flex-wrap sequence, so a new
+  row starts at the action group's leading edge.
+- Keyboard focus on the first stable action reveals the collapsed controls in
+  their existing DOM order. The Repeat trigger has a task-specific accessible
+  name; its popover opens with the repeat settings expanded, Escape closes it,
+  and focus returns to the trigger.
+- Loading keeps the recurrence surface labelled and busy. Pending mutations
+  disable only recurrence controls. Offline, read-only, validation, conflict,
+  and rollback messages reuse the existing recurrence behavior. A passive
+  same-size Repeat glyph remains available when a card has no writable control.
+- This changes presentation and entry points only. Recurrence storage,
+  ownership, task versions, optimistic reconciliation, browser capability,
+  schema, and MCP contracts do not change.
+
+### Verification plan
+
+- Storybook-test zero-width unset desktop controls, restored hover/focus
+  controls, adjacent assigned values, mobile visibility, and shared leading-edge
+  wrapping with completion as the first action.
+- Storybook-test the 16 px Repeat trigger, expanded anchored recurrence editor,
+  Escape/focus return, pending, offline, error, and narrow viewport behavior.
+- Planner-test opening repeat settings from a card and retaining the existing
+  recurrence summary and mutation behavior. Re-run context selection, task
+  details activation, completion, drag, board pan, responsive layout,
+  accessibility, formatting, architecture, MCP parity, lint, typecheck, unit,
+  Storybook, and app build checks.
+
 ## Narrow follow-up: hours-and-minutes duration display and entry
 
 Reviewed: 2026-08-03

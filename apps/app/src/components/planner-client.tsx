@@ -151,6 +151,7 @@ import {
   TaskLabelPickerPopover,
   TaskListIcon,
   TaskPriorityPicker,
+  TaskRecurrencePopover,
   TrialBanner,
   buttonVariants,
   cn,
@@ -211,6 +212,7 @@ import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
 import { TaskInspector } from "./task-inspector";
+import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
 import { WeeklyReviewStep } from "./weekly-review-step";
 
@@ -1245,6 +1247,7 @@ type SortableTaskProps = {
   ) => void | Promise<void>;
   onAssignList: (task: PlannerTask, listId: string | null) => void | Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
+  renderRecurrenceControl?: (disabled: boolean) => ReactNode;
 };
 
 function SortableTask({
@@ -1282,7 +1285,8 @@ function SortableTask({
   onSetDue,
   onToggleLabel,
   onAssignList,
-  onMove
+  onMove,
+  renderRecurrenceControl
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
   const dragDisabled = readOnly || selected || placementPending;
@@ -1434,6 +1438,11 @@ function SortableTask({
                   onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
                 />
               )
+            }
+            recurrenceControl={
+              readOnly || !task.recurrenceStatus
+                ? undefined
+                : renderRecurrenceControl?.(inlinePropertiesDisabled)
             }
             listControl={
               readOnly ? undefined : (
@@ -3814,6 +3823,29 @@ export function PlannerClient({
     [setMutationState]
   );
 
+  function renderTaskRecurrenceControl(task: PlannerTask, disabled: boolean): ReactNode {
+    if (!task.recurrenceStatus) return null;
+    return (
+      <TaskRecurrencePopover
+        taskTitle={task.title}
+        status={task.recurrenceStatus}
+        disabled={disabled}
+      >
+        <TaskAdvancedProperties
+          task={task}
+          today={today}
+          timeZone={user.timeZone}
+          mode={mode}
+          readOnly={disabled}
+          online={mode === "mock" || offlineQuickAdd.online}
+          display="recurrence"
+          recurrenceInitiallyEditing
+          onTaskMetadataChange={updateAdvancedTaskMetadata}
+        />
+      </TaskRecurrencePopover>
+    );
+  }
+
   async function toggleTask(
     task: PlannerTask,
     options: { celebrate?: boolean; celebrationOrigin?: TaskCompletionOrigin } = {}
@@ -5285,6 +5317,7 @@ export function PlannerClient({
           onSetDue={setTaskDue}
           onToggleLabel={toggleTaskLabel}
           onAssignList={assignTaskOrganization}
+          renderRecurrenceControl={(disabled) => renderTaskRecurrenceControl(plannerTask, disabled)}
         />
         {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
           <PlanningInsertionSlot
@@ -5999,6 +6032,9 @@ export function PlannerClient({
                               onSetDue={(selectedTask, dueDate, dueTime) =>
                                 setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                               }
+                              renderRecurrenceControl={(disabled) =>
+                                renderTaskRecurrenceControl(task as PlannerTask, disabled)
+                              }
                             />
                             {index === backlogTasks.length - 1 ? (
                               <PlanningInsertionSlot
@@ -6153,6 +6189,9 @@ export function PlannerClient({
                                   }
                                   onSetDue={(selectedTask, dueDate, dueTime) =>
                                     setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
+                                  }
+                                  renderRecurrenceControl={(disabled) =>
+                                    renderTaskRecurrenceControl(task as PlannerTask, disabled)
                                   }
                                 />
                                 {index === dayTasks.length - 1 ? (

@@ -325,9 +325,10 @@ before dismissal.
   title row's top-right edge. When a task has a persisted Timeline start, show
   its transparent `HH:mm` text above the title. For an incomplete task on Today,
   change only that text to the semantic warning color after the start passes;
-  future starts and completed tasks keep the planning-accent treatment. The completion control occupies only the first
-  action-row height and stays aligned to that row when the remaining actions
-  wrap. Keep effective control targets accessible while avoiding empty
+  future starts and completed tasks keep the planning-accent treatment. The completion control is the first item in
+  the same wrapping action group as the remaining task actions. It occupies
+  only one action-row height, and every wrapped line begins at the action
+  group's leading edge rather than after a reserved completion column. Keep effective control targets accessible while avoiding empty
   padding around the compact anatomy.
 - A dense day keeps one vertical content scroller. Its terminal reorder target
   may overlap the lower edge of the last active card for hit testing, but must
@@ -367,16 +368,20 @@ A compact task row contains:
    is immediately visible without relying on the title alone.
 4. Stable clock, priority-circle, List, due-date, and Labels control slots on
    writable rows. On a desktop fine pointer, a truly unset duration, List, due
-   date, or Labels action may be visually hidden at rest and revealed by card
-   hover or `focus-within`; its DOM position and width remain reserved so card
-   anatomy never shifts. Touch layouts keep every writable action visible. A
+   date, or Labels action may collapse to zero visual width at rest and be
+   revealed by card hover or `focus-within`; its DOM order remains stable so
+   keyboard traversal and property order stay predictable without leaving
+   unexplained gaps between assigned values. Touch layouts keep every writable action visible. A
    set duration adds a compact planned-time value: minutes below one hour and
    hours plus any remaining minutes from one hour onward. No priority remains
    visible because its clearly visible two-pixel neutral ring is the defined
    value. Visible picker options and accessible names state priority in text.
    The Labels action shows at most two assigned names with their small colored
    tag glyph on the left plus a count; its anchored picker retains visible
-   names and checkbox semantics. Assigned values and the passive rollover
+   names and checkbox semantics. An active or paused repeat uses the same
+   16 px action icon as the other task properties and opens its anchored repeat
+   settings editor; Escape closes the popover and returns focus to the repeat
+   trigger. Assigned values and the passive rollover
    counter never become hover-only.
 5. A due-date control that shows only its calendar when unset and adds a short
    date when set. It is visually plain text, never a badge or chip.
@@ -651,6 +656,16 @@ controls distinguish **This task**, **Future tasks**, and **All tasks** without
 a confirmation modal. All means the template plus the current active
 occurrence; completed history is never rewritten. Skip, pause, resume, and stop
 are direct and offer Undo where applicable.
+
+Use sentence-case product labels in every Repeat field and selected value;
+never expose storage tokens such as `daily` or `planned_date`. Optional repeat
+boundaries must not look like missing form content: show **No limit** for an
+unset occurrence count and **No end date** for an unset date, group both under
+one quiet ending section, and use the shared Calendar for date selection. Keep
+one concise one-task-at-a-time explanation at the start of the expanded editor
+instead of repeating equivalent helper copy below its actions. Labels explain
+the field, placeholders explain an empty value, and helper text is reserved for
+rules that affect the result.
 
 Keep that one-active-occurrence behavior visible without reopening the full
 editor. An active collapsed summary pairs the schedule with **One task at a

@@ -64,6 +64,7 @@ export type TaskCardProps = {
   dueControl?: React.ReactNode;
   labelControl?: React.ReactNode;
   listControl?: React.ReactNode;
+  recurrenceControl?: React.ReactNode;
   planningControl?: React.ReactNode;
   showPlannedStart?: boolean;
   deemphasized?: boolean;
@@ -128,6 +129,7 @@ function TaskCard({
   dueControl,
   labelControl,
   listControl,
+  recurrenceControl,
   planningControl,
   showPlannedStart = false,
   deemphasized = false,
@@ -248,41 +250,40 @@ function TaskCard({
         data-slot="task-card-action-row"
         className="flex min-h-11 w-full min-w-0 items-start gap-0.5 sm:min-h-9"
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={readOnly || !onToggle}
-          data-task-completion
-          aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
-          className={cn("text-muted-foreground", task.completed && "hover:text-success")}
-          onClick={
-            onToggle
-              ? (event) => {
-                  const bounds = event.currentTarget.getBoundingClientRect();
-                  void onToggle(task, {
-                    x: bounds.left + bounds.width / 2,
-                    y: bounds.top + bounds.height / 2
-                  });
-                }
-              : undefined
-          }
-        >
-          <span
-            data-task-completion-state={task.completed ? "completed" : "active"}
-            className={cn(
-              "grid size-5 place-items-center rounded-full",
-              task.completed && "bg-success text-background"
-            )}
-          >
-            <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
-          </span>
-        </Button>
-
         <span
           data-slot="task-card-actions"
           className="flex min-w-0 flex-1 flex-wrap items-center gap-0"
         >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={readOnly || !onToggle}
+            data-task-completion
+            aria-label={`${task.completed ? "Reopen" : "Complete"}: ${task.title}`}
+            className={cn("text-muted-foreground", task.completed && "hover:text-success")}
+            onClick={
+              onToggle
+                ? (event) => {
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    void onToggle(task, {
+                      x: bounds.left + bounds.width / 2,
+                      y: bounds.top + bounds.height / 2
+                    });
+                  }
+                : undefined
+            }
+          >
+            <span
+              data-task-completion-state={task.completed ? "completed" : "active"}
+              className={cn(
+                "grid size-5 place-items-center rounded-full",
+                task.completed && "bg-success text-background"
+              )}
+            >
+              <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
+            </span>
+          </Button>
           {priorityControl ?? (
             <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
           )}
@@ -348,13 +349,17 @@ function TaskCard({
               {labelControl}
             </span>
           ) : null}
-          {task.recurrenceStatus ? (
+          {task.recurrenceStatus && recurrenceControl ? (
+            <span data-task-card-property-control="recurrence" className="inline-flex">
+              {recurrenceControl}
+            </span>
+          ) : task.recurrenceStatus ? (
             <span
               role="img"
               aria-label={recurrenceLabel ?? undefined}
               className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
             >
-              <Repeat2Icon className="size-3" aria-hidden="true" />
+              <Repeat2Icon className="size-4" aria-hidden="true" />
               {task.recurrenceStatus === "paused" ? <span aria-hidden="true">Paused</span> : null}
             </span>
           ) : null}

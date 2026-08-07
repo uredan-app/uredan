@@ -440,6 +440,20 @@ describe("shared product components", () => {
     expect(paused).toContain(">Paused<");
   });
 
+  it("uses a supplied recurrence action in the standard task action order", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, recurrenceStatus: "active" }}
+        recurrenceControl={<button type="button">Repeat control</button>}
+      />
+    );
+
+    expect(html).toContain('data-task-card-property-control="recurrence"');
+    expect(html).toContain(">Repeat control<");
+    expect(html).not.toContain('role="img" aria-label="Repeating task"');
+    expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Repeat control<"));
+  });
+
   it("renders a reminder summary without hiding its timezone or delivery state", () => {
     const scheduled = renderToStaticMarkup(
       <TaskCard

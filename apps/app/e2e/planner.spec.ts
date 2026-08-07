@@ -1690,6 +1690,54 @@ test("opening task details preserves the desktop horizontal day position", async
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 });
 
+test("presents clear repeat defaults and explicit boundaries", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  const unrelatedNotification = page.getByRole("button", { name: "Dismiss notification" });
+  if (await unrelatedNotification.isVisible()) await unrelatedNotification.click();
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
+
+  const repeatPattern = inspector.getByRole("combobox", {
+    name: "Repeat pattern",
+    exact: true
+  });
+  await expect(repeatPattern).toHaveText("Daily");
+  await expect(inspector.getByRole("combobox", { name: "Repeat from" })).toHaveText("Planned date");
+  await expect(inspector.getByPlaceholder("No limit")).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: "Change repeat end date: No end date" })
+  ).toBeVisible();
+  await expect(
+    inspector.getByText(
+      "Only the current task appears in Planner. The next task is created after this one is completed, skipped, or moved to Trash."
+    )
+  ).toHaveCount(1);
+
+  await repeatPattern.click();
+  await page.getByRole("option", { name: "Selected weekdays" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await expect(
+    inspector.getByText("Every week · One task at a time", { exact: true })
+  ).toBeVisible();
+
+  await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
+  const repeatTrigger = page.getByRole("button", {
+    name: "Repeat for Shape the day before it shapes you: Repeating task"
+  });
+  await expect(repeatTrigger).toBeVisible();
+  await repeatTrigger.click();
+  const repeatPopover = page.getByRole("dialog", {
+    name: "Repeat settings for Shape the day before it shapes you"
+  });
+  await expect(repeatPopover.getByRole("combobox", { name: "Repeat pattern" })).toBeVisible();
+  await expect(repeatPopover.getByRole("button", { name: /^(Add|Save) repeat$/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(repeatTrigger).toBeFocused();
+});
+
 test("manages checklist, labels, recurrence, and reminder from task details", async ({
   page
 }, testInfo) => {
