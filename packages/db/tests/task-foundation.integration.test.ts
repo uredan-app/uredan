@@ -295,6 +295,42 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     expect(count?.count).toBe(1);
   });
 
+  it("prepends newly created tasks in both Planner and List order", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const listRepository = createTaskListRepository(harness.database);
+    const list = await listRepository.create(ownerId, { name: "Capture order" });
+    const placement = {
+      listId: list.id,
+      plannedDate: "2026-08-10",
+      backlogWeekStart: null,
+      dueDate: null,
+      dueTime: null
+    };
+
+    const first = await taskRepository.createWithTaskSystemMetadata(ownerId, {
+      title: "First capture",
+      priority: "none",
+      ...placement
+    });
+    const newest = await taskRepository.createWithTaskSystemMetadata(ownerId, {
+      title: "Newest capture",
+      priority: "none",
+      ...placement
+    });
+
+    const planner = await taskRepository.getPlannerRange(ownerId, {
+      startDate: "2026-08-10",
+      days: 1
+    });
+    expect(planner.map(({ id }) => id)).toEqual([newest.id, first.id]);
+    expect((await listRepository.getTasks(ownerId, list.id)).map(({ id }) => id)).toEqual([
+      newest.id,
+      first.id
+    ]);
+    expect(newest.sortKey).toBeLessThan(first.sortKey);
+    expect(newest.organizationSortKey).toBeLessThan(first.organizationSortKey);
+  });
+
   it("hides Trash from normal operations, restores in place, and permanently deletes only Trash", async () => {
     const taskRepository = createTaskRepository(harness.database);
     const created = await taskRepository.create(ownerId, {

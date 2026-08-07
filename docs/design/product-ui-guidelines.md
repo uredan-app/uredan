@@ -535,7 +535,10 @@ step for routine planning.
 
 The shared inline composer inherits its destination from the containing day,
 weekly Backlog, List, or Braindump. Enter creates a task and keeps capture
-available. Command/Ctrl + Enter creates the task and opens its details.
+available. A created task is inserted first in that destination, immediately
+below its top-mounted composer; the optimistic client, offline replica, browser,
+and MCP paths preserve the same order after acknowledgement or refresh.
+Command/Ctrl + Enter creates the task and opens its details.
 Escape clears and leaves the composer. A successful ordinary submit restores
 title focus even when its revealed submit control was activated; an async
 completion never steals focus after the user moves elsewhere.
@@ -592,7 +595,9 @@ overwrite a newer edit or move. During hover, keep the dragged task as the
 moving object, retain a quiet non-interactive ghost at its source, and open only
 the destination insertion gap between surrounding rows. The trailing target
 after the last task must accept a pointer released in the natural empty space
-below that task without reserving idle layout height. Do not render the task as
+below that task without reserving idle layout height. Treat the broad empty
+destination area as that same terminal index, and expand the visible terminal
+gap to at least the compact task-card height only while it is targeted. Do not render the task as
 landed in the destination before drop or outline the whole destination with the
 shared focus ring.
 

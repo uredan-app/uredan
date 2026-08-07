@@ -102,6 +102,7 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  useDragOperation,
   useDroppable
 } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
@@ -1127,6 +1128,7 @@ type DropZoneProps = {
   id: string;
   label: string;
   dimension: TaskDragDimension;
+  terminalIndex?: number;
   className?: string;
   disabled?: boolean;
   busy?: boolean;
@@ -1155,6 +1157,7 @@ function DropZone({
   id,
   label,
   dimension,
+  terminalIndex,
   className,
   disabled = false,
   busy = false,
@@ -1167,7 +1170,12 @@ function DropZone({
     accept: acceptedTaskDragTypes(dimension),
     collisionDetector: leftRail ? leftRailCollisionDetector : undefined,
     disabled,
-    data: { label, group: id, dimension }
+    data: {
+      label,
+      group: id,
+      dimension,
+      ...(terminalIndex === undefined ? {} : { insertionIndex: terminalIndex })
+    }
   });
 
   return (
@@ -1194,6 +1202,7 @@ function PlanningInsertionSlot({
   disabled = false,
   terminal = false
 }: PlanningInsertionSlotProps) {
+  const dragOperation = useDragOperation();
   const { ref, isDropTarget } = useDroppable({
     id: `planning-insertion:${group}:${index}`,
     type: "task-group",
@@ -1202,20 +1211,33 @@ function PlanningInsertionSlot({
     disabled,
     data: { group, dimension: "planning", insertionIndex: index }
   });
+  const activeTargetData = dragOperation.target?.data;
+  const isMirroredTerminalTarget = Boolean(
+    terminal &&
+    activeTargetData &&
+    typeof activeTargetData === "object" &&
+    "dimension" in activeTargetData &&
+    activeTargetData.dimension === "planning" &&
+    "group" in activeTargetData &&
+    activeTargetData.group === group &&
+    "insertionIndex" in activeTargetData &&
+    activeTargetData.insertionIndex === index
+  );
+  const active = isDropTarget || isMirroredTerminalTarget;
 
   return (
     <div
       ref={ref}
       aria-hidden="true"
       data-planning-insertion={`${group}:${index}`}
-      data-drop-target={isDropTarget || undefined}
+      data-drop-target={active || undefined}
       className={cn(
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
-          ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-3"
+          ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-20"
           : group === BRAINDUMP_GROUP
-            ? "-my-1.5 h-3 data-[drop-target]:my-0"
-            : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-3"
+            ? "-my-1.5 h-3 data-[drop-target]:my-0 data-[drop-target]:h-20"
+            : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
       )}
     />
   );
@@ -3431,6 +3453,7 @@ export function PlannerClient({
       input.plannedDate ??
       (input.backlogWeekStart ? weeklyBacklogGroup(input.backlogWeekStart) : BRAINDUMP_GROUP);
     const destination = groupsRef.current[group] ?? [];
+    const firstDestinationTask = destination[0];
     const optimisticTask: PlannerTask = {
       id: createTaskId(),
       title: input.title,
@@ -3443,7 +3466,13 @@ export function PlannerClient({
       dueTime: input.dueTime ?? null,
       completed: false,
       rolloverCount: 0,
-      sortKey: (destination.at(-1)?.sortKey ?? 0) + 1024,
+      sortKey: firstDestinationTask ? firstDestinationTask.sortKey - 1024 : 1024,
+      organizationSortKey:
+        group === BRAINDUMP_GROUP
+          ? firstDestinationTask?.organizationSortKey != null
+            ? firstDestinationTask.organizationSortKey - 1024
+            : 1024
+          : undefined,
       ...options.projection
     };
     const keys = [
@@ -3573,6 +3602,8 @@ export function PlannerClient({
       const returned = await mutations?.onCreateTask?.(coreInput);
       const organizationTasks = groupsRef.current[BRAINDUMP_GROUP] ?? [];
       const planningTasks = groupsRef.current[value.plannedDestination ?? BRAINDUMP_GROUP] ?? [];
+      const firstPlanningTask = planningTasks[0];
+      const firstOrganizationTask = organizationTasks[0];
       savedTask = returned ?? {
         id: createTaskId(),
         ...coreInput,
@@ -3581,8 +3612,11 @@ export function PlannerClient({
         dueTime: value.dueTime,
         completed: false,
         rolloverCount: 0,
-        sortKey: (planningTasks.at(-1)?.sortKey ?? 0) + 1024,
-        organizationSortKey: (organizationTasks.at(-1)?.organizationSortKey ?? 0) + 1024,
+        sortKey: firstPlanningTask ? firstPlanningTask.sortKey - 1024 : 1024,
+        organizationSortKey:
+          firstOrganizationTask?.organizationSortKey != null
+            ? firstOrganizationTask.organizationSortKey - 1024
+            : 1024,
         version: 1
       };
     }
@@ -5267,6 +5301,7 @@ export function PlannerClient({
       id={selectedDate}
       label={dateLabels[selectedDate] ?? selectedDate}
       dimension="planning"
+      terminalIndex={selectedPlanDayTasks.length}
       disabled={placementControlsDisabled || !selectedPlannerGroupLoaded}
       className="min-h-full min-w-0"
     >
@@ -5526,6 +5561,13 @@ export function PlannerClient({
       </Fragment>
     );
   };
+  const braindumpTerminalIndex = activeBraindumpTasks.length
+    ? Math.max(
+        0,
+        braindumpTasks.findIndex((candidate) => candidate.id === activeBraindumpTasks.at(-1)?.id) +
+          1
+      )
+    : 0;
   const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
 
   return (
@@ -6028,6 +6070,7 @@ export function PlannerClient({
                       id={BRAINDUMP_GROUP}
                       label="Braindump"
                       dimension="planning"
+                      terminalIndex={braindumpTerminalIndex}
                       leftRail
                       disabled={
                         placementControlsDisabled ||
@@ -6119,6 +6162,7 @@ export function PlannerClient({
                         id={backlogGroup}
                         label={`Weekly backlog for ${format(parseISO(startDate), "MMMM d, yyyy")}`}
                         dimension="planning"
+                        terminalIndex={backlogTasks.length}
                         busy={!backlogLoaded && loadingDates.has(startDate)}
                         disabled={
                           placementControlsDisabled ||
@@ -6273,6 +6317,7 @@ export function PlannerClient({
                             id={date}
                             label={dateLabels[date] ?? date}
                             dimension="planning"
+                            terminalIndex={dayTasks.length}
                             busy={dateLoading}
                             disabled={
                               placementControlsDisabled ||

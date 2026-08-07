@@ -1476,6 +1476,36 @@ test("focuses contextual capture and opens created task details in a responsive 
   await expect(createdTaskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("inserts contextual day and Braindump captures directly below their composers", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared contextual capture order."
+  );
+  await gotoPlanner(page);
+
+  const dayComposer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await dayComposer.fill("Newest day task");
+  await dayComposer.press("Enter");
+  const dayTasks = page
+    .locator('[data-task-group="2026-07-27"]')
+    .locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(dayTasks.nth(0)).toContainText("Newest day task");
+
+  const braindumpComposer = plannerComposer(page, "braindump").getByRole("textbox", {
+    name: "Add task to Braindump"
+  });
+  await braindumpComposer.fill("Newest Braindump task");
+  await braindumpComposer.press("Enter");
+  const braindumpTasks = page
+    .locator('[data-task-group="braindump"]')
+    .locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(braindumpTasks.nth(0)).toContainText("Newest Braindump task");
+});
+
 test("supports the account menu by keyboard and discloses the read-only contract", async ({
   page
 }, testInfo) => {
@@ -2777,7 +2807,7 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
   }
 });
 
-test("reorders the first task to the end through a visible pointer insertion gap", async ({
+test("reorders the first task to the end from empty space through a card-height insertion gap", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -2796,7 +2826,9 @@ test("reorders the first task to the end through a visible pointer insertion gap
   const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
   const trailingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
   const destinationBox = await destinationTask.boundingBox();
+  const todayBox = await today.boundingBox();
   expect(destinationBox).not.toBeNull();
+  expect(todayBox).not.toBeNull();
 
   const start = await nonInteractiveTaskCardPoint(page, source);
   await page.mouse.move(start.x, start.y);
@@ -2809,12 +2841,12 @@ test("reorders the first task to the end through a visible pointer insertion gap
   await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
     destinationBox!.x + destinationBox!.width / 2,
-    destinationBox!.y + destinationBox!.height + 8,
+    Math.min(todayBox!.y + todayBox!.height - 80, destinationBox!.y + destinationBox!.height + 240),
     { steps: 12 }
   );
 
   await expect(trailingInsertion).toHaveAttribute("data-drop-target", "true");
-  await expect(trailingInsertion).toHaveCSS("height", "12px");
+  await expect(trailingInsertion).toHaveCSS("height", "80px");
   await expect(trailingInsertion).toHaveCSS("margin-top", "0px");
   await expect(trailingInsertion).toHaveCSS("margin-bottom", "0px");
   await expect
