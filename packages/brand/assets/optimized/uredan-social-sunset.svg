@@ -6,16 +6,13 @@
       <stop offset=".72" stop-color="#f97316"/>
       <stop offset="1" stop-color="#fbbf24"/>
     </linearGradient>
-    <radialGradient id="b" cx="646.08" cy="210.68" r="96" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff" stop-opacity=".72"/>
-      <stop offset=".42" stop-color="#fff" stop-opacity=".14"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
+    <filter id="b" x="0" y="0" width="1200" height="630" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
   </defs>
   <rect width="1200" height="630" fill="#fafaf9"/>
   <g id="mark">
-    <circle cx="600" cy="267" r="120" fill="url(#a)"/>
-    <circle cx="600" cy="267" r="120" fill="url(#b)"/>
+    <circle cx="600" cy="267" r="120" fill="url(#a)" filter="url(#b)"/>
   </g>
   <text
     id="wordmark"

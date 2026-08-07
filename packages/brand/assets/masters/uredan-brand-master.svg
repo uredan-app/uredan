@@ -9,9 +9,9 @@
       <stop offset="1" stop-color="#fb923c"/>
     </linearGradient>
     <linearGradient id="day" x1="8" y1="56" x2="56" y2="8" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0ea5e9"/>
-      <stop offset=".55" stop-color="#22d3ee"/>
-      <stop offset="1" stop-color="#fde68a"/>
+      <stop stop-color="#0284c7"/>
+      <stop offset=".55" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#bae6fd"/>
     </linearGradient>
     <linearGradient id="sunset" x1="8" y1="56" x2="56" y2="8" gradientUnits="userSpaceOnUse">
       <stop stop-color="#7c3aed"/>
@@ -24,33 +24,26 @@
       <stop offset=".56" stop-color="#312e81"/>
       <stop offset="1" stop-color="#6d28d9"/>
     </linearGradient>
-    <radialGradient id="highlight" cx="43.52" cy="17.92" r="24" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff" stop-opacity=".72"/>
-      <stop offset=".42" stop-color="#fff" stop-opacity=".14"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
+    <filter id="mark-shadow" x="0" y="0" width="64" height="64" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#0c0a09" flood-opacity=".18"/>
+    </filter>
   </defs>
   <g id="lockup-day" transform="translate(72 72) scale(2)">
-    <circle id="mark-base" cx="32" cy="32" r="30" fill="url(#day)"/>
-    <circle id="mark-highlight" cx="32" cy="32" r="30" fill="url(#highlight)"/>
+    <circle id="mark-base" cx="32" cy="32" r="30" fill="url(#day)" filter="url(#mark-shadow)"/>
     <text id="wordmark" x="82" y="45" fill="#0c0a09" font-family="Figtree,system-ui,sans-serif" font-size="42" font-weight="600" letter-spacing="-1">uredan</text>
   </g>
   <g id="phase-marks" transform="translate(72 310)">
     <g id="mark-dawn">
-      <circle cx="32" cy="32" r="30" fill="url(#dawn)"/>
-      <circle cx="32" cy="32" r="30" fill="url(#highlight)"/>
+      <circle cx="32" cy="32" r="30" fill="url(#dawn)" filter="url(#mark-shadow)"/>
     </g>
     <g id="mark-day" transform="translate(150)">
-      <circle cx="32" cy="32" r="30" fill="url(#day)"/>
-      <circle cx="32" cy="32" r="30" fill="url(#highlight)"/>
+      <circle cx="32" cy="32" r="30" fill="url(#day)" filter="url(#mark-shadow)"/>
     </g>
     <g id="mark-sunset" transform="translate(300)">
-      <circle cx="32" cy="32" r="30" fill="url(#sunset)"/>
-      <circle cx="32" cy="32" r="30" fill="url(#highlight)"/>
+      <circle cx="32" cy="32" r="30" fill="url(#sunset)" filter="url(#mark-shadow)"/>
     </g>
     <g id="mark-night" transform="translate(450)">
-      <circle cx="32" cy="32" r="30" fill="url(#night)"/>
-      <circle cx="32" cy="32" r="30" fill="url(#highlight)"/>
+      <circle cx="32" cy="32" r="30" fill="url(#night)" filter="url(#mark-shadow)"/>
     </g>
     <g id="mark-mono-black" transform="translate(600)">
       <circle cx="32" cy="32" r="30" fill="#0c0a09"/>
@@ -71,8 +64,7 @@
   <g id="construction" transform="translate(950 296)">
     <circle cx="64" cy="64" r="60" fill="none" stroke="#d6d3d1" stroke-dasharray="4 4"/>
     <circle cx="64" cy="64" r="4" fill="#a8a29e"/>
-    <circle cx="87.04" cy="35.84" r="4" fill="#dc2626"/>
     <path d="M64 0v128M0 64h128" stroke="#e7e5e4"/>
-    <text x="0" y="156" fill="#78716c" font-family="Figtree,system-ui,sans-serif" font-size="15">Highlight: 68% × 28%</text>
+    <text x="0" y="156" fill="#78716c" font-family="Figtree,system-ui,sans-serif" font-size="15">Shadow clipped to mark viewport</text>
   </g>
 </svg>

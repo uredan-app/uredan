@@ -75,4 +75,6 @@ Static metadata uses an explicit asset. The favicon is deliberately the `day`
 variant and the social template is deliberately the `sunset` variant.
 Installable app icons use `uredan-app-icon-day.svg`; maskable exports use the
 Stone-50-backed `uredan-app-icon-maskable-day.svg` so the complete mark remains
-inside platform safe zones.
+inside platform safe zones. Run `pnpm brand:icons` from the repository root to
+regenerate the checked-in 180, 192, and 512 px PNGs deterministically from
+those masters.

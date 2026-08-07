@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-07-29
+Last updated: 2026-08-07
 
 ## Brand idea
 
@@ -27,34 +27,41 @@ Only the gradient stops change.
 - Master grid: 64 × 64 units.
 - Circle center: 32 × 32 units.
 - Circle radius: 30 units, leaving 2 units of optical breathing room.
-- Highlight origin: 68% × 28% of the master grid (43.52 × 17.92 units).
 - Gradient direction: lower left to upper right.
+- Shadow: Stone-950 at 18% opacity, 0.5-unit vertical offset, and 0.5-unit
+  blur, clipped to the mark's existing SVG viewport.
 - Lockup gap: 18 units between the mark and wordmark.
 - Wordmark: lowercase `uredan`, Figtree Semibold, with normal tracking.
 
-The highlight must remain in the same position for dawn, day, sunset, and
-night. Do not rotate, stretch, crop, outline, or add a drop shadow to the mark.
+The mark has no highlight or glow layer. Its single bounded shadow separates
+the circle from quiet light and dark surfaces without enlarging the artwork or
+painting outside its icon space. Do not rotate, stretch, crop, or outline the
+mark, and do not add another shadow.
 
 ## Time phases
 
 Automatic phase selection uses the IANA timezone saved on the user profile.
 The boundaries are deliberately simple and deterministic:
 
-| Phase  | Local time  | Gradient                           |
-| ------ | ----------- | ---------------------------------- |
-| Dawn   | 05:00–08:59 | Indigo → pink → warm orange        |
-| Day    | 09:00–16:59 | Sky blue → cyan → pale amber       |
-| Sunset | 17:00–20:59 | Violet → magenta → orange → amber  |
-| Night  | 21:00–04:59 | Near-black slate → indigo → violet |
+| Phase  | Local time  | Gradient                                  |
+| ------ | ----------- | ----------------------------------------- |
+| Dawn   | 05:00–08:59 | Indigo → pink → warm orange               |
+| Day    | 09:00–16:59 | Deep sky blue → sky blue → light sky blue |
+| Sunset | 17:00–20:59 | Violet → magenta → orange → amber         |
+| Night  | 21:00–04:59 | Near-black slate → indigo → violet        |
 
 Static assets must select a named phase. Favicons use `day`; default social
 artwork uses `sunset`. Static metadata must never derive a phase from the build
 machine’s clock.
 
 Installable app icons also use the static `day` phase. They place the mark on a
-solid white or Stone-50 square with at least the normal clear space around the
-circle. Maskable exports keep the complete mark inside the platform safe zone;
-operating-system icon masks must never crop the circle.
+solid white or Stone-50 square with more than the normal clear space around the
+circle. General-purpose exports are supplied at 192 × 192 and 512 × 512;
+maskable exports are supplied separately at both sizes; the Apple touch export
+is 180 × 180. The complete mark and its shadow stay inside the centered 40%
+radius W3C maskable safe zone and Android's centered adaptive-icon safe area.
+Operating-system icon masks must never crop the circle or make it look
+edge-to-edge.
 
 The interface may crossfade between phase variants in 180 ms. It must not
 continuously animate the gradient. When `prefers-reduced-motion: reduce` is
@@ -228,10 +235,12 @@ ordinary task-card treatment is approved for this feature set.
 Do not:
 
 - Change the mark geometry between phases.
-- Move the highlight or reverse the gradient direction.
+- Reverse the gradient direction or move the bounded shadow outside the mark
+  viewport.
 - Add clock hands, dates, rings, badges, or illustrations inside the circle.
 - Place the gradient wordmark without the mark.
-- Add shadows, glows, strokes, bevels, or continuous animation.
+- Add glows, strokes, bevels, continuous animation, or any shadow beyond the
+  single bounded brand shadow.
 - Put a phase mark on a background that compromises its circular edge.
 - Use a runtime-derived phase for static files.
 - Let an ambient theme recolor semantic text, focus, warning, error, success,

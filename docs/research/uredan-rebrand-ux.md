@@ -447,3 +447,109 @@ browser's ordinary generic fallback and does not affect app access.
   375 px reference viewport; Edge uses the same Chromium metadata behavior.
 - After merge and release, verify the canonical app HTML and favicon response
   before treating production as fixed.
+
+## Sky mark and install-icon refinement
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+Every Uredan identity surface should show the same calm circular sky mark,
+without a synthetic upper-right glow or an unintended green cast. Installed
+Android users should see deliberate breathing room around the complete mark
+under every launcher mask. The mark appears on every website and app visit;
+install icons appear at installation, launch, task switching, and home-screen
+entry.
+
+Success means the day phase reads as deep sky blue through light sky blue, a
+small neutral shadow separates the mark from quiet surfaces without painting
+outside the icon viewport, and the 180, 192, and 512 px install exports retain
+the complete mark with consistent padding. Dawn, sunset, and night preserve
+their accepted phase colors while sharing the revised shadow and no-glow
+construction.
+
+### Existing journey and regression surface
+
+The standard journey remains `website -> app -> sign in -> planner`, with no
+new step, control, focus transition, or state. The current shared React mark
+and every gradient SVG paint a radial white highlight over the upper right.
+The day gradient ends in pale amber, which blends with cyan into green. The
+installed-icon manifest declares 192 and 512 px general icons but only a 512
+px maskable icon, and its tests verify dimensions rather than visible safe-zone
+padding.
+
+The regression surface is the editable master, phase tokens, shared React
+logo, optimized phase marks and lockup, favicon, social artwork, PWA manifest,
+Apple touch icon, Android general and maskable icons, offline/notification icon
+references, Storybook logo states, and production metadata delivery.
+
+### Current pattern evidence
+
+This is a refinement of the accepted circular time-of-day identity, not a new
+workflow, so competitor workflow research would not change the integration.
+The existing Uredan brand and rebrand guidance still establishes the fixed
+circle, named static phases, neutral icon backgrounds, and package-owned
+source of truth.
+
+The current [W3C Web App Manifest specification](https://www.w3.org/TR/appmanifest/#icon-masks)
+defines the guaranteed maskable safe zone as a centered circle with a radius
+of 40% of the icon size and recommends checking the icon with everything
+outside that zone masked. [Android's current adaptive-icon guidance](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive)
+keeps the logo inside a centered 66 x 66 safe zone on a 108 x 108 canvas. Both
+were reviewed on 2026-08-07. Uredan's important circular mark and its shadow
+will remain inside the stricter centered safe area, with the square background
+allowed to extend under platform masks.
+
+### Options and rejected alternatives
+
+1. Change only the shared React component. Rejected because favicons, social
+   art, install icons, and offline assets would continue showing the old mark.
+2. Change only the static day assets. Rejected because the time-adaptive logo
+   would regain the glow at dawn, sunset, and night, fragmenting the identity.
+3. Update the canonical phase construction, every checked-in SVG, and
+   deterministic install exports together. Selected because every consumer
+   receives one geometry and the manifest can expose correctly sized general
+   and maskable choices without runtime generation.
+
+### Recommended integration and before/after steps
+
+- Before: open or install Uredan -> see a glow-heavy cyan/green day mark, with
+  inconsistent launcher padding -> continue the existing journey.
+- After: open or install Uredan -> see a no-glow sky-blue mark with a bounded
+  shadow and consistent launcher padding -> continue the existing journey.
+- Standard-flow step delta: zero.
+
+Remove the radial highlight layer from all colored phases. Change only the day
+stops to deep, medium, and light sky blue. Apply one subtle neutral shadow to
+colored marks with filter bounds equal to the existing SVG viewport; keep
+monochrome reproduction one-color. Preserve the 64-unit circle geometry for
+inline marks and use a more generously padded 96-unit square master for app
+icons. Export 192 and 512 px general icons, 192 and 512 px maskable icons, and
+the 180 px Apple touch icon from those checked-in masters.
+
+### State, responsive, accessibility, and data contract
+
+Desktop, 375 px mobile, touch, keyboard, focus, high zoom, loading, empty,
+error, disabled, read-only, rollback, destructive, authentication,
+entitlement, ownership, task, billing, and MCP behavior remain unchanged. The
+artwork has no interactive state or data contract. Reduced motion is unchanged
+because the shadow and gradients are static; phase crossfades retain the
+existing reduced-motion behavior. Accessible names and wordmark text remain
+unchanged. A missing static icon falls back to ordinary browser or launcher
+behavior without blocking the application.
+
+### Verification plan
+
+- Add source-level logo tests for no radial highlight, the sky-only day stops,
+  bounded shadow geometry, and unchanged phase timing.
+- Generate every PNG from its checked-in SVG master and assert exact size,
+  format, declared manifest purpose, consistent padding, and W3C maskable safe
+  zone containment.
+- Render the shared mark and lockup in Storybook plus the app at desktop and
+  375 px; inspect day and non-day phases on light and dark surfaces.
+- Preview general, circular, rounded-square, and squircle launcher masks to
+  confirm the mark and shadow remain complete.
+- Preserve favicon, Apple touch, manifest, offline, and notification references
+  and run the relevant browser, package, build, architecture, and MCP gates.
+- After merge and protected release, verify production manifest entries and
+  hashes for every declared icon before treating Android delivery as fixed.

@@ -520,6 +520,7 @@ test("app exposes an installable manifest and a private offline planner shell", 
     expect.arrayContaining([
       expect.objectContaining({ sizes: "192x192", purpose: "any" }),
       expect.objectContaining({ sizes: "512x512", purpose: "any" }),
+      expect.objectContaining({ sizes: "192x192", purpose: "maskable" }),
       expect.objectContaining({ sizes: "512x512", purpose: "maskable" })
     ])
   );

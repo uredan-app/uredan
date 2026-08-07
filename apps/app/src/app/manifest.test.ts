@@ -32,6 +32,12 @@ describe("app manifest", () => {
           purpose: "any"
         },
         {
+          src: "/icons/icon-maskable-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "maskable"
+        },
+        {
           src: "/icons/icon-maskable-512.png",
           sizes: "512x512",
           type: "image/png",
@@ -44,6 +50,7 @@ describe("app manifest", () => {
   it.each([
     ["icons/icon-192.png", 192],
     ["icons/icon-512.png", 512],
+    ["icons/icon-maskable-192.png", 192],
     ["icons/icon-maskable-512.png", 512],
     ["icons/apple-touch-icon.png", 180]
   ])("ships %s at its declared square size", async (relativePath, expectedSize) => {
