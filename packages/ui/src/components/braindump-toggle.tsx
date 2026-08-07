@@ -31,7 +31,7 @@ const BraindumpToggle = forwardRef<HTMLButtonElement, BraindumpToggleProps>(
         aria-controls={panelId}
         aria-expanded={expanded}
         title={action}
-        className={cn("h-9 min-h-9 min-w-0 gap-2 px-1.5", className)}
+        className={cn("h-9 min-h-9 min-w-0 gap-1 px-0", className)}
       >
         <span
           data-braindump-toggle-identity
@@ -42,12 +42,12 @@ const BraindumpToggle = forwardRef<HTMLButtonElement, BraindumpToggleProps>(
         <span
           data-braindump-toggle-icon
           className={cn(
-            "grid size-6 shrink-0 place-items-center rounded-md border border-border bg-background text-muted-foreground transition-colors",
+            "grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors",
             expanded && "bg-accent text-accent-foreground"
           )}
           aria-hidden="true"
         >
-          <InboxIcon className="!size-3.5" />
+          <InboxIcon className="!size-4" />
         </span>
         <span className="sr-only">{action}</span>
       </Button>

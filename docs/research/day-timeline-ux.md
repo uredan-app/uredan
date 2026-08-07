@@ -649,10 +649,12 @@ return.
 ### State, responsive, accessibility, and data contract
 
 - **Desktop and mobile:** every loaded desktop day header has a labelled Plan
-  action. At narrow widths, the selected day exposes the same contextual action
-  without repeating date text already owned by the date strip. Plan stacks the
-  task list and scale without horizontal overflow; wide layouts keep them
-  adjacent and full height.
+  action. Fine pointers reveal it on header hover or focus without removing it
+  from keyboard navigation; coarse pointers keep it visible. At narrow widths,
+  the selected day exposes the same contextual action as a small circle beside
+  Add without repeating date text or reserving a header row. Backlog and
+  Braindump do not expose Plan. Plan stacks the task list and scale without
+  horizontal overflow; wide layouts keep them adjacent and full height.
 - **Focus and keyboard:** Plan moves focus into the focused surface's Done
   action; Done returns to the exact day's Plan trigger when it remains mounted.
   Existing task controls, context menu shortcuts, keyboard reorder, Timeline
@@ -688,6 +690,70 @@ return.
   details, duration, due, recurrence, offline, read-only, accessibility,
   architecture, MCP, format, lint, typecheck, unit, Storybook, build, and focused
   desktop/mobile Planner suites.
+
+## Responsive Plan action refinement
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A desktop user can scan uncluttered day totals and reveal Plan at the day being
+considered. A mobile user keeps more vertical room for tasks and reaches Plan
+beside the existing thumb-accessible Add action. Entry still takes one action
+and opens the same selected-day Plan surface.
+
+### Existing journey and regression surface
+
+Desktop currently keeps Plan permanently visible in every day header. Mobile
+renders the selected day's otherwise-empty header solely to hold Plan above the
+composer. The command, selected date, Done return, loading state, and Timeline
+mode already exist; only responsive placement and visual disclosure change.
+The regression surface is desktop pointer and keyboard discovery, coarse
+pointer access, mobile safe-area positioning, Add, Backlog and Braindump,
+loading/read-only behavior, focus return from Done, and narrow overflow.
+
+### Current pattern evidence
+
+ADR 0022 and the Plan integration research above already establish one
+contextual selected-day command and reject a global duplicate. This refinement
+keeps that command at the point of use and introduces no new step, destination,
+or persistence behavior, so additional competitor research would not change
+the accepted workflow.
+
+### Options and rejected alternatives
+
+1. Keep Plan permanently visible everywhere. Rejected because repeated desktop
+   controls add noise and the mobile header consumes a full row for one action.
+2. Move Plan back to the global header. Rejected because the selected day is
+   implicit and the accepted contextual ownership would regress.
+3. Reveal desktop Plan on header hover/focus and place mobile Plan immediately
+   left of Add. Chosen because it preserves context, keyboard access, coarse
+   pointer access, safe-area ownership, and the one-action flow.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine-pointer hover and header focus reveal Plan; planned duration
+  remains visible. The labelled button stays in tab order and coarse pointers
+  do not depend on hover.
+- Mobile shows a 40 px circular Plan action left of the existing 48 px Add
+  action only in the selected-day task view. It is absent in Backlog,
+  Braindump, details, and focused Plan mode.
+- Unloaded days keep Plan disabled. Read-only users may still inspect Plan;
+  Add retains its existing entitlement behavior. Done returns focus to the
+  exact contextual trigger after task-list mode remounts.
+- Reduced motion changes no layout behavior. Loading, error, rollback,
+  destructive actions, task data, ownership, entitlements, browser/MCP
+  contracts, and persistence are unchanged.
+
+### Verification plan
+
+- Assert desktop fine-pointer opacity at rest, reveal on header hover and
+  keyboard focus, action activation, and visible coarse-pointer fallback.
+- At 375 px, assert the header row is absent, Plan is a smaller circle left of
+  Add, only selected-day mode exposes it, Done returns to it, and the document
+  has no horizontal overflow.
+- Re-run Plan, Add, Backlog/Braindump, mobile navigation, accessibility,
+  formatting, lint, typecheck, architecture, MCP, tests, and production build.
 
 ## Automatic placement list-order repair
 

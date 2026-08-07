@@ -38,7 +38,9 @@ Desktop planner:
 
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
-  activating the centered Today control.
+  activating the centered Today control, with a 32 px inward desktop inset
+  from the visible rail edge so the recovered day does not feel flush against
+  the page or pinned Braindump.
 - Keep the task rail as the default Planner view. **Plan** belongs to each
   loaded day header and opens that day's in-context timeline; it is not a
   duplicate global-header action. **Done** lives in the focused Timeline card
@@ -46,6 +48,10 @@ Desktop planner:
   keeps the day's canonical, reorderable task cards on the left and a
   vertically scrollable 24-hour scale on the right. It does not add a top-level
   destination or replace the continuous rail.
+- On desktop fine pointers, keep each day's **Plan** action visually quiet until
+  its day header is hovered or contains keyboard focus. The planned-time total
+  remains visible. Do not remove Plan from the tab order; focusing the action
+  reveals it. Coarse pointers keep it visible because hover is unavailable.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a
@@ -112,10 +118,13 @@ Desktop planner:
   mobile destination. The authenticated desktop header identity toggles that
   rail on Planner and Tasks. Keep the brand mark unmodified and pair it with a
   separate Inbox glyph inside the same labelled control so the behavior is
-  visible. Collapsing removes the rail and its grid column completely; it does
-  not leave a restore strip or empty full-height surface. Preserve the state
-  while navigating between Planner and Tasks, keep focus on the header toggle,
-  and pin the expanded rail only along the horizontal scrolling axis.
+  visible. Size the Inbox action region and glyph like the adjacent compact
+  navigation items while keeping it icon-only; do not separate it from
+  navigation with an ornamental rule. Collapsing removes the rail and its grid
+  column completely; it does not leave a restore strip or empty full-height
+  surface. Preserve the state while navigating between Planner and Tasks, keep
+  focus on the header toggle, and pin the expanded rail only along the
+  horizontal scrolling axis.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
@@ -143,15 +152,23 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- The selected day's compact header exposes its contextual **Plan** action;
-  **Done** remains inside the focused Timeline card. Plan keeps the existing date strip and bottom
+- The selected day's contextual **Plan** action is a small circular floating
+  control immediately left of the existing Add circle. Do not reserve a second
+  header row above the list. Plan is absent for Backlog and Braindump because
+  neither represents a selected planned day. **Done** remains inside the
+  focused Timeline card. Plan keeps the existing date strip and bottom
   navigation, owns vertical scrolling for its 24-hour scale, and introduces no
   horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
-  navigation, bring the selected date into view without moving focus. Use
-  bottom navigation in the fixed order Planner, Braindump, Tasks. Keep Account
-  in the authenticated header instead of duplicating it in bottom navigation.
+  navigation, bring the selected date into view without moving focus. Use no
+  vertical gutter between the authenticated header and this planning strip.
+  Keep the strip sticky immediately below the header, including the device's
+  top safe-area inset, and use their shared edge as a single divider. A visible
+  dismissible notice may temporarily sit between the two surfaces. Use bottom
+  navigation in the fixed order Braindump, Planner, Tasks. Planner
+  remains the default view when `/planner` opens. Keep Account in the
+  authenticated header instead of duplicating it in bottom navigation.
   The planning strip and bottom navigation use the same translucent semantic
   surface and restrained backdrop blur as the authenticated header.
 - Mark the active bottom-navigation item with `aria-current="page"` and a
@@ -221,6 +238,15 @@ Authenticated navigation and Tasks:
 - Search matches titles and notes. Use explicit Load more with stable cursor
   ordering rather than infinite scrolling. Manual order is available only
   where one stable destination owns that order.
+
+Task stacks:
+
+- Use the shared `TaskList` layout wherever canonical task cards are stacked
+  vertically, including Planner days, Braindump, Plan, and Tasks results.
+  Keep one compact 6 px card gap across these projections; composers, section
+  headings, empty states, and load/retry controls remain outside the task
+  stack and retain the 8 px layout rhythm. Drag insertion targets may expand
+  the shared gap but must return to the same compact rhythm when inactive.
 
 Week and day labels:
 
@@ -1010,6 +1036,14 @@ The complete interaction and recovery contract is recorded in
   Duplicate, Command/Ctrl+C for Markdown copy, and both `.` and Shift+F10 for
   the full task action menu. Expose them with `aria-keyshortcuts` and menu
   labels; never run them from text editing or overlay contexts.
+- Every actionable context-menu item starts with a Lucide icon. Section labels
+  and separators are structural and do not receive icons.
+- Render visual shortcut hints through the shared keyboard-shortcut primitive.
+  Show Command on Apple platforms and Ctrl elsewhere, including when the
+  platform is unknown; never display both. Hide visual hints on a clearly
+  touch-only mobile browser unless keyboard input is observed. This affects
+  only the hint: `aria-keyshortcuts` and command handling keep supporting both
+  Control and Meta where applicable.
 - Announce drag pickup, destination, drop, and cancellation.
 - Announce the destination list and one-based position while moving.
 - Treat each rendered task as a view instance: canonical task ID plus

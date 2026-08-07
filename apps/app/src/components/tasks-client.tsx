@@ -91,6 +91,7 @@ import {
   LabelColorIcon,
   TaskLabelPickerPopover,
   TaskListIcon,
+  TaskList,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
@@ -127,6 +128,7 @@ import {
   CopyIcon,
   EllipsisIcon,
   FolderInputIcon,
+  FileTextIcon,
   PencilIcon,
   ListPlusIcon,
   ListTodoIcon,
@@ -5135,7 +5137,6 @@ export function TasksClient({
               />
             </AlphaIdentity>
           </span>
-          <div className="hidden h-6 w-px bg-border sm:block" />
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               <CalendarDaysIcon aria-hidden="true" />
@@ -6538,8 +6539,9 @@ export function TasksClient({
                         {group.label} <span className="font-normal">({group.tasks.length})</span>
                       </h2>
                     )}
-                    {groupVisible
-                      ? group.tasks.map((task) => {
+                    {groupVisible ? (
+                      <TaskList>
+                        {group.tasks.map((task) => {
                           const due = taskDueLabel(task, today);
                           const list = lists.find((candidate) => candidate.id === task.listId);
                           const selected = selectedTaskIds.has(task.id);
@@ -6722,38 +6724,46 @@ export function TasksClient({
                                       : task.title}
                                   </ContextMenuLabel>
                                   {!multipleTasksSelected ? (
-                                    <ContextMenuItem onClick={() => handleTaskActivation(task)}>
+                                    <ContextMenuItem
+                                      icon={<FileTextIcon />}
+                                      onClick={() => handleTaskActivation(task)}
+                                    >
                                       Open details
                                     </ContextMenuItem>
                                   ) : null}
                                   <ContextMenuItem
+                                    icon={<CheckIcon />}
                                     disabled={contextMutationDisabled}
                                     onClick={() => void toggleSelectedTasksCompletion()}
                                   >
-                                    <CheckIcon />
                                     {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
-                                    <ContextMenuShortcut>E</ContextMenuShortcut>
+                                    <ContextMenuShortcut keys={["E"]} />
                                   </ContextMenuItem>
                                   <ContextMenuItem
+                                    icon={<CopyIcon />}
                                     onClick={() => void copySelectedTasks("markdown")}
                                   >
-                                    <CopyIcon /> Copy as Markdown
-                                    <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
+                                    Copy as Markdown
+                                    <ContextMenuShortcut keys={["mod", "C"]} />
                                   </ContextMenuItem>
-                                  <ContextMenuItem onClick={() => void copySelectedTasks("plain")}>
-                                    <CopyIcon /> Copy as plain text
+                                  <ContextMenuItem
+                                    icon={<CopyIcon />}
+                                    onClick={() => void copySelectedTasks("plain")}
+                                  >
+                                    Copy as plain text
                                   </ContextMenuItem>
                                   <ContextMenuSeparator />
                                   <ContextMenuLabel>Plan</ContextMenuLabel>
                                   {planningOptions.map((option) => (
                                     <ContextMenuItem
                                       key={option.value ?? "none"}
+                                      icon={<CalendarDaysIcon />}
                                       disabled={contextMutationDisabled}
                                       onClick={() => void moveSelectedTasks(option.value)}
                                     >
-                                      <CalendarDaysIcon /> {option.label}
+                                      {option.label}
                                       {option.label === "Tomorrow" ? (
-                                        <ContextMenuShortcut>T</ContextMenuShortcut>
+                                        <ContextMenuShortcut keys={["T"]} />
                                       ) : null}
                                     </ContextMenuItem>
                                   ))}
@@ -6797,8 +6807,9 @@ export function TasksClient({
                               )}
                             </div>
                           );
-                        })
-                      : null}
+                        })}
+                      </TaskList>
+                    ) : null}
                   </section>
                 );
               })}
@@ -6851,18 +6862,18 @@ export function TasksClient({
         className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         <Link
-          href="/planner"
-          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <CalendarDaysIcon className="size-5" aria-hidden="true" />
-          Planner
-        </Link>
-        <Link
           href="/planner?view=braindump"
           className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <InboxIcon className="size-5" aria-hidden="true" />
           Braindump
+        </Link>
+        <Link
+          href="/planner"
+          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <CalendarDaysIcon className="size-5" aria-hidden="true" />
+          Planner
         </Link>
         <Link
           href="/tasks/today"

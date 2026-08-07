@@ -146,3 +146,80 @@ modifier selection activates explicit selection mode.
   single-tap details behavior are unchanged and no context-menu popup appears.
 - Run formatting, architecture, MCP parity, lint, typecheck, focused tests,
   Storybook interaction/accessibility checks, and the relevant app build.
+
+## 2026-08-07 icon and adaptive shortcut-hint follow-up
+
+### Outcome and insertion point
+
+Context menus must remain quickly scannable while showing shortcuts in the
+notation users expect from their current platform. This is a frequent,
+in-place refinement of the existing task menu and does not add a destination,
+modal, recurring step, mutation, or data contract. The insertion point is the
+shared `@uredan/ui` context-menu item and shortcut primitive so Planner, Tasks,
+Storybook, and future menus cannot drift.
+
+### Current-pattern and standards evidence
+
+- The existing Planner and Tasks menus already use Lucide icons for every
+  action except **Open details**, while the shared primitive permits an
+  icon-less actionable row. Making the icon a required item prop preserves the
+  established composition and makes the rule reviewable by TypeScript.
+- Existing shortcut copy renders `Command/Ctrl` together. Apple platforms use
+  Command for the same commands for which Windows and other platforms use
+  Ctrl, so the visual hint should choose one platform-native modifier while
+  command handling and `aria-keyshortcuts` continue to support both.
+- Media Queries Level 4 defines pointer and hover capabilities but explicitly
+  does not use them to report keyboard or other non-pointing inputs. Keyboard
+  Map exposes localized key labels, not reliable physical-keyboard attachment.
+  There is therefore no cross-browser attached-keyboard detector. The least
+  surprising policy is to hide hints only for a clearly touch-only mobile
+  profile, keep them for desktop and unknown profiles, and reveal them after a
+  real keyboard event.
+
+### Options and decision
+
+1. Keep platform and visibility checks in each menu. Rejected because copy and
+   behavior will drift across Planner, Tasks, and future menus.
+2. Hide shortcuts whenever the primary pointer is coarse. Rejected because a
+   convertible or tablet may still have an attached keyboard and pointer media
+   queries cannot answer that question.
+3. Centralize platform notation and conservative hint visibility in one shared
+   primitive, and require a leading icon in the shared context-menu item.
+   Chosen because it changes no command semantics and makes both rules the
+   default for every caller.
+
+### State and input contract
+
+- Desktop/keyboard: render Command on Apple platforms; render Ctrl on Windows,
+  Linux, ChromeOS, and unknown platforms. Plain keys and Shift remain visible.
+- Touch/mobile: suppress the visual hint only when the browser identifies a
+  mobile device with coarse primary pointer and no hover. A reported Keyboard
+  API or observed keydown restores the hint. Mobile keeps the existing visible
+  task actions and does not gain a long-press menu.
+- Accessibility: shortcut hints are decorative because the invoking task/menu
+  already owns the accessible label and `aria-keyshortcuts`. Icon wrappers are
+  decorative; the item text remains the accessible name.
+- Focus/keyboard: Base UI roving focus, Escape, activation, and focus return are
+  unchanged. The component does not intercept keys.
+- Loading/empty/error/read-only: detection has a stable Ctrl-visible server and
+  unknown-platform fallback, performs no request, and cannot block or disable
+  an action. Read-only mutation disabling is unchanged.
+- Reduced motion/destructive/rollback: no new animation, destructive action,
+  mutation, optimistic state, or rollback path is introduced.
+- Responsive/data/MCP: layout may contract when a hint is hidden, but action
+  order and labels stay fixed. This presentation-only change requires no MCP
+  capability update.
+
+### Whole-journey verification
+
+- Unit-test Apple, Windows, unknown, touch-only mobile, Keyboard API, and
+  observed-keyboard resolution in the shared primitive.
+- Storybook-test the public shortcut component and icon-required context-menu
+  composition; unit-test hidden hints without removing menu labels.
+- Re-run Planner and Tasks right-click journeys to verify every actionable row
+  has an icon, Chromium displays Ctrl only, menu activation still works, and
+  accessible shortcuts retain both platform variants.
+- Re-run narrow touch journeys to confirm no desktop context menu or shortcut
+  hint is introduced.
+- Run formatting, architecture, MCP, lint, typecheck, relevant tests,
+  Storybook, and the app build.

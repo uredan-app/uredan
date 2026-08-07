@@ -272,6 +272,24 @@ test("centers desktop week navigation and keeps planner controls compact", async
   await expect(primaryNavigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(
     1
   );
+  const braindumpToggle = header.getByRole("button", { name: "Uredan Hide Braindump" });
+  const toggleIcon = braindumpToggle.locator("[data-braindump-toggle-icon]");
+  const [toggleBox, navigationBox, toggleIconBox, toggleGlyphBox] = await Promise.all([
+    braindumpToggle.boundingBox(),
+    primaryNavigation.boundingBox(),
+    toggleIcon.boundingBox(),
+    toggleIcon.locator("svg").boundingBox()
+  ]);
+  expect(toggleBox).not.toBeNull();
+  expect(navigationBox).not.toBeNull();
+  expect(toggleIconBox).not.toBeNull();
+  expect(toggleGlyphBox).not.toBeNull();
+  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  expect(toggleIconBox!.width).toBe(32);
+  expect(toggleIconBox!.height).toBe(32);
+  expect(toggleGlyphBox!.width).toBe(16);
+  expect(toggleGlyphBox!.height).toBe(16);
+  await expect(toggleIcon).toHaveCSS("border-top-width", "0px");
 
   const composer = page.locator('[data-task-composer="braindump"]');
   const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });
@@ -290,6 +308,15 @@ test("centers desktop week navigation and keeps planner controls compact", async
     .getByRole("article")
     .first();
   await expect(taskCard).toHaveCSS("padding-top", "0px");
+  const braindumpTaskList = page
+    .getByRole("complementary", { name: "Braindump" })
+    .locator('[data-slot="task-list"]')
+    .first();
+  const dayTaskList = page
+    .locator('[data-task-group="2026-07-27"] [data-slot="task-list"]')
+    .first();
+  await expect(braindumpTaskList).toHaveCSS("row-gap", "6px");
+  await expect(dayTaskList).toHaveCSS("row-gap", "6px");
 });
 
 test("task date and details surfaces stay within every supported viewport", async ({
@@ -402,10 +429,25 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   await expect(headerContent).toHaveCSS("padding-right", "18px");
 
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
   await expect(navigation).toBeVisible();
   await expect(navigation).toHaveCSS("position", "fixed");
   await expectTranslucentBackdrop(navigation);
-  await expectTranslucentBackdrop(page.getByRole("navigation", { name: "Choose a planning list" }));
+  await expectTranslucentBackdrop(planningNavigation);
+  await expect(planningNavigation).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("top", "88px");
+  const notice = page.getByRole("complementary", { name: "Alpha notice" });
+  if (await notice.isVisible()) {
+    await notice.getByRole("button", { name: "Dismiss alpha notice" }).click();
+    await expect(notice).toHaveCount(0);
+  }
+  const [headerBox, planningBox] = await Promise.all([
+    header.boundingBox(),
+    planningNavigation.boundingBox()
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(planningBox).not.toBeNull();
+  expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
   const metrics = await navigation.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -797,6 +839,8 @@ test("keeps long titles, dense days, and empty days usable within the planner la
   }
 
   if (isCompactLayout(page)) {
+    const header = page.locator("header").first();
+    const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
     const mobileDocumentMetrics = await page.evaluate(() => ({
       viewportHeight: document.documentElement.clientHeight,
       documentHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)
@@ -805,6 +849,13 @@ test("keeps long titles, dense days, and empty days usable within the planner la
       mobileDocumentMetrics.viewportHeight
     );
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const [headerBox, planningBox] = await Promise.all([
+      header.boundingBox(),
+      planningNavigation.boundingBox()
+    ]);
+    expect(headerBox).not.toBeNull();
+    expect(planningBox).not.toBeNull();
+    expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
     const finalTaskBox = await dayTasks.last().boundingBox();
     expect(finalTaskBox).not.toBeNull();
     expect(finalTaskBox!.y + finalTaskBox!.height).toBeLessThanOrEqual(

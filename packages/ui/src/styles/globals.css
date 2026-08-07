@@ -293,6 +293,15 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
 }
 
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  [data-slot="day-column-header-action"] {
+    opacity: 0;
+  }
+
+  [data-slot="day-column-header"]:hover [data-slot="day-column-header-action"],
+  [data-slot="day-column-header"]:focus-within [data-slot="day-column-header-action"] {
+    opacity: 1;
+  }
+
   .uredan-task-card-unset-control {
     visibility: hidden;
     width: 0;

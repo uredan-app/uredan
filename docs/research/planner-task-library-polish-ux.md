@@ -274,3 +274,106 @@ retain the distinct no-List icon to clarify the removal action.
   chevron, menu contents, Escape focus return, and unchanged touch sizing.
 - Re-run focused UI/App typechecks and tests, Storybook interactions and
   accessibility, Planner E2E at desktop and 375 px, and the app build.
+
+## 2026-08-07 navigation and shared task-stack density follow-up
+
+### User outcome and frequency
+
+A person can reach Braindump first in the mobile action sequence, recognize its
+desktop icon-only toggle as a peer of Planner and Tasks, and scan more tasks
+without the different task projections drifting into different vertical
+rhythms. Navigation is used throughout each session; task stacks are scanned
+continuously in Planner, Braindump, Plan, and Tasks.
+
+### Existing journey and regression surface
+
+The current desktop header renders the 30 px identity plus a smaller boxed
+Inbox glyph, then an ornamental vertical rule before the 32 px Planner and
+Tasks items. Both compact bottom navigations use Planner, Braindump, Tasks.
+`/planner` already initializes the Planner view unless the explicit
+`?view=braindump` deep link is present. Task cards are currently stacked by
+separate layout classes: Planner days use a 12 px outer gap, while Braindump,
+Plan, and Tasks use independent 8 px grids whose drag insertion children can
+make the apparent spacing larger.
+
+Adjacent regressions are the time-adaptive identity and Alpha overlay,
+Braindump expanded/collapsed persistence and focus, instant Planner/Tasks
+navigation, the explicit mobile Braindump deep link, Planner default entry,
+card selection and context menus, completed disclosures, drag insertion
+geometry, empty/loading/error states, and narrow safe-area layout.
+
+### Current pattern evidence
+
+The supplied authenticated-header capture and the repository's Planner and
+Tasks implementations were rechecked on 2026-08-07. Existing accepted Uredan
+research already establishes the same three destinations, icon-labelled
+compact navigation, the combined identity/Braindump toggle, shared canonical
+task cards, and responsive projection behavior. This follow-up changes only
+ordering and visual density inside those accepted patterns, so external product
+research would not alter the integration decision.
+
+### Options and rejected alternatives
+
+1. Keep separate spacing classes and reduce each independently. Rejected
+   because the same task-card anatomy would continue to drift as projections
+   evolve.
+2. Put spacing inside `TaskCard`. Rejected because a card cannot own the gap to
+   its siblings, headings, composers, or drag placeholders.
+3. Add a shared `TaskList` layout around task-card siblings, with composers and
+   section chrome outside it. Chosen because it centralizes only the repeated
+   relationship and preserves every card interaction.
+4. Make Braindump the initial `/planner` mobile view when placing it first.
+   Rejected because visual order does not change Planner's primary/default
+   execution role and the request explicitly preserves that default.
+
+### Recommended integration and before/after steps
+
+- Desktop: activate the same combined identity/Braindump button -> the rail
+  toggles and focus stays on the control. The visual rule is removed; the Inbox
+  region becomes a 32 px peer with a 16 px glyph. Step delta: 0.
+- Mobile: the first item is Braindump, followed by Planner and Tasks. Opening
+  `/planner` still marks Planner current; activating Braindump switches in
+  place, and the explicit Braindump link from Tasks remains available. Step
+  delta: 0.
+- Task lists: render canonical task-card siblings through `TaskList` at a 6 px
+  compact gap. Composer-to-list and heading-to-list spacing remains separate.
+  Drag placeholders expand at the same positions and collapse back to the
+  shared rhythm. Step delta: 0.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop/pointer:** the combined toggle retains its visible 30 px mark,
+  `aria-expanded`, tooltip, and expanded/collapsed persistence. Removing the
+  separator does not change hit targets. Task-card hover, context menu,
+  selection, and pointer drag remain card-owned.
+- **Mobile/touch:** three equal safe-area-aware navigation cells remain at
+  least 44 px high. Braindump is first, Planner remains current on ordinary
+  entry, and `?view=braindump` remains an explicit deep link. Task-card touch
+  targets do not shrink; only the space between cards changes.
+- **Keyboard/focus:** DOM order matches the visual mobile order. Tab and screen
+  reader traversal therefore use Braindump, Planner, Tasks. The desktop toggle
+  retains focus after collapse/restore; card and drag keyboard behavior is
+  unchanged.
+- **Loading/empty/error/disabled/read-only:** these states stay outside or
+  inside the same surrounding projection exactly as before. `TaskList` is a
+  structural layout and adds no state, focus target, or disabled behavior.
+- **Rollback/destructive/reduced motion:** there is no mutation, rollback,
+  destructive action, or new animation. Existing reduced-motion behavior is
+  unchanged.
+- **Data/parity:** no schema, ownership, entitlement, browser capability, or
+  MCP contract changes. Planner remains the default route and server authority
+  is unaffected.
+
+### Verification plan
+
+- Storybook-test the normalized Braindump toggle geometry and a standalone
+  `TaskList` at default and narrow widths.
+- Extend Planner and Tasks E2E assertions for absent desktop separator,
+  normalized Inbox geometry, Braindump/Planner/Tasks mobile DOM order, Planner
+  default current state, and the explicit Braindump switch/deep link.
+- Assert the shared `TaskList` is used by DayColumn, Braindump, Plan, and Tasks
+  result projections and retains the compact gap around completed sections.
+- Re-run Braindump collapse/restore and route persistence, Planner mobile
+  switching, Tasks navigation, drag/drop insertion and reorder, Storybook
+  interactions/accessibility, format, architecture, MCP parity, lint,
+  typecheck, focused tests, and the app build.

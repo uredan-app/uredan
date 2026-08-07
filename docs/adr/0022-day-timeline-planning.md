@@ -44,11 +44,15 @@ Accept one in-context **Plan** mode for a selected planned day.
   one planning increment, defaulting to five minutes. The increment may be 5,
   10, 15, or 30 minutes. The work window guides shading and the initial flexible
   schedule but does not prevent planning before or after working hours.
-- The list Planner remains the default. **Plan** is a contextual action in each
-  loaded day header and an in-Planner mode, not a global-header duplicate,
-  top-level destination, or recurring step. **Done** is contained in the
-  focused Timeline card header and returns to the continuous list for the same
-  selected day.
+- The list Planner remains the default. On desktop, **Plan** is a contextual
+  action in each loaded day header; fine pointers reveal it when that header is
+  hovered or contains focus, while keyboard and coarse-pointer access stay
+  available. On mobile, the selected day's Plan action is a small circle beside
+  the existing Add circle instead of occupying a header row above the list. It
+  is absent for Backlog and Braindump. Plan remains an in-Planner mode, not a
+  global-header duplicate, top-level destination, or recurring step. **Done**
+  is contained in the focused Timeline card header and returns to the same
+  selected day and contextual Plan trigger.
 - On desktop, the task-list Planner may also show a reversible **Timeline**
   inspector at the right edge. The inspector represents the currently leading
   visible Planner day, overlays rather than truncates the full-width continuous

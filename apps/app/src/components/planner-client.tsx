@@ -88,6 +88,7 @@ import {
   PLANNER_TASK_ARIA_KEYSHORTCUTS,
   taskKeyboardShortcutAction
 } from "@/lib/task-keyboard-shortcuts";
+import { taskCardInsertionIndex } from "@/lib/task-card-insertion";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -151,6 +152,7 @@ import {
   TaskDayPicker,
   TaskDurationPicker,
   TaskLabelPickerPopover,
+  TaskList,
   TaskListIcon,
   TaskPriorityPicker,
   TaskRecurrencePopover,
@@ -182,6 +184,7 @@ import {
   CopyPlusIcon,
   CreditCardIcon,
   EllipsisIcon,
+  FileTextIcon,
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
@@ -281,6 +284,7 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
+const PLANNER_DATE_ALIGNMENT_INSET_PX = 32;
 const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
@@ -460,6 +464,70 @@ const planningInsertionCollisionDetector = createLivePointerCollisionDetector(22
   pointerOnly: true,
   verticalHitSlop: 6
 });
+
+let taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
+
+function captureTaskCardInsertionRectangles(): void {
+  taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
+  document.querySelectorAll<HTMLElement>("[data-task-view]").forEach((card) => {
+    taskCardInsertionRectangles.set(card, card.getBoundingClientRect());
+  });
+}
+
+function clearTaskCardInsertionRectangles(): void {
+  taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
+}
+
+const taskCardInsertionCollisionDetector: DroppableCollisionDetector = ({
+  dragOperation,
+  droppable
+}) => {
+  if (dragOperation.activatorEvent instanceof KeyboardEvent) return null;
+  const point = dragOperation.position.current;
+  const id = String(droppable.id);
+  const insertionId = id.startsWith("task-card-insertion:")
+    ? CSS.escape(id.slice("task-card-insertion:".length))
+    : null;
+  const target = insertionId
+    ? document.querySelector<HTMLElement>(`[data-task-card-insertion="${insertionId}"]`)
+    : null;
+  const card = target?.closest<HTMLElement>("[data-task-view]");
+  const cardIndex = Number(target?.dataset.taskCardIndex);
+  const insertionIndex = Number(target?.dataset.taskCardInsertionIndex);
+  if (!point || !card || !Number.isInteger(cardIndex) || !Number.isInteger(insertionIndex)) {
+    return null;
+  }
+
+  const rectangle = card.getBoundingClientRect();
+  const initialRectangle = taskCardInsertionRectangles.get(card) ?? rectangle;
+  const insideHorizontalBounds = point.x >= rectangle.left && point.x <= rectangle.right;
+  const insideCurrentCard = point.y >= rectangle.top && point.y <= rectangle.bottom;
+  const insideInitialCard = point.y >= initialRectangle.top && point.y <= initialRectangle.bottom;
+  const collisionRectangle = insideInitialCard
+    ? initialRectangle
+    : insideCurrentCard
+      ? rectangle
+      : null;
+  if (
+    !insideHorizontalBounds ||
+    !collisionRectangle ||
+    taskCardInsertionIndex({
+      pointerY: point.y,
+      cardTop: collisionRectangle.top,
+      cardHeight: collisionRectangle.height,
+      cardIndex
+    }) !== insertionIndex
+  ) {
+    return null;
+  }
+
+  return {
+    id: droppable.id,
+    priority: 24,
+    type: 2,
+    value: 1
+  };
+};
 
 function plannerRangeKey(startDate: string, days: number): string {
   return `${startDate}:${days}`;
@@ -724,15 +792,18 @@ function taskDragDimensionForOperation(
     : "planning";
 }
 
-function planningDropTarget(
-  event: DragOverEvent | DragEndEvent
-): { group: string; insertionIndex?: number } | null {
-  const targetData = event.operation.target?.data;
+type InsertionTarget = {
+  group: string;
+  dimension: TaskDragDimension;
+  insertionIndex?: number;
+};
+
+function insertionTarget(targetData: unknown): InsertionTarget | null {
   if (
     !targetData ||
     typeof targetData !== "object" ||
     !("dimension" in targetData) ||
-    targetData.dimension !== "planning" ||
+    (targetData.dimension !== "organization" && targetData.dimension !== "planning") ||
     !("group" in targetData) ||
     typeof targetData.group !== "string"
   ) {
@@ -743,7 +814,16 @@ function planningDropTarget(
     "insertionIndex" in targetData && typeof targetData.insertionIndex === "number"
       ? targetData.insertionIndex
       : undefined;
-  return { group: targetData.group, insertionIndex };
+
+  return {
+    group: targetData.group,
+    dimension: targetData.dimension,
+    insertionIndex
+  };
+}
+
+function dragInsertionTarget(event: DragOverEvent | DragEndEvent): InsertionTarget | null {
+  return insertionTarget(event.operation.target?.data);
 }
 
 function moveTaskGroups(
@@ -751,15 +831,21 @@ function moveTaskGroups(
   event: DragOverEvent | DragEndEvent,
   data: TaskDragData
 ): TaskGroups {
-  const insertionTarget = planningDropTarget(event);
+  const projectedInsertionTarget = dragInsertionTarget(event);
   if (
-    insertionTarget &&
-    (insertionTarget.group !== data.group || insertionTarget.insertionIndex !== undefined)
+    projectedInsertionTarget &&
+    (projectedInsertionTarget.group !== data.group ||
+      projectedInsertionTarget.insertionIndex !== undefined)
   ) {
     const task = groups[data.group]?.find((candidate) => candidate.id === data.taskId);
     if (!task) return groups;
 
-    return placeTaskInGroup(groups, task, insertionTarget.group, insertionTarget.insertionIndex);
+    return placeTaskInGroup(
+      groups,
+      task,
+      projectedInsertionTarget.group,
+      projectedInsertionTarget.insertionIndex
+    );
   }
 
   const sourceViewId = String(event.operation.source?.id ?? taskViewId(data.group, data.taskId));
@@ -1143,6 +1229,12 @@ type PlanningInsertionSlotProps = {
   terminal?: boolean;
 };
 
+type TaskCardInsertionTargetsProps = {
+  group: string;
+  index: number;
+  disabled: boolean;
+};
+
 type DuplicateChecklistPayload = {
   taskVersion: number;
   items: Array<{
@@ -1211,19 +1303,11 @@ function PlanningInsertionSlot({
     disabled,
     data: { group, dimension: "planning", insertionIndex: index }
   });
-  const activeTargetData = dragOperation.target?.data;
-  const isMirroredTerminalTarget = Boolean(
-    terminal &&
-    activeTargetData &&
-    typeof activeTargetData === "object" &&
-    "dimension" in activeTargetData &&
-    activeTargetData.dimension === "planning" &&
-    "group" in activeTargetData &&
-    activeTargetData.group === group &&
-    "insertionIndex" in activeTargetData &&
-    activeTargetData.insertionIndex === index
+  const projectedInsertionTarget = insertionTarget(dragOperation.target?.data);
+  const isMirroredInsertionTarget = Boolean(
+    projectedInsertionTarget?.group === group && projectedInsertionTarget.insertionIndex === index
   );
-  const active = isDropTarget || isMirroredTerminalTarget;
+  const active = isDropTarget || isMirroredInsertionTarget;
 
   return (
     <div
@@ -1235,11 +1319,53 @@ function PlanningInsertionSlot({
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
           ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-20"
-          : group === BRAINDUMP_GROUP
-            ? "-my-1.5 h-3 data-[drop-target]:my-0 data-[drop-target]:h-20"
-            : "-my-1.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
+          : "-my-0.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
       )}
     />
+  );
+}
+
+function TaskCardInsertionTargets({ group, index, disabled }: TaskCardInsertionTargetsProps) {
+  const beforeId = `${group}:${index}:before`;
+  const afterId = `${group}:${index}:after`;
+  const { ref: beforeRef } = useDroppable({
+    id: `task-card-insertion:${beforeId}`,
+    type: "task-group",
+    accept: taskDragType("planning"),
+    collisionDetector: taskCardInsertionCollisionDetector,
+    disabled,
+    data: { group, dimension: "planning", insertionIndex: index }
+  });
+  const { ref: afterRef } = useDroppable({
+    id: `task-card-insertion:${afterId}`,
+    type: "task-group",
+    accept: taskDragType("planning"),
+    collisionDetector: taskCardInsertionCollisionDetector,
+    disabled,
+    data: { group, dimension: "planning", insertionIndex: index + 1 }
+  });
+
+  return (
+    <>
+      <span
+        ref={beforeRef}
+        aria-hidden="true"
+        data-task-card-insertion={beforeId}
+        data-task-card-insertion-enabled={!disabled || undefined}
+        data-task-card-index={index}
+        data-task-card-insertion-index={index}
+        className="pointer-events-none absolute inset-0"
+      />
+      <span
+        ref={afterRef}
+        aria-hidden="true"
+        data-task-card-insertion={afterId}
+        data-task-card-insertion-enabled={!disabled || undefined}
+        data-task-card-index={index}
+        data-task-card-insertion-index={index + 1}
+        className="pointer-events-none absolute inset-0"
+      />
+    </>
   );
 }
 
@@ -1320,6 +1446,7 @@ type SortableTaskProps = {
   contextSelectionCount: number;
   contextSelectionAllCompleted: boolean;
   placementPending: boolean;
+  pointerInsertionTargetsActive: boolean;
   dayOptions: TaskDayOption[];
   dueOptions: TaskDayOption[];
   labelOptions: TaskLabelOption[];
@@ -1367,6 +1494,7 @@ function SortableTask({
   contextSelectionCount,
   contextSelectionAllCompleted,
   placementPending,
+  pointerInsertionTargetsActive,
   dayOptions,
   dueOptions,
   labelOptions,
@@ -1615,6 +1743,11 @@ function SortableTask({
             aria-keyshortcuts="Space Enter ArrowUp ArrowDown ArrowLeft ArrowRight Escape"
             className="pointer-events-none absolute inset-0 z-20 rounded-lg bg-transparent opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
+          <TaskCardInsertionTargets
+            group={group}
+            index={index}
+            disabled={!pointerInsertionTargetsActive || dragDisabled || isDragging}
+          />
         </ContextMenuTrigger>
         <ContextMenuContent
           aria-label={`Actions for ${multipleTasksSelected ? `${contextTaskCount} selected tasks` : task.title}`}
@@ -1624,35 +1757,45 @@ function SortableTask({
           </ContextMenuLabel>
           {!multipleTasksSelected ? (
             <>
-              <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
-              <ContextMenuItem disabled={duplicateDisabled} onClick={() => void onDuplicate(task)}>
-                <CopyPlusIcon /> Duplicate task
-                <ContextMenuShortcut>⇧D</ContextMenuShortcut>
+              <ContextMenuItem icon={<FileTextIcon />} onClick={() => onEdit(task)}>
+                Open details
+              </ContextMenuItem>
+              <ContextMenuItem
+                icon={<CopyPlusIcon />}
+                disabled={duplicateDisabled}
+                onClick={() => void onDuplicate(task)}
+              >
+                Duplicate task
+                <ContextMenuShortcut keys={["shift", "D"]} />
               </ContextMenuItem>
             </>
           ) : null}
-          <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
-            <CheckIcon />
+          <ContextMenuItem
+            icon={<CheckIcon />}
+            disabled={readOnly}
+            onClick={() => void onToggleSelectionCompletion()}
+          >
             {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
-            <ContextMenuShortcut>E</ContextMenuShortcut>
+            <ContextMenuShortcut keys={["E"]} />
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => void onCopySelection("markdown")}>
-            <CopyIcon /> Copy as Markdown
-            <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
+          <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopySelection("markdown")}>
+            Copy as Markdown
+            <ContextMenuShortcut keys={["mod", "C"]} />
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => void onCopySelection("plain")}>
-            <CopyIcon /> Copy as plain text
+          <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopySelection("plain")}>
+            Copy as plain text
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuLabel>Plan</ContextMenuLabel>
           {dayOptions.map((option) => (
             <ContextMenuItem
               key={option.value ?? "none"}
+              icon={<CalendarDaysIcon />}
               disabled={readOnly || placementPending}
               onClick={() => void onMoveSelection(option.value)}
             >
-              <CalendarDaysIcon /> {option.label}
-              {option.label === "Tomorrow" ? <ContextMenuShortcut>T</ContextMenuShortcut> : null}
+              {option.label}
+              {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
             </ContextMenuItem>
           ))}
         </ContextMenuContent>
@@ -1757,6 +1900,7 @@ export function PlannerClient({
     [mutationState]
   );
   const [dragGroups, setDragGroupsValue] = useState<TaskGroups | null>(null);
+  const [pointerInsertionTargetsActive, setPointerInsertionTargetsActive] = useState(false);
   const dragGroupsRef = useRef<TaskGroups | null>(null);
   const groups = dragGroups ?? materializedGroups;
   const groupsRef = useRef(groups);
@@ -1875,7 +2019,7 @@ export function PlannerClient({
     const containerRect = container.getBoundingClientRect();
     const pinnedRail = container.querySelector<HTMLElement>("[data-planner-left-rail]");
     const railRect = pinnedRail?.getBoundingClientRect();
-    const anchorLeft = railRect ? railRect.right + 12 : containerRect.left;
+    const anchorLeft = (railRect?.right ?? containerRect.left) + PLANNER_DATE_ALIGNMENT_INSET_PX;
     container.scrollLeft += target.getBoundingClientRect().left - anchorLeft;
     plannerScrollLeftRef.current = container.scrollLeft;
   }, []);
@@ -4616,6 +4760,13 @@ export function PlannerClient({
 
   function handleDragStart(event: DragStartEvent) {
     if (readOnly || plannerRangePlacementBlocked || placementPendingRef.current) return;
+    const pointerInsertionActive = !(
+      typeof KeyboardEvent !== "undefined" &&
+      event.operation.activatorEvent instanceof KeyboardEvent
+    );
+    if (pointerInsertionActive) captureTaskCardInsertionRectangles();
+    else clearTaskCardInsertionRectangles();
+    setPointerInsertionTargetsActive(pointerInsertionActive);
     dragSnapshotRef.current = groupsRef.current;
     setDragGroups(groupsRef.current);
     const data = taskDragData(event.operation.source?.data);
@@ -4657,6 +4808,8 @@ export function PlannerClient({
   }
 
   function handleDragEnd(event: DragEndEvent) {
+    setPointerInsertionTargetsActive(false);
+    clearTaskCardInsertionRectangles();
     const previous = dragSnapshotRef.current ?? groupsRef.current;
     dragSnapshotRef.current = null;
 
@@ -5254,7 +5407,9 @@ export function PlannerClient({
     const date = selectedDateRef.current;
     setPlannerMode("tasks");
     requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>(`[data-plan-day="${date}"]`)?.focus();
+      Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-plan-day="${date}"]`))
+        .find((button) => button.getClientRects().length > 0 && !button.disabled)
+        ?.focus();
     });
   }
 
@@ -5310,7 +5465,7 @@ export function PlannerClient({
           Add a task to this day before planning it.
         </p>
       ) : (
-        <div className="grid min-w-0 gap-2">
+        <TaskList>
           {selectedPlanTaskEntries.map(({ task, index }, entryIndex) => (
             <Fragment key={task.id}>
               <PlanningInsertionSlot
@@ -5332,6 +5487,7 @@ export function PlannerClient({
                 contextSelectionCount={selectedTaskIds.size}
                 contextSelectionAllCompleted={contextSelectionAllCompleted}
                 placementPending={placementControlsDisabled}
+                pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                 dayOptions={taskDayOptions}
                 dueOptions={quickAddDueOptions}
                 labelOptions={quickAddLabels}
@@ -5369,7 +5525,7 @@ export function PlannerClient({
               ) : null}
             </Fragment>
           ))}
-        </div>
+        </TaskList>
       )}
     </DropZone>
   );
@@ -5523,6 +5679,7 @@ export function PlannerClient({
           contextSelectionCount={selectedTaskIds.size}
           contextSelectionAllCompleted={contextSelectionAllCompleted}
           placementPending={placementControlsDisabled}
+          pointerInsertionTargetsActive={pointerInsertionTargetsActive}
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
           labelOptions={quickAddLabels}
@@ -5661,8 +5818,6 @@ export function PlannerClient({
                 />
               </AlphaIdentity>
             </span>
-
-            <div className="hidden h-6 w-px bg-border sm:block" />
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               <Link
@@ -5874,7 +6029,7 @@ export function PlannerClient({
           </DialogContent>
         </Dialog>
 
-        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-3 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4">
+        <main className="mx-auto flex w-full max-w-[192rem] flex-col gap-3 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-0 sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:min-h-0 md:flex-1 md:pb-4 md:pt-3">
           {billingMode === "live" && entitlement.state !== "active" ? (
             <TrialBanner
               status={entitlement.state}
@@ -5898,7 +6053,7 @@ export function PlannerClient({
           <nav
             aria-label="Choose a planning list"
             className={cn(
-              "-mx-2 flex border-y border-border bg-background/80 backdrop-blur-xl md:hidden",
+              "sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mx-2 flex border-b border-border bg-background/80 backdrop-blur-xl md:hidden",
               (mobileView !== "planner" || activeInspectedTask) && "hidden"
             )}
           >
@@ -6231,6 +6386,7 @@ export function PlannerClient({
                                 contextSelectionCount={selectedTaskIds.size}
                                 contextSelectionAllCompleted={contextSelectionAllCompleted}
                                 placementPending={placementControlsDisabled}
+                                pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                                 dayOptions={taskDayOptions}
                                 dueOptions={quickAddDueOptions}
                                 labelOptions={quickAddLabels}
@@ -6410,6 +6566,7 @@ export function PlannerClient({
                                     contextSelectionCount={selectedTaskIds.size}
                                     contextSelectionAllCompleted={contextSelectionAllCompleted}
                                     placementPending={placementControlsDisabled}
+                                    pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                                     dayOptions={taskDayOptions}
                                     dueOptions={quickAddDueOptions}
                                     labelOptions={quickAddLabels}
@@ -6606,20 +6763,6 @@ export function PlannerClient({
           >
             <button
               type="button"
-              aria-current={mobileView === "planner" ? "page" : undefined}
-              onClick={showPlannerMobileView}
-              className={cn(
-                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "planner"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-              )}
-            >
-              <CalendarDaysIcon className="size-5" aria-hidden="true" />
-              Planner
-            </button>
-            <button
-              type="button"
               aria-current={mobileView === "braindump" ? "page" : undefined}
               onClick={showBraindumpMobileView}
               className={cn(
@@ -6637,6 +6780,20 @@ export function PlannerClient({
                 </span>
               ) : null}
             </button>
+            <button
+              type="button"
+              aria-current={mobileView === "planner" ? "page" : undefined}
+              onClick={showPlannerMobileView}
+              className={cn(
+                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                mobileView === "planner"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              )}
+            >
+              <CalendarDaysIcon className="size-5" aria-hidden="true" />
+              Planner
+            </button>
             <Link
               href="/tasks/today"
               className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -6648,17 +6805,37 @@ export function PlannerClient({
         ) : null}
 
         {!activeInspectedTask ? (
-          <Button
-            data-quick-add-trigger
-            type="button"
-            size="icon-lg"
-            aria-label="Create a task"
-            onClick={openMobileTaskComposer}
-            disabled={readOnly || (mobileView === "planner" && !selectedPlannerGroupLoaded)}
-            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg md:hidden"
+          <div
+            data-mobile-planner-actions
+            className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 flex items-center gap-2 md:hidden"
           >
-            <PlusIcon className="size-5" />
-          </Button>
+            {plannerMode === "tasks" && mobileView === "planner" && !showWeeklyBacklog ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                data-plan-day={selectedDate}
+                aria-label={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
+                title={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
+                disabled={!selectedPlannerGroupLoaded}
+                onClick={() => openDayPlan(selectedDate)}
+                className="size-10 rounded-full border border-border shadow-md"
+              >
+                <CalendarClockIcon className="size-4" aria-hidden="true" />
+              </Button>
+            ) : null}
+            <Button
+              data-quick-add-trigger
+              type="button"
+              size="icon-lg"
+              aria-label="Create a task"
+              onClick={openMobileTaskComposer}
+              disabled={readOnly || (mobileView === "planner" && !selectedPlannerGroupLoaded)}
+              className="size-12 rounded-full shadow-lg"
+            >
+              <PlusIcon className="size-5" />
+            </Button>
+          </div>
         ) : null}
 
         {readOnly && !activeInspectedTask ? (

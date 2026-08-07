@@ -105,6 +105,17 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
   await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
   await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);
+  const braindumpToggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
+  const [toggleBox, navigationBox] = await Promise.all([
+    braindumpToggle.boundingBox(),
+    navigation.boundingBox()
+  ]);
+  expect(toggleBox).not.toBeNull();
+  expect(navigationBox).not.toBeNull();
+  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  const resultTaskList = page.locator('[data-task-library-group] [data-slot="task-list"]').first();
+  await expect(resultTaskList).toBeVisible();
+  await expect(resultTaskList).toHaveCSS("row-gap", "6px");
 });
 
 test("keeps the desktop Braindump familiar and the New List editor anchored", async ({
@@ -469,6 +480,12 @@ test("runs focused-task shortcuts in the task library", async ({ page, context }
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers task-library shortcuts and clipboard access."
   );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: { mobile: false, platform: "Windows" }
+    });
+  });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await gotoTasks(page);
 
@@ -479,8 +496,16 @@ test("runs focused-task shortcuts in the task library", async ({ page, context }
   await page.keyboard.press("Shift+F10");
   const menu = page.getByRole("menu", { name: `Actions for ${title}` });
   await expect(menu).toBeVisible();
+  const menuItems = menu.getByRole("menuitem");
+  for (let index = 0; index < (await menuItems.count()); index += 1) {
+    await expect(
+      menuItems.nth(index).locator('[data-slot="context-menu-item-icon"] svg')
+    ).toHaveCount(1);
+  }
   await expect(menu.getByRole("menuitem", { name: /Mark complete/ })).toContainText("E");
-  await expect(menu.getByRole("menuitem", { name: /Copy as Markdown/ })).toContainText("⌘/Ctrl C");
+  const copyAsMarkdown = menu.getByRole("menuitem", { name: /Copy as Markdown/ });
+  await expect(copyAsMarkdown).toContainText("CtrlC");
+  await expect(copyAsMarkdown).not.toContainText("⌘");
   await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();
@@ -810,8 +835,8 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   await expect(navigation).toHaveClass(/backdrop-blur-xl/);
   const navigationItems = navigation.locator(":scope > *");
   await expect(navigationItems).toHaveCount(3);
-  await expect(navigationItems.nth(0)).toContainText("Planner");
-  await expect(navigationItems.nth(1)).toContainText("Braindump");
+  await expect(navigationItems.nth(0)).toContainText("Braindump");
+  await expect(navigationItems.nth(1)).toContainText("Planner");
   await expect(navigationItems.nth(2)).toContainText("Tasks");
   await expect(navigation.getByRole("link", { name: "Planner" })).toBeVisible();
   await expect(navigation.getByRole("link", { name: "Braindump" })).toBeVisible();
