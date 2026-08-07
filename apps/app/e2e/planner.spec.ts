@@ -932,6 +932,91 @@ test("keeps the timeline inspector desktop-only while retaining zoom in mobile P
   await expectNoDocumentOverflow(page);
 });
 
+test("keeps mobile Plan beside Add only for a selected day", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One compact pointer reference covers contextual mobile action placement."
+  );
+  await gotoPlanner(page);
+
+  const actions = page.locator("[data-mobile-planner-actions]");
+  const add = actions.getByRole("button", { name: "Create a task" });
+  const plan = dayPlanButton(page);
+  const hiddenDayHeader = page.locator(
+    '[data-task-group="2026-07-27"] [data-slot="day-column-header"]'
+  );
+  await expect(plan).toBeVisible();
+  await expect(add).toBeVisible();
+  const [planBox, addBox] = await Promise.all([plan.boundingBox(), add.boundingBox()]);
+  expect(planBox).not.toBeNull();
+  expect(addBox).not.toBeNull();
+  expect(planBox!.x + planBox!.width).toBeLessThanOrEqual(addBox!.x);
+  expect(planBox!.width).toBeLessThan(addBox!.width);
+  expect(
+    Math.abs(planBox!.y + planBox!.height / 2 - (addBox!.y + addBox!.height / 2))
+  ).toBeLessThan(1);
+  await expect(hiddenDayHeader).toBeHidden();
+
+  await page.getByRole("button", { name: "Weekly backlog for July 27, 2026" }).click();
+  await expect(dayPlanButton(page)).toHaveCount(0);
+  await expect(add).toBeVisible();
+
+  await page.getByRole("button", { name: "Monday, July 27, 2026" }).click();
+  await expect(dayPlanButton(page)).toBeVisible();
+
+  await openBraindumpOnCompactLayout(page);
+  await expect(dayPlanButton(page)).toHaveCount(0);
+  await expect(add).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
+test("reveals the desktop Plan action on header hover and keyboard focus", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Each desktop browser engine verifies hover disclosure and focus return."
+  );
+  await gotoPlanner(page);
+
+  const dayHeader = page.locator('[data-task-group="2026-07-27"] [data-slot="day-column-header"]');
+  const planAction = dayHeader.locator('[data-slot="day-column-header-action"]');
+  const plan = dayPlanButton(page);
+  await expect(planAction).toHaveCSS("opacity", "0");
+
+  await dayHeader.hover();
+  await expect(planAction).toHaveCSS("opacity", "1");
+  await page.mouse.move(0, 0);
+  await expect(planAction).toHaveCSS("opacity", "0");
+
+  await plan.focus();
+  await expect(plan).toBeFocused();
+  await expect(planAction).toHaveCSS("opacity", "1");
+  await plan.click();
+
+  const done = page.getByRole("button", { name: "Done", exact: true });
+  await expect(done).toBeFocused();
+  await done.click();
+  await expect(plan).toBeFocused();
+  await expect(planAction).toHaveCSS("opacity", "1");
+});
+
+test("keeps the desktop Plan action visible when hover is unavailable", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-tablet-768",
+    "The coarse-pointer desktop breakpoint verifies the non-hover fallback."
+  );
+  await gotoPlanner(page);
+
+  const planAction = page
+    .locator('[data-task-group="2026-07-27"] [data-slot="day-column-header"]')
+    .locator('[data-slot="day-column-header-action"]');
+  await expect(dayPlanButton(page)).toBeVisible();
+  await expect(planAction).toHaveCSS("opacity", "1");
+});
+
 test("configures the working window and planning increment", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await page.goto(`${APP_URL}/settings`);
@@ -1261,6 +1346,37 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   await expect(today).toHaveAttribute("aria-current", "date");
   await expect(today).toBeInViewport();
   await expect(backlog).toBeInViewport();
+});
+
+test("connects the sticky mobile planning strip directly to the app header", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("mobile-375"),
+    "Each mobile browser engine verifies the connected navigation stack."
+  );
+  await gotoPlanner(page);
+
+  const notice = page.getByRole("complementary", { name: "Alpha notice" });
+  if (await notice.isVisible()) {
+    await notice.getByRole("button", { name: "Dismiss alpha notice" }).click();
+    await expect(notice).toHaveCount(0);
+  }
+
+  const header = page.locator("header").first();
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
+  await expect(header).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("border-top-width", "0px");
+
+  const [headerBox, planningBox] = await Promise.all([
+    header.boundingBox(),
+    planningNavigation.boundingBox()
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(planningBox).not.toBeNull();
+  expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
+  await expectNoDocumentOverflow(page);
 });
 
 test("persists a Braindump capture in the isolated mock planner", async ({ page }, testInfo) => {
@@ -2923,6 +3039,91 @@ test("reorders the first task to the end from empty space through a card-height 
   await expect(plannerActionStatus(page)).toHaveText(
     "Moved Shape the day before it shapes you to Monday, July 27, 2026."
   );
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+});
+
+test("opens the preceding insertion gap over the upper half of a task card", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Pointer insertion feedback runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const todayTasks = today.locator('[data-task-id]:not([aria-hidden="true"])');
+  const source = plannerTask(page, "demo-review", "2026-07-27");
+  const destinationTask = plannerTask(page, "demo-focus", "2026-07-27");
+  const precedingInsertion = today.locator('[data-planning-insertion="2026-07-27:0"]');
+  const destinationBox = await destinationTask.boundingBox();
+  expect(destinationBox).not.toBeNull();
+
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(destinationTask.locator("[data-task-card-insertion]").first()).toHaveAttribute(
+    "data-task-card-insertion-enabled",
+    "true"
+  );
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width / 2,
+    destinationBox!.y + destinationBox!.height / 4,
+    { steps: 12 }
+  );
+
+  await expect(precedingInsertion).toHaveAttribute("data-drop-target", "true");
+  await expect(precedingInsertion).toHaveCSS("height", "80px");
+  await page.mouse.up();
+
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+});
+
+test("opens the following insertion gap over the lower half of a task card", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !testInfo.project.name.endsWith("desktop-1280"),
+    "Pointer insertion feedback runs on each desktop browser engine reference."
+  );
+  await gotoPlanner(page);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const todayTasks = today.locator('[data-task-id]:not([aria-hidden="true"])');
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
+  const destinationTask = plannerTask(page, "demo-review", "2026-07-27");
+  const followingInsertion = today.locator('[data-planning-insertion="2026-07-27:2"]');
+  const destinationBox = await destinationTask.boundingBox();
+  expect(destinationBox).not.toBeNull();
+
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await expect(destinationTask.locator("[data-task-card-insertion]").first()).toHaveAttribute(
+    "data-task-card-insertion-enabled",
+    "true"
+  );
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width / 2,
+    destinationBox!.y + (destinationBox!.height * 3) / 4,
+    { steps: 12 }
+  );
+  const movedDestinationBox = await destinationTask.boundingBox();
+  expect(movedDestinationBox).not.toBeNull();
+  await page.mouse.move(
+    movedDestinationBox!.x + movedDestinationBox!.width / 2,
+    movedDestinationBox!.y + (movedDestinationBox!.height * 3) / 4,
+    { steps: 4 }
+  );
+
+  await expect(followingInsertion).toHaveAttribute("data-drop-target", "true");
+  await expect(followingInsertion).toHaveCSS("height", "80px");
+  await page.mouse.up();
+
   await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
   await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
 });

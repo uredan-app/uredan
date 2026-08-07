@@ -202,7 +202,16 @@ export const ContextualPlanAction: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Plan Monday, July 27, 2026" })).toBeVisible();
+    const header = canvasElement.querySelector<HTMLElement>('[data-slot="day-column-header"]');
+    const action = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="day-column-header-action"]'
+    );
+    const button = canvas.getByRole("button", { name: "Plan Monday, July 27, 2026" });
+    await expect(header).not.toBeNull();
+    await expect(action).not.toBeNull();
+    await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("0"));
+    button.focus();
+    await waitFor(() => expect(getComputedStyle(action!).opacity).toBe("1"));
     await expect(canvas.getByLabelText("45 minutes remaining planned time")).toBeVisible();
   }
 };

@@ -179,10 +179,8 @@ function DayColumn({
       )}
     >
       <header
-        className={cn(
-          "min-h-12 items-center justify-between gap-3 px-1 py-1.5",
-          headerAction ? "flex" : "hidden md:flex"
-        )}
+        data-slot="day-column-header"
+        className="hidden min-h-12 items-center justify-between gap-3 px-1 py-1.5 md:flex"
       >
         <div className="hidden min-w-0 md:block">
           <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
@@ -201,7 +199,14 @@ function DayColumn({
           >
             {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
           </span>
-          {headerAction}
+          {headerAction ? (
+            <div
+              data-slot="day-column-header-action"
+              className="transition-opacity motion-reduce:transition-none"
+            >
+              {headerAction}
+            </div>
+          ) : null}
         </div>
       </header>
 

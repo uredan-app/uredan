@@ -48,6 +48,10 @@ Desktop planner:
   keeps the day's canonical, reorderable task cards on the left and a
   vertically scrollable 24-hour scale on the right. It does not add a top-level
   destination or replace the continuous rail.
+- On desktop fine pointers, keep each day's **Plan** action visually quiet until
+  its day header is hovered or contains keyboard focus. The planned-time total
+  remains visible. Do not remove Plan from the tab order; focusing the action
+  reveals it. Coarse pointers keep it visible because hover is unavailable.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a
@@ -148,14 +152,21 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- The selected day's compact header exposes its contextual **Plan** action;
-  **Done** remains inside the focused Timeline card. Plan keeps the existing date strip and bottom
+- The selected day's contextual **Plan** action is a small circular floating
+  control immediately left of the existing Add circle. Do not reserve a second
+  header row above the list. Plan is absent for Backlog and Braindump because
+  neither represents a selected planned day. **Done** remains inside the
+  focused Timeline card. Plan keeps the existing date strip and bottom
   navigation, owns vertical scrolling for its 24-hour scale, and introduces no
   horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
-  navigation, bring the selected date into view without moving focus. Use
-  bottom navigation in the fixed order Braindump, Planner, Tasks. Planner
+  navigation, bring the selected date into view without moving focus. Use no
+  vertical gutter between the authenticated header and this planning strip.
+  Keep the strip sticky immediately below the header, including the device's
+  top safe-area inset, and use their shared edge as a single divider. A visible
+  dismissible notice may temporarily sit between the two surfaces. Use bottom
+  navigation in the fixed order Braindump, Planner, Tasks. Planner
   remains the default view when `/planner` opens. Keep Account in the
   authenticated header instead of duplicating it in bottom navigation.
   The planning strip and bottom navigation use the same translucent semantic

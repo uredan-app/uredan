@@ -111,6 +111,69 @@ seven-day jump controls, and one-day mobile selection remain intact.
 - Run formatting, architecture, MCP parity, lint, typecheck, relevant unit and
   Storybook tests, Storybook build, application build, and planner E2E checks.
 
+## Narrow follow-up: connected sticky mobile planning strip
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+Mobile users keep the current week and selected-day controls in reach while
+scrolling a long day. The planning strip visually continues the persistent app
+header instead of floating below an empty gutter. This is encountered on every
+mobile Planner visit; success means the two surfaces meet at one divider and
+remain pinned as one navigation stack.
+
+### Existing journey and regression surface
+
+The supplied 375 px Planner and repository implementation were inspected. The
+app header is already sticky, but the mobile planning strip follows a 12 px
+`main` top inset and scrolls away with the task list. The standard journey stays
+Planner entry -> choose Backlog or day -> review tasks. This refinement adds no
+step, control, focus transition, mutation, preference, or server capability.
+Adjacent risks are the dismissible Alpha notice, safe-area top inset, horizontal
+weekday scrolling, mobile page scrolling, Plan/Add floating controls, bottom
+navigation, Braindump, task details, and desktop planner spacing.
+
+### Current pattern evidence and options
+
+The accepted mobile contract in this document already keeps the planning strip
+and app navigation as persistent translucent chrome, so additional competitor
+research would not change this narrow spacing and positioning correction.
+
+1. Remove only the gap. Rejected because the day selector still disappears on
+   a dense day.
+2. Make the whole page header taller. Rejected because it couples unrelated
+   controls and complicates the dismissible notice.
+3. Keep two adjacent sticky surfaces. Chosen: preserve each surface and its
+   semantics, remove the mobile-only top gutter, and pin the strip immediately
+   below the existing header and safe area.
+
+### State, responsive, accessibility, and data contract
+
+- **Mobile/touch:** the strip retains horizontal touch scrolling and selected
+  state while the document scrolls vertically beneath it. The Alpha notice may
+  temporarily separate the surfaces until dismissed.
+- **Desktop:** existing 12 px planner-shell spacing and continuous day rail are
+  unchanged.
+- **Keyboard/focus:** DOM order, tab order, labels, and focus behavior do not
+  change. Sticky positioning does not move focus.
+- **Reduced motion:** no animation is added.
+- **Loading, empty, dense, error, disabled, read-only, and offline:** the strip
+  position is independent of task state and stays navigable under the existing
+  entitlement and replica rules.
+- **Rollback/destructive/data:** not applicable; this is responsive layout only
+  and changes no persisted or server-authoritative value.
+
+### Verification plan
+
+- At 375 px, dismiss the Alpha notice and assert zero vertical gap and one
+  divider between header and planning strip.
+- On a dense mobile day, scroll the document and assert the strip remains
+  immediately below the sticky header.
+- Recheck horizontal date selection, safe-area layout, Braindump/Planner bottom
+  navigation, page overflow, desktop spacing, formatting, lint, typecheck,
+  Storybook, build, and focused Chromium/WebKit Planner E2E coverage.
+
 ## Narrow follow-up: balanced Today recovery inset
 
 Reviewed: 2026-08-07
@@ -348,3 +411,81 @@ Additional product research would not change the established pattern.
   movement across planner lists and Braindump.
 - Recheck focused formatting, lint, typecheck, application tests, architecture,
   MCP parity, the application build, and relevant desktop/mobile E2E coverage.
+
+## Narrow follow-up: card-hover insertion targeting
+
+### User outcome and frequency
+
+A user moving a task can hover directly over another task card and immediately
+see the destination list open a full card-height gap before or after that card.
+The upper half selects the boundary before the card and the lower half selects
+the boundary after it. This is a frequent part of direct reordering, especially
+in dense task stacks where the collapsed gaps are harder to target precisely.
+
+### Existing journey and regression surface
+
+The accepted planner interaction already renders an insertion boundary before
+every task and after the final task. Repository inspection on August 7, 2026
+found that those collapsed boundaries have only six pixels of pointer hit slop.
+When the pointer is over the body of a task, the sortable task becomes the
+active target, so the corresponding insertion boundary does not expand. The
+drop can still reorder, but the visible feedback is delayed until the pointer
+reaches a narrow gap or empty list space.
+
+This follow-up affects pointer and touch-hold collision projection, same-list
+and cross-list exact ordering, multiline cards, terminal placement, keyboard
+movement, read-only and pending states, drag cancellation, and optimistic
+rollback. Task content, navigation, loading, permissions, billing, deletion,
+MCP schemas, and server mutation contracts are unchanged.
+
+### Current pattern evidence
+
+This is a narrow completion of the exact source-under-pointer and projected-gap
+pattern already accepted in this brief, ADR 0016, ADR 0019, and the
+[Sunsama task workflow study](./sunsama-task-workflows.md). That evidence
+already compares relative card placement in Sunsama, Trello, and Jira. No new
+workflow or recurring step is introduced, so additional external research
+would not change the established decision.
+
+### Options and rejected alternatives
+
+1. Permanently enlarge every insertion boundary. Rejected because it reduces
+   task density and adds visual noise even when no drag is active.
+2. Move the task into its tentative list position while hovering. Rejected
+   because it visually implies that the drop has completed and conflicts with
+   the accepted source-under-pointer contract.
+3. Resolve an active task-card target to its nearest insertion boundary using
+   the card midpoint, mirror that target into the existing full-height gap, and
+   persist the same boundary on drop. Chosen because it adds immediate feedback
+   without new controls, layout, data, or mutation behavior.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry and completion:** pointer or touch-hold pickup remains on the task
+  card. Above the card midpoint opens the preceding gap; at or below the
+  midpoint opens the following gap. Hover never persists a change.
+- **Cancellation and focus:** Escape still cancels without mutation or focus
+  loss. Keyboard movement keeps the existing sortable projection and live
+  region rather than using pointer geometry.
+- **Responsive and motion:** desktop and the selected mobile task list share
+  the same card geometry. Multiline cards use their measured height, and the
+  existing reduced-motion rule disables the gap transition.
+- **Loading, empty, disabled, and read-only:** empty-space and terminal targets
+  remain available. Card and insertion targets remain disabled whenever the
+  planner is read-only, loading is incomplete, or placement is pending.
+- **Error and rollback:** the projected gap is presentation-only. Drop keeps
+  the existing server-authoritative optimistic mutation and focused rollback.
+- **Destructive and data:** no destructive action or task-field change is
+  added. Browser and MCP reorder contracts, ownership, entitlement, and exact
+  list payloads remain unchanged.
+
+### Verification plan
+
+- Unit-test midpoint resolution for the upper and lower halves of both compact
+  and multiline card rectangles.
+- Add a desktop pointer regression that hovers each half of a task card,
+  verifies only the matching full-height insertion gap opens, and drops into
+  the matching exact order.
+- Re-run terminal empty-space placement, cross-day pointer movement, keyboard
+  reorder, failed-reorder rollback, reduced-motion, mobile, formatting, lint,
+  typecheck, architecture, MCP parity, application tests, and the app build.

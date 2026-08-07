@@ -429,10 +429,25 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
   await expect(headerContent).toHaveCSS("padding-right", "18px");
 
   const navigation = page.getByRole("navigation", { name: "Mobile navigation" });
+  const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
   await expect(navigation).toBeVisible();
   await expect(navigation).toHaveCSS("position", "fixed");
   await expectTranslucentBackdrop(navigation);
-  await expectTranslucentBackdrop(page.getByRole("navigation", { name: "Choose a planning list" }));
+  await expectTranslucentBackdrop(planningNavigation);
+  await expect(planningNavigation).toHaveCSS("position", "sticky");
+  await expect(planningNavigation).toHaveCSS("top", "88px");
+  const notice = page.getByRole("complementary", { name: "Alpha notice" });
+  if (await notice.isVisible()) {
+    await notice.getByRole("button", { name: "Dismiss alpha notice" }).click();
+    await expect(notice).toHaveCount(0);
+  }
+  const [headerBox, planningBox] = await Promise.all([
+    header.boundingBox(),
+    planningNavigation.boundingBox()
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(planningBox).not.toBeNull();
+  expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
   const metrics = await navigation.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
@@ -824,6 +839,8 @@ test("keeps long titles, dense days, and empty days usable within the planner la
   }
 
   if (isCompactLayout(page)) {
+    const header = page.locator("header").first();
+    const planningNavigation = page.getByRole("navigation", { name: "Choose a planning list" });
     const mobileDocumentMetrics = await page.evaluate(() => ({
       viewportHeight: document.documentElement.clientHeight,
       documentHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)
@@ -832,6 +849,13 @@ test("keeps long titles, dense days, and empty days usable within the planner la
       mobileDocumentMetrics.viewportHeight
     );
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const [headerBox, planningBox] = await Promise.all([
+      header.boundingBox(),
+      planningNavigation.boundingBox()
+    ]);
+    expect(headerBox).not.toBeNull();
+    expect(planningBox).not.toBeNull();
+    expect(Math.abs(planningBox!.y - (headerBox!.y + headerBox!.height))).toBeLessThanOrEqual(1);
     const finalTaskBox = await dayTasks.last().boundingBox();
     expect(finalTaskBox).not.toBeNull();
     expect(finalTaskBox!.y + finalTaskBox!.height).toBeLessThanOrEqual(
