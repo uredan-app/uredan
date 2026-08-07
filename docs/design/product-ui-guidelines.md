@@ -1025,6 +1025,14 @@ The complete interaction and recovery contract is recorded in
   Duplicate, Command/Ctrl+C for Markdown copy, and both `.` and Shift+F10 for
   the full task action menu. Expose them with `aria-keyshortcuts` and menu
   labels; never run them from text editing or overlay contexts.
+- Every actionable context-menu item starts with a Lucide icon. Section labels
+  and separators are structural and do not receive icons.
+- Render visual shortcut hints through the shared keyboard-shortcut primitive.
+  Show Command on Apple platforms and Ctrl elsewhere, including when the
+  platform is unknown; never display both. Hide visual hints on a clearly
+  touch-only mobile browser unless keyboard input is observed. This affects
+  only the hint: `aria-keyshortcuts` and command handling keep supporting both
+  Control and Meta where applicable.
 - Announce drag pickup, destination, drop, and cancellation.
 - Announce the destination list and one-based position while moving.
 - Treat each rendered task as a view instance: canonical task ID plus

@@ -426,7 +426,10 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(duplicateItem).toContainText("⇧D");
   await expect(duplicateItem).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: /Mark complete/ })).toContainText("E");
-  await expect(menu.getByRole("menuitem", { name: /Copy as Markdown/ })).toContainText("⌘/Ctrl C");
+  const copyAsMarkdown = menu.getByRole("menuitem", { name: /Copy as Markdown/ });
+  await expect(copyAsMarkdown.locator('[data-slot="context-menu-shortcut"]')).toHaveText(
+    /^(?:Ctrl|⌘)C$/
+  );
   await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();
@@ -483,6 +486,38 @@ test("runs frequent actions and opens the full task menu from a focused card", a
       name: `Complete: ${title}`
     })
   ).toBeDisabled();
+});
+
+test("uses Apple shortcut notation and icons throughout the Planner task menu", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One deterministic desktop reference covers Apple shortcut notation."
+  );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: { mobile: false, platform: "macOS" }
+    });
+  });
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
+  await page.keyboard.press("Shift+F10");
+
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  const menuItems = menu.getByRole("menuitem");
+  await expect(menu).toBeVisible();
+  for (let index = 0; index < (await menuItems.count()); index += 1) {
+    await expect(
+      menuItems.nth(index).locator('[data-slot="context-menu-item-icon"] svg')
+    ).toHaveCount(1);
+  }
+  const copyAsMarkdown = menu.getByRole("menuitem", { name: /Copy as Markdown/ });
+  await expect(copyAsMarkdown).toContainText("⌘C");
+  await expect(copyAsMarkdown).not.toContainText("Ctrl");
 });
 
 test("keeps the rollover count visible inside the final task-card action", async ({

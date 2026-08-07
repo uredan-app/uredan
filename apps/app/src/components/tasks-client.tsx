@@ -128,6 +128,7 @@ import {
   CopyIcon,
   EllipsisIcon,
   FolderInputIcon,
+  FileTextIcon,
   PencilIcon,
   ListPlusIcon,
   ListTodoIcon,
@@ -6723,38 +6724,46 @@ export function TasksClient({
                                       : task.title}
                                   </ContextMenuLabel>
                                   {!multipleTasksSelected ? (
-                                    <ContextMenuItem onClick={() => handleTaskActivation(task)}>
+                                    <ContextMenuItem
+                                      icon={<FileTextIcon />}
+                                      onClick={() => handleTaskActivation(task)}
+                                    >
                                       Open details
                                     </ContextMenuItem>
                                   ) : null}
                                   <ContextMenuItem
+                                    icon={<CheckIcon />}
                                     disabled={contextMutationDisabled}
                                     onClick={() => void toggleSelectedTasksCompletion()}
                                   >
-                                    <CheckIcon />
                                     {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
-                                    <ContextMenuShortcut>E</ContextMenuShortcut>
+                                    <ContextMenuShortcut keys={["E"]} />
                                   </ContextMenuItem>
                                   <ContextMenuItem
+                                    icon={<CopyIcon />}
                                     onClick={() => void copySelectedTasks("markdown")}
                                   >
-                                    <CopyIcon /> Copy as Markdown
-                                    <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
+                                    Copy as Markdown
+                                    <ContextMenuShortcut keys={["mod", "C"]} />
                                   </ContextMenuItem>
-                                  <ContextMenuItem onClick={() => void copySelectedTasks("plain")}>
-                                    <CopyIcon /> Copy as plain text
+                                  <ContextMenuItem
+                                    icon={<CopyIcon />}
+                                    onClick={() => void copySelectedTasks("plain")}
+                                  >
+                                    Copy as plain text
                                   </ContextMenuItem>
                                   <ContextMenuSeparator />
                                   <ContextMenuLabel>Plan</ContextMenuLabel>
                                   {planningOptions.map((option) => (
                                     <ContextMenuItem
                                       key={option.value ?? "none"}
+                                      icon={<CalendarDaysIcon />}
                                       disabled={contextMutationDisabled}
                                       onClick={() => void moveSelectedTasks(option.value)}
                                     >
-                                      <CalendarDaysIcon /> {option.label}
+                                      {option.label}
                                       {option.label === "Tomorrow" ? (
-                                        <ContextMenuShortcut>T</ContextMenuShortcut>
+                                        <ContextMenuShortcut keys={["T"]} />
                                       ) : null}
                                     </ContextMenuItem>
                                   ))}

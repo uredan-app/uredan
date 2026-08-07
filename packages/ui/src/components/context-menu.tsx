@@ -4,6 +4,7 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { KeyboardShortcut, type KeyboardShortcutProps } from "./keyboard-shortcut";
 
 type ContextMenuRootProps = ContextMenuPrimitive.Root.Props;
 
@@ -63,20 +64,36 @@ function ContextMenuLabel({ className, ...props }: React.ComponentProps<"div">) 
 }
 
 type ContextMenuItemProps = ContextMenuPrimitive.Item.Props & {
+  icon: React.ReactNode;
   variant?: "default" | "destructive";
 };
 
-function ContextMenuItem({ className, variant = "default", ...props }: ContextMenuItemProps) {
+function ContextMenuItem({
+  children,
+  className,
+  icon,
+  variant = "default",
+  ...props
+}: ContextMenuItemProps) {
   return (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       data-variant={variant}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface [&_svg]:size-4 [&_svg]:shrink-0",
+        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[variant=destructive]:text-error-foreground data-[variant=destructive]:data-[highlighted]:bg-error-surface [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
         className
       )}
       {...props}
-    />
+    >
+      <span
+        aria-hidden="true"
+        data-slot="context-menu-item-icon"
+        className="grid size-4 shrink-0 place-items-center"
+      >
+        {icon}
+      </span>
+      {children}
+    </ContextMenuPrimitive.Item>
   );
 }
 
@@ -90,11 +107,11 @@ function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Sepa
   );
 }
 
-function ContextMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
+function ContextMenuShortcut({ className, ...props }: KeyboardShortcutProps) {
   return (
-    <span
+    <KeyboardShortcut
       data-slot="context-menu-shortcut"
-      className={cn("ml-auto text-[0.6875rem] tracking-widest text-muted-foreground", className)}
+      className={cn("ml-auto text-muted-foreground", className)}
       {...props}
     />
   );

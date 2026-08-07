@@ -183,6 +183,7 @@ import {
   CopyPlusIcon,
   CreditCardIcon,
   EllipsisIcon,
+  FileTextIcon,
   InboxIcon,
   ListTodoIcon,
   LogOutIcon,
@@ -1624,35 +1625,45 @@ function SortableTask({
           </ContextMenuLabel>
           {!multipleTasksSelected ? (
             <>
-              <ContextMenuItem onClick={() => onEdit(task)}>Open details</ContextMenuItem>
-              <ContextMenuItem disabled={duplicateDisabled} onClick={() => void onDuplicate(task)}>
-                <CopyPlusIcon /> Duplicate task
-                <ContextMenuShortcut>⇧D</ContextMenuShortcut>
+              <ContextMenuItem icon={<FileTextIcon />} onClick={() => onEdit(task)}>
+                Open details
+              </ContextMenuItem>
+              <ContextMenuItem
+                icon={<CopyPlusIcon />}
+                disabled={duplicateDisabled}
+                onClick={() => void onDuplicate(task)}
+              >
+                Duplicate task
+                <ContextMenuShortcut keys={["shift", "D"]} />
               </ContextMenuItem>
             </>
           ) : null}
-          <ContextMenuItem disabled={readOnly} onClick={() => void onToggleSelectionCompletion()}>
-            <CheckIcon />
+          <ContextMenuItem
+            icon={<CheckIcon />}
+            disabled={readOnly}
+            onClick={() => void onToggleSelectionCompletion()}
+          >
             {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
-            <ContextMenuShortcut>E</ContextMenuShortcut>
+            <ContextMenuShortcut keys={["E"]} />
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => void onCopySelection("markdown")}>
-            <CopyIcon /> Copy as Markdown
-            <ContextMenuShortcut>⌘/Ctrl C</ContextMenuShortcut>
+          <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopySelection("markdown")}>
+            Copy as Markdown
+            <ContextMenuShortcut keys={["mod", "C"]} />
           </ContextMenuItem>
-          <ContextMenuItem onClick={() => void onCopySelection("plain")}>
-            <CopyIcon /> Copy as plain text
+          <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopySelection("plain")}>
+            Copy as plain text
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuLabel>Plan</ContextMenuLabel>
           {dayOptions.map((option) => (
             <ContextMenuItem
               key={option.value ?? "none"}
+              icon={<CalendarDaysIcon />}
               disabled={readOnly || placementPending}
               onClick={() => void onMoveSelection(option.value)}
             >
-              <CalendarDaysIcon /> {option.label}
-              {option.label === "Tomorrow" ? <ContextMenuShortcut>T</ContextMenuShortcut> : null}
+              {option.label}
+              {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
             </ContextMenuItem>
           ))}
         </ContextMenuContent>

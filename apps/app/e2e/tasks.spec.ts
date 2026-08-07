@@ -480,6 +480,12 @@ test("runs focused-task shortcuts in the task library", async ({ page, context }
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers task-library shortcuts and clipboard access."
   );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true,
+      value: { mobile: false, platform: "Windows" }
+    });
+  });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await gotoTasks(page);
 
@@ -490,8 +496,16 @@ test("runs focused-task shortcuts in the task library", async ({ page, context }
   await page.keyboard.press("Shift+F10");
   const menu = page.getByRole("menu", { name: `Actions for ${title}` });
   await expect(menu).toBeVisible();
+  const menuItems = menu.getByRole("menuitem");
+  for (let index = 0; index < (await menuItems.count()); index += 1) {
+    await expect(
+      menuItems.nth(index).locator('[data-slot="context-menu-item-icon"] svg')
+    ).toHaveCount(1);
+  }
   await expect(menu.getByRole("menuitem", { name: /Mark complete/ })).toContainText("E");
-  await expect(menu.getByRole("menuitem", { name: /Copy as Markdown/ })).toContainText("⌘/Ctrl C");
+  const copyAsMarkdown = menu.getByRole("menuitem", { name: /Copy as Markdown/ });
+  await expect(copyAsMarkdown).toContainText("CtrlC");
+  await expect(copyAsMarkdown).not.toContainText("⌘");
   await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();

@@ -14,6 +14,7 @@ export * from "./components/dropdown-menu";
 export * from "./components/empty-state";
 export * from "./components/input";
 export * from "./components/inline-error";
+export { KeyboardShortcut, type KeyboardShortcutProps } from "./components/keyboard-shortcut";
 export * from "./components/notification-toaster";
 export * from "./components/offline-capture-status";
 export * from "./components/popover";
