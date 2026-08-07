@@ -131,7 +131,7 @@
     pointer-events: none;
   }
 
-  [data-planner-ambient-mask] [data-slot="braindump-panel"],
+  [data-planner-ambient-mask] [data-slot="side-panel"],
   [data-planner-ambient-mask] [data-planner-ambient-surface] {
     position: relative;
     z-index: 1;
