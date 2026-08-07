@@ -44,9 +44,11 @@ Accept one in-context **Plan** mode for a selected planned day.
   one planning increment, defaulting to five minutes. The increment may be 5,
   10, 15, or 30 minutes. The work window guides shading and the initial flexible
   schedule but does not prevent planning before or after working hours.
-- The list Planner remains the default. **Plan** is a header action and an
-  in-Planner mode, not a top-level destination or recurring step. **Done**
-  returns to the continuous list for the same selected day.
+- The list Planner remains the default. **Plan** is a contextual action in each
+  loaded day header and an in-Planner mode, not a global-header duplicate,
+  top-level destination, or recurring step. **Done** is contained in the
+  focused Timeline card header and returns to the continuous list for the same
+  selected day.
 - On desktop, the task-list Planner may also show a reversible **Timeline**
   inspector at the right edge. The inspector represents the currently leading
   visible Planner day, overlays rather than truncates the full-width continuous
@@ -63,8 +65,9 @@ Accept one in-context **Plan** mode for a selected planned day.
   do not change the saved planning increment, task duration, fixed start,
   working hours, or due time. The compact control is borderless and visually
   belongs to the time scale rather than appearing as another card.
-- Fixed blocks use the selected visual theme's flat planning accent and retain
-  visible start-time and `Fixed` text, while automatic placements stay neutral.
+- Persisted start blocks are labelled **Scheduled** in the interface, use the
+  selected visual theme's flat planning accent, and retain a visible start
+  time, while automatic placements stay neutral.
   A persisted start is also shown above the title on the ordinary Planner card.
   When that start has passed on Today and the task is still incomplete, only its
   transparent time text changes to the semantic warning color. This is planning
@@ -73,6 +76,12 @@ Accept one in-context **Plan** mode for a selected planned day.
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns
   the task to automatic placement.
+- The focused Plan surface uses the canonical task cards in current list order,
+  including their details and property actions, context menu, selection, and
+  pointer/keyboard reorder behavior. Dropping one of those cards onto the scale
+  persists the snapped start without changing its list order, deadline, or List
+  membership. The scale block's existing keyboard movement remains the
+  non-pointer scheduling path.
 - A task block's bottom resize handle changes `planned_minutes` in the saved
   increment. Resizing a flexible task reflows following flexible tasks; fixed
   blocks remain anchored and flexible blocks flow around them.

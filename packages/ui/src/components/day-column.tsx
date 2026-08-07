@@ -18,6 +18,7 @@ export type DayColumnProps = {
   destinationId?: string;
   tasks: TaskCardTask[];
   remainingMinutes?: number | null;
+  headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
   onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
@@ -56,6 +57,7 @@ function DayColumn({
   destinationId = dateLabel,
   tasks,
   remainingMinutes = calculateRemainingMinutes(tasks),
+  headerAction,
   renderTask,
   children,
   onAddTask,
@@ -177,23 +179,31 @@ function DayColumn({
         className
       )}
     >
-      <header className="hidden min-h-12 items-center justify-between gap-3 px-1 py-1.5 md:flex">
-        <div className="min-w-0">
+      <header
+        className={cn(
+          "min-h-12 items-center justify-between gap-3 px-1 py-1.5",
+          headerAction ? "flex" : "hidden md:flex"
+        )}
+      >
+        <div className="hidden min-w-0 md:block">
           <h2 className="truncate text-sm font-semibold">{dateLabel}</h2>
           {dateSubLabel ? (
             <p className="truncate text-xs leading-4 text-muted-foreground">{dateSubLabel}</p>
           ) : null}
         </div>
-        <span
-          className="shrink-0 text-xs tabular-nums text-muted-foreground"
-          aria-label={
-            remainingMinutes === null
-              ? "Planned time unavailable"
-              : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
-          }
-        >
-          {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
-        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <span
+            className="hidden text-xs tabular-nums text-muted-foreground md:inline"
+            aria-label={
+              remainingMinutes === null
+                ? "Planned time unavailable"
+                : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
+            }
+          >
+            {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+          </span>
+          {headerAction}
+        </div>
       </header>
 
       <div

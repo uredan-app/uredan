@@ -90,7 +90,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
     values.push(formatPlannedDuration(task.plannedMinutes, "long"));
   }
   if (task.plannedStartMinutes != null) {
-    values.push(`Fixed at ${formatTaskStartTime(task.plannedStartMinutes)}`);
+    values.push(`Scheduled at ${formatTaskStartTime(task.plannedStartMinutes)}`);
   }
   if (task.priority !== "none") {
     values.push(`${priorityLabels[task.priority]} priority`);
@@ -192,7 +192,7 @@ function TaskCard({
           aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
           aria-description={
             plannedStartLabel
-              ? `Fixed at ${plannedStartLabel}${plannedStartPassed ? ", passed" : ""}`
+              ? `Scheduled at ${plannedStartLabel}${plannedStartPassed ? ", passed" : ""}`
               : undefined
           }
           aria-pressed={onEdit ? selected : undefined}

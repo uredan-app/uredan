@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 ## Product principle
 
@@ -39,11 +39,13 @@ Desktop planner:
 - One horizontally scrollable, continuous day rail supports planning across
   week boundaries. Today is the first visible day on initial load and after
   activating the centered Today control.
-- Keep the task rail as the default Planner view. **Plan** is a header action
-  that opens an in-context selected-day timeline; **Done** returns to the same
-  day in the rail. At wide desktop widths Plan keeps an ordered task summary on
-  the left and a vertically scrollable 24-hour scale on the right. It does not
-  add a top-level destination or replace the continuous rail.
+- Keep the task rail as the default Planner view. **Plan** belongs to each
+  loaded day header and opens that day's in-context timeline; it is not a
+  duplicate global-header action. **Done** lives in the focused Timeline card
+  header and returns to the same day in the rail. At wide desktop widths Plan
+  keeps the day's canonical, reorderable task cards on the left and a
+  vertically scrollable 24-hour scale on the right. It does not add a top-level
+  destination or replace the continuous rail.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a
@@ -71,13 +73,18 @@ Desktop planner:
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the
   visible time anchor, and leaves planning increments, working hours, task
   duration, due time, and saved placement unchanged.
-- Plan lays active tasks out in their current list order. For Today, flexible
-  work begins at the later of working-hours start or now rounded up to the
-  saved planning increment; other days begin at working-hours start. A
-  deliberately moved block becomes fixed and retains its exact time even when
-  it is earlier than now; flexible tasks flow around fixed blocks. Fixed blocks
-  use the selected visual theme's flat planning-accent tint plus the visible
-  word **Fixed**, while automatic blocks remain neutral. Put time metadata above
+- Plan lays active tasks out in their current list order. The left list reuses
+  the same complete task-card controls, context menu, selection, details, and
+  pointer/keyboard reorder contract as the day rail. A task card may be dragged
+  onto the scale to save a specific start; keyboard users can focus the same
+  automatic Timeline block and move it with the existing arrow commands. For
+  Today, flexible work begins at the later of working-hours start or now rounded
+  up to the saved planning increment; other days begin at working-hours start.
+  A deliberately moved block becomes scheduled and retains its exact time even
+  when it is earlier than now; flexible tasks flow around scheduled blocks.
+  Scheduled blocks use the selected visual theme's flat planning-accent tint
+  plus the visible word **Scheduled**, while automatic blocks remain neutral.
+  Put time metadata above
   the block title instead of compressing it beside the title. Bottom-edge resize changes the existing planned
   duration. Placement and resize use the saved 5/10/15/30-minute increment,
   default 5.
@@ -131,8 +138,8 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- The header Plan/Done action swaps the selected day's content without adding a
-  second mobile-only mode control. Plan keeps the existing date strip and bottom
+- The selected day's compact header exposes its contextual **Plan** action;
+  **Done** remains inside the focused Timeline card. Plan keeps the existing date strip and bottom
   navigation, owns vertical scrolling for its 24-hour scale, and introduces no
   horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
@@ -444,7 +451,7 @@ existing selection preserves the group. The context menu may reuse details,
 completion, execution-placement, copy, and single-task Duplicate actions.
 Duplicate creates an active copy in the same planning and List context, copies
 content, estimate, priority, deadline, labels, and incomplete checklist titles,
-and clears completion, rollover history, fixed timeline start, recurrence, and
+and clears completion, rollover history, scheduled timeline start, recurrence, and
 reminder state. Multiple selected tasks add
 Markdown-checklist and plain-text copy actions in visible selection order.
 Clipboard actions are presentation-only. Mutating actions remain disabled for

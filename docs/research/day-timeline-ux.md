@@ -387,7 +387,7 @@ keyboard focus, 375 px layout, zoom boundaries, and read-only/pending states.
   narrow layout, long title, read-only, and reduced motion.
 - Unit coverage verifies Planner time formatting and warning-state semantics
   without changing metadata ordering or fixed/automatic arrangement.
-- Focused Planner end-to-end coverage checks fixed time above the card title,
+- Focused Planner end-to-end coverage checks scheduled time above the card title,
   top-right duration, theme tint, warning color, zoom control appearance, Plan
   and inspector parity, and 375 px overflow.
 - Re-run formatting, architecture, MCP, lint, typecheck, unit, Storybook,
@@ -585,3 +585,106 @@ motion.
   mobile absence.
 - Re-run format, architecture, MCP, lint, typecheck, unit, Storybook, build, and
   focused desktop/mobile Planner and Tasks journeys.
+
+## Contextual day Plan entry and canonical task-list extension
+
+Reviewed: 2026-08-07
+
+### User outcome and frequency
+
+A user can start focused planning from the exact day they are scanning, keep
+the complete task-card controls while arranging that day, reorder the list, and
+drop a task onto the scale to give it a specific start. This is an optional
+daily action. Success means the global header no longer duplicates day context,
+the focused surface fills the available Planner height, persisted starts are
+called **Scheduled**, and Done returns to the originating day.
+
+### Existing journey and regression surface
+
+The accepted flow is Planner day rail -> Plan -> automatic Timeline layout ->
+move or resize blocks -> Done. The existing day header owns date context and
+remaining duration; `SortableTask` owns the complete task-card, context-menu,
+selection, details, property, pointer, touch-hold, and keyboard-reorder
+contracts; `DayTimeline` owns snapped starts, duration resize, automatic
+reflow, and rollback. The supplied Planner and Plan captures were inspected at
+their original resolution.
+
+This is a narrow relocation and composition of accepted behavior. The Sunsama
+and Todoist evidence at the start of this brief was revalidated for contextual
+day planning, an ordered task list beside a scale, and direct list-to-time-slot
+placement. Another competitor comparison would not change the accepted model.
+Adjacent regressions are dense and empty days, mobile selected-day entry, date
+strip navigation while Plan is open, task details and property popovers,
+selection and context menus, reorder insertion gaps, timeline drag and resize,
+read-only access, optimistic rollback, offline sync, 200% zoom, and focus
+return.
+
+### Options and rejected alternatives
+
+1. Keep Plan in the global header. Rejected because the action depends on an
+   implicit selected day and duplicates context already visible in every day.
+2. Add Plan to day headers but retain the global action. Rejected because two
+   entries with different visible context can diverge and compete for header
+   space.
+3. Keep the passive Day plan summary. Rejected because it removes the familiar
+   task actions and forces users to leave focused planning to reorder or edit.
+4. Reuse canonical task cards in the left list and make the scale a snapped
+   drop destination. Chosen because it preserves the normal task journey and
+   adds no modal, new destination, or persistence contract.
+
+### Recommended integration and before/after steps
+
+- Standard task work remains Planner -> scan/edit day cards; step delta zero.
+- Focused planning becomes day header **Plan** -> arrange the same task cards or
+  drop one on the scale -> card-header **Done**. Entry remains one action, now
+  with explicit day context.
+- Reordering stays card drag/keyboard Move -> insertion position -> drop.
+- Scheduling is card drag -> snapped scale slot -> drop. Keyboard users focus
+  the task's automatic Timeline block and use Arrow Up/Down; this persists the
+  same scheduled start without a pointer.
+- The Timeline card header contains its CalendarClock icon, relative day,
+  month/day description, and Done action. The task list and Timeline both fill
+  the remaining Planner height and scroll independently when dense.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and mobile:** every loaded desktop day header has a labelled Plan
+  action. At narrow widths, the selected day exposes the same contextual action
+  without repeating date text already owned by the date strip. Plan stacks the
+  task list and scale without horizontal overflow; wide layouts keep them
+  adjacent and full height.
+- **Focus and keyboard:** Plan moves focus into the focused surface's Done
+  action; Done returns to the exact day's Plan trigger when it remains mounted.
+  Existing task controls, context menu shortcuts, keyboard reorder, Timeline
+  movement, resize, and Escape behavior remain unchanged.
+- **Pointer and touch:** task-card direct manipulation remains distinct from
+  its interactive controls. A scale drop snaps to the saved increment and does
+  not reorder the source list. Touch-hold keeps its activation delay and mobile
+  vertical scrolling before activation.
+- **Loading, empty, disabled, and read-only:** unloaded days disable their Plan
+  entry. Empty Plan retains the stable scale and existing empty explanation.
+  Read-only users can inspect full cards and blocks but cannot reorder, edit,
+  resize, reset, or schedule. Pending disables only the affected task.
+- **Error and rollback:** list reorder uses the existing server-authoritative
+  optimistic rollback. A failed scale drop restores only the prior start and
+  leaves list order and newer edits intact. No destructive behavior exists.
+- **Terminology and data:** **Scheduled** replaces the user-visible word
+  **Fixed**; the nullable `planned_start_minutes` schema and internal fixed
+  interval algorithm do not change. List membership, due fields, duration,
+  ownership, entitlement, revisions, offline outbox, and MCP capability
+  semantics remain unchanged.
+
+### Verification plan
+
+- Storybook covers the DayColumn header action, full-height Timeline header,
+  canonical task-list slot, Scheduled/Automatic labels, empty/read-only states,
+  long titles, narrow layout, and reduced motion.
+- Component tests cover semantic header/action ordering and the renamed state.
+- Planner end-to-end coverage enters Plan from a specific day, verifies the
+  selected date and focus, exercises task-card controls and reorder, drops a
+  card onto a five-minute slot, verifies Scheduled state and persisted time,
+  exits to the same day, and checks mobile entry plus no global Plan action.
+- Re-run the existing inspector, list Planner, context-menu/selection, task
+  details, duration, due, recurrence, offline, read-only, accessibility,
+  architecture, MCP, format, lint, typecheck, unit, Storybook, build, and focused
+  desktop/mobile Planner suites.

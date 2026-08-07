@@ -317,8 +317,8 @@ describe("shared product components", () => {
     expect(html).toContain("bg-transparent");
     expect(html).toContain("text-warning-foreground");
     expect(html).toContain(`aria-label="View details for ${task.title}"`);
-    expect(html).toContain('aria-description="Fixed at 15:20, passed"');
-    expect(getTaskMetadata({ ...task, plannedStartMinutes: 920 })).toContain("Fixed at 15:20");
+    expect(html).toContain('aria-description="Scheduled at 15:20, passed"');
+    expect(getTaskMetadata({ ...task, plannedStartMinutes: 920 })).toContain("Scheduled at 15:20");
 
     const hidden = renderToStaticMarkup(
       <TaskCard task={{ ...task, plannedStartMinutes: 920, plannedStartPassed: true }} />
