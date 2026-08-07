@@ -189,7 +189,16 @@ function DayColumn({
           ) : null}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {headerAction ? (
+            <div
+              data-slot="day-column-header-action"
+              className="transition-opacity motion-reduce:transition-none"
+            >
+              {headerAction}
+            </div>
+          ) : null}
           <span
+            data-slot="day-column-planned-time"
             className="hidden text-xs tabular-nums text-muted-foreground md:inline"
             aria-label={
               remainingMinutes === null
@@ -199,14 +208,6 @@ function DayColumn({
           >
             {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
           </span>
-          {headerAction ? (
-            <div
-              data-slot="day-column-header-action"
-              className="transition-opacity motion-reduce:transition-none"
-            >
-              {headerAction}
-            </div>
-          ) : null}
         </div>
       </header>
 

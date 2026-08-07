@@ -284,7 +284,8 @@ type TaskOrganizationList = QuickAddListOption & {
 const LOCAL_STORAGE_VERSION = 1;
 const PLANNER_RECYCLE_DAYS = 7;
 const PLANNER_SCROLL_EDGE_PX = 160;
-const PLANNER_DATE_ALIGNMENT_INSET_PX = 32;
+// Keep this at the day-rail gap so mounted earlier columns remain outside the viewport.
+const PLANNER_DATE_ALIGNMENT_INSET_PX = 12;
 const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
