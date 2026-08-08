@@ -91,15 +91,17 @@ navigation footprint and 16 px icon size as adjacent authenticated navigation
 items; its accessible label supplies the text, so no visible Braindump word is
 added to the desktop header.
 
-During the accepted alpha-access period, the primary website and authenticated
-app header identity may place one compact neutral **Alpha** text flag over the
-upper-right edge of the complete mark or lockup. Position the flag as a separate
-CSS layer whose wrapper keeps the identity's intrinsic width; it must not take
-up adjacent header space or become part of the identity's interactive hit area.
-The flag is product-status chrome, not part of the logo: it must not alter
-master geometry, gradients, wordmark spacing, favicons, installable icons,
-social artwork, or offline marks. Keep enough of the mark and wordmark visible
-for immediate recognition, and remove the flag when alpha access ends.
+During the accepted alpha-access period, the primary website may place one
+compact neutral **Alpha** text flag over the upper-right edge of the complete
+mark or lockup. Authenticated app and sign-in identities omit the flag and use
+the separate in-product Alpha notice for status context. Position a website
+flag as a separate CSS layer whose wrapper keeps the identity's intrinsic
+width; it must not take up adjacent header space or become part of the
+identity's interactive hit area. The flag is product-status chrome, not part of
+the logo: it must not alter master geometry, gradients, wordmark spacing,
+favicons, installable icons, social artwork, or offline marks. Keep enough of
+the mark and wordmark visible for immediate recognition, and remove the flag
+when alpha access ends.
 
 ## Clear space and minimum size
 

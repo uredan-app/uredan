@@ -114,7 +114,6 @@ import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dn
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaIdentity,
   BraindumpPanel,
   BraindumpToggle,
   Button,
@@ -6572,41 +6571,43 @@ export function PlannerClient({
               id={alphaNoticeFocusTargetId}
               data-alpha-notice-focus-target
               tabIndex={-1}
-              className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <AlphaIdentity>
-                <span data-alpha-identity-anchor className="md:hidden">
-                  <Logo appearance={appearancePhase} size={30} title="Uredan" />
-                </span>
-                <Link
-                  href="/planner"
-                  data-alpha-identity-anchor
-                  className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
-                >
-                  <Logo appearance={appearancePhase} size={30} title="Uredan" />
-                </Link>
-              </AlphaIdentity>
+              <span className="md:hidden">
+                <Logo appearance={appearancePhase} size={30} title="Uredan" />
+              </span>
+              <Link
+                href="/planner"
+                className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
+              >
+                <Logo appearance={appearancePhase} size={30} title="Uredan" />
+              </Link>
+            </span>
+
+            <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
               <BraindumpToggle
                 ref={braindumpToggleRef}
                 expanded={!desktopBraindumpCollapsed}
                 panelId="planner-desktop-braindump"
-                className="hidden md:inline-flex"
                 onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
               />
-            </span>
-
-            <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               <Link
                 href="/planner"
                 aria-current="page"
-                className={buttonVariants({ variant: "secondary", size: "sm" })}
+                className={cn(
+                  buttonVariants({ variant: "secondary", size: "sm" }),
+                  "hidden lg:inline-flex"
+                )}
               >
                 <CalendarDaysIcon aria-hidden="true" />
                 Planner
               </Link>
               <Link
                 href="/tasks/today"
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "hidden lg:inline-flex"
+                )}
               >
                 <ListTodoIcon aria-hidden="true" />
                 Tasks
