@@ -358,7 +358,7 @@ function TaskComposer({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           className={cn(
-            "min-h-11 max-h-40 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0 sm:py-2",
+            "min-h-11 max-h-40 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
             inputClassName
           )}
         />

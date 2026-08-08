@@ -64,6 +64,12 @@ export const Default: Story = {
     await expect(composer).not.toBeNull();
     await expect(composer?.querySelector('[data-slot="task-composer-actions"]')).toBeNull();
     await expect(input).toHaveStyle({ borderTopWidth: "0px" });
+    await expect(input).toHaveStyle({
+      height: "44px",
+      lineHeight: "20px",
+      paddingBottom: "12px",
+      paddingTop: "12px"
+    });
     await expect(composer?.getBoundingClientRect().height).toBeLessThan(80);
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
     await userEvent.type(input, "Call Ana");
@@ -128,7 +134,7 @@ export const DraftProperties: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Due date for new task: Not set" }));
     await userEvent.click(body.getByRole("button", { name: "Today" }));
     await userEvent.click(canvas.getByRole("combobox", { name: "List for new task: No list" }));
-    await userEvent.click(body.getByRole("option", { name: "Work" }));
+    await userEvent.click(await body.findByRole("option", { name: "Work" }));
     await userEvent.click(canvas.getByRole("button", { name: "Labels for new task: No labels" }));
     await userEvent.click(body.getByRole("checkbox", { name: "Apply Focus" }));
     await userEvent.keyboard("{Escape}");

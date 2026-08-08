@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 
 import { AppNotificationToaster } from "@/components/app-notification-toaster";
+import { AppScrollbarActivity } from "@/components/app-scrollbar-activity";
 import { PwaRegistration } from "@/components/pwa-registration";
 import { ThemePreferenceSync, ThemeRuntime } from "@/components/theme-runtime";
 import { readPreferenceCookieStore } from "@/lib/preference-cookies";
@@ -115,6 +116,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           initialPhase={DEFAULT_PHASE}
           initialTimeZone="UTC"
         >
+          <AppScrollbarActivity />
           <Suspense fallback={null}>
             <PersonalizedThemeSync />
           </Suspense>

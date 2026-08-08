@@ -542,22 +542,24 @@ Plan keeps its existing disclosure, focus, and hit-target behavior.
 - Recheck coarse-pointer visibility, mobile floating Plan placement, formatting,
   lint, typecheck, accessibility, and the focused Planner tests.
 
-## Narrow follow-up: quiet themed app scrollbars
+## Narrow follow-up: activity-fading app scrollbars
 
 ### User outcome and frequency
 
-Desktop users can move through the Planner without the page-level horizontal
-rail or a dense day's vertical scrollbar visually dominating the calm canvas.
-Scroll remains a frequent part of the primary Planner journey, but this
-presentation change adds no step, control, setting, or persisted preference.
+Desktop users can move through the Planner with a scrollbar visible when they
+need it and absent after input stops, keeping the page-level horizontal rail
+and dense-day vertical rails from visually dominating the calm canvas. Scroll
+remains a frequent part of the primary Planner journey, but this presentation
+change adds no step, control, setting, or persisted preference.
 
 ### Existing journey and regression surface
 
-The authenticated Planner supplied on August 8, 2026 and the current desktop
-implementation were inspected. The app intentionally keeps one native
+The authenticated Planner capture supplied on August 8, 2026 and the current
+desktop implementation, shared styles, theme tests, and scrollbar-gutter
+pointer exclusion were inspected. The app intentionally keeps one native
 horizontal rail at the viewport's bottom inset and gives dense day columns
-their own native vertical overflow. The current unstyled browser scrollbar is
-substantially darker and thicker than the nearby Stone borders in light mode.
+their own native vertical overflow. The current thin themed thumb is
+persistent even after scrolling stops.
 
 Scrollbar gutters are also explicit gesture owners: Planner drag-pan must not
 start from them. The adjacent regression surface is therefore horizontal and
@@ -581,31 +583,36 @@ external workflow research would not change the decision.
 1. Keep the browser default. Rejected because an always-visible desktop
    scrollbar can be much heavier than the app's semantic borders and varies
    sharply by browser and operating-system preference.
-2. Make the thumb fully transparent until scrolling or hover. Rejected because
-   CSS has no interoperable scroll-in-progress state and a hidden idle thumb
-   removes the rail's only direct position and overflow cue for mouse users.
-3. Use a thin neutral thumb with a transparent track on fine-pointer desktops,
-   strengthening the thumb only on direct hover. Chosen because it reduces
-   visual weight, follows paired light/dark semantic tokens, preserves pointer
-   discovery, and leaves native touch overlay or auto-hide behavior alone.
+2. Hide the native scrollbar gutter with the thumb. Rejected because layout
+   and pointer ownership would shift, and mouse users would lose the direct
+   drag surface.
+3. Reveal a thin neutral thumb on app pointer movement, native scrolling,
+   keyboard scroll input, focus, or direct thumb hover; fade it to transparent
+   after activity stops while retaining the transparent native gutter. Chosen
+   because it follows the requested idle behavior, keeps direct navigation
+   discoverable on pointer approach, and leaves native touch overlay or
+   auto-hide behavior alone.
 
 ### Recommended integration and before/after steps
 
 Before and after remain identical: enter Planner -> scroll with the native
-thumb, wheel, trackpad, empty-board drag, or week controls -> stop at the
-desired dates. Styling belongs to the existing themed app scope so every
-desktop app scroller uses one coherent neutral treatment. It reuses semantic
-border and muted-foreground tokens rather than adding an ambient-theme color
-or a second visual preference.
+thumb, wheel, trackpad, empty-board drag, keyboard, or week controls -> stop at
+the desired dates. The only presentation delta is visible thumb -> input stops
+-> thumb fades away. Activity detection belongs to the authenticated app shell
+and styling remains in the existing themed app scope so every app scroller
+uses one coherent treatment. It reuses semantic border and muted-foreground
+tokens rather than adding an ambient-theme color or a second visual
+preference.
 
 ### State, responsive, accessibility, and data contract
 
 - **Entry, completion, cancellation, and focus:** native scroll entry and exit
   are unchanged. Scrolling does not move focus; there is no cancellation path
   or focus-return change.
-- **Desktop, pointer, and keyboard:** fine pointers receive a thin persistent
-  thumb with a transparent track and stronger direct-hover feedback. Keyboard
-  users retain week controls, Today, tab order, and native focused scrolling.
+- **Desktop, pointer, and keyboard:** pointer approach and movement reveal every
+  scoped thin thumb, scrolling extends visibility, and inactivity fades it
+  away. Direct thumb hover and focus keep it visible. Keyboard users retain
+  week controls, Today, tab order, and native focused scrolling.
 - **Touch and narrow viewports:** coarse/touch pointers keep platform overlay
   and auto-hiding scrollbars; mobile day swipe and vertical scrolling are
   unchanged.
@@ -615,14 +622,15 @@ or a second visual preference.
 - **Loading, empty, error, disabled, read-only, rollback, and destructive:**
   navigation remains available in every state. No mutation, request, failure,
   rollback, disabled state, or destructive action is introduced.
-- **Motion and data:** no animation or scripted scroll state is added, so
-  reduced motion is unchanged. No schema, capability, owner-scoped data, MCP,
-  or server contract changes.
+- **Motion and data:** only thumb visibility fades. Reduced motion switches the
+  visibility state immediately while retaining the same inactivity delay. No
+  schema, capability, owner-scoped data, MCP, or server contract changes.
 
 ### Verification plan
 
-- Assert the desktop Planner scroller computes a thin transparent-track
-  scrollbar with the correct light and dark neutral thumb colors.
+- Assert the desktop Planner scroller is transparent at rest, reveals the
+  correct light and dark neutral thumb during activity, and returns to
+  transparent after inactivity. Assert reduced motion removes the transition.
 - Re-run desktop empty-board drag-pan and scrollbar-gutter ownership, wheel and
   horizontal scrolling, dense day-column overflow, Today recovery, and bounded
   range recycling.
