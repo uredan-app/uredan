@@ -96,16 +96,23 @@ describe("shared product components", () => {
       />
     );
     const empty = renderToStaticMarkup(<DayColumn dateLabel="Tomorrow" tasks={[]} />);
-    const unavailable = renderToStaticMarkup(
-      <DayColumn dateLabel="Wednesday" tasks={[]} remainingMinutes={null} />
+    const pastEmpty = renderToStaticMarkup(<DayColumn dateLabel="Yesterday" tasks={[]} isPast />);
+    const pastLoaded = renderToStaticMarkup(
+      <DayColumn dateLabel="Yesterday" tasks={[task]} isPast />
+    );
+    const pastUnavailable = renderToStaticMarkup(
+      <DayColumn dateLabel="Yesterday" tasks={[]} remainingMinutes={null} isPast />
     );
 
     expect(loaded).toContain('aria-label="45 minutes remaining planned time"');
     expect(loaded).toContain(">45m</span>");
     expect(empty).toContain('aria-label="0 minutes remaining planned time"');
     expect(empty).toContain(">0m</span>");
-    expect(unavailable).toContain('aria-label="Planned time unavailable"');
-    expect(unavailable).toContain(">—</span>");
+    expect(pastEmpty).not.toContain('data-slot="day-column-planned-time"');
+    expect(pastLoaded).toContain('aria-label="45 minutes remaining planned time"');
+    expect(pastLoaded).toContain(">45m</span>");
+    expect(pastUnavailable).toContain('aria-label="Planned time unavailable"');
+    expect(pastUnavailable).toContain(">—</span>");
   });
 
   it("shows completed day tasks initially while preserving the disclosure", () => {

@@ -2,7 +2,7 @@
 
 Status: implemented and verified
 
-Reviewed: 2026-08-05
+Reviewed: 2026-08-09
 
 ## User outcome and frequency
 
@@ -120,6 +120,99 @@ route skeletons, semantic surfaces, and focus treatments carry the behavior.
 | Rollback           | Removing `partialPrefetching` and `cacheComponents` restores the prior router behavior without a schema or data rollback.                                                                                        |
 | Destructive        | Not applicable. Navigation changes no task, account, billing, or import record.                                                                                                                                  |
 | Data/parity        | Session validation, owner predicates, entitlement, timezone, rollover, and mutation authority remain server-side. Browser and MCP capability contracts are unchanged.                                            |
+
+## Loading placeholder alignment and past-day total addendum
+
+### User outcome and frequency
+
+Frequent Planner and Tasks navigation should hold the same geometry, surface
+hierarchy, and appearance while owner-scoped content streams. A user scanning a
+past Planner day should not repeatedly see a low-value `0m`, while any positive
+unfinished estimate remains visible. Success means the fallback feels like the
+destination it will become, works in light and dark appearance, and changes no
+navigation or task step.
+
+### Existing journey and regression surface
+
+The standard journey remains one activation followed by use of the destination;
+the step-count delta is zero. The current Planner fallback renders four equal
+bordered cards even though the loaded desktop journey uses an optional 320 px
+Braindump rail and flat 288–320 px day columns. The current Tasks fallback uses
+a fixed Stone-50 background, omits the Braindump rail, and reduces the loaded
+three-surface desktop hierarchy to a sidebar and six oversized rows. The supplied
+production captures confirmed the geometry mismatch and the light fallback
+covering a dark canvas.
+
+Adjacent regression surfaces are the authenticated header height and safe area,
+desktop Braindump visibility, Tasks local navigation and result header, mobile
+flat destinations, reduced motion, route loading announcements, ambient themes,
+Planner Backlog totals, current and future empty-day totals, unavailable totals,
+and positive remaining time on past days.
+
+### Current pattern evidence
+
+The accepted product UI guide requires loading to preserve layout, uses
+near-translucent semantic surfaces for authenticated chrome and Tasks desktop
+panes, and keeps Planner day regions flat. The accepted Tasks library research
+keeps row skeletons inside the result region. The production captures and the
+current `loading.tsx`, Planner, Tasks, `DayColumn`, and Task Library implementations
+were revalidated on 2026-08-09. This is an exact extension of accepted Uredan
+patterns rather than a new workflow, so competitor research would not change the
+decision.
+
+### Options and rejected alternatives
+
+1. Keep the placeholders and only correct the Tasks background. Rejected because
+   both routes would still reflow materially when content arrives.
+2. Recreate complete controls and task-card anatomy in the fallbacks. Rejected
+   because inert loading UI would imply unavailable actions and create brittle
+   duplication.
+3. Use one generic full-page list skeleton for both routes. Rejected because it
+   erases the distinct Planner rail and Tasks library hierarchy.
+4. Mirror each route's stable structural regions with quiet semantic skeleton
+   blocks, and omit only a zero total on past desktop days. Chosen because it
+   preserves information hierarchy without adding controls, focus stops, or
+   another shared primitive.
+
+### Recommended integration and before/after steps
+
+- Planner before: route activation -> generic equal cards -> loaded rail. After:
+  route activation -> header, optional Braindump, planning strip/day rail
+  placeholders -> the same regions receive content.
+- Tasks before: route activation -> fixed light two-column list -> loaded
+  three-surface desktop library. After: route activation -> semantic header,
+  optional Braindump, local navigation, result header, and compact rows -> the
+  same hierarchy receives content.
+- Past-day scan before: every loaded header shows `0m`. After: a zero past total
+  is absent; positive and unavailable past totals remain visible. Backlog,
+  current-day, future-day, and every mobile total keep their existing behavior.
+
+### State, responsive, accessibility, and data contract
+
+| Dimension            | Contract                                                                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop              | Preserve the 64 px authenticated header. Planner shows a 320 px Braindump surface plus flat 288–320 px planning columns. Tasks shows the optional 320 px Braindump beside its 240 px local navigation and result pane. |
+| Mobile/touch         | Keep one flat destination below the header, a compact contextual strip or result header, and reserved bottom-navigation clearance. No inert placeholder becomes a touch target.                                        |
+| Keyboard/focus       | Fallbacks expose no focusable controls and streaming content does not move focus. The existing route status label remains available to assistive technology.                                                           |
+| Loading/error        | Skeletons use semantic `muted`, `background`, `border`, and app-canvas tokens. Error boundaries remain unchanged. Unavailable Planner totals still render `—`.                                                         |
+| Empty/read-only      | Empty loaded destinations and entitlement behavior are unchanged. Past-day suppression depends only on a loaded zero total, never on write access.                                                                     |
+| Reduced motion       | Every pulse uses the existing `motion-reduce:animate-none` treatment. No new transition is introduced.                                                                                                                 |
+| Rollback/destructive | Presentation-only and directly revertible; no task, account, billing, schema, ownership, or destructive behavior changes.                                                                                              |
+| Browser/MCP          | Browser presentation only. Application capabilities, MCP schemas, task ownership, and server authority are unchanged.                                                                                                  |
+
+### Verification plan
+
+- Render both route fallbacks directly and assert semantic app canvas use,
+  responsive structural regions, compact task rows, route status text, and the
+  absence of fixed Stone backgrounds.
+- Cover `DayColumn` with loaded current/future zero, past zero, past positive,
+  and unavailable totals in component tests and Storybook.
+- At 375, 768, 1280, and 1440 px, inspect the streamed Planner and Tasks
+  transition in light and dark appearance, including reduced motion and no
+  horizontal overflow.
+- Re-run focused Planner past-day and instant Planner-to-Tasks browser tests,
+  then the formatting, architecture, MCP, lint, typecheck, app unit, Storybook,
+  and app build gates.
 
 ## Verification evidence
 

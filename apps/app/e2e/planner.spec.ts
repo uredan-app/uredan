@@ -2879,6 +2879,7 @@ test("de-emphasizes completed and past Planner cards until interaction", async (
   await expect(
     pastDay.getByRole("region", { name: "Monday, July 20, 2026 tasks" })
   ).toHaveAttribute("data-past", "true");
+  await expect(pastDay.locator('[data-slot="day-column-planned-time"]')).toHaveCount(0);
   await expect(pastComposer).toHaveCSS("opacity", "0.7");
   await pastInput.focus();
   await expect(pastComposer).toHaveCSS("opacity", "1");
