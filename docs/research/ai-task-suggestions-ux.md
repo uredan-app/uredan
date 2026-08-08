@@ -231,3 +231,22 @@ user-entered title intact and does not add an error that blocks grouping.
   drag/swipe, Trash, offline, Tasks, Planner, MCP parity, accessibility,
   architecture, format, lint, typecheck, unit, Storybook, build, and critical
   browser smoke gates.
+
+## Available-label context clarification
+
+Reviewed: 2026-08-08
+
+Label suggestions must receive the owner's current bounded active-label
+catalog in the model context so the model can choose useful existing values.
+The application already owns the label read and opaque reference mapping; this
+follow-up makes the adapter contract and prompt name the collection explicitly
+as `availableLabels` and regression-tests the serialized Gateway prompt.
+
+The entry point, step count, manual checkbox review, focus, responsive states,
+loading, empty-label result, unavailable fallback, read-only/offline gating,
+rollback, and explicit application remain unchanged. Database label IDs remain
+outside the model context: only request-local opaque refs and bounded active
+names are sent. No new capability, mutation, owner input, provider, retention,
+or destructive behavior is introduced. Verification asserts exact active names
+and opaque refs reach generation, archived labels and database IDs do not, and
+provider output still resolves only to existing owner label IDs.

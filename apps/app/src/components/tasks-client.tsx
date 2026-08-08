@@ -65,6 +65,9 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
   Dialog,
   DialogClose,
@@ -121,7 +124,9 @@ import {
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
+  CalendarClockIcon,
   CalendarDaysIcon,
+  CalendarMinusIcon,
   CircleUserRoundIcon,
   InboxIcon,
   ArchiveIcon,
@@ -132,12 +137,14 @@ import {
   CopyIcon,
   EllipsisIcon,
   FolderInputIcon,
+  FlagIcon,
   FileTextIcon,
   PencilIcon,
   ListPlusIcon,
   ListChecksIcon,
   ListTodoIcon,
   PlusIcon,
+  TagIcon,
   Trash2Icon,
   UploadIcon,
   XIcon
@@ -191,6 +198,13 @@ const PRIORITY_FILTER_VALUE_LABELS: Record<TaskLibraryPriorityFilter, string> = 
   medium: "Medium",
   high: "High"
 };
+
+const BULK_PRIORITY_OPTIONS = [
+  { value: "none", label: "No priority" },
+  { value: "low", label: "Low priority" },
+  { value: "medium", label: "Medium priority" },
+  { value: "high", label: "High priority" }
+] as const;
 
 const PLACEMENT_FILTER_VALUE_LABELS: Record<TaskLibraryPlacementFilter, string> = {
   any: "Any",
@@ -3417,6 +3431,58 @@ export function TasksClient({
         );
         setRefreshRevision((current) => current + 1);
       }
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  async function setPriorityForSelectedTasks(priority: PlannerTask["priority"]) {
+    if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    setBatchSaving(true);
+    try {
+      for (const task of selectedTasks) {
+        if (task.priority !== priority) {
+          await updateInspectedTask(task, { priority }, false);
+        }
+      }
+      clearTaskSelection();
+      setStatusMessage(
+        `${priority === "none" ? "Cleared priority from" : `Set ${PRIORITY_FILTER_VALUE_LABELS[priority].toLowerCase()} priority for`} ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"}.`
+      );
+      setError(null);
+    } catch {
+      setError(
+        "The selected tasks could not all be updated. Some server changes may have completed; refreshing authoritative tasks."
+      );
+      setRefreshRevision((current) => current + 1);
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  async function setDueDateForSelectedTasks(dueDate: string | null) {
+    if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    setBatchSaving(true);
+    try {
+      for (const task of selectedTasks) {
+        if ((task.dueDate ?? null) !== dueDate) {
+          await setInspectedTaskDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null, false);
+        }
+      }
+      clearTaskSelection();
+      setStatusMessage(
+        `${dueDate ? `Set due date ${format(parseISO(dueDate), "MMM d")} for` : "Cleared the due date from"} ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"}.`
+      );
+      setError(null);
+    } catch {
+      setError(
+        "The selected tasks could not all be updated. Some server changes may have completed; refreshing authoritative tasks."
+      );
+      setRefreshRevision((current) => current + 1);
     } finally {
       setBatchSaving(false);
     }
@@ -6895,20 +6961,179 @@ export function TasksClient({
                                     Copy as plain text
                                   </ContextMenuItem>
                                   <ContextMenuSeparator />
-                                  <ContextMenuLabel>Plan</ContextMenuLabel>
-                                  {planningOptions.map((option) => (
-                                    <ContextMenuItem
-                                      key={option.value ?? "none"}
-                                      icon={<CalendarDaysIcon />}
-                                      disabled={contextMutationDisabled}
-                                      onClick={() => void moveSelectedTasks(option.value)}
-                                    >
-                                      {option.label}
-                                      {option.label === "Tomorrow" ? (
-                                        <ContextMenuShortcut keys={["T"]} />
-                                      ) : null}
-                                    </ContextMenuItem>
-                                  ))}
+                                  {multipleTasksSelected ? (
+                                    <>
+                                      <ContextMenuLabel>Properties</ContextMenuLabel>
+                                      <ContextMenuSub>
+                                        <ContextMenuSubTrigger
+                                          icon={<FolderInputIcon />}
+                                          disabled={contextMutationDisabled}
+                                        >
+                                          List
+                                        </ContextMenuSubTrigger>
+                                        <ContextMenuSubContent aria-label="Assign List">
+                                          <ContextMenuItem
+                                            icon={<TaskListIcon variant="none" />}
+                                            disabled={contextMutationDisabled}
+                                            onClick={() => void assignSelectedTasks(null)}
+                                          >
+                                            No list
+                                          </ContextMenuItem>
+                                          {activeLists.map((listOption) => (
+                                            <ContextMenuItem
+                                              key={listOption.id}
+                                              icon={<TaskListIcon icon={listOption.icon} />}
+                                              disabled={contextMutationDisabled}
+                                              onClick={() =>
+                                                void assignSelectedTasks(listOption.id)
+                                              }
+                                            >
+                                              {listOption.name}
+                                            </ContextMenuItem>
+                                          ))}
+                                        </ContextMenuSubContent>
+                                      </ContextMenuSub>
+                                      <ContextMenuSub>
+                                        <ContextMenuSubTrigger
+                                          icon={<TagIcon />}
+                                          disabled={
+                                            contextMutationDisabled ||
+                                            metadataLoading ||
+                                            activeLabels.length === 0
+                                          }
+                                        >
+                                          Label
+                                        </ContextMenuSubTrigger>
+                                        <ContextMenuSubContent aria-label="Add label">
+                                          {activeLabels.map((labelOption) => (
+                                            <ContextMenuItem
+                                              key={labelOption.id}
+                                              icon={
+                                                <LabelColorIcon
+                                                  colorToken={labelOption.colorToken}
+                                                />
+                                              }
+                                              disabled={contextMutationDisabled || metadataLoading}
+                                              onClick={() =>
+                                                void addLabelToSelectedTasks(labelOption.id)
+                                              }
+                                            >
+                                              {labelOption.name}
+                                            </ContextMenuItem>
+                                          ))}
+                                        </ContextMenuSubContent>
+                                      </ContextMenuSub>
+                                      <ContextMenuSub>
+                                        <ContextMenuSubTrigger
+                                          icon={<FlagIcon />}
+                                          disabled={contextMutationDisabled}
+                                        >
+                                          Priority
+                                        </ContextMenuSubTrigger>
+                                        <ContextMenuSubContent aria-label="Set priority">
+                                          {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
+                                            <ContextMenuItem
+                                              key={priorityOption.value}
+                                              icon={
+                                                <TaskPriorityIndicator
+                                                  priority={priorityOption.value}
+                                                  decorative
+                                                />
+                                              }
+                                              disabled={contextMutationDisabled}
+                                              onClick={() =>
+                                                void setPriorityForSelectedTasks(
+                                                  priorityOption.value
+                                                )
+                                              }
+                                            >
+                                              {priorityOption.label}
+                                            </ContextMenuItem>
+                                          ))}
+                                        </ContextMenuSubContent>
+                                      </ContextMenuSub>
+                                      <ContextMenuSub>
+                                        <ContextMenuSubTrigger
+                                          icon={<CalendarDaysIcon />}
+                                          disabled={contextMutationDisabled}
+                                        >
+                                          Plan
+                                        </ContextMenuSubTrigger>
+                                        <ContextMenuSubContent aria-label="Set planned date">
+                                          {planningOptions.map((option) => (
+                                            <ContextMenuItem
+                                              key={option.value ?? "none"}
+                                              icon={
+                                                option.value === null ? (
+                                                  <CalendarMinusIcon />
+                                                ) : (
+                                                  <CalendarDaysIcon />
+                                                )
+                                              }
+                                              disabled={contextMutationDisabled}
+                                              onClick={() => void moveSelectedTasks(option.value)}
+                                            >
+                                              {option.label}
+                                              {option.label === "Tomorrow" ? (
+                                                <ContextMenuShortcut keys={["T"]} />
+                                              ) : null}
+                                            </ContextMenuItem>
+                                          ))}
+                                        </ContextMenuSubContent>
+                                      </ContextMenuSub>
+                                      <ContextMenuSub>
+                                        <ContextMenuSubTrigger
+                                          icon={<CalendarClockIcon />}
+                                          disabled={contextMutationDisabled}
+                                        >
+                                          Due date
+                                        </ContextMenuSubTrigger>
+                                        <ContextMenuSubContent aria-label="Set due date">
+                                          {dueOptions.map((option) => (
+                                            <ContextMenuItem
+                                              key={option.value ?? "none"}
+                                              icon={
+                                                option.value === null ? (
+                                                  <CalendarMinusIcon />
+                                                ) : (
+                                                  <CalendarClockIcon />
+                                                )
+                                              }
+                                              disabled={contextMutationDisabled}
+                                              onClick={() =>
+                                                void setDueDateForSelectedTasks(option.value)
+                                              }
+                                            >
+                                              {option.label}
+                                            </ContextMenuItem>
+                                          ))}
+                                        </ContextMenuSubContent>
+                                      </ContextMenuSub>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ContextMenuLabel>Plan</ContextMenuLabel>
+                                      {planningOptions.map((option) => (
+                                        <ContextMenuItem
+                                          key={option.value ?? "none"}
+                                          icon={
+                                            option.value === null ? (
+                                              <CalendarMinusIcon />
+                                            ) : (
+                                              <CalendarDaysIcon />
+                                            )
+                                          }
+                                          disabled={contextMutationDisabled}
+                                          onClick={() => void moveSelectedTasks(option.value)}
+                                        >
+                                          {option.label}
+                                          {option.label === "Tomorrow" ? (
+                                            <ContextMenuShortcut keys={["T"]} />
+                                          ) : null}
+                                        </ContextMenuItem>
+                                      ))}
+                                    </>
+                                  )}
                                 </ContextMenuContent>
                               </ContextMenu>
                               {taskSelectionMode ? null : selectedView === "trash" ? (

@@ -66,6 +66,37 @@ describe("task AI suggestions", () => {
     expect(call.providerOptions.gateway).not.toHaveProperty("disallowPromptTraining");
   });
 
+  it("serializes the bounded available label catalog into the label suggestion context", async () => {
+    aiMocks.generateText.mockResolvedValue({ output: { labelRefs: ["label_2"] } });
+    const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
+
+    await expect(
+      port?.generate("owner-private-id", {
+        kind: "labels",
+        task: { title: "Prepare weekly review", notes: null },
+        availableLabels: [
+          { ref: "label_1", name: "Planning" },
+          { ref: "label_2", name: "Work" }
+        ]
+      })
+    ).resolves.toEqual({ kind: "labels", labelRefs: ["label_2"] });
+
+    const call = aiMocks.generateText.mock.calls[0]?.[0] as {
+      prompt: string;
+      system: string;
+    };
+    expect(call.system).toContain("TASK_DATA.availableLabels");
+    expect(JSON.parse(call.prompt.replace(/^TASK_DATA\n/, ""))).toEqual({
+      kind: "labels",
+      task: { title: "Prepare weekly review", notes: null },
+      availableLabels: [
+        { ref: "label_1", name: "Planning" },
+        { ref: "label_2", name: "Work" }
+      ]
+    });
+    expect(call.prompt).not.toContain("owner-private-id");
+  });
+
   it("stays absent unless both the rollout flag and dedicated key are configured", () => {
     vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "false");
     expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();

@@ -1,6 +1,7 @@
 "use client";
 
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
+import { ChevronRightIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -18,6 +19,10 @@ function ContextMenuPortal(props: ContextMenuPrimitive.Portal.Props) {
 
 function ContextMenuTrigger(props: ContextMenuPrimitive.Trigger.Props) {
   return <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />;
+}
+
+function ContextMenuSub(props: ContextMenuPrimitive.SubmenuRoot.Props) {
+  return <ContextMenuPrimitive.SubmenuRoot data-slot="context-menu-sub" {...props} />;
 }
 
 type ContextMenuContentProps = ContextMenuPrimitive.Popup.Props &
@@ -97,6 +102,51 @@ function ContextMenuItem({
   );
 }
 
+type ContextMenuSubTriggerProps = ContextMenuPrimitive.SubmenuTrigger.Props & {
+  icon: React.ReactNode;
+};
+
+function ContextMenuSubTrigger({
+  children,
+  className,
+  icon,
+  ...props
+}: ContextMenuSubTriggerProps) {
+  return (
+    <ContextMenuPrimitive.SubmenuTrigger
+      data-slot="context-menu-sub-trigger"
+      className={cn(
+        "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
+        className
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden="true"
+        data-slot="context-menu-item-icon"
+        className="grid size-4 shrink-0 place-items-center"
+      >
+        {icon}
+      </span>
+      {children}
+      <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
+    </ContextMenuPrimitive.SubmenuTrigger>
+  );
+}
+
+function ContextMenuSubContent(props: ContextMenuContentProps) {
+  return (
+    <ContextMenuContent
+      data-slot="context-menu-sub-content"
+      align="start"
+      alignOffset={-4}
+      side="right"
+      sideOffset={-4}
+      {...props}
+    />
+  );
+}
+
 function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Separator.Props) {
   return (
     <ContextMenuPrimitive.Separator
@@ -125,6 +175,14 @@ export {
   ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger
 };
-export type { ContextMenuContentProps, ContextMenuItemProps, ContextMenuRootProps };
+export type {
+  ContextMenuContentProps,
+  ContextMenuItemProps,
+  ContextMenuRootProps,
+  ContextMenuSubTriggerProps
+};

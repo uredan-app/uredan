@@ -462,13 +462,30 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   await second.click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
   await expect(menu.getByText("2 tasks selected")).toBeVisible();
+  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+    await expect(menu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
+  }
   await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("- [ ] Review launch notes");
   expect(copied).toContain("- [ ] Shape the day before it shapes you");
 
-  await page.keyboard.press("Escape");
+  await second.click({ button: "right" });
+  const propertyMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  await propertyMenu.getByRole("menuitem", { name: "Priority", exact: true }).hover();
+  await page
+    .getByRole("menu", { name: "Priority", exact: true })
+    .getByRole("menuitem", { name: "High priority" })
+    .click();
   await expect(page.getByText("2 selected")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Priority for Review launch notes: High priority" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toBeVisible();
   await first.click();
   await expect(
     page.getByRole("dialog", { name: "Task details for Review launch notes" })

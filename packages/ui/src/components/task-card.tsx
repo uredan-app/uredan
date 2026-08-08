@@ -284,9 +284,20 @@ function TaskCard({
               <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
             </span>
           </Button>
-          {priorityControl ?? (
-            <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
-          )}
+          {priorityControl || task.priority !== "none" ? (
+            <span
+              data-task-card-optional-control="priority"
+              data-assigned={task.priority !== "none"}
+              className={cn(
+                "inline-flex items-center",
+                task.priority === "none" && taskCardUnsetControlClassName
+              )}
+            >
+              {priorityControl ?? (
+                <TaskPriorityIndicator priority={task.priority} className="text-muted-foreground" />
+              )}
+            </span>
+          ) : null}
           {!task.plannedMinutes ? (
             <span
               data-task-card-optional-control="duration"

@@ -223,3 +223,71 @@ Storybook, and future menus cannot drift.
   hint is introduced.
 - Run formatting, architecture, MCP, lint, typecheck, relevant tests,
   Storybook, and the app build.
+
+## 2026-08-08 bulk property submenu follow-up
+
+### User outcome and frequency
+
+A desktop user with two or more selected tasks can assign their shared List,
+add an existing label, set priority, plan them, or set a due date without
+leaving the context menu. This is an occasional batch-planning extension at
+the existing selected-task menu; it adds no destination, persistent toolbar,
+modal, or step to ordinary single-task work.
+
+### Existing journey and current-pattern evidence
+
+The accepted menu already preserves a selected group and offers completion,
+copy, grouping, and planning. Tasks also exposes visible batch List and label
+controls after explicit **Select**. Planner and Tasks already own the
+corresponding single-task List, label, priority, planned-date, and due-date
+mutations. The current Base UI Context Menu nested-menu documentation was
+revalidated on 2026-08-08; `SubmenuRoot` and `SubmenuTrigger` preserve the same
+menu keyboard model and pointer anchoring. This is the exact accepted
+context-menu pattern, so another competitor comparison would not change the
+insertion point.
+
+### Options and decision
+
+1. Add every List, label, priority, and date choice to the root menu. Rejected
+   because personal catalogs would make the frequent action list difficult to
+   scan.
+2. Open task details or a batch modal. Rejected because these properties are
+   direct, reversible, and already use anchored controls.
+3. Add one nested submenu per property. Chosen because the root stays compact,
+   choices remain named, and browser mutations reuse existing authority.
+
+The multi-selection flow becomes **right-click selected task -> property ->
+choice**. This adds one submenu step compared with the existing expanded Plan
+rows, while bringing every requested property into the same predictable
+surface. Single-task menus and visible Tasks batch controls remain unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- **Keyboard and focus:** Right Arrow or Enter opens the highlighted submenu;
+  Left Arrow or Escape returns to the parent. Every trigger and choice starts
+  with a Lucide icon and visible text.
+- **Pointer and responsive:** nested menus remain desktop fine-pointer behavior.
+  Mobile keeps task ellipsis and ordinary property pickers.
+- **Catalog states:** List includes **No list**; priority includes **No
+  priority**; planning and due date include their explicit clear choice. An
+  empty label catalog leaves the Label submenu disabled.
+- **Loading, disabled, read-only, and rollback:** catalog loading and any
+  in-flight batch mutation disable the affected choices. Existing optimistic
+  rollback, conflict refresh, and inline status messages remain authoritative.
+- **Data and MCP:** no capability schema changes. List assignment and each
+  task property update reuse current owner-scoped application/browser paths;
+  no owner ID or task content is introduced into client-controlled authority.
+- **Destructive and reduced motion:** no destructive action or new animation is
+  added. Clear values are reversible property updates.
+
+### Whole-journey verification
+
+- Storybook-test nested Context Menu pointer and keyboard navigation, disabled
+  triggers, icons, focus return, and reduced motion.
+- Planner and Tasks desktop Playwright coverage selects multiple tasks and
+  assigns List, label, priority, planned date, and due date through submenus,
+  then confirms ordinary single-task details and copy behavior still work.
+- Re-run the 375 px task-card journey to prove no context menu or batch submenu
+  is introduced on touch layouts.
+- Run format, architecture, MCP, lint, typecheck, focused unit/component tests,
+  Storybook accessibility/interactions, the app build, and affected E2E.

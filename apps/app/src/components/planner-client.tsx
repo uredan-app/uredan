@@ -124,6 +124,9 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
   DayColumn,
   DayTimeline,
@@ -149,6 +152,7 @@ import {
   SelectItem,
   SelectTrigger,
   SidePanel,
+  LabelColorIcon,
   TaskCard,
   TaskCompletionCelebration,
   TaskDayPicker,
@@ -157,6 +161,7 @@ import {
   TaskLabelPickerPopover,
   TaskList,
   TaskListIcon,
+  TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TrialBanner,
@@ -191,6 +196,8 @@ import {
   CreditCardIcon,
   EllipsisIcon,
   FileTextIcon,
+  FlagIcon,
+  FolderInputIcon,
   InboxIcon,
   ListChecksIcon,
   ListTodoIcon,
@@ -199,6 +206,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
+  TagIcon,
   XIcon
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -294,6 +302,12 @@ const PLANNER_SCROLL_EDGE_PX = 160;
 // Keep this at the day-rail gap so mounted earlier columns remain outside the viewport.
 const PLANNER_DATE_ALIGNMENT_INSET_PX = 12;
 const PLANNER_TIMELINE_DATE_PROBE_PX = 72;
+const BULK_PRIORITY_OPTIONS = [
+  { value: "none", label: "No priority" },
+  { value: "low", label: "Low priority" },
+  { value: "medium", label: "Medium priority" },
+  { value: "high", label: "High priority" }
+] as const;
 const PLANNER_PAN_DISTANCE_PX = 5;
 const PLANNER_NOTIFICATION_IDS = [
   "planner-notice",
@@ -1517,6 +1531,10 @@ type SortableTaskProps = {
   groupingDisabled: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
+  onAssignSelectionList: (listId: string | null) => void | Promise<void>;
+  onAddSelectionLabel: (label: TaskLabelOption) => void | Promise<void>;
+  onSetSelectionPriority: (priority: PlannerTask["priority"]) => void | Promise<void>;
+  onSetSelectionDue: (dueDate: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
   onSetDue: (
     task: PlannerTask,
@@ -1568,6 +1586,10 @@ function SortableTask({
   groupingDisabled,
   onToggleSelectionCompletion,
   onMoveSelection,
+  onAssignSelectionList,
+  onAddSelectionLabel,
+  onSetSelectionPriority,
+  onSetSelectionDue,
   onUpdate,
   onSetDue,
   onToggleLabel,
@@ -1878,19 +1900,131 @@ function SortableTask({
             Copy as plain text
           </ContextMenuItem>
           <ContextMenuSeparator />
-          <ContextMenuLabel>Plan</ContextMenuLabel>
-          {dayOptions.map((option) => (
-            <ContextMenuItem
-              key={option.value ?? "none"}
-              icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
-              disabled={readOnly || placementPending}
-              onClick={() => void onMoveSelection(option.value)}
-            >
-              {option.label}
-              {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
-              {option.label === "Next week’s backlog" ? <ContextMenuShortcut keys={["B"]} /> : null}
-            </ContextMenuItem>
-          ))}
+          {multipleTasksSelected ? (
+            <>
+              <ContextMenuLabel>Properties</ContextMenuLabel>
+              <ContextMenuSub>
+                <ContextMenuSubTrigger icon={<FolderInputIcon />} disabled={readOnly}>
+                  List
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent aria-label="Assign List">
+                  <ContextMenuItem
+                    icon={<TaskListIcon variant="none" />}
+                    disabled={readOnly}
+                    onClick={() => void onAssignSelectionList(null)}
+                  >
+                    No list
+                  </ContextMenuItem>
+                  {listOptions.map((listOption) => (
+                    <ContextMenuItem
+                      key={listOption.id}
+                      icon={<TaskListIcon icon={listOption.icon} />}
+                      disabled={readOnly}
+                      onClick={() => void onAssignSelectionList(listOption.id)}
+                    >
+                      {listOption.name}
+                    </ContextMenuItem>
+                  ))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+              <ContextMenuSub>
+                <ContextMenuSubTrigger
+                  icon={<TagIcon />}
+                  disabled={readOnly || labelsLoading || labelsOffline || labelOptions.length === 0}
+                >
+                  Label
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent aria-label="Add label">
+                  {labelOptions.map((labelOption) => (
+                    <ContextMenuItem
+                      key={labelOption.id}
+                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                      disabled={readOnly || labelsLoading || labelsOffline}
+                      onClick={() => void onAddSelectionLabel(labelOption)}
+                    >
+                      {labelOption.name}
+                    </ContextMenuItem>
+                  ))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+              <ContextMenuSub>
+                <ContextMenuSubTrigger icon={<FlagIcon />} disabled={readOnly}>
+                  Priority
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent aria-label="Set priority">
+                  {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
+                    <ContextMenuItem
+                      key={priorityOption.value}
+                      icon={<TaskPriorityIndicator priority={priorityOption.value} decorative />}
+                      disabled={readOnly}
+                      onClick={() => void onSetSelectionPriority(priorityOption.value)}
+                    >
+                      {priorityOption.label}
+                    </ContextMenuItem>
+                  ))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+              <ContextMenuSub>
+                <ContextMenuSubTrigger
+                  icon={<CalendarDaysIcon />}
+                  disabled={readOnly || placementPending}
+                >
+                  Plan
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent aria-label="Set planned date">
+                  {dayOptions.map((option) => (
+                    <ContextMenuItem
+                      key={option.value ?? "none"}
+                      icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+                      disabled={readOnly || placementPending}
+                      onClick={() => void onMoveSelection(option.value)}
+                    >
+                      {option.label}
+                      {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+                      {option.label === "Next week’s backlog" ? (
+                        <ContextMenuShortcut keys={["B"]} />
+                      ) : null}
+                    </ContextMenuItem>
+                  ))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+              <ContextMenuSub>
+                <ContextMenuSubTrigger icon={<CalendarClockIcon />} disabled={readOnly}>
+                  Due date
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent aria-label="Set due date">
+                  {dueOptions.map((option) => (
+                    <ContextMenuItem
+                      key={option.value ?? "none"}
+                      icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
+                      disabled={readOnly}
+                      onClick={() => void onSetSelectionDue(option.value)}
+                    >
+                      {option.label}
+                    </ContextMenuItem>
+                  ))}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
+            </>
+          ) : (
+            <>
+              <ContextMenuLabel>Plan</ContextMenuLabel>
+              {dayOptions.map((option) => (
+                <ContextMenuItem
+                  key={option.value ?? "none"}
+                  icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+                  disabled={readOnly || placementPending}
+                  onClick={() => void onMoveSelection(option.value)}
+                >
+                  {option.label}
+                  {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+                  {option.label === "Next week’s backlog" ? (
+                    <ContextMenuShortcut keys={["B"]} />
+                  ) : null}
+                </ContextMenuItem>
+              ))}
+            </>
+          )}
         </ContextMenuContent>
       </ContextMenu>
       {isDragging ? (
@@ -3574,6 +3708,57 @@ export function PlannerClient({
       if (taskGroup(currentTask(task)) !== (destination ?? BRAINDUMP_GROUP)) {
         await moveTaskToGroup(task, destination);
       }
+    }
+  }
+
+  async function assignSelectedTasksToList(listId: string | null) {
+    try {
+      for (const task of selectedTasksInVisibleOrder()) {
+        if ((currentTask(task).listId ?? null) !== listId) {
+          await assignTaskOrganization(task, listId);
+        }
+      }
+    } catch {
+      setNotice("The selected tasks could not all be assigned. Refresh and try again.");
+    }
+  }
+
+  async function addLabelToSelectedTasks(label: TaskLabelOption) {
+    try {
+      for (const task of selectedTasksInVisibleOrder()) {
+        if (!currentTask(task).labelIds?.includes(label.id)) {
+          await toggleTaskLabel(task, label, true);
+        }
+      }
+    } catch {
+      setNotice("The label could not be added to every selected task. Refresh and try again.");
+    }
+  }
+
+  async function setSelectedTasksPriority(priority: PlannerTask["priority"]) {
+    try {
+      for (const task of selectedTasksInVisibleOrder()) {
+        if (currentTask(task).priority !== priority) {
+          await updateTask(task, { priority });
+        }
+      }
+    } catch {
+      setNotice("Priority could not be changed for every selected task. Refresh and try again.");
+    }
+  }
+
+  async function setSelectedTasksDueDate(dueDate: string | null) {
+    try {
+      for (const task of selectedTasksInVisibleOrder()) {
+        const selectedTask = currentTask(task);
+        if ((selectedTask.dueDate ?? null) !== dueDate) {
+          await setTaskDue(selectedTask, dueDate, dueDate ? (selectedTask.dueTime ?? null) : null);
+        }
+      }
+    } catch {
+      setNotice(
+        "The due date could not be changed for every selected task. Refresh and try again."
+      );
     }
   }
 
@@ -5791,6 +5976,10 @@ export function PlannerClient({
                 groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
                 onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                 onMoveSelection={moveSelectedTasks}
+                onAssignSelectionList={assignSelectedTasksToList}
+                onAddSelectionLabel={addLabelToSelectedTasks}
+                onSetSelectionPriority={setSelectedTasksPriority}
+                onSetSelectionDue={setSelectedTasksDueDate}
                 onMove={moveTaskToGroup}
                 onUpdate={updateTask}
                 onToggleLabel={toggleTaskLabel}
@@ -5986,6 +6175,10 @@ export function PlannerClient({
           groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
           onToggleSelectionCompletion={toggleSelectedTasksCompletion}
           onMoveSelection={moveSelectedTasks}
+          onAssignSelectionList={assignSelectedTasksToList}
+          onAddSelectionLabel={addLabelToSelectedTasks}
+          onSetSelectionPriority={setSelectedTasksPriority}
+          onSetSelectionDue={setSelectedTasksDueDate}
           onMove={moveTaskToGroup}
           onUpdate={updateTask}
           onSetDue={setTaskDue}
@@ -6168,6 +6361,10 @@ export function PlannerClient({
                   groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
                   onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                   onMoveSelection={moveSelectedTasks}
+                  onAssignSelectionList={assignSelectedTasksToList}
+                  onAddSelectionLabel={addLabelToSelectedTasks}
+                  onSetSelectionPriority={setSelectedTasksPriority}
+                  onSetSelectionDue={setSelectedTasksDueDate}
                   onMove={(selectedTask, destination) =>
                     moveTaskToGroup(selectedTask as PlannerTask, destination)
                   }
@@ -6379,15 +6576,12 @@ export function PlannerClient({
                 <Button
                   ref={timelinePanelToggleRef}
                   type="button"
-                  variant={timelinePanelOpen ? "secondary" : "outline"}
-                  size="sm"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Timeline"
                   aria-expanded={timelinePanelOpen}
                   aria-controls="planner-timeline-panel"
-                  title={
-                    timelinePanelOpen
-                      ? "Hide the selected day timeline"
-                      : "Show the selected day timeline"
-                  }
+                  title="Timeline"
                   className="hidden md:inline-flex"
                   onClick={() => {
                     setShowWeeklyBacklog(false);
@@ -6399,7 +6593,6 @@ export function PlannerClient({
                   }}
                 >
                   <CalendarClockIcon aria-hidden="true" />
-                  Timeline
                 </Button>
               ) : null}
 
@@ -6932,6 +7125,10 @@ export function PlannerClient({
                                     }
                                     onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                                     onMoveSelection={moveSelectedTasks}
+                                    onAssignSelectionList={assignSelectedTasksToList}
+                                    onAddSelectionLabel={addLabelToSelectedTasks}
+                                    onSetSelectionPriority={setSelectedTasksPriority}
+                                    onSetSelectionDue={setSelectedTasksDueDate}
                                     onMove={(selectedTask, destination) =>
                                       moveTaskToGroup(selectedTask as PlannerTask, destination)
                                     }

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { BanIcon, CalendarDaysIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { BanIcon, CalendarDaysIcon, CheckIcon, CopyIcon, FolderInputIcon } from "lucide-react";
 import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 
 import {
@@ -9,6 +9,9 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger
 } from "./context-menu";
 
@@ -37,7 +40,13 @@ export const TaskActions: Story = {
         </ContextMenuItem>
         <ContextMenuItem icon={<CheckIcon />}>Mark complete</ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuLabel>Plan</ContextMenuLabel>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger icon={<FolderInputIcon />}>List</ContextMenuSubTrigger>
+          <ContextMenuSubContent aria-label="Choose a List">
+            <ContextMenuItem icon={<FolderInputIcon />}>No list</ContextMenuItem>
+            <ContextMenuItem icon={<FolderInputIcon />}>Work</ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
         <ContextMenuItem icon={<CalendarDaysIcon />}>Tomorrow</ContextMenuItem>
         <ContextMenuItem disabled icon={<BanIcon />}>
           Unavailable destination
@@ -68,6 +77,17 @@ export const TaskActions: Story = {
     await expect(
       documentBody.getByRole("menuitem", { name: "Unavailable destination" })
     ).toHaveAttribute("data-disabled");
+
+    const listSubmenu = documentBody.getByRole("menuitem", { name: "List" });
+    listSubmenu.focus();
+    fireEvent.keyDown(listSubmenu, { key: "ArrowRight" });
+    const listMenu = await documentBody.findByRole("menu", { name: "List" });
+    await waitFor(() => expect(listMenu).toBeVisible());
+    await waitFor(() => expect(documentBody.getByRole("menuitem", { name: "Work" })).toBeVisible());
+    fireEvent.keyDown(documentBody.getByRole("menuitem", { name: "Work" }), {
+      key: "ArrowLeft"
+    });
+    await expect(listSubmenu).toHaveFocus();
 
     fireEvent.click(copy);
     await expect(copyTask).toHaveBeenCalled();

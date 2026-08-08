@@ -43,7 +43,7 @@ function systemPrompt(kind: TaskSuggestionContext["kind"]): string {
     return `${shared} Estimate focused working time in whole minutes from 1 to 1440. Prefer realistic, conservative durations.`;
   }
   if (kind === "labels") {
-    return `${shared} Choose zero to three useful labels only from the supplied opaque label refs. Never invent a label or return a label name.`;
+    return `${shared} TASK_DATA.availableLabels is the complete set of available choices for this request. Choose zero to three useful labels only from its opaque refs. Never invent a label or return a label name.`;
   }
   return `${shared} Write a concise, action-oriented English title that accurately encompasses all supplied task titles.`;
 }

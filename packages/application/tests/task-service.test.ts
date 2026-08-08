@@ -305,7 +305,7 @@ describe("task application service", () => {
     expect(generate.mock.calls[1]?.[1]).toEqual({
       kind: "labels",
       task: { title: "Review the day", notes: null },
-      labels: [
+      availableLabels: [
         { ref: "label_1", name: "Planning" },
         { ref: "label_2", name: "Work" }
       ]
