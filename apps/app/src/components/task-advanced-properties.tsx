@@ -2,6 +2,7 @@
 
 import type { PlannerTask } from "@/lib/planner";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
+import { createPlannerMutationQueue } from "@/lib/planner-mutations";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -210,6 +211,9 @@ function TaskAdvancedProperties({
   const taskVersionRef = useRef(task.version ?? 1);
   const checklistRef = useRef<TaskChecklistItem[]>([]);
   const taskLabelsRef = useRef<LabelPayload[]>([]);
+  const savedTaskLabelsRef = useRef<LabelPayload[]>([]);
+  const labelMutationRevisionRef = useRef(0);
+  const enqueueLabelMutationRef = useRef(createPlannerMutationQueue());
   const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
   const [checklistUndo, setChecklistUndo] = useState<ChecklistPayload["undo"]>(null);
   const [reminder, setReminder] = useState<ReminderPayload | null>(null);
@@ -225,6 +229,7 @@ function TaskAdvancedProperties({
     labels: mode === "live"
   });
   const [pending, setPending] = useState<AdvancedSection | null>(null);
+  const [labelAssignmentPendingCount, setLabelAssignmentPendingCount] = useState(0);
   const pendingRef = useRef(false);
   const [errors, setErrors] = useState<Partial<Record<AdvancedSection, string>>>({});
   const [reminderDelivery, setReminderDelivery] = useState({
@@ -377,6 +382,7 @@ function TaskAdvancedProperties({
             cache: "no-store"
           })
         );
+        savedTaskLabelsRef.current = payload.labels;
         commitTaskLabels(payload.labels, payload.taskVersion);
       }
       reconciled = true;
@@ -458,6 +464,7 @@ function TaskAdvancedProperties({
             "labels",
             `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
             (payload) => {
+              savedTaskLabelsRef.current = payload.labels;
               commitTaskLabels(payload.labels, payload.taskVersion);
             }
           )
@@ -1149,51 +1156,61 @@ function TaskAdvancedProperties({
   }
 
   async function assignTaskLabels(nextLabelIds: string[]) {
-    if (!beginSectionMutation("labels")) return;
-    const previousLabels = taskLabelsRef.current;
-    const previousVersion = expectedTaskVersion();
+    const revision = labelMutationRevisionRef.current + 1;
+    labelMutationRevisionRef.current = revision;
     const labelsById = new Map(
-      [...labels, ...previousLabels].map((label) => [label.id, label] as const)
+      [...labels, ...taskLabelsRef.current].map((label) => [label.id, label] as const)
     );
     const optimisticLabels = nextLabelIds.flatMap((labelId) => {
       const label = labelsById.get(labelId);
       return label ? [label] : [];
     });
+    setSectionError("labels");
+    setLabelAssignmentPendingCount((count) => count + 1);
+    commitTaskLabels(optimisticLabels);
     try {
-      if (mode === "live") await ensureTaskPrepared();
-      await runOptimisticMutation<TaskLabelsPayload>({
-        applyOptimistic: () => commitTaskLabels(optimisticLabels),
-        persist: async () =>
-          mode === "mock"
-            ? {
-                taskId: task.id,
-                taskVersion: previousVersion + 1,
-                labels: optimisticLabels
-              }
-            : readJson<TaskLabelsPayload>(
-                await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-                  method: "PUT",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    idempotencyKey: createUuid(),
-                    expectedTaskVersion: expectedTaskVersion(),
-                    labelIds: nextLabelIds
-                  })
-                })
-              ),
-        applyAuthoritative: (payload) => commitTaskLabels(payload.labels, payload.taskVersion),
-        rollback: () => commitTaskLabels(previousLabels, previousVersion)
+      const payload = await enqueueLabelMutationRef.current([`task:${task.id}`], async () => {
+        const version = expectedTaskVersion();
+        if (mode === "mock") {
+          return {
+            taskId: task.id,
+            taskVersion: version + 1,
+            labels: optimisticLabels
+          };
+        }
+        await ensureTaskPrepared();
+        return readJson<TaskLabelsPayload>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createUuid(),
+              expectedTaskVersion: expectedTaskVersion(),
+              labelIds: nextLabelIds
+            })
+          })
+        );
       });
+      savedTaskLabelsRef.current = payload.labels;
+      if (labelMutationRevisionRef.current === revision) {
+        commitTaskLabels(payload.labels, payload.taskVersion);
+      } else {
+        updateTaskVersion(payload.taskVersion);
+        onTaskMetadataChange(task.id, { version: payload.taskVersion });
+      }
     } catch (error) {
-      await handleAdvancedFailure("labels", error, "Labels could not be applied. Try again.");
-      throw error;
+      if (labelMutationRevisionRef.current === revision) {
+        commitTaskLabels(savedTaskLabelsRef.current, expectedTaskVersion());
+        await handleAdvancedFailure("labels", error, "Labels could not be applied. Try again.");
+        throw error;
+      }
     } finally {
-      finishSectionMutation();
+      setLabelAssignmentPendingCount((count) => Math.max(0, count - 1));
     }
   }
 
   function toggleTaskLabel(label: TaskLabelOption, selected: boolean) {
-    const ids = new Set(taskLabels.map((current) => current.id));
+    const ids = new Set(taskLabelsRef.current.map((current) => current.id));
     if (selected) ids.add(label.id);
     else ids.delete(label.id);
     return assignTaskLabels([...ids]);
@@ -1237,25 +1254,31 @@ function TaskAdvancedProperties({
       const optimisticLabels = [...previousLabels, newLabel];
       await runOptimisticMutation<TaskLabelsPayload>({
         applyOptimistic: () => commitTaskLabels(optimisticLabels),
-        persist: async () =>
-          mode === "mock"
-            ? {
-                taskId: task.id,
-                taskVersion: previousVersion + 1,
-                labels: optimisticLabels
-              }
-            : readJson<TaskLabelsPayload>(
-                await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-                  method: "PUT",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    idempotencyKey: createUuid(),
-                    expectedTaskVersion: expectedTaskVersion(),
-                    labelIds: optimisticLabels.map((label) => label.id)
-                  })
+        persist: async () => {
+          if (mode === "mock") {
+            return {
+              taskId: task.id,
+              taskVersion: previousVersion + 1,
+              labels: optimisticLabels
+            };
+          } else {
+            return readJson<TaskLabelsPayload>(
+              await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  idempotencyKey: createUuid(),
+                  expectedTaskVersion: expectedTaskVersion(),
+                  labelIds: optimisticLabels.map((label) => label.id)
                 })
-              ),
-        applyAuthoritative: (payload) => commitTaskLabels(payload.labels, payload.taskVersion),
+              })
+            );
+          }
+        },
+        applyAuthoritative: (payload) => {
+          savedTaskLabelsRef.current = payload.labels;
+          commitTaskLabels(payload.labels, payload.taskVersion);
+        },
         rollback: () => commitTaskLabels(previousLabels, previousVersion)
       });
     } catch (error) {
@@ -1338,7 +1361,7 @@ function TaskAdvancedProperties({
           labels={labels}
           selectedIds={taskLabels.map((label) => label.id)}
           loading={loading.labels}
-          pending={pending === "labels"}
+          pending={pending === "labels" || labelAssignmentPendingCount > 0}
           readOnly={readOnly}
           offline={!online}
           error={errors.labels}

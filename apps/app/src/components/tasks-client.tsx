@@ -42,7 +42,7 @@ import {
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createPlannerReplica } from "@/lib/planner-replica";
-import { runOptimisticMutation } from "@/lib/optimistic-mutation";
+import { createPlannerMutationQueue } from "@/lib/planner-mutations";
 import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import {
   taskLibraryPageCount,
@@ -1139,6 +1139,11 @@ export function TasksClient({
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const tasksRef = useRef<PlannerTask[]>([]);
   const braindumpTasksRef = useRef<PlannerTask[]>([]);
+  const taskLabelMutationRevisionRef = useRef(new Map<string, number>());
+  const taskLabelAuthoritativeRef = useRef(
+    new Map<string, { version: number; labelIds: string[]; labels: string[] }>()
+  );
+  const enqueueTaskLabelMutationRef = useRef(createPlannerMutationQueue());
   const taskLoadRef = useRef<TaskLoadRequest | null>(null);
   const successfulTaskQueryRef = useRef<string | null>(null);
   const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
@@ -4348,8 +4353,8 @@ export function TasksClient({
       throw new Error("Labels are unavailable while Tasks is read-only or offline.");
     }
     const currentTask =
-      tasks.find((candidate) => candidate.id === task.id) ??
-      braindumpTasks.find((candidate) => candidate.id === task.id) ??
+      tasksRef.current.find((candidate) => candidate.id === task.id) ??
+      braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
       task;
     const currentLabelIds = currentTask.labelIds ?? [];
     const alreadySelected = currentLabelIds.includes(label.id);
@@ -4360,10 +4365,15 @@ export function TasksClient({
       ? [...currentLabelIds, label.id]
       : currentLabelIds.filter((labelId) => labelId !== label.id);
     const previousMetadata = {
-      version: currentTask.version,
+      version: currentTask.version ?? 0,
       labelIds: currentLabelIds,
       labels: currentTask.labels ?? []
     };
+    const revision = (taskLabelMutationRevisionRef.current.get(currentTask.id) ?? 0) + 1;
+    taskLabelMutationRevisionRef.current.set(currentTask.id, revision);
+    if (!taskLabelAuthoritativeRef.current.has(currentTask.id)) {
+      taskLabelAuthoritativeRef.current.set(currentTask.id, previousMetadata);
+    }
     const optimisticLabels = nextLabelIds.flatMap((labelId) => {
       const option = labelsById.get(labelId);
       if (option) return [option.name];
@@ -4371,58 +4381,76 @@ export function TasksClient({
       const previousName = currentTask.labels?.[previousIndex];
       return previousName ? [previousName] : [];
     });
+    updateTaskMetadata(currentTask.id, {
+      labelIds: nextLabelIds,
+      labels: optimisticLabels
+    });
     try {
-      await runOptimisticMutation<{
-        taskId: string;
-        taskVersion: number;
-        labels: TaskLibraryLabel[];
-      }>({
-        applyOptimistic: () =>
-          updateTaskMetadata(currentTask.id, {
-            labelIds: nextLabelIds,
-            labels: optimisticLabels
-          }),
-        persist: async () =>
-          mode === "mock"
-            ? {
-                taskId: currentTask.id,
-                taskVersion: (currentTask.version ?? 0) + 1,
-                labels: nextLabelIds.flatMap((labelId) => {
-                  const option = labelsById.get(labelId);
-                  return option ? [option] : [];
-                })
-              }
-            : readJson<{
-                taskId: string;
-                taskVersion: number;
-                labels: TaskLibraryLabel[];
-              }>(
-                await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
-                  method: "PUT",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    idempotencyKey: createMutationId(),
-                    expectedTaskVersion: currentTask.version ?? 0,
-                    labelIds: nextLabelIds
-                  })
-                })
-              ),
-        applyAuthoritative: (result) =>
-          updateTaskMetadata(currentTask.id, {
-            version: result.taskVersion,
-            labelIds: result.labels.map(({ id }) => id),
-            labels: result.labels.map(({ name }) => name)
-          }),
-        rollback: () => updateTaskMetadata(currentTask.id, previousMetadata)
-      });
-      setError(null);
-      setStatusMessage(
-        `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${currentTask.title}.`
+      const result = await enqueueTaskLabelMutationRef.current(
+        [`task:${currentTask.id}`],
+        async (): Promise<{
+          taskId: string;
+          taskVersion: number;
+          labels: TaskLibraryLabel[];
+        }> => {
+          const authoritative = taskLabelAuthoritativeRef.current.get(currentTask.id) ?? {
+            version: currentTask.version ?? 0,
+            labelIds: currentLabelIds,
+            labels: currentTask.labels ?? []
+          };
+          if (mode === "mock") {
+            return {
+              taskId: currentTask.id,
+              taskVersion: authoritative.version + 1,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = labelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            };
+          }
+          return readJson<{
+            taskId: string;
+            taskVersion: number;
+            labels: TaskLibraryLabel[];
+          }>(
+            await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                idempotencyKey: createMutationId(),
+                expectedTaskVersion: authoritative.version,
+                labelIds: nextLabelIds
+              })
+            })
+          );
+        }
       );
-      if (mode === "live") setRefreshRevision((current) => current + 1);
+      const authoritative = {
+        version: result.taskVersion,
+        labelIds: result.labels.map(({ id }) => id),
+        labels: result.labels.map(({ name }) => name)
+      };
+      taskLabelAuthoritativeRef.current.set(currentTask.id, authoritative);
+      if (taskLabelMutationRevisionRef.current.get(currentTask.id) === revision) {
+        updateTaskMetadata(currentTask.id, authoritative);
+        taskLabelAuthoritativeRef.current.delete(currentTask.id);
+        setError(null);
+        setStatusMessage(
+          `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${currentTask.title}.`
+        );
+        if (mode === "live") setRefreshRevision((current) => current + 1);
+      } else {
+        updateTaskMetadata(currentTask.id, { version: result.taskVersion });
+      }
     } catch (error) {
-      reconcileTaskSystemConflict(error, { draftPreserved: true });
-      throw error;
+      if (taskLabelMutationRevisionRef.current.get(currentTask.id) === revision) {
+        const authoritative =
+          taskLabelAuthoritativeRef.current.get(currentTask.id) ?? previousMetadata;
+        updateTaskMetadata(currentTask.id, authoritative);
+        taskLabelAuthoritativeRef.current.delete(currentTask.id);
+        reconcileTaskSystemConflict(error, { draftPreserved: true });
+        throw error;
+      }
     }
   }
 

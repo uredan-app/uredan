@@ -14,6 +14,8 @@
   --uredan-color-light-text-strong: #0c0a09;
   --uredan-color-light-on-strong: #fafaf9;
   --uredan-color-light-focus: #1c1917;
+  --uredan-color-light-selection-surface: #bae6fd;
+  --uredan-color-light-selection-border: #0369a1;
   --uredan-color-light-overlay: rgb(12 10 9 / 0.45);
   --uredan-color-light-destructive: #b91c1c;
   --uredan-color-light-on-destructive: #ffffff;
@@ -46,6 +48,8 @@
   --uredan-color-dark-text-strong: #fafaf9;
   --uredan-color-dark-on-strong: #1c1917;
   --uredan-color-dark-focus: #e7e5e4;
+  --uredan-color-dark-selection-surface: #0369a1;
+  --uredan-color-dark-selection-border: #7dd3fc;
   --uredan-color-dark-overlay: rgb(0 0 0 / 0.62);
   --uredan-color-dark-destructive: #dc2626;
   --uredan-color-dark-on-destructive: #ffffff;
@@ -190,6 +194,8 @@
   --uredan-text-strong: var(--uredan-color-light-text-strong);
   --uredan-on-strong: var(--uredan-color-light-on-strong);
   --uredan-focus: var(--uredan-color-light-focus);
+  --uredan-selection-surface: var(--uredan-color-light-selection-surface);
+  --uredan-selection-border: var(--uredan-color-light-selection-border);
   --uredan-overlay: var(--uredan-color-light-overlay);
   --uredan-destructive: var(--uredan-color-light-destructive);
   --uredan-on-destructive: var(--uredan-color-light-on-destructive);
@@ -239,6 +245,8 @@
   --uredan-text-strong: var(--uredan-color-light-text-strong);
   --uredan-on-strong: var(--uredan-color-light-on-strong);
   --uredan-focus: var(--uredan-color-light-focus);
+  --uredan-selection-surface: var(--uredan-color-light-selection-surface);
+  --uredan-selection-border: var(--uredan-color-light-selection-border);
   --uredan-overlay: var(--uredan-color-light-overlay);
   --uredan-destructive: var(--uredan-color-light-destructive);
   --uredan-on-destructive: var(--uredan-color-light-on-destructive);
@@ -286,6 +294,8 @@
   --uredan-text-strong: var(--uredan-color-dark-text-strong);
   --uredan-on-strong: var(--uredan-color-dark-on-strong);
   --uredan-focus: var(--uredan-color-dark-focus);
+  --uredan-selection-surface: var(--uredan-color-dark-selection-surface);
+  --uredan-selection-border: var(--uredan-color-dark-selection-border);
   --uredan-overlay: var(--uredan-color-dark-overlay);
   --uredan-destructive: var(--uredan-color-dark-destructive);
   --uredan-on-destructive: var(--uredan-color-dark-on-destructive);
@@ -334,6 +344,8 @@
     --uredan-text-strong: var(--uredan-color-dark-text-strong);
     --uredan-on-strong: var(--uredan-color-dark-on-strong);
     --uredan-focus: var(--uredan-color-dark-focus);
+    --uredan-selection-surface: var(--uredan-color-dark-selection-surface);
+    --uredan-selection-border: var(--uredan-color-dark-selection-border);
     --uredan-overlay: var(--uredan-color-dark-overlay);
     --uredan-destructive: var(--uredan-color-dark-destructive);
     --uredan-on-destructive: var(--uredan-color-dark-on-destructive);

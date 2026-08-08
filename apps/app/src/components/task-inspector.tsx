@@ -2,7 +2,15 @@
 
 import { errorMessage } from "@/lib/error-message";
 import { BRAINDUMP_GROUP, taskGroup, type PlannerTask, type TaskPriority } from "@/lib/planner";
-import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
+import {
+  attachDraftsToTask,
+  pendingTaskAttachmentItem,
+  reconcilePendingTaskAttachments,
+  restoreTaskAttachment,
+  savedTaskAttachmentItem,
+  type ClientTaskAttachment,
+  type ClientTaskAttachmentItem
+} from "@/lib/task-attachments-client";
 import { taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
@@ -33,7 +41,15 @@ import {
   Trash2Icon,
   XIcon
 } from "lucide-react";
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState
+} from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
@@ -148,19 +164,20 @@ function TaskInspector({
   const inspectorTitleId = `${fieldPrefix}-inspector-title`;
   const [committedDraft, setCommittedDraft] = useState(() => createDraft(task));
   const committedDraftRef = useRef(committedDraft);
+  const advancedMetadataChangeRef = useRef(onAdvancedMetadataChange);
   const [draft, setDraft] = useState(() => createDraft(task));
   const [pendingOperations, setPendingOperations] = useState(0);
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
-  const [attachments, setAttachments] = useState<ClientTaskAttachment[]>([]);
+  const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
+  const attachmentsRef = useRef<ClientTaskAttachmentItem[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(mode === "live" && online);
-  const [attachmentPending, setAttachmentPending] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const [hasSaved, setHasSaved] = useState(false);
   const dueTimeSavedBeforeBlurRef = useRef(false);
-  const saving = pendingOperations > 0 || deletePending || attachmentPending;
+  const saving = pendingOperations > 0 || deletePending;
   const dirty =
     draft.title !== committedDraft.title ||
     draft.notes !== committedDraft.notes ||
@@ -170,6 +187,24 @@ function TaskInspector({
     draft.placementGroup !== committedDraft.placementGroup ||
     draft.dueDate !== committedDraft.dueDate ||
     draft.dueTime !== committedDraft.dueTime;
+
+  useEffect(() => {
+    advancedMetadataChangeRef.current = onAdvancedMetadataChange;
+  }, [onAdvancedMetadataChange]);
+
+  const updateAttachmentPreview = useCallback(
+    (next: readonly ClientTaskAttachmentItem[]) => {
+      const preview = next.find(
+        ({ contentType, state }) => state === "saved" && contentType.startsWith("image/")
+      );
+      advancedMetadataChangeRef.current(task.id, {
+        attachmentPreview: preview
+          ? { id: preview.id, filename: preview.filename, contentType: preview.contentType }
+          : null
+      });
+    },
+    [task.id]
+  );
 
   useEffect(() => {
     if (mode !== "live" || !online) {
@@ -191,7 +226,17 @@ function TaskInspector({
         if (!response.ok || !payload?.attachments) {
           throw new Error(payload?.error ?? "Attachments could not be loaded.");
         }
-        setAttachments(payload.attachments);
+        const pending = attachmentsRef.current.filter(({ state }) => state === "uploading");
+        const pendingIds = new Set(pending.map(({ id }) => id));
+        const next = [
+          ...pending,
+          ...payload.attachments
+            .filter(({ id }) => !pendingIds.has(id))
+            .map(savedTaskAttachmentItem)
+        ];
+        attachmentsRef.current = next;
+        setAttachments(next);
+        updateAttachmentPreview(next);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -199,31 +244,48 @@ function TaskInspector({
       })
       .finally(() => setAttachmentsLoading(false));
     return () => controller.abort();
-  }, [mode, online, task.id]);
+  }, [mode, online, task.id, updateAttachmentPreview]);
 
-  function updateAttachmentPreview(next: readonly ClientTaskAttachment[]) {
-    const preview = next.find(({ contentType }) => contentType.startsWith("image/"));
-    onAdvancedMetadataChange(task.id, {
-      attachmentPreview: preview
-        ? { id: preview.id, filename: preview.filename, contentType: preview.contentType }
-        : null
-    });
+  function updateAttachments(
+    updater: (current: readonly ClientTaskAttachmentItem[]) => ClientTaskAttachmentItem[]
+  ) {
+    const next = updater(attachmentsRef.current);
+    attachmentsRef.current = next;
+    setAttachments(next);
+    updateAttachmentPreview(next);
   }
 
   async function addAttachments(drafts: TaskAttachmentDraft[]) {
     if (readOnly || !online || mode !== "live" || !ownerId || drafts.length === 0) return;
-    setAttachmentPending(true);
+    const previewUrls = new Map<string, string>();
+    const pendingItems = drafts.map((draft) => {
+      const previewUrl =
+        draft.kind === "file" && draft.file.type.startsWith("image/")
+          ? URL.createObjectURL(draft.file)
+          : null;
+      if (previewUrl) previewUrls.set(draft.id, previewUrl);
+      return pendingTaskAttachmentItem(
+        {
+          taskId: task.id,
+          taskTitle: task.title,
+          taskCompleted: task.completed,
+          taskTrashed: false
+        },
+        draft,
+        previewUrl
+      );
+    });
+    const draftIds = drafts.map(({ id }) => id);
+    updateAttachments((current) => [
+      ...pendingItems,
+      ...current.filter(({ id }) => !draftIds.includes(id))
+    ]);
     setAttachmentError(null);
     try {
       const result = await attachDraftsToTask(ownerId, task.id, drafts);
-      setAttachments((current) => {
-        const next = [
-          ...result.attachments,
-          ...current.filter(({ id }) => !result.attachments.some((item) => item.id === id))
-        ];
-        updateAttachmentPreview(next);
-        return next;
-      });
+      updateAttachments((current) =>
+        reconcilePendingTaskAttachments(current, draftIds, result.attachments)
+      );
       if (result.attachments.length > 0) setHasSaved(true);
       if (result.failures.length > 0) {
         const plural = result.failures.length === 1 ? "attachment" : "attachments";
@@ -232,9 +294,12 @@ function TaskInspector({
         );
       }
     } catch (error) {
+      updateAttachments((current) =>
+        current.filter(({ id, state }) => state !== "uploading" || !draftIds.includes(id))
+      );
       setAttachmentError(errorMessage(error, "The attachment could not be added. Try again."));
     } finally {
-      setAttachmentPending(false);
+      for (const previewUrl of previewUrls.values()) URL.revokeObjectURL(previewUrl);
     }
   }
 
@@ -270,9 +335,10 @@ function TaskInspector({
     void addAttachments(drafts);
   }
 
-  async function removeAttachment(attachment: ClientTaskAttachment) {
-    if (readOnly || attachmentPending) return;
-    setAttachmentPending(true);
+  async function removeAttachment(attachment: ClientTaskAttachmentItem) {
+    if (readOnly || attachment.state !== "saved") return;
+    const priorIndex = attachmentsRef.current.findIndex(({ id }) => id === attachment.id);
+    updateAttachments((current) => current.filter(({ id }) => id !== attachment.id));
     setAttachmentError(null);
     try {
       const response = await fetch(`/api/task-attachments/${encodeURIComponent(attachment.id)}`, {
@@ -282,16 +348,10 @@ function TaskInspector({
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
         throw new Error(payload?.error ?? "The attachment could not be removed.");
       }
-      setAttachments((current) => {
-        const next = current.filter(({ id }) => id !== attachment.id);
-        updateAttachmentPreview(next);
-        return next;
-      });
       setHasSaved(true);
     } catch (error) {
+      updateAttachments((current) => restoreTaskAttachment(current, attachment, priorIndex));
       setAttachmentError(errorMessage(error, "The attachment could not be removed. Try again."));
-    } finally {
-      setAttachmentPending(false);
     }
   }
 
@@ -664,7 +724,7 @@ function TaskInspector({
               type="file"
               multiple
               className="sr-only"
-              disabled={readOnly || !online || mode !== "live" || !ownerId || attachmentPending}
+              disabled={readOnly || !online || mode !== "live" || !ownerId}
               onChange={(event) => {
                 const drafts = Array.from(event.currentTarget.files ?? []).map((file) => ({
                   id: globalThis.crypto.randomUUID(),
@@ -680,24 +740,15 @@ function TaskInspector({
               render={<label htmlFor={fileInputId} />}
               size="sm"
               variant="outline"
-              aria-disabled={
-                readOnly || !online || mode !== "live" || !ownerId || attachmentPending
-              }
+              aria-disabled={readOnly || !online || mode !== "live" || !ownerId}
               className="shrink-0"
             >
-              {attachmentPending ? (
-                <LoaderCircleIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <PaperclipIcon aria-hidden="true" />
-              )}
+              <PaperclipIcon aria-hidden="true" />
               Add files
             </Button>
           </div>
 
-          {attachmentsLoading ? (
+          {attachmentsLoading && attachments.length === 0 ? (
             <p role="status" className="text-xs text-muted-foreground">
               Loading attachments…
             </p>
@@ -707,54 +758,86 @@ function TaskInspector({
             </p>
           ) : (
             <ul className="grid gap-2 sm:grid-cols-2">
-              {attachments.map((attachment) => (
-                <li
-                  key={attachment.id}
-                  className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-muted/40"
-                >
-                  {attachment.contentType.startsWith("image/") ? (
-                    <a href={attachment.contentUrl} target="_blank" rel="noreferrer">
-                      <img
-                        src={attachment.contentUrl}
-                        alt={attachment.filename}
-                        className="aspect-video w-full object-cover"
-                      />
-                    </a>
-                  ) : (
-                    <a
-                      href={`${attachment.contentUrl}?download=1`}
-                      className="flex aspect-video items-center justify-center bg-muted text-muted-foreground"
-                    >
-                      <FileIcon className="size-8" aria-hidden="true" />
-                      <span className="sr-only">Download {attachment.filename}</span>
-                    </a>
-                  )}
-                  <div className="flex min-w-0 items-center gap-1 p-2">
-                    <span className="min-w-0 flex-1 truncate text-xs" title={attachment.filename}>
-                      {attachment.filename}
-                    </span>
-                    <Button
-                      render={<a href={`${attachment.contentUrl}?download=1`} />}
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Download ${attachment.filename}`}
-                    >
-                      <DownloadIcon aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      disabled={readOnly || attachmentPending}
-                      aria-label={`Remove ${attachment.filename}`}
-                      onClick={() => void removeAttachment(attachment)}
-                      className="text-error-foreground"
-                    >
-                      <XIcon aria-hidden="true" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
+              {attachments.map((attachment) => {
+                const saved = attachment.state === "saved";
+                const previewUrl = saved ? attachment.contentUrl : attachment.previewUrl;
+                return (
+                  <li
+                    key={attachment.id}
+                    data-attachment-state={attachment.state}
+                    className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-muted/40"
+                  >
+                    {attachment.contentType.startsWith("image/") && previewUrl ? (
+                      saved ? (
+                        <a href={attachment.contentUrl} target="_blank" rel="noreferrer">
+                          <img
+                            src={previewUrl}
+                            alt={attachment.filename}
+                            className="aspect-video w-full object-cover"
+                          />
+                        </a>
+                      ) : (
+                        <img
+                          src={previewUrl}
+                          alt=""
+                          className="aspect-video w-full object-cover opacity-70"
+                        />
+                      )
+                    ) : saved ? (
+                      <a
+                        href={`${attachment.contentUrl}?download=1`}
+                        className="flex aspect-video items-center justify-center bg-muted text-muted-foreground"
+                      >
+                        <FileIcon className="size-8" aria-hidden="true" />
+                        <span className="sr-only">Download {attachment.filename}</span>
+                      </a>
+                    ) : (
+                      <div className="flex aspect-video items-center justify-center bg-muted text-muted-foreground">
+                        <FileIcon className="size-8" aria-hidden="true" />
+                      </div>
+                    )}
+                    <div className="flex min-w-0 items-center gap-1 p-2">
+                      <span className="min-w-0 flex-1 truncate text-xs" title={attachment.filename}>
+                        {attachment.filename}
+                      </span>
+                      {saved ? (
+                        <>
+                          <Button
+                            render={<a href={`${attachment.contentUrl}?download=1`} />}
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={`Download ${attachment.filename}`}
+                          >
+                            <DownloadIcon aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={readOnly}
+                            aria-label={`Remove ${attachment.filename}`}
+                            onClick={() => void removeAttachment(attachment)}
+                            className="text-error-foreground"
+                          >
+                            <XIcon aria-hidden="true" />
+                          </Button>
+                        </>
+                      ) : (
+                        <span
+                          role="status"
+                          className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+                        >
+                          <LoaderCircleIcon
+                            className="size-3.5 animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                          Uploading
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {!online && mode === "live" ? (

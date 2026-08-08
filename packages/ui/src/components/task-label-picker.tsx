@@ -116,7 +116,7 @@ function TaskLabelPicker({
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const suggestionRevision = useRef(0);
-  const disabled = pending || readOnly || offline;
+  const disabled = readOnly || offline;
   const selected = new Set(selectedIds);
   const normalizedQuery = query.trim().toLocaleLowerCase("en");
   const activeLabels = labels.filter((label) => !label.archived);
@@ -195,7 +195,7 @@ function TaskLabelPicker({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={disabled || labels.length >= 500}
+              disabled={disabled || pending || labels.length >= 500}
               aria-expanded={creating}
               onClick={() => setCreating(true)}
             >
@@ -220,7 +220,6 @@ function TaskLabelPicker({
             type="search"
             value={query}
             maxLength={200}
-            disabled={pending}
             placeholder="Find a label"
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -287,7 +286,7 @@ function TaskLabelPicker({
               <span>Label color</span>
               <Select
                 value={colorToken}
-                disabled={disabled}
+                disabled={disabled || pending}
                 onValueChange={(value) => {
                   if (isTaskLabelColorToken(value)) setColorToken(value);
                 }}
@@ -315,13 +314,13 @@ function TaskLabelPicker({
                 autoFocus
                 value={name}
                 maxLength={200}
-                disabled={disabled}
+                disabled={disabled || pending}
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             </label>
           </div>
           <div className="flex items-center justify-end gap-2">
-            <Button type="submit" size="sm" disabled={disabled || !name.trim()}>
+            <Button type="submit" size="sm" disabled={disabled || pending || !name.trim()}>
               Create and apply
             </Button>
             <Button
@@ -374,7 +373,7 @@ function TaskLabelPickerPopover({
   className
 }: TaskLabelPickerPopoverProps) {
   const [open, setOpen] = useState(false);
-  const [actionPending, setActionPending] = useState(false);
+  const [creationPending, setCreationPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const selectedLabels = selectedIds.flatMap((labelId) => {
@@ -388,21 +387,18 @@ function TaskLabelPickerPopover({
   const unavailable = loading || readOnly || offline;
 
   async function toggleLabel(label: TaskLabelOption, selected: boolean) {
-    setActionPending(true);
     setActionError(null);
     try {
       await onToggle(label, selected);
     } catch {
       setActionError("Labels could not be changed. Try again.");
       throw new Error("Label assignment failed");
-    } finally {
-      setActionPending(false);
     }
   }
 
   async function createLabel(name: string, colorToken: TaskLabelColorToken) {
     if (!onCreate) return;
-    setActionPending(true);
+    setCreationPending(true);
     setActionError(null);
     try {
       await onCreate(name, colorToken);
@@ -410,7 +406,7 @@ function TaskLabelPickerPopover({
       setActionError("The label could not be created and applied. Try again.");
       throw new Error("Label creation failed");
     } finally {
-      setActionPending(false);
+      setCreationPending(false);
     }
   }
 
@@ -418,7 +414,7 @@ function TaskLabelPickerPopover({
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
-        if (actionPending) return;
+        if (creationPending) return;
         setOpen(nextOpen);
         if (!nextOpen) setActionError(null);
       }}
@@ -494,7 +490,7 @@ function TaskLabelPickerPopover({
           labels={labels}
           selectedIds={selectedIds}
           loading={loading}
-          pending={pending || actionPending}
+          pending={pending || creationPending}
           readOnly={readOnly}
           offline={offline}
           error={actionError ?? error}

@@ -147,9 +147,9 @@ After:
 
 1. The user performs the same task action.
 2. One browser transaction updates the local task and durable outbox.
-3. The UI confirms “Saved on this device” when acknowledgement is delayed.
-4. Synchronization runs automatically; no additional action is required.
-5. A permanent server rejection preserves the attempted change and exposes
+3. Synchronization runs automatically with no healthy checking, pending-count,
+   or recovered notification and no additional action.
+4. A permanent server rejection preserves the attempted change and exposes
    Review without blocking unrelated planner work.
 
 The normal-flow step delta is zero. Retry and Review appear only during
@@ -165,8 +165,8 @@ degraded recovery.
 | Saving locally                   | Existing inline saving treatment                        |
 | Offline without pending work     | Quiet “Offline” notice                                  |
 | Offline with pending work        | “Offline · N changes saved on this device”              |
-| Reconnected and delayed          | “Syncing N changes…” after a short delay                |
-| Recovered                        | One polite confirmation, then remove it                 |
+| Reconnected and syncing          | No notification; synchronize in the background          |
+| Recovered                        | No notification                                         |
 | Retryable server/network failure | Persistent amber notice with Retry                      |
 | Permanent rejection or conflict  | Persistent “N changes need attention” with Review       |
 | Browser storage failure          | Immediate alert; do not claim that work is safely saved |
@@ -181,8 +181,8 @@ same existing notice position. There is no sync spinner under reduced motion.
 ### Input and focus
 
 - Connectivity changes never move focus.
-- Passive transitions use one polite live-region announcement; individual
-  queue decrements are not announced.
+- Healthy checking, upload, queue decrement, and recovered transitions are not
+  announced. The visible task projection already confirms the local action.
 - Rejection and unsafe-storage failures use an alert.
 - Retry and Review are keyboard reachable and have a 44 by 44 px effective
   touch target.

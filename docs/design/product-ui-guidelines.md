@@ -381,7 +381,11 @@ before dismissal.
 - Page canvas: Stone-50 in light mode and Stone-900 in dark mode, optionally
   with the selected low-chroma ambient gradient.
 - Planner day regions: flat and borderless.
-- Hover/selected rows: the paired semantic accent surface.
+- Hover rows use the paired semantic accent surface. Selected task rows use the
+  dedicated paired selection surface plus its stronger border and existing
+  ring; selected state remains exposed structurally and never relies on color
+  alone. Native text selection uses the same stronger paired highlight with a
+  contrasting foreground.
 - Muted or completed regions: the paired semantic muted surface.
 - Task rows: an opaque semantic card surface with one restrained, low soft
   shadow and no strong default outline. Selection and focus may add their
@@ -1010,6 +1014,12 @@ count, and compact card action immediately, then synchronizes in the
 background. A failed assignment rolls back only that optimistic label change
 and keeps the picker open with an inline recovery message; a late response
 must not overwrite a newer task version.
+Existing-task attachment add/remove follows the same local-first presentation:
+show a pending row immediately after paste or file selection, remove a row
+immediately after its Remove action, and reconcile in the background. Limit
+pending treatment to the affected attachment; a failed add removes only its
+placeholder, while a failed removal restores the exact row with inline
+recovery.
 Task-library pagination preserves existing rows and uses an explicit Load more
 action. Trashed tasks are excluded from every active projection. Archived Lists
 remain readable and keep their task assignments.
@@ -1025,6 +1035,10 @@ loads every destination page without replacing the visible Braindump.
 Import keeps Choose, Preview, Commit, and Result states distinct and never
 reveals a partial batch. Offline Quick Add distinguishes local Waiting,
 Syncing, Needs attention, storage unavailable, and server-synced states.
+Those item-level recovery details do not authorize global notifications for
+healthy planner checking, pending counts, delivery, or recovery. Global sync
+notices are reserved for offline durability, errors, conflicts, and unsafe
+storage.
 Reminder surfaces distinguish saved data from browser subscription and actual
 delivery state. Recurrence never renders an optimistic second occurrence before
 the authoritative transition.
