@@ -154,6 +154,59 @@ test("dark mode preserves the active mobile day summary contrast", async ({
   expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
 });
 
+test("keeps app scrollbars quiet on desktop and native on touch", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "Chromium mobile and desktop references cover pointer-specific scrollbar styling."
+  );
+
+  await context.addCookies([{ name: "uredan_color_mode", value: "light", url: APP_URL }]);
+  await gotoPlanner(page);
+  const scroller = page.locator("[data-planner-scroll-container]");
+
+  const scrollbarPaint = () =>
+    scroller.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const thumb = getComputedStyle(element, "::-webkit-scrollbar-thumb");
+      const track = getComputedStyle(element, "::-webkit-scrollbar-track");
+      return {
+        color: style.getPropertyValue("scrollbar-color"),
+        width: style.getPropertyValue("scrollbar-width"),
+        thumb: thumb.backgroundColor,
+        track: track.backgroundColor
+      };
+    });
+
+  if (testInfo.project.name === "chromium-mobile-375") {
+    expect(await scrollbarPaint()).toMatchObject({
+      color: "auto",
+      width: "auto"
+    });
+    return;
+  }
+
+  await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "light");
+  expect(await scrollbarPaint()).toEqual({
+    color: "rgb(168, 162, 158) rgba(0, 0, 0, 0)",
+    width: "thin",
+    thumb: "rgb(168, 162, 158)",
+    track: "rgba(0, 0, 0, 0)"
+  });
+
+  await context.addCookies([{ name: "uredan_color_mode", value: "dark", url: APP_URL }]);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
+  expect(await scrollbarPaint()).toEqual({
+    color: "rgb(120, 113, 108) rgba(0, 0, 0, 0)",
+    width: "thin",
+    thumb: "rgb(120, 113, 108)",
+    track: "rgba(0, 0, 0, 0)"
+  });
+});
+
 test("sign-in elevation stays neutral in light and dark modes", async ({ page }, testInfo) => {
   test.skip(
     !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
