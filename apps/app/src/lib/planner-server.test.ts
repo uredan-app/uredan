@@ -227,6 +227,29 @@ describe("planner entitlement clock", () => {
     });
   });
 
+  it("does not expose attachment repository routing fields in planner task previews", async () => {
+    repositoryMocks.getAttachmentPreviews.mockResolvedValue([
+      {
+        taskId,
+        id: "01980000-0000-7000-8000-000000000201",
+        filename: "garden.png",
+        contentType: "image/png"
+      }
+    ]);
+
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks[0]?.attachmentPreview).toEqual({
+      id: "01980000-0000-7000-8000-000000000201",
+      filename: "garden.png",
+      contentType: "image/png"
+    });
+  });
+
   it("creates one 72-hour trial and enforces the exact before/at/after boundary", async () => {
     const initial = await loadPlanner(requestHeaders(trialStartedAt), "2026-07-27");
     expect(initial.entitlement).toMatchObject({
