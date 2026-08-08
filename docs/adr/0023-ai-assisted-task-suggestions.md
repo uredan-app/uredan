@@ -91,6 +91,24 @@ is server-only.
 
 ### Privacy, security, and cost controls
 
+#### No-training policy amendment (2026-08-08)
+
+The accepted production privacy control is request-level no-prompt-training,
+not Zero Data Retention. The Gateway request sets
+`disallowPromptTraining: true` and does not require `zeroDataRetention`. Luna
+had no eligible route when request-level ZDR was enforced, so that stricter
+policy made every suggestion unavailable. The product owner explicitly chose
+to keep Luna and restore the feature with training use prohibited instead of
+leaving suggestions disabled or changing model families.
+
+This decision permits task-suggestion context to be processed under the
+provider's standard retention terms. It does not permit training on that
+context, application or Gateway prompt-content logging, broader task context,
+or content-bearing telemetry. If Gateway cannot satisfy the no-training
+restriction, the request still fails closed as unavailable. Adding ZDR later
+remains a compatible privacy hardening change once a verified Luna route is
+available.
+
 The model receives only the minimum context for the selected kind:
 
 - duration and labels receive the task title plus a bounded prefix of notes;
