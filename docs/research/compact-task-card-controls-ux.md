@@ -1016,3 +1016,55 @@ rest, and reveals on card hover, `focus-within`, or selection.
 - Re-run Planner and Tasks details, drag, modifier selection, property save,
   Escape/focus return, 375 px touch, accessibility, format, architecture, MCP,
   lint, typecheck, Storybook, app build, and focused browser checks.
+
+## Narrow follow-up: vertically centered capture prompt
+
+Reviewed: 2026-08-08
+
+### User outcome and current-pattern evidence
+
+A user sees **Add a task** and **Add a thought** centered in their compact
+capture cards before typing. This is visible on every Planner and Braindump
+visit and changes no capture step.
+
+The supplied authenticated desktop capture, shared `TaskComposer`, DayColumn
+and Braindump stories, and focused Planner layout coverage were inspected. The
+textarea is fixed to a 44 px first row with a 20 px line box, but desktop
+breakpoints reduce its vertical padding from 12 px to 8 px. Textareas lay out
+the line from the content area's start, so the remaining space sits below the
+prompt instead of centering it. This is a narrow correction of the accepted
+compact composer pattern; external workflow research would not change it.
+
+### Options, decision, and step delta
+
+1. Reduce the capture card to the current 36 px text-and-padding total.
+   Rejected because it weakens the established 44 px touch target.
+2. Add a flex wrapper around the textarea. Rejected because textarea wrapping,
+   height measurement, paste handling, focus, and submission already work
+   without another layout surface.
+3. Keep the 44 px row and use equal 12 px vertical padding around its 20 px
+   line at every breakpoint. Chosen because the prompt and first typed line
+   center exactly while bounded multiline growth retains the same behavior.
+
+Before and after remain composer -> type -> Enter or submit. Step delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, mobile, pointer, keyboard, and touch:** the idle placeholder and
+  first line share one centered 44 px row. Focus, Enter, modified Enter,
+  Escape, paste, submit, and focus restoration do not change.
+- **Wrapping, long text, loading, error, disabled, read-only, and rollback:**
+  growing textarea measurement continues to include the same padding and 160
+  px maximum. Action disclosure and every async state retain their geometry.
+- **Motion, destructive, and data:** no motion, destructive action, schema,
+  owner input, persistence, browser capability, or MCP contract changes.
+
+### Verification plan
+
+- Storybook-test the 44 px row, equal 12 px padding, and 20 px line height, then
+  retain long-title growth and narrow-view interaction coverage.
+- Browser-test both the Planner and Braindump composers at desktop and retain
+  the existing 375 px layout, accessibility, focus, capture, and wrapping
+  checks.
+- Run formatting, architecture, MCP parity, lint, typecheck, unit and
+  Storybook tests, focused layout/theme browser coverage, and the app build.

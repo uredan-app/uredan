@@ -152,11 +152,14 @@ Desktop planner:
   content vertically inside its column instead of growing the document.
 - On fine-pointer desktops, render themed app scrollbars with a thin neutral
   thumb, transparent track, rounded ends, and the existing paired semantic
-  border tokens so they remain quiet in both light and dark modes. The thumb
-  may strengthen on direct hover, but it must remain discoverable without
-  hover and must not use an ambient-theme accent. Preserve native overlay and
-  auto-hiding behavior on touch devices, native scroll mechanics, and the
-  scrollbar gutter as a pointer-owned navigation surface.
+  border tokens so they remain quiet in both light and dark modes. Fade the
+  thumb in while the app receives pointer movement, scrolling, keyboard scroll
+  input, or direct thumb hover, then fade it away after activity stops. Keep
+  the gutter present and reveal the thumb on pointer approach so direct mouse
+  navigation remains discoverable. Reduced motion changes visibility
+  immediately. Preserve native overlay and auto-hiding behavior on touch
+  devices, native scroll mechanics, and the scrollbar gutter as a
+  pointer-owned navigation surface.
 - On a desktop fine pointer, primary-button drag on non-interactive Weekly
   Backlog or day background directly pans that scroller. Keep the standard
   cursor at rest and show `grabbing` only after the horizontal threshold turns
@@ -539,13 +542,13 @@ secondary row is absent from the focus and accessibility order until a
 non-whitespace draft exists. The revealed row offers priority, planned time,
 List, due date, existing Labels, and submit without requiring those optional
 values. When idle, the absent action row must not reserve height. The composer
-title is a one-row textarea that grows and wraps as the user types, up to a
-bounded height, without changing Enter submission. It has no independent
-visible border; focus is shown on the outer composer surface with the shared
-focus treatment. Planning columns use the placeholder **Add a task** and Braindump
-uses **Add a thought**. Braindump uses the same task and composer anatomy and
-may show planned or due metadata because organization is independent of those
-dates.
+title is a one-row 44 px textarea whose line and placeholder are vertically
+centered at rest. It grows and wraps as the user types, up to a bounded height,
+without changing Enter submission. It has no independent visible border;
+focus is shown on the outer composer surface with the shared focus treatment.
+Planning columns use the placeholder **Add a task** and Braindump uses **Add a
+thought**. Braindump uses the same task and composer anatomy and may show
+planned or due metadata because organization is independent of those dates.
 
 When a planner day has no tasks, show only its existing date context and inline
 composer, leaving the rest of the flat column open. Do not add an empty-state

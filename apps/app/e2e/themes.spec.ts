@@ -154,7 +154,7 @@ test("dark mode preserves the active mobile day summary contrast", async ({
   expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
 });
 
-test("keeps app scrollbars quiet on desktop and native on touch", async ({
+test("fades app scrollbars around desktop activity and keeps touch native", async ({
   context,
   page
 }, testInfo) => {
@@ -176,7 +176,8 @@ test("keeps app scrollbars quiet on desktop and native on touch", async ({
         color: style.getPropertyValue("scrollbar-color"),
         width: style.getPropertyValue("scrollbar-width"),
         thumb: thumb.backgroundColor,
-        track: track.backgroundColor
+        track: track.backgroundColor,
+        transitionDuration: thumb.transitionDuration
       };
     });
 
@@ -189,22 +190,49 @@ test("keeps app scrollbars quiet on desktop and native on touch", async ({
   }
 
   await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "light");
+  await expect(page.locator(".uredan-app-canvas")).not.toHaveAttribute("data-scrollbars-active");
+  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgba(0, 0, 0, 0)");
   expect(await scrollbarPaint()).toEqual({
-    color: "rgb(168, 162, 158) rgba(0, 0, 0, 0)",
+    color: "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)",
     width: "thin",
-    thumb: "rgb(168, 162, 158)",
-    track: "rgba(0, 0, 0, 0)"
+    thumb: "rgba(0, 0, 0, 0)",
+    track: "rgba(0, 0, 0, 0)",
+    transitionDuration: "0.18s"
   });
+
+  const headerBox = await page.getByRole("banner").boundingBox();
+  expect(headerBox).not.toBeNull();
+  await page.mouse.move(headerBox!.x + headerBox!.width / 2, headerBox!.y + 24);
+  await expect(page.locator(".uredan-app-canvas")).toHaveAttribute(
+    "data-scrollbars-active",
+    "true"
+  );
+  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgb(168, 162, 158)");
+  await expect
+    .poll(async () => (await scrollbarPaint()).color)
+    .toBe("rgb(168, 162, 158) rgba(0, 0, 0, 0)");
+  await expect(page.locator(".uredan-app-canvas")).not.toHaveAttribute("data-scrollbars-active");
+  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgba(0, 0, 0, 0)");
 
   await context.addCookies([{ name: "uredan_color_mode", value: "dark", url: APP_URL }]);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
+  await page.mouse.move(headerBox!.x + headerBox!.width / 2 + 1, headerBox!.y + 24);
+  await expect(page.locator(".uredan-app-canvas")).toHaveAttribute(
+    "data-scrollbars-active",
+    "true"
+  );
+  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgb(120, 113, 108)");
   expect(await scrollbarPaint()).toEqual({
     color: "rgb(120, 113, 108) rgba(0, 0, 0, 0)",
     width: "thin",
     thumb: "rgb(120, 113, 108)",
-    track: "rgba(0, 0, 0, 0)"
+    track: "rgba(0, 0, 0, 0)",
+    transitionDuration: "0.18s"
   });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(async () => (await scrollbarPaint()).transitionDuration).toBe("0s");
 });
 
 test("sign-in elevation stays neutral in light and dark modes", async ({ page }, testInfo) => {

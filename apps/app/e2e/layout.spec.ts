@@ -295,6 +295,10 @@ test("centers desktop week navigation and keeps planner controls compact", async
   const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });
   await expect(composer.locator('[data-slot="task-composer-actions"]')).toHaveCount(0);
   await expect(composerInput).toHaveCSS("border-top-width", "0px");
+  await expect(composerInput).toHaveCSS("height", "44px");
+  await expect(composerInput).toHaveCSS("line-height", "20px");
+  await expect(composerInput).toHaveCSS("padding-top", "12px");
+  await expect(composerInput).toHaveCSS("padding-bottom", "12px");
   const composerHeight = await composer.evaluate(
     (element) => element.getBoundingClientRect().height
   );
@@ -302,6 +306,9 @@ test("centers desktop week navigation and keeps planner controls compact", async
 
   const dayComposer = plannerComposer(page, "2026-07-27");
   await expect(dayComposer.getByRole("textbox")).toHaveAttribute("placeholder", "Add a task");
+  await expect(dayComposer.getByRole("textbox")).toHaveCSS("height", "44px");
+  await expect(dayComposer.getByRole("textbox")).toHaveCSS("padding-top", "12px");
+  await expect(dayComposer.getByRole("textbox")).toHaveCSS("padding-bottom", "12px");
 
   const taskCard = page
     .getByRole("complementary", { name: "Braindump" })
