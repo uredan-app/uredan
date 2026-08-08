@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { AiSuggestionButton } from "./ai-suggestion-button";
 import { Button, buttonVariants } from "./button";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
@@ -379,23 +380,15 @@ function TaskDurationPicker({
         </div>
         {onSuggest ? (
           <div className="mt-2 grid gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy || suggesting}
-              onClick={() => void suggestMinutes()}
-            >
-              {suggesting ? (
-                <LoaderCircleIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <SparklesIcon aria-hidden="true" />
-              )}
-              {suggesting ? "Suggesting…" : "Suggest time"}
-            </Button>
+            <div className="flex justify-end">
+              <AiSuggestionButton
+                label="Suggest time"
+                loadingLabel="Suggesting time..."
+                loading={suggesting}
+                disabled={busy}
+                onClick={() => void suggestMinutes()}
+              />
+            </div>
             {suggestionMessage ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {suggestionMessage}

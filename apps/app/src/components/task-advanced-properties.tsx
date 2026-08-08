@@ -98,6 +98,7 @@ type TaskAdvancedPropertiesProps = {
   display?: "all" | "recurrence";
   recurrenceInitiallyEditing?: boolean;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  onSuggestLabels?: () => Promise<readonly string[]>;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -200,6 +201,7 @@ function TaskAdvancedProperties({
   display = "all",
   recurrenceInitiallyEditing = false,
   prepareTask,
+  onSuggestLabels,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const taskRef = useRef(task);
@@ -1341,6 +1343,7 @@ function TaskAdvancedProperties({
           offline={!online}
           error={errors.labels}
           allowCreate
+          onSuggest={onSuggestLabels}
           onToggle={toggleTaskLabel}
           onCreate={createAndApplyLabel}
         />

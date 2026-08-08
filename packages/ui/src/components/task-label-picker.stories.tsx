@@ -43,7 +43,7 @@ export const SuggestionsRequireManualApply: Story = {
     suggestLabels.mockClear();
     args.onToggle.mockClear();
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Suggest" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Suggest labels" }));
     await waitFor(async () => {
       await expect(canvas.getByText("Suggested")).toBeVisible();
     });
@@ -159,6 +159,7 @@ export const CompactTaskCardAction: Story = {
 };
 
 export const DetailsFieldAction: Story = {
+  args: { onSuggest: suggestLabels },
   render: (args) => (
     <div className="w-[24rem] p-8">
       <TaskLabelPickerPopover
@@ -182,7 +183,14 @@ export const DetailsFieldAction: Story = {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
+    const suggestionButton = body.getByRole("button", { name: "Suggest labels" });
+    await expect(suggestionButton).not.toHaveTextContent("Suggest labels");
+    await expect(suggestionButton).not.toHaveClass("border");
+    await userEvent.click(suggestionButton);
+    await waitFor(async () => {
+      await expect(body.getByText("Suggested")).toBeVisible();
+    });
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting Suggested" }));
     await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
     await userEvent.keyboard("{Escape}");
     await waitFor(async () => {

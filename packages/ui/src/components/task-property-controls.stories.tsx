@@ -224,6 +224,7 @@ export const FieldTriggers: Story = {
         value={405}
         trigger="field"
         taskTitle="Prepare weekly review"
+        onSuggest={suggestDuration}
         onSelect={fn()}
       />
     </div>
@@ -235,11 +236,20 @@ export const FieldTriggers: Story = {
         name: "Priority for Prepare weekly review: High priority"
       })
     ).toHaveTextContent("High priority");
-    await expect(
-      canvas.getByRole("button", {
-        name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
-      })
-    ).toHaveTextContent("6 hours 45 minutes");
+    const durationTrigger = canvas.getByRole("button", {
+      name: "Planned time for Prepare weekly review: 6 hours 45 minutes"
+    });
+    await expect(durationTrigger).toHaveTextContent("6 hours 45 minutes");
+    await userEvent.click(durationTrigger);
+    const body = within(canvasElement.ownerDocument.body);
+    const suggestionButton = body.getByRole("button", { name: "Suggest time" });
+    await expect(suggestionButton).not.toHaveTextContent("Suggest time");
+    await expect(suggestionButton).not.toHaveClass("border");
+    await userEvent.click(suggestionButton);
+    await waitFor(async () => {
+      await expect(body.getByLabelText("Hours")).toHaveValue(1);
+      await expect(body.getByLabelText("Minutes")).toHaveValue(30);
+    });
   }
 };
 

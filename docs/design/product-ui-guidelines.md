@@ -896,6 +896,13 @@ matching active owner labels without applying them. Group as checklist may
 prefill its existing required parent-title field, but never overwrites user
 input or submits the recoverable-destructive operation.
 
+The duration and label affordances use the same borderless Sparkles icon action
+in compact task controls and task details. Keep **Suggest time** and **Suggest
+labels** as their accessible names and tooltip text instead of rendering a
+bordered or text-labelled AI control. Loading swaps only the icon for the
+reduced-motion-safe progress glyph and updates the accessible name; it does not
+disable or move the surrounding manual controls.
+
 Do not add another task-card action, planner-header AI control, chat panel,
 assistant destination, streaming prose, provider branding, glow, gradient, or
 automatic background mutation. Manual controls remain enabled during inference.
