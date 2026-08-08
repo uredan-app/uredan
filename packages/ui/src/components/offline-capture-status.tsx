@@ -50,8 +50,8 @@ function OfflineCaptureStatus({
   onDelete,
   className
 }: OfflineCaptureStatusProps) {
-  if (items.length === 0) return null;
   const attentionCount = items.filter((item) => item.status === "needs_attention").length;
+  if (items.length === 0 || (online && attentionCount === 0)) return null;
 
   return (
     <Popover>

@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircleIcon, PaperclipIcon, PlusIcon } from "lucide-react";
+import { PaperclipIcon, PlusIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -79,6 +79,7 @@ export type TaskComposerProps = {
   labelOptions?: TaskLabelOption[];
   labelsLoading?: boolean;
   metadataOffline?: boolean;
+  attachmentsOffline?: boolean;
   readOnly?: boolean;
   className?: string;
   inputClassName?: string;
@@ -116,6 +117,7 @@ function TaskComposer({
   labelOptions = [],
   labelsLoading = false,
   metadataOffline = false,
+  attachmentsOffline = false,
   readOnly = false,
   className,
   inputClassName
@@ -127,7 +129,6 @@ function TaskComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
   const operationRef = useRef<TaskComposerDraftOperation | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("none");
   const [plannedMinutes, setPlannedMinutes] = useState<number | null>(null);
@@ -142,8 +143,7 @@ function TaskComposer({
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
-  const showActions =
-    title.trim().length > 0 || attachments.length > 0 || submitting || error !== null;
+  const showActions = title.trim().length > 0 || attachments.length > 0 || error !== null;
 
   useEffect(
     () => () => {
@@ -174,7 +174,7 @@ function TaskComposer({
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (readOnly || metadataOffline || submittingRef.current) return;
+    if (readOnly || attachmentsOffline || submittingRef.current) return;
     const files = Array.from(event.clipboardData.files);
     if (files.length > 0) {
       event.preventDefault();
@@ -217,6 +217,10 @@ function TaskComposer({
   async function submit(openDetails: boolean, restoreFocusAfterSubmit = false) {
     const trimmedTitle = title.trim();
     if (!trimmedTitle || readOnly || submittingRef.current) return;
+    if (attachmentsOffline && attachments.length > 0) {
+      setError("Reconnect to upload or remove attachments before adding this task.");
+      return;
+    }
     const options: TaskComposerSubmitOptions = {
       openDetails,
       priority,
@@ -252,8 +256,14 @@ function TaskComposer({
     }
 
     submittingRef.current = true;
-    setSubmitting(true);
     setError(null);
+    setTitle("");
+    setPriority("none");
+    setPlannedMinutes(null);
+    setListId(null);
+    setDueDate(null);
+    setLabelIds([]);
+    setAttachments([]);
 
     try {
       const result = await onSubmit(trimmedTitle, options, operationRef.current.keys);
@@ -263,7 +273,8 @@ function TaskComposer({
           result.followUp
         ]);
       }
-      resetDraft();
+      operationRef.current = null;
+      for (const draft of options.attachments) releaseAttachmentDraft(draft);
       if (restoreFocusAfterSubmit && !focusMovedOutside) {
         requestAnimationFrame(() => {
           const activeElement = document.activeElement;
@@ -276,6 +287,15 @@ function TaskComposer({
         });
       }
     } catch {
+      if (!inputRef.current?.value.trim() && attachmentsRef.current.length === 0) {
+        setTitle(trimmedTitle);
+        setPriority(options.priority);
+        setPlannedMinutes(options.plannedMinutes);
+        setListId(options.listId);
+        setDueDate(options.dueDate);
+        setLabelIds(options.labelIds);
+        setAttachments(options.attachments);
+      }
       setError(submitErrorMessage);
     } finally {
       if (restoreFocusAfterSubmit) {
@@ -283,7 +303,6 @@ function TaskComposer({
         document.removeEventListener("pointerdown", markOutsideInteraction, true);
       }
       submittingRef.current = false;
-      setSubmitting(false);
     }
   }
 
@@ -328,7 +347,6 @@ function TaskComposer({
         ref={formRef}
         data-task-composer={destinationId}
         data-actions-visible={showActions || undefined}
-        aria-busy={submitting || undefined}
         onSubmit={handleSubmit}
         className={cn(
           taskCardSurfaceClassName,
@@ -347,7 +365,6 @@ function TaskComposer({
           maxLength={240}
           placeholder={placeholder}
           disabled={readOnly}
-          readOnly={submitting}
           aria-describedby={error ? errorId : undefined}
           aria-keyshortcuts="Enter Control+Enter Meta+Enter Escape"
           autoComplete="off"
@@ -365,7 +382,7 @@ function TaskComposer({
 
         <TaskAttachmentDraftList
           drafts={attachments}
-          disabled={readOnly || submitting}
+          disabled={readOnly || attachmentsOffline}
           onRemove={removeAttachment}
         />
 
@@ -376,17 +393,17 @@ function TaskComposer({
           >
             <TaskPriorityPicker
               value={priority}
-              disabled={readOnly || submitting}
+              disabled={readOnly}
               onSelect={(value) => setPriority(value)}
             />
             <TaskDurationPicker
               value={plannedMinutes}
-              disabled={readOnly || submitting}
+              disabled={readOnly}
               onSelect={(value) => setPlannedMinutes(value)}
             />
             <Select
               value={listId ?? "none"}
-              disabled={readOnly || submitting || metadataOffline}
+              disabled={readOnly || metadataOffline}
               onValueChange={(value) => {
                 if (value) setListId(value === "none" ? null : value);
               }}
@@ -432,7 +449,7 @@ function TaskComposer({
               triggerLabel={`Due date for new task: ${dueDate ?? "Not set"}`}
               title="Due date"
               customDateLabel="Choose a due date"
-              disabled={readOnly || submitting}
+              disabled={readOnly}
               onSelect={(value) => setDueDate(value)}
               className="text-muted-foreground"
             />
@@ -441,7 +458,7 @@ function TaskComposer({
               labels={labelOptions}
               selectedIds={labelIds}
               loading={labelsLoading}
-              pending={submitting}
+              pending={false}
               readOnly={readOnly}
               offline={metadataOffline}
               allowCreate={false}
@@ -459,6 +476,7 @@ function TaskComposer({
               multiple
               tabIndex={-1}
               className="sr-only"
+              disabled={readOnly || attachmentsOffline}
               aria-label="Choose files to attach"
               onChange={(event) => {
                 addAttachments(draftsForFiles(Array.from(event.currentTarget.files ?? [])));
@@ -469,7 +487,7 @@ function TaskComposer({
               type="button"
               size="icon-sm"
               variant="ghost"
-              disabled={readOnly || metadataOffline || submitting || attachments.length >= 20}
+              disabled={readOnly || attachmentsOffline || attachments.length >= 20}
               aria-label="Attach files"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -479,15 +497,11 @@ function TaskComposer({
               type="submit"
               size="icon-sm"
               variant="ghost"
-              disabled={readOnly || submitting || !title.trim()}
+              disabled={readOnly || !title.trim()}
               aria-label={`Add task to ${destinationLabel}`}
               className="ml-auto"
             >
-              {submitting ? (
-                <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <PlusIcon />
-              )}
+              <PlusIcon />
             </Button>
           </div>
         ) : null}

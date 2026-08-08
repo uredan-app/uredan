@@ -36,8 +36,14 @@ import {
   type SyncChange,
   type SyncContinuation,
   type SyncMutation,
-  type SyncMutationResult
+  type SyncMutationResult,
+  type SyncTask
 } from "./planner-sync-protocol";
+import { createAdvancedBrowserTaskApplication } from "./advanced-task-system-server";
+import {
+  createAdvancedRepositories,
+  createAdvancedTaskPersistencePort
+} from "./advanced-task-persistence";
 import { createBrowserTaskApplication } from "./task-application-server";
 import type { TaskSystemContext } from "./task-system-server";
 import {
@@ -194,6 +200,36 @@ function createCanonicalSyncApplication(
   });
 }
 
+function createCanonicalAdvancedSyncApplication(
+  database: TaskRepositoryDatabase,
+  ownerId: string,
+  now: Date,
+  timezone: string
+) {
+  const repositories = createAdvancedRepositories(database);
+  const port = createAdvancedTaskPersistencePort({
+    getRepositories: () => repositories,
+    repositoriesFor: createAdvancedRepositories
+  });
+  return createAdvancedBrowserTaskApplication(
+    {
+      ownerId,
+      today: now.toISOString().slice(0, 10),
+      timezone,
+      now: now.toISOString()
+    },
+    {
+      port,
+      executeIdempotently: async (input, mutation) => {
+        if (input.ownerId !== ownerId) {
+          throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
+        }
+        return mutation();
+      }
+    }
+  );
+}
+
 function conflictingPatchFields(task: Task, mutation: PatchMutation): string[] {
   return PATCH_FIELDS.filter((field) => {
     if (!Object.prototype.hasOwnProperty.call(mutation.values, field)) return false;
@@ -247,6 +283,21 @@ function conflictResult(
     reason,
     fields,
     serverTask: serverTask ? serializeSyncTask(serverTask) : null
+  };
+}
+
+function metadataConflictResult(
+  mutationId: string,
+  reason: ConflictMutationResult["reason"],
+  fields: string[],
+  serverTask: SyncTask | null
+): ConflictMutationResult {
+  return {
+    mutationId,
+    status: "conflict",
+    reason,
+    fields,
+    serverTask
   };
 }
 
@@ -324,7 +375,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       async (transaction) => {
         await reconcileOwnerTaskChanges(transaction, ownerId, now);
         const [profile] = await transaction
-          .select({ userId: profiles.userId })
+          .select({ userId: profiles.userId, timezone: profiles.timezone })
           .from(profiles)
           .where(eq(profiles.userId, ownerId))
           .limit(1);
@@ -394,14 +445,34 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         }
 
         const canonical = createCanonicalSyncApplication(transaction, ownerId, now);
+        const advanced = createCanonicalAdvancedSyncApplication(
+          transaction,
+          ownerId,
+          now,
+          profile.timezone
+        );
         const canonicalTaskRepository = createTaskRepository(transaction);
         const currentTaskView = async (includeTrash = false) =>
           includeTrash
             ? canonicalTaskRepository.getByIdIncludingTrash(ownerId, mutation.taskId)
             : canonicalTaskRepository.getById(ownerId, mutation.taskId);
+        const currentSyncTask = async () => {
+          const task = await currentTaskView();
+          if (!task) return null;
+          return (
+            await serializeSyncTasksWithMetadata(ownerId, [task], {
+              checklist: createTaskChecklistRepository(transaction),
+              labels: createTaskLabelRepository(transaction),
+              recurrence: createTaskRecurrenceRepository(transaction),
+              reminders: createTaskReminderRepository(transaction),
+              attachments: createTaskAttachmentRepository(transaction)
+            })
+          )[0]!;
+        };
         const canonicalConflict = async (
           error: unknown,
-          fields: string[]
+          fields: string[],
+          includeMetadata = false
         ): Promise<SyncMutationResult | null> => {
           if (error instanceof ApplicationError) {
             if (error.code === "INVALID_INPUT") {
@@ -416,15 +487,26 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               );
             }
             if (error.code === "CONFLICT") {
+              const metadataTask = includeMetadata ? await currentSyncTask() : null;
               return storeResult(
-                conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+                metadataTask
+                  ? metadataConflictResult(
+                      mutation.mutationId,
+                      "changed-field",
+                      fields,
+                      metadataTask
+                    )
+                  : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
               );
             }
             return null;
           }
           if (error instanceof TaskConflictError) {
+            const metadataTask = includeMetadata ? await currentSyncTask() : null;
             return storeResult(
-              conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+              metadataTask
+                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, metadataTask)
+                : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
             );
           }
           return null;
@@ -493,25 +575,123 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return storeResult(rejectedResult(mutation.mutationId, "invalid"));
         }
 
+        if (mutation.kind === "assign-list") {
+          const currentView = await currentSyncTask();
+          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
+          if (currentView.listId === mutation.listId) {
+            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
+          }
+          if (currentView.listId !== mutation.previousListId) {
+            return storeResult(
+              metadataConflictResult(mutation.mutationId, "changed-field", ["listId"], currentView)
+            );
+          }
+          try {
+            await canonical.application.assignOrganization(canonical.principal, {
+              mutationId: mutation.mutationId,
+              taskIds: [mutation.taskId],
+              organization:
+                mutation.listId === null
+                  ? { kind: "braindump" }
+                  : { kind: "list", listId: mutation.listId },
+              expectedVersions: { [mutation.taskId]: current.version ?? 0 },
+              ...(mutation.listId === null
+                ? {}
+                : { expectedListVersion: mutation.expectedListVersion })
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, ["listId"], true);
+            if (result) return result;
+            throw error;
+          }
+          const updated = await currentTaskView();
+          if (!updated) throw new Error("The task disappeared during synchronization.");
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
+        }
+
+        if (mutation.kind === "set-labels") {
+          const currentView = await currentSyncTask();
+          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
+          const currentLabelIds = currentView.labels.map(({ id }) => id).sort();
+          const previousLabelIds = [...mutation.previousLabelIds].sort();
+          const nextLabelIds = mutation.labels.map(({ id }) => id).sort();
+          if (JSON.stringify(currentLabelIds) === JSON.stringify(nextLabelIds)) {
+            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
+          }
+          if (JSON.stringify(currentLabelIds) !== JSON.stringify(previousLabelIds)) {
+            return storeResult(
+              metadataConflictResult(mutation.mutationId, "changed-field", ["labels"], currentView)
+            );
+          }
+          try {
+            await advanced.application.assignLabels(advanced.principal, {
+              idempotencyKey: mutation.mutationId,
+              taskId: mutation.taskId,
+              expectedTaskVersion: current.version ?? 0,
+              labelIds: mutation.labels.map(({ id }) => id)
+            });
+          } catch (error) {
+            const result = await canonicalConflict(error, ["labels"], true);
+            if (result) return result;
+            throw error;
+          }
+          const updated = await currentTaskView();
+          if (!updated) throw new Error("The task disappeared during synchronization.");
+          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
+        }
+
         if (mutation.kind === "patch") {
-          const fields = conflictingPatchFields(current, mutation);
+          const currentView =
+            mutation.values.dueDate === undefined ? null : await currentSyncTask();
+          const fields =
+            mutation.values.dueDate === undefined
+              ? conflictingPatchFields(current, mutation)
+              : currentView &&
+                  (currentView.dueDate !== mutation.expected.dueDate ||
+                    currentView.dueTime !== mutation.expected.dueTime) &&
+                  (currentView.dueDate !== mutation.values.dueDate ||
+                    currentView.dueTime !== mutation.values.dueTime)
+                ? ["dueDate", "dueTime"]
+                : [];
           if (fields.length > 0) {
             return storeResult(
-              conflictResult(mutation.mutationId, "changed-field", fields, current)
+              currentView
+                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, currentView)
+                : conflictResult(mutation.mutationId, "changed-field", fields, current)
             );
           }
 
-          const alreadyApplied = PATCH_FIELDS.every(
-            (field) =>
-              !Object.prototype.hasOwnProperty.call(mutation.values, field) ||
-              current[field] === mutation.values[field]
-          );
+          const alreadyApplied =
+            mutation.values.dueDate === undefined
+              ? PATCH_FIELDS.every(
+                  (field) =>
+                    !Object.prototype.hasOwnProperty.call(mutation.values, field) ||
+                    current[field] === mutation.values[field]
+                )
+              : currentView?.dueDate === mutation.values.dueDate &&
+                currentView.dueTime === mutation.values.dueTime;
           if (alreadyApplied) {
             return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
           }
 
           try {
-            if (mutation.values.plannedStartMinutes !== undefined) {
+            if (mutation.values.dueDate !== undefined) {
+              if (mutation.values.dueDate === null) {
+                await canonical.application.clearDue(canonical.principal, {
+                  mutationId: mutation.mutationId,
+                  taskId: mutation.taskId,
+                  expectedVersion: current.version ?? 0
+                });
+              } else {
+                await canonical.application.setDue(canonical.principal, {
+                  mutationId: mutation.mutationId,
+                  taskId: mutation.taskId,
+                  expectedVersion: current.version ?? 0,
+                  dueDate: mutation.values.dueDate,
+                  dueTime: mutation.values.dueTime ?? null
+                });
+              }
+            } else if (mutation.values.plannedStartMinutes !== undefined) {
               await canonical.application.setTimeline(canonical.principal, {
                 mutationId: mutation.mutationId,
                 taskId: mutation.taskId,
@@ -519,15 +699,20 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                 plannedStartMinutes: mutation.values.plannedStartMinutes
               });
             } else {
+              const { dueDate: _dueDate, dueTime: _dueTime, ...updateValues } = mutation.values;
               await canonical.application.update(canonical.principal, {
                 mutationId: mutation.mutationId,
                 taskId: mutation.taskId,
                 expectedVersion: current.version ?? 0,
-                changes: mutation.values
+                changes: updateValues
               });
             }
           } catch (error) {
-            const result = await canonicalConflict(error, fields.length > 0 ? fields : ["task"]);
+            const result = await canonicalConflict(
+              error,
+              fields.length > 0 ? fields : ["task"],
+              mutation.values.dueDate !== undefined
+            );
             if (result) return result;
             throw error;
           }

@@ -30,6 +30,7 @@ export type DayColumnProps = {
   composerLabelOptions?: TaskLabelOption[];
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
+  composerAttachmentsOffline?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
   readOnly?: boolean;
@@ -74,6 +75,7 @@ function DayColumn({
   composerLabelOptions,
   composerLabelsLoading,
   composerMetadataOffline,
+  composerAttachmentsOffline,
   emptyTitle,
   emptyDescription,
   readOnly = false,
@@ -239,6 +241,7 @@ function DayColumn({
             labelOptions={composerLabelOptions}
             labelsLoading={composerLabelsLoading}
             metadataOffline={composerMetadataOffline}
+            attachmentsOffline={composerAttachmentsOffline}
             placeholder="Add a task"
             readOnly={readOnly}
             className={cn(

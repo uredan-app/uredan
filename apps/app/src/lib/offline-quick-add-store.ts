@@ -233,12 +233,6 @@ export class OfflineQuickAddStore {
           "This planner is read-only and cannot save a local capture."
         );
       }
-      if (this.#snapshot.online) {
-        throw new OfflineQuickAddDomainError(
-          "INVALID_STATE",
-          "Online Quick Add should use the server-authoritative create path."
-        );
-      }
       const normalizedTitle = title.trim();
       if (!normalizedTitle) {
         throw new OfflineQuickAddDomainError("INVALID_INPUT", "Enter a task title.");

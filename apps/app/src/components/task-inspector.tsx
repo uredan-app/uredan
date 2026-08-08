@@ -28,8 +28,9 @@ import {
   TaskListIcon,
   TaskPriorityPicker,
   Textarea,
-  type TaskDayOption,
   type TaskAttachmentDraft,
+  type TaskDayOption,
+  type TaskLabelOption,
   type TaskListIconName
 } from "@uredan/ui";
 import {
@@ -68,6 +69,8 @@ type TaskInspectorProps = {
   planningDisabled?: boolean;
   planningDisabledReason?: string;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  labelOptions?: readonly TaskLabelOption[];
+  onSetLabels?: (task: PlannerTask, labels: readonly TaskLabelOption[]) => Promise<PlannerTask>;
   onSuggestDuration?: () => Promise<number>;
   onSuggestLabels?: () => Promise<readonly string[]>;
   onClose: () => void;
@@ -148,6 +151,8 @@ function TaskInspector({
   planningDisabled = false,
   planningDisabledReason,
   prepareTask,
+  labelOptions,
+  onSetLabels,
   onSuggestDuration,
   onSuggestLabels,
   onClose,
@@ -167,10 +172,9 @@ function TaskInspector({
   const committedDraftRef = useRef(committedDraft);
   const advancedMetadataChangeRef = useRef(onAdvancedMetadataChange);
   const [draft, setDraft] = useState(() => createDraft(task));
-  const [pendingOperations, setPendingOperations] = useState(0);
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
+  const deletePendingRef = useRef(false);
   const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
   const attachmentsRef = useRef<ClientTaskAttachmentItem[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(mode === "live" && online);
@@ -178,7 +182,6 @@ function TaskInspector({
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const [hasSaved, setHasSaved] = useState(false);
   const dueTimeSavedBeforeBlurRef = useRef(false);
-  const saving = pendingOperations > 0 || deletePending;
   const dirty =
     draft.title !== committedDraft.title ||
     draft.notes !== committedDraft.notes ||
@@ -361,13 +364,8 @@ function TaskInspector({
   }
 
   function beginSave(field: TaskInspectorField) {
-    setPendingOperations((current) => current + 1);
     clearFieldError(field);
     setHasSaved(false);
-  }
-
-  function finishSave() {
-    setPendingOperations((current) => Math.max(0, current - 1));
   }
 
   async function saveUpdate(
@@ -392,8 +390,6 @@ function TaskInspector({
         message: taskInspectorError(saveFailure, "The task could not be updated. Try again.")
       });
       return false;
-    } finally {
-      finishSave();
     }
   }
 
@@ -492,8 +488,6 @@ function TaskInspector({
           : current
       );
       throw moveFailure;
-    } finally {
-      finishSave();
     }
   }
 
@@ -519,8 +513,6 @@ function TaskInspector({
         message: taskInspectorError(assignFailure, "The task List could not be changed. Try again.")
       });
       throw assignFailure;
-    } finally {
-      finishSave();
     }
   }
 
@@ -563,8 +555,6 @@ function TaskInspector({
         message: taskInspectorError(dueFailure, "The due date could not be changed. Try again.")
       });
       throw dueFailure;
-    } finally {
-      finishSave();
     }
   }
 
@@ -581,10 +571,10 @@ function TaskInspector({
   }
 
   async function moveToTrash(): Promise<void> {
-    if (readOnly || deletePending) return;
+    if (readOnly || deletePendingRef.current) return;
 
     setDeleteError(null);
-    setDeletePending(true);
+    deletePendingRef.current = true;
     try {
       await onDelete(task);
     } catch (deleteFailure) {
@@ -592,7 +582,7 @@ function TaskInspector({
         taskInspectorError(deleteFailure, "The task could not be moved to Trash. Try again.")
       );
     } finally {
-      setDeletePending(false);
+      deletePendingRef.current = false;
     }
   }
 
@@ -634,15 +624,11 @@ function TaskInspector({
       ? "Task not moved"
       : saveError
         ? "Changes not saved"
-        : saving
-          ? deletePending
-            ? "Moving to Trash…"
-            : "Saving…"
-          : dirty
-            ? "Unsaved changes"
-            : hasSaved
-              ? "Saved"
-              : "Changes save automatically";
+        : dirty
+          ? "Unsaved changes"
+          : hasSaved
+            ? "Saved"
+            : "Changes save automatically";
 
   return (
     <aside
@@ -998,6 +984,8 @@ function TaskInspector({
           readOnly={readOnly}
           online={online}
           prepareTask={prepareTask}
+          labelOptions={labelOptions}
+          onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
@@ -1013,17 +1001,7 @@ function TaskInspector({
       </div>
 
       <footer className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-        <p
-          role={saving ? "status" : undefined}
-          aria-live="polite"
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-        >
-          {saving ? (
-            <LoaderCircleIcon
-              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-          ) : null}
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="truncate">{status}</span>
         </p>
         <Button
@@ -1031,12 +1009,12 @@ function TaskInspector({
           type="button"
           size="sm"
           variant="ghost"
-          disabled={readOnly || deletePending}
+          disabled={readOnly}
           onClick={() => void moveToTrash()}
           className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
         >
           <Trash2Icon aria-hidden="true" />
-          {deletePending ? "Moving…" : "Move to Trash"}
+          Move to Trash
         </Button>
       </footer>
     </aside>

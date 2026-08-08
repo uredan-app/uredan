@@ -180,6 +180,13 @@ export type PlannerReplicaPatch = {
   plannedMinutes?: number | null;
   plannedStartMinutes?: number | null;
   priority?: TaskPriority;
+  dueDate?: string | null;
+  dueTime?: string | null;
+};
+
+export type PlannerReplicaLabel = {
+  id: string;
+  name: string;
 };
 
 export type PlannerReplicaOptions = {
@@ -739,6 +746,10 @@ function mutationFields(mutation: SyncMutation): string[] {
       return ["completion"];
     case "place":
       return ["plannedDate", "backlogWeekStart", "position"];
+    case "assign-list":
+      return ["listId"];
+    case "set-labels":
+      return ["labels"];
   }
 }
 
@@ -780,6 +791,10 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         positionKey: mutation.positionKey,
         updatedAt: at
       };
+    case "assign-list":
+      return { ...task, listId: mutation.listId, updatedAt: at };
+    case "set-labels":
+      return { ...task, labels: mutation.labels, updatedAt: at };
     case "delete":
       return null;
   }
@@ -1258,6 +1273,49 @@ export class PlannerReplica {
           baseRevision: current.revision,
           kind: "set-completion",
           completed
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async assignList(
+    taskId: string,
+    listId: string | null,
+    expectedListVersion?: number
+  ): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "assign-list",
+          listId,
+          previousListId: current.listId,
+          ...(listId === null ? {} : { expectedListVersion })
+        }
+      };
+    });
+    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+  }
+
+  async setLabels(taskId: string, labels: readonly PlannerReplicaLabel[]): Promise<PlannerTask> {
+    const task = await this.append((_meta, records) => {
+      const current = records.find((record) => record.id === taskId)?.task;
+      if (!current) throw new Error("Task not found.");
+      return {
+        taskId,
+        mutation: {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          taskId,
+          baseRevision: current.revision,
+          kind: "set-labels",
+          labels: [...labels],
+          previousLabelIds: current.labels.map(({ id }) => id)
         }
       };
     });

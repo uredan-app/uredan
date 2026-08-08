@@ -160,6 +160,42 @@ export const DraftProperties: Story = {
   }
 };
 
+export const OfflineLocalTaskFieldsRemainEditable: Story = {
+  args: {
+    attachmentsOffline: true,
+    onSubmit: fn(),
+    dueOptions: [{ value: "2026-08-01", label: "Today" }],
+    listOptions: [{ id: "list-work", name: "Work", icon: "briefcase" }],
+    labelOptions: [{ id: "label-focus", name: "Focus", version: 1, colorToken: "blue" }]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Capture this offline");
+
+    await expect(canvas.getByRole("button", { name: "Priority: No priority" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeEnabled();
+    await expect(
+      canvas.getByRole("button", { name: "Due date for new task: Not set" })
+    ).toBeEnabled();
+    await expect(
+      canvas.getByRole("combobox", { name: "List for new task: No list" })
+    ).toBeEnabled();
+    await expect(
+      canvas.getByRole("button", { name: "Labels for new task: No labels" })
+    ).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeDisabled();
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Capture this offline",
+      expect.objectContaining({ attachments: [] }),
+      expect.any(Object)
+    );
+  }
+};
+
 export const ClipboardImageUrl: Story = {
   args: { onSubmit: fn() },
   play: async ({ canvasElement, args }) => {
@@ -237,13 +273,12 @@ export const PointerSubmitRestoresFocus: Story = {
       },
       expect.any(Object)
     );
-    await expect(input).toHaveAttribute("readonly");
+    await expect(input).toHaveValue("");
+    await expect(input).not.toHaveAttribute("readonly");
     resolvePointerSubmit?.();
     await waitFor(() => expect(input).toHaveValue(""));
     await waitFor(() => expect(input).toHaveFocus());
-    await waitFor(() =>
-      expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull()
-    );
+    await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
   }
 };
 
@@ -264,7 +299,8 @@ export const PointerSubmitDoesNotStealFocus: Story = {
 
     await userEvent.type(input, "Call Ana");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
-    await expect(input).toHaveAttribute("readonly");
+    await expect(input).toHaveValue("");
+    await expect(input).not.toHaveAttribute("readonly");
     await userEvent.click(outsideAction);
     resolveOutsideFocusSubmit?.();
 
@@ -412,7 +448,7 @@ export const RejectedSubmit: Story = {
   }
 };
 
-export const PendingSubmit: Story = {
+export const LocalCommitDoesNotBlockEditor: Story = {
   args: {
     onSubmit: fn(() => new Promise<void>(() => undefined))
   },
@@ -435,44 +471,42 @@ export const PendingSubmit: Story = {
       },
       expect.any(Object)
     );
-    await expect(input).toHaveValue("A task being saved");
-    await expect(input).toHaveAttribute("readonly");
-    await expect(input.closest("form")).toHaveAttribute("aria-busy", "true");
-    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeDisabled();
+    await expect(input).toHaveValue("");
+    await expect(input).not.toHaveAttribute("readonly");
+    await expect(input.closest("form")).not.toHaveAttribute("aria-busy");
+    await userEvent.type(input, "A second task");
+    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeEnabled();
   }
 };
 
-export const PendingSuccessIgnoresEscape: Story = {
+export const PendingSuccessKeepsEditorAvailable: Story = {
   args: { onSubmit: pendingSuccessSubmit },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
 
     await userEvent.type(input, "Keep saving this{Enter}");
-    await expect(input).toHaveAttribute("readonly");
-    await userEvent.keyboard("{Escape}");
-    await expect(input).toHaveValue("Keep saving this");
+    await expect(input).not.toHaveAttribute("readonly");
+    await expect(input).toHaveValue("");
+    await userEvent.type(input, "Next thought");
     await expect(input).toHaveFocus();
 
     resolvePendingSuccess?.();
-    await waitFor(() => expect(input).toHaveValue(""));
+    await waitFor(() => expect(input).toHaveValue("Next thought"));
     await waitFor(() => expect(input).toHaveFocus());
-    await waitFor(() =>
-      expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull()
-    );
+    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeEnabled();
   }
 };
 
-export const PendingFailureIgnoresEscape: Story = {
+export const PendingFailureRestoresDraft: Story = {
   args: { onSubmit: pendingFailureSubmit },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
 
     await userEvent.type(input, "Keep this failed draft{Enter}");
-    await expect(input).toHaveAttribute("readonly");
-    await userEvent.keyboard("{Escape}");
-    await expect(input).toHaveValue("Keep this failed draft");
+    await expect(input).not.toHaveAttribute("readonly");
+    await expect(input).toHaveValue("");
     await expect(input).toHaveFocus();
 
     rejectPendingFailure?.(new Error("Offline"));

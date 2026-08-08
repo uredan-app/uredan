@@ -33,6 +33,63 @@ describe("planner sync protocol", () => {
     expect(parsed.mutations[0]?.kind).toBe("patch");
   });
 
+  it("accepts independent due, List, and label mutations", () => {
+    const base = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      mutationId: "00000000-0000-4000-8000-000000000001",
+      clientId: "00000000-0000-4000-8000-000000000002",
+      clientSequence: "1",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      baseRevision: "4"
+    } as const;
+    const request = (mutation: Record<string, unknown>) => ({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken,
+      cursor: "4",
+      continuation: null,
+      mutations: [{ ...base, ...mutation }]
+    });
+
+    expect(
+      plannerSyncRequestSchema.parse(
+        request({
+          kind: "patch",
+          values: { dueDate: "2026-08-12", dueTime: "09:30" },
+          expected: { dueDate: null, dueTime: null }
+        })
+      ).mutations[0]
+    ).toMatchObject({ kind: "patch", values: { dueDate: "2026-08-12", dueTime: "09:30" } });
+    expect(
+      plannerSyncRequestSchema.parse(
+        request({
+          kind: "assign-list",
+          listId: "00000000-0000-4000-8000-000000000004",
+          previousListId: null,
+          expectedListVersion: 2
+        })
+      ).mutations[0]
+    ).toMatchObject({ kind: "assign-list", expectedListVersion: 2 });
+    expect(
+      plannerSyncRequestSchema.parse(
+        request({
+          kind: "set-labels",
+          labels: [{ id: "00000000-0000-4000-8000-000000000005", name: "Focus" }],
+          previousLabelIds: []
+        })
+      ).mutations[0]
+    ).toMatchObject({ kind: "set-labels", labels: [{ name: "Focus" }] });
+
+    expect(() =>
+      plannerSyncRequestSchema.parse(
+        request({
+          kind: "patch",
+          values: { dueDate: "2026-08-12", priority: "high" },
+          expected: { dueDate: null, priority: "none" }
+        })
+      )
+    ).toThrow();
+  });
+
   it("accepts an independent five-minute timeline patch and rejects invalid edits", () => {
     const timelinePatch = {
       schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,

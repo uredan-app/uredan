@@ -11,19 +11,26 @@ test.skip(
 test("keeps Planner-to-Tasks navigation instant", async ({ page }) => {
   await gotoPlanner(page);
 
+  const shell = page.locator("[data-authenticated-product-shell]");
   const navigation = page.getByRole("navigation", {
     name: isCompactLayout(page) ? "Mobile navigation" : "Primary navigation"
   });
+  await shell.evaluate((element) => element.setAttribute("data-shell-instance", "persistent"));
+  await navigation.evaluate((element) =>
+    element.setAttribute("data-navigation-instance", "persistent")
+  );
 
   await instant(page, async () => {
     await navigation.getByRole("link", { name: "Tasks" }).click();
     await page.waitForURL((url) => url.pathname === "/tasks/today");
     const loading = page.getByRole("main", { name: "Loading Tasks" });
     await expect(loading).toBeVisible();
-    await expect(loading.locator('[data-loading-region="app-header"]')).toBeVisible();
+    await expect(shell).toHaveAttribute("data-shell-instance", "persistent");
+    await expect(navigation).toHaveAttribute("data-navigation-instance", "persistent");
+    await expect(loading.locator('[data-loading-region="app-header"]')).toHaveCount(0);
     await expect(loading.locator('[data-loading-region="task-library-content"]')).toBeVisible();
     if (isCompactLayout(page)) {
-      await expect(loading.locator('[data-loading-region="mobile-navigation"]')).toBeVisible();
+      await expect(loading.locator('[data-loading-region="mobile-navigation"]')).toHaveCount(0);
     } else {
       await expect(loading.locator('[data-loading-region="tasks-braindump"]')).toBeVisible();
       await expect(
@@ -34,6 +41,8 @@ test("keeps Planner-to-Tasks navigation instant", async ({ page }) => {
   });
 
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
+  await expect(shell).toHaveAttribute("data-shell-instance", "persistent");
+  await expect(navigation).toHaveAttribute("data-navigation-instance", "persistent");
 });
 
 test("renders static comparison navigation instantly", async ({ page }) => {

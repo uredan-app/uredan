@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDownIcon, LoaderCircleIcon, PaperclipIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, PaperclipIcon, PlusIcon } from "lucide-react";
 import { type ClipboardEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -133,7 +133,6 @@ function QuickAddPanel({
     labelIds: initialDraft?.labelIds ?? []
   }));
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
@@ -172,7 +171,7 @@ function QuickAddPanel({
   }
 
   function clearDraft() {
-    if (submitting) return;
+    if (submittingRef.current) return;
     operationRef.current = null;
     onOperationChange?.(null);
     setValue(emptyValue);
@@ -219,17 +218,15 @@ function QuickAddPanel({
     event.preventDefault();
     const title = value.title.trim();
     if (!title || readOnly || submittingRef.current) return;
+    if (offline && attachments.length > 0) {
+      setError("Reconnect to upload or remove attachments before queueing this task.");
+      return;
+    }
 
     submittingRef.current = true;
-    setSubmitting(true);
     setError(null);
     try {
-      const submittedValue = offline
-        ? {
-            ...emptyValue,
-            title
-          }
-        : { ...value, title, labelIds: [...value.labelIds].sort() };
+      const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
       const fingerprint = quickAddFingerprint(submittedValue);
       if (operationRef.current?.fingerprint !== fingerprint) {
         operationRef.current = {
@@ -241,7 +238,16 @@ function QuickAddPanel({
         };
         onOperationChange?.(operationRef.current);
       }
-      const result = await onSubmit(submittedValue, operationRef.current.keys, [...attachments]);
+      const submittedAttachments = [...attachments];
+      setValue(emptyValue);
+      setAttachments([]);
+      onDraftChange?.(emptyValue);
+      setDetailsOpen(false);
+      const result = await onSubmit(
+        submittedValue,
+        operationRef.current.keys,
+        submittedAttachments
+      );
       if (result?.followUp) {
         updateFollowUps((current) => [
           ...current.filter(({ id }) => id !== result.followUp.id),
@@ -250,13 +256,7 @@ function QuickAddPanel({
       }
       operationRef.current = null;
       onOperationChange?.(null);
-      setValue(emptyValue);
-      setAttachments((current) => {
-        for (const draft of current) releaseAttachmentDraft(draft);
-        return [];
-      });
-      onDraftChange?.(emptyValue);
-      setDetailsOpen(false);
+      for (const draft of submittedAttachments) releaseAttachmentDraft(draft);
       setAnnouncement(
         result?.followUp
           ? `Created ${title}. ${result.followUp.message}`
@@ -266,6 +266,12 @@ function QuickAddPanel({
       );
       requestAnimationFrame(() => titleRef.current?.focus());
     } catch {
+      if (!titleRef.current?.value.trim() && attachmentsRef.current.length === 0) {
+        setValue(value);
+        setAttachments(attachments);
+        onDraftChange?.(value);
+        setDetailsOpen(hasDraft);
+      }
       setError(
         offline
           ? "This task could not be queued. Your draft is still here."
@@ -273,7 +279,6 @@ function QuickAddPanel({
       );
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
     }
   }
 
@@ -309,7 +314,7 @@ function QuickAddPanel({
         </p>
       </div>
 
-      <form aria-busy={submitting || undefined} onSubmit={submit} className="grid gap-3">
+      <form onSubmit={submit} className="grid gap-3">
         <div>
           <label htmlFor={titleId} className="sr-only">
             Task title
@@ -323,7 +328,6 @@ function QuickAddPanel({
             placeholder="What do you want to remember?"
             value={value.title}
             disabled={readOnly}
-            readOnly={submitting}
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
               const title = event.currentTarget.value;
@@ -336,17 +340,17 @@ function QuickAddPanel({
 
         <TaskAttachmentDraftList
           drafts={attachments}
-          disabled={readOnly || offline || submitting}
+          disabled={readOnly || offline}
           onRemove={removeAttachment}
         />
 
-        {detailsOpen && !offline ? (
+        {detailsOpen ? (
           <div className="grid gap-3 rounded-lg bg-stone-50 p-3 sm:grid-cols-2">
             <label className="grid gap-1.5 text-xs font-medium">
               List
               <Select
                 value={value.listId ?? "none"}
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onValueChange={(nextValue) =>
                   setValue((current) => ({
                     ...current,
@@ -389,7 +393,7 @@ function QuickAddPanel({
               Priority
               <Select
                 value={value.priority}
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onValueChange={(priority) =>
                   setValue((current) => ({
                     ...current,
@@ -417,7 +421,7 @@ function QuickAddPanel({
                 triggerLabel="Choose planned placement"
                 title="Plan task"
                 customDateLabel="Choose a planned date"
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onSelect={(plannedDestination) =>
                   setValue((current) => ({ ...current, plannedDestination }))
                 }
@@ -432,7 +436,7 @@ function QuickAddPanel({
                 triggerLabel="Choose due date"
                 title="Set due date"
                 customDateLabel="Choose a due date"
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onSelect={(dueDate) =>
                   setValue((current) => ({
                     ...current,
@@ -449,7 +453,7 @@ function QuickAddPanel({
                 <Input
                   type="time"
                   value={value.dueTime ?? ""}
-                  disabled={readOnly || submitting}
+                  disabled={readOnly}
                   onChange={(event) => {
                     const dueTime = event.currentTarget.value || null;
                     setValue((current) => ({
@@ -466,7 +470,7 @@ function QuickAddPanel({
               <TaskDurationPicker
                 trigger="field"
                 value={value.plannedMinutes}
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onSelect={(plannedMinutes) =>
                   setValue((current) => ({ ...current, plannedMinutes }))
                 }
@@ -478,7 +482,7 @@ function QuickAddPanel({
               labels={labelOptions}
               selectedIds={value.labelIds}
               loading={labelsLoading}
-              pending={submitting}
+              pending={false}
               readOnly={readOnly}
               allowCreate={false}
               onToggle={(label, selected) =>
@@ -524,8 +528,8 @@ function QuickAddPanel({
           </p>
         ) : offline ? (
           <p className="text-xs leading-5 text-muted-foreground">
-            You are offline. This task will be queued on this device and synchronized when you
-            reconnect.
+            You are offline. Task details are saved on this device and synchronized when you
+            reconnect. Attachments still require a connection.
           </p>
         ) : null}
 
@@ -547,7 +551,7 @@ function QuickAddPanel({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={readOnly || submitting || offline || attachments.length >= 20}
+              disabled={readOnly || offline || attachments.length >= 20}
               onClick={() => fileInputRef.current?.click()}
             >
               <PaperclipIcon aria-hidden="true" />
@@ -557,7 +561,7 @@ function QuickAddPanel({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={readOnly || submitting || offline}
+              disabled={readOnly}
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((current) => !current)}
             >
@@ -565,30 +569,23 @@ function QuickAddPanel({
                 className={cn("transition-transform", detailsOpen && "rotate-180")}
                 aria-hidden="true"
               />
-              {offline ? "Details available online" : detailsOpen ? "Fewer details" : "Add details"}
+              {detailsOpen ? "Fewer details" : "Add details"}
             </Button>
             {hasDraft ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                disabled={readOnly || submitting}
+                disabled={readOnly}
                 onClick={clearDraft}
               >
                 Clear draft
               </Button>
             ) : null}
           </div>
-          <Button type="submit" size="sm" disabled={readOnly || submitting || !value.title.trim()}>
-            {submitting ? (
-              <LoaderCircleIcon
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            ) : (
-              <PlusIcon aria-hidden="true" />
-            )}
-            {submitting ? (offline ? "Queueing…" : "Adding…") : offline ? "Queue task" : "Add task"}
+          <Button type="submit" size="sm" disabled={readOnly || !value.title.trim()}>
+            <PlusIcon aria-hidden="true" />
+            {offline ? "Queue task" : "Add task"}
           </Button>
         </div>
       </form>

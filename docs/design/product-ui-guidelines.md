@@ -1114,6 +1114,12 @@ Every async surface defines:
   clear subscription action.
 
 Do not replace application content with a spinner after initial load.
+After the first validated local bootstrap, Planner and Tasks render the shared
+IndexedDB projection immediately. Their authenticated header, desktop primary
+navigation, and mobile bottom navigation remain mounted while route content
+changes; Planner-only week controls occupy a route-owned shell slot. Ordinary
+task commands complete when the local task and semantic outbox commit and do
+not expose routine progress, `aria-busy`, or a task-card-wide disabled state.
 Discrete label assignment updates the initiating task projection, checkbox,
 count, and compact card action immediately, then synchronizes in the
 background. A failed assignment rolls back only that optimistic label change

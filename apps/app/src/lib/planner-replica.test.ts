@@ -593,6 +593,35 @@ describe("planner browser replica", () => {
     reopened.close();
   });
 
+  it("commits due, List, and label changes to the local projection before sync", async () => {
+    const databaseName = `replica-task-metadata-${crypto.randomUUID()}`;
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [task()], online: () => false })
+    );
+    await replica.initialize();
+
+    await replica.patch(task().id, { dueDate: "2026-08-12", dueTime: "09:30" });
+    await replica.assignList(task().id, "00000000-0000-4000-8000-000000000004", 2);
+    await replica.setLabels(task().id, [
+      { id: "00000000-0000-4000-8000-000000000005", name: "Focus" }
+    ]);
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 3,
+      tasks: [
+        {
+          dueDate: "2026-08-12",
+          dueTime: "09:30",
+          listId: "00000000-0000-4000-8000-000000000004",
+          labelIds: ["00000000-0000-4000-8000-000000000005"],
+          labels: ["Focus"]
+        }
+      ]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("persists timeline starts locally and clears them when a task leaves a day", async () => {
     const databaseName = `replica-timeline-${crypto.randomUUID()}`;
     const initialTask = task({ plannedStartMinutes: null });

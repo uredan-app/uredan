@@ -46,10 +46,15 @@ export const Offline: Story = {
   }
 };
 
-export const Reconnecting: Story = {
+export const HealthyReconnectIsQuiet: Story = {
   args: {
     online: true,
     items: [{ ...items[0]!, status: "syncing" }]
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("button", { name: /Sync status/ })
+    ).not.toBeInTheDocument();
   }
 };
 

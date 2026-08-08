@@ -523,6 +523,38 @@ export async function loadPlanner(
   };
 }
 
+export async function loadPlannerShell(
+  requestHeaders: Headers,
+  requestedStartDate?: string,
+  now = requestNow(requestHeaders)
+): Promise<PlannerPayload> {
+  if (isMockAuthMode()) return loadPlanner(requestHeaders, requestedStartDate, now);
+
+  const context = await getLiveContext(requestHeaders, now, true);
+  const startDate = getPlannerWeekStart(requestedStartDate ?? context.today);
+  return {
+    mode: "live",
+    sessionId: context.session.session.id,
+    user: {
+      id: context.session.user.id,
+      email: context.session.user.email,
+      name: context.session.user.name ?? context.session.user.email,
+      image: context.session.user.image
+    },
+    tasks: [],
+    nextCursor: null,
+    entitlement: entitlementView(context.profile, context.subscription, context.entitlement),
+    appearance: normalizeAppearancePreferences({
+      colorMode: context.profile.colorMode,
+      visualTheme: context.profile.visualTheme
+    }),
+    timezone: context.profile.timezone,
+    startDate,
+    today: context.today,
+    offlineAccessEndsAt: offlineAccessEndsAt(context.session.session.expiresAt, now)
+  };
+}
+
 export async function loadActivePlannerRangePage(
   requestHeaders: Headers,
   input: { startDate: string; days: number; limit: number; cursor?: string },

@@ -1,0 +1,285 @@
+"use client";
+
+import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
+import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
+import { AlphaIdentity, BraindumpToggle, buttonVariants, cn } from "@uredan/ui";
+import { CalendarDaysIcon, InboxIcon, ListTodoIcon } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  createContext,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
+import { createPortal } from "react-dom";
+
+import { useThemeRuntime } from "./theme-runtime";
+
+export const AUTHENTICATED_PRODUCT_IDENTITY_ID = "uredan-authenticated-product-identity";
+const PRODUCT_SHELL_CENTER_ID = "uredan-product-shell-center";
+const PRODUCT_SHELL_ACTIONS_ID = "uredan-product-shell-actions";
+
+type MobilePlannerView = "braindump" | "planner";
+
+type AuthenticatedProductShellValue = {
+  braindumpCollapsed: boolean;
+  setBraindumpCollapsed(value: boolean): void;
+  focusBraindumpToggle(): void;
+  mobilePlannerView: MobilePlannerView;
+  initializeMobilePlannerView(value: MobilePlannerView): void;
+  setMobilePlannerView(value: MobilePlannerView): void;
+  setMobileNavigationHidden(value: boolean): void;
+  setBraindumpCount(value: number): void;
+};
+
+const AuthenticatedProductShellContext = createContext<AuthenticatedProductShellValue | null>(null);
+
+function isProductPath(pathname: string): boolean {
+  return pathname === "/planner" || pathname.startsWith("/tasks");
+}
+
+function ProductShellPortal({ children, targetId }: { children: ReactNode; targetId: string }) {
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    setTarget(document.getElementById(targetId));
+  }, [targetId]);
+
+  return target ? createPortal(children, target) : null;
+}
+
+export function ProductShellCenter({ children }: { children: ReactNode }) {
+  return <ProductShellPortal targetId={PRODUCT_SHELL_CENTER_ID}>{children}</ProductShellPortal>;
+}
+
+export function ProductShellActions({ children }: { children: ReactNode }) {
+  return <ProductShellPortal targetId={PRODUCT_SHELL_ACTIONS_ID}>{children}</ProductShellPortal>;
+}
+
+export function useAuthenticatedProductShell(): AuthenticatedProductShellValue {
+  const value = useContext(AuthenticatedProductShellContext);
+  if (!value) throw new Error("Authenticated product shell is unavailable.");
+  return value;
+}
+
+function ProductPathObserver({ onPathname }: { onPathname(pathname: string): void }) {
+  const pathname = usePathname();
+
+  useLayoutEffect(() => {
+    onPathname(pathname);
+  }, [onPathname, pathname]);
+
+  return null;
+}
+
+export function AuthenticatedProductShell({ children }: { children: ReactNode }) {
+  const [pathname, setPathname] = useState("");
+  const { appearance, phase } = useThemeRuntime();
+  const logoAppearance = resolveThemeLogoAppearance(appearance.visualTheme, phase);
+  const productPath = isProductPath(pathname);
+  const tasksPath = pathname.startsWith("/tasks");
+  const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
+  const [mobilePlannerView, setMobilePlannerViewValue] = useState<MobilePlannerView>("planner");
+  const mobilePlannerViewTouchedRef = useRef(false);
+  const [mobileNavigationHidden, setMobileNavigationHidden] = useState(false);
+  const [braindumpCount, setBraindumpCount] = useState(0);
+  const braindumpToggleRef = useRef<HTMLButtonElement>(null);
+  const focusBraindumpToggle = useCallback(
+    () => requestAnimationFrame(() => braindumpToggleRef.current?.focus()),
+    []
+  );
+  const setMobilePlannerView = useCallback((value: MobilePlannerView) => {
+    mobilePlannerViewTouchedRef.current = true;
+    setMobilePlannerViewValue(value);
+  }, []);
+  const initializeMobilePlannerView = useCallback((value: MobilePlannerView) => {
+    if (mobilePlannerViewTouchedRef.current) {
+      mobilePlannerViewTouchedRef.current = false;
+      return;
+    }
+    setMobilePlannerViewValue(value);
+  }, []);
+  const context = useMemo<AuthenticatedProductShellValue>(
+    () => ({
+      braindumpCollapsed,
+      setBraindumpCollapsed,
+      focusBraindumpToggle,
+      mobilePlannerView,
+      initializeMobilePlannerView,
+      setMobilePlannerView,
+      setMobileNavigationHidden,
+      setBraindumpCount
+    }),
+    [
+      braindumpCollapsed,
+      focusBraindumpToggle,
+      initializeMobilePlannerView,
+      mobilePlannerView,
+      setBraindumpCollapsed,
+      setMobilePlannerView
+    ]
+  );
+  const activeMobileDestination = tasksPath ? "tasks" : mobilePlannerView;
+
+  return (
+    <AuthenticatedProductShellContext.Provider value={context}>
+      <Suspense fallback={null}>
+        <ProductPathObserver onPathname={setPathname} />
+      </Suspense>
+
+      {productPath ? (
+        <header
+          data-authenticated-product-shell
+          className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl"
+        >
+          <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
+            <span
+              id={AUTHENTICATED_PRODUCT_IDENTITY_ID}
+              data-alpha-notice-focus-target
+              tabIndex={-1}
+              className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <AlphaIdentity>
+                <Link
+                  href="/planner"
+                  data-alpha-identity-anchor
+                  className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Logo appearance={logoAppearance} size={30} title="Uredan" />
+                </Link>
+              </AlphaIdentity>
+              <BraindumpToggle
+                ref={braindumpToggleRef}
+                expanded={!braindumpCollapsed}
+                panelId={tasksPath ? "tasks-desktop-braindump" : "planner-desktop-braindump"}
+                className="hidden md:inline-flex"
+                onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
+              />
+            </span>
+
+            <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+              <Link
+                href="/planner"
+                aria-current={!tasksPath ? "page" : undefined}
+                className={buttonVariants({
+                  variant: tasksPath ? "ghost" : "secondary",
+                  size: "sm"
+                })}
+              >
+                <CalendarDaysIcon aria-hidden="true" />
+                Planner
+              </Link>
+              <Link
+                href="/tasks/today"
+                aria-current={tasksPath ? "page" : undefined}
+                className={buttonVariants({
+                  variant: tasksPath ? "secondary" : "ghost",
+                  size: "sm"
+                })}
+              >
+                <ListTodoIcon aria-hidden="true" />
+                Tasks
+              </Link>
+            </nav>
+
+            <div
+              id={PRODUCT_SHELL_CENTER_ID}
+              className="flex min-w-0 flex-1 items-center justify-center gap-1 lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2"
+            />
+            <div
+              id={PRODUCT_SHELL_ACTIONS_ID}
+              className="ml-auto flex shrink-0 items-center gap-3"
+            />
+          </div>
+        </header>
+      ) : null}
+
+      {children}
+
+      {productPath && !mobileNavigationHidden ? (
+        <nav
+          aria-label="Mobile navigation"
+          data-authenticated-mobile-navigation
+          className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-xl md:hidden"
+        >
+          {tasksPath ? (
+            <Link
+              href="/planner?view=braindump"
+              onClick={() => setMobilePlannerView("braindump")}
+              className="relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <InboxIcon className="size-5" aria-hidden="true" />
+              Braindump
+            </Link>
+          ) : (
+            <button
+              type="button"
+              aria-current={activeMobileDestination === "braindump" ? "page" : undefined}
+              onClick={() => setMobilePlannerView("braindump")}
+              className={cn(
+                "relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                activeMobileDestination === "braindump"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              )}
+            >
+              <InboxIcon className="size-5" aria-hidden="true" />
+              Braindump
+              {braindumpCount > 0 ? (
+                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
+                  {braindumpCount}
+                </span>
+              ) : null}
+            </button>
+          )}
+
+          {tasksPath ? (
+            <Link
+              href="/planner"
+              onClick={() => setMobilePlannerView("planner")}
+              className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <CalendarDaysIcon className="size-5" aria-hidden="true" />
+              Planner
+            </Link>
+          ) : (
+            <button
+              type="button"
+              aria-current={activeMobileDestination === "planner" ? "page" : undefined}
+              onClick={() => setMobilePlannerView("planner")}
+              className={cn(
+                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                activeMobileDestination === "planner"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+              )}
+            >
+              <CalendarDaysIcon className="size-5" aria-hidden="true" />
+              Planner
+            </button>
+          )}
+
+          <Link
+            href="/tasks/today"
+            aria-current={activeMobileDestination === "tasks" ? "page" : undefined}
+            className={cn(
+              "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              activeMobileDestination === "tasks"
+                ? "bg-accent text-accent-foreground"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+            )}
+          >
+            <ListTodoIcon className="size-5" aria-hidden="true" />
+            Tasks
+          </Link>
+        </nav>
+      ) : null}
+    </AuthenticatedProductShellContext.Provider>
+  );
+}
