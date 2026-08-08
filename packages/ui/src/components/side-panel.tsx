@@ -12,6 +12,7 @@ export type SidePanelProps = Omit<ComponentPropsWithoutRef<"aside">, "title"> & 
   heading: ReactNode;
   description?: ReactNode;
   icon: ReactNode;
+  headerAction?: ReactNode;
   closeLabel?: string;
   onClose?: () => void;
   surface?: "card" | "responsive";
@@ -24,6 +25,7 @@ function SidePanel({
   heading,
   description,
   icon,
+  headerAction,
   closeLabel,
   onClose,
   surface = "card",
@@ -67,16 +69,21 @@ function SidePanel({
             ) : null}
           </div>
         </div>
-        {onClose ? (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={closeLabel ?? `Collapse ${ariaLabel}`}
-            onClick={onClose}
-          >
-            <CollapseIcon data-side-panel-collapse-icon={side} />
-          </Button>
+        {headerAction || onClose ? (
+          <div data-side-panel-actions className="flex shrink-0 items-center gap-1">
+            {headerAction}
+            {onClose ? (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label={closeLabel ?? `Collapse ${ariaLabel}`}
+                onClick={onClose}
+              >
+                <CollapseIcon data-side-panel-collapse-icon={side} />
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </header>
 

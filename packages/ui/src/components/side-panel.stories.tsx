@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { CalendarClockIcon, InboxIcon } from "lucide-react";
+import { CalendarClockIcon, InboxIcon, Maximize2Icon } from "lucide-react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
+import { Button } from "./button";
 import { SidePanel } from "./side-panel";
 
 const onClose = fn();
+const onExpand = fn();
 
 const meta = {
   title: "Product/SidePanel",
@@ -53,6 +55,17 @@ export const Right: Story = {
     heading: "Today timeline",
     description: "August 6",
     icon: <CalendarClockIcon />,
+    headerAction: (
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Expand Thursday, August 6, 2026 to Plan view"
+        onClick={onExpand}
+      >
+        <Maximize2Icon aria-hidden="true" />
+      </Button>
+    ),
     closeLabel: "Collapse Timeline"
   },
   play: async ({ canvasElement }) => {
@@ -61,13 +74,16 @@ export const Right: Story = {
       name: "Timeline for Thursday, August 6, 2026"
     });
     await expect(panel).toHaveAttribute("data-side", "right");
+    const expand = canvas.getByRole("button", {
+      name: "Expand Thursday, August 6, 2026 to Plan view"
+    });
+    const collapse = canvas.getByRole("button", { name: "Collapse Timeline" });
+    await expect(expand.nextElementSibling).toBe(collapse);
     await waitFor(() =>
-      expect(
-        canvas
-          .getByRole("button", { name: "Collapse Timeline" })
-          .querySelector("[data-side-panel-collapse-icon='right']")
-      ).toBeVisible()
+      expect(collapse.querySelector("[data-side-panel-collapse-icon='right']")).toBeVisible()
     );
+    await userEvent.click(expand);
+    await expect(onExpand).toHaveBeenCalled();
   }
 };
 

@@ -873,6 +873,8 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   const plannerScroller = page.locator("[data-planner-scroll-container]");
   const scrollerWidthBefore = (await plannerScroller.boundingBox())!.width;
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle.locator("svg.lucide-calendar-clock")).toBeVisible();
+  await expect(toggle.locator("svg.lucide-panel-right")).toHaveCount(0);
 
   await toggle.click();
   const panel = page.getByRole("complementary", { name: /Timeline for/ });
@@ -882,11 +884,15 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(page.getByRole("region", { name: "Weekly planner" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
   await expect(panel.locator("[data-timeline-panel-icon]")).toBeVisible();
-  await expect(
-    panel
-      .getByRole("button", { name: "Collapse Timeline" })
-      .locator("[data-side-panel-collapse-icon='right']")
-  ).toBeVisible();
+  const expand = panel.getByRole("button", {
+    name: "Expand Monday, July 27, 2026 to Plan view"
+  });
+  const collapse = panel.getByRole("button", { name: "Collapse Timeline" });
+  await expect(expand.locator("[data-timeline-panel-expand-icon]")).toBeVisible();
+  expect(
+    await expand.evaluate((button) => button.nextElementSibling?.getAttribute("aria-label"))
+  ).toBe("Collapse Timeline");
+  await expect(collapse.locator("[data-side-panel-collapse-icon='right']")).toBeVisible();
   await expect(panel).toHaveAttribute("data-slot", "side-panel");
   await expect(panel).toHaveAttribute("data-side", "right");
   await expect(panel).toHaveCSS("position", "absolute");
@@ -958,16 +964,20 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
   expect((await timelineCanvas.boundingBox())!.height).toBeLessThan(heightBefore);
 
-  await panel.getByRole("button", { name: "Collapse Timeline" }).click();
+  await collapse.click();
   await expect(panel).toHaveCount(0);
   await expect(toggle).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expectNoDocumentOverflow(page);
 
   await toggle.click();
-  await dayPlanButton(page).click();
+  await expand.click();
   await expect(page.getByRole("complementary", { name: /Timeline for/ })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "24-hour day plan" })).toBeVisible();
+  const done = page.getByRole("button", { name: "Done", exact: true });
+  await expect(done).toBeFocused();
+  await done.click();
+  await expect(dayPlanButton(page)).toBeFocused();
 });
 
 test("removes desktop side-panel entrance motion when reduced motion is requested", async ({
