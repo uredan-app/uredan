@@ -60,12 +60,18 @@ export const Default: Story = {
     const input = canvas.getByRole("textbox", { name: "Add task to Braindump" });
     await userEvent.type(input, "Buy oat milk");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Braindump" }));
-    await expect(args.onAddTask).toHaveBeenCalledWith("Buy oat milk", {
-      openDetails: false,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onAddTask).toHaveBeenCalledWith(
+      "Buy oat milk",
+      {
+        openDetails: false,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
     await waitFor(() => expect(input).toHaveValue(""));
     await waitFor(() => expect(input).toHaveFocus());
     await waitFor(() =>
@@ -118,7 +124,7 @@ export const CompletedLoading: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Completed" }));
-    await expect(canvas.getByRole("status")).toHaveTextContent("Loading completed thoughts…");
+    await waitFor(() => expect(canvas.getByText("Loading completed thoughts…")).toBeVisible());
   }
 };
 export const CompletedError: Story = {

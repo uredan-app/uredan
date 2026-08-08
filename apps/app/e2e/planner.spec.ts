@@ -404,7 +404,9 @@ test("enters the recycled desktop rail at its leading visible day without repagi
   await noticeDismissal.focus();
   await page.keyboard.press("Tab");
   await expect(
-    page.locator(`[data-task-group="${before.leadingDate}"] [data-slot="task-composer"] input`)
+    page.locator(
+      `[data-task-group="${before.leadingDate}"] [data-slot="task-composer"] [data-task-composer-title]`
+    )
   ).toBeFocused();
   await expect
     .poll(() =>
@@ -716,6 +718,8 @@ test("plans a day from its contextual header with full-height cards, movement, r
   });
   await expect(block).toBeVisible();
   await expect(block).not.toHaveAttribute("data-timeline-fixed");
+  await expect(block).toHaveAccessibleName(/High priority/);
+  await expect(block.locator("[data-timeline-task-metadata]")).toContainText("High");
   await block.focus();
   await page.keyboard.press("ArrowUp");
   const fixedBlock = timeline.getByRole("button", {
@@ -1581,12 +1585,24 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
   const capture = plannerComposer(page, "braindump").getByRole("textbox", {
     name: "Add task to Braindump"
   });
-  await capture.fill("Bring the library book");
   const composer = plannerComposer(page, "braindump");
+  const initialCaptureHeight = (await capture.boundingBox())!.height;
+  await capture.fill(
+    "Prepare the detailed customer review before the afternoon planning call with the complete project team"
+  );
+  expect((await capture.boundingBox())!.height).toBeGreaterThan(initialCaptureHeight);
+  await capture.press("Escape");
+  await capture.fill("Bring the library book");
   await expect(composer.getByRole("button", { name: "Priority: No priority" })).toBeVisible();
   await expect(composer.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
   await expect(
+    composer.getByRole("combobox", { name: "List for new task: No list" })
+  ).toBeVisible();
+  await expect(
     composer.getByRole("button", { name: "Due date for new task: Not set" })
+  ).toBeVisible();
+  await expect(
+    composer.getByRole("button", { name: "Labels for new task: No labels" })
   ).toBeVisible();
   await capture.press("Enter");
   await expect(capture).toHaveValue("");

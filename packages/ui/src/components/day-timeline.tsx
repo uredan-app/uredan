@@ -19,7 +19,11 @@ import {
 } from "react";
 
 import { cn } from "../lib/utils";
+import type { TaskPriority } from "./task-card";
+import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskList } from "./task-list";
+import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskPriorityIndicator } from "./task-property-controls";
 
 const BASE_HOUR_HEIGHT = 96;
 const DAY_MINUTES = 1440;
@@ -43,6 +47,11 @@ export type DayTimelineTask = {
   dueTime?: string | null;
   completed?: boolean;
   completedAtMinutes?: number | null;
+  priority?: TaskPriority;
+  listName?: string | null;
+  listIcon?: TaskListIconName | null;
+  labels?: string[];
+  labelColorTokens?: TaskLabelColorToken[];
 };
 
 export type DayTimelineProps = {
@@ -95,6 +104,58 @@ function snapTimelineMinutesUp(minutes: number, increment: PlanningIncrementMinu
 
 function taskDuration(task: DayTimelineTask): number {
   return task.plannedMinutes ?? DEFAULT_DURATION_MINUTES;
+}
+
+const timelinePriorityLabels: Record<Exclude<TaskPriority, "none">, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High"
+};
+
+function timelineTaskMetadataDescription(task: DayTimelineTask): string {
+  const values: string[] = [];
+  if (task.priority && task.priority !== "none") {
+    values.push(`${timelinePriorityLabels[task.priority]} priority`);
+  }
+  if (task.listName) values.push(`List ${task.listName}`);
+  if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
+  return values.length > 0 ? `, ${values.join(", ")}` : "";
+}
+
+function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
+  const priority = task.priority ?? "none";
+  const visibleLabels = task.labels?.slice(0, 2) ?? [];
+  if (priority === "none" && !task.listName && visibleLabels.length === 0) return null;
+
+  return (
+    <span
+      data-timeline-task-metadata
+      className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-3 text-muted-foreground"
+    >
+      {priority !== "none" ? (
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <TaskPriorityIndicator priority={priority} decorative className="size-2" />
+          <span>{timelinePriorityLabels[priority]}</span>
+        </span>
+      ) : null}
+      {task.listName ? (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <TaskListIcon icon={task.listIcon} className="size-3" />
+          <span className="max-w-24 truncate">{task.listName}</span>
+        </span>
+      ) : null}
+      {visibleLabels.map((label, index) => (
+        <span key={`${label}-${index}`} className="inline-flex min-w-0 items-center gap-1">
+          <LabelColorIcon
+            colorToken={task.labelColorTokens?.[index] ?? "stone"}
+            className="size-2.5"
+          />
+          <span className="max-w-20 truncate">{label}</span>
+        </span>
+      ))}
+      {(task.labels?.length ?? 0) > 2 ? <span>+{task.labels!.length - 2}</span> : null}
+    </span>
+  );
 }
 
 function nextFlexibleStart(
@@ -514,6 +575,7 @@ export function DayTimeline({
                         {taskDuration(task)} min ·{" "}
                         {task.completed ? "Completed" : task.fixed ? "Scheduled" : "Automatic"}
                       </p>
+                      <TimelineTaskMetadata task={task} />
                     </li>
                   );
                 })
@@ -686,8 +748,8 @@ export function DayTimeline({
                       title={task.title}
                       aria-label={
                         task.completed
-                          ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${overlapDescription}`
-                          : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
+                          ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}`
+                          : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                       }
                       aria-disabled={task.completed ? undefined : readOnly || pending}
                       aria-keyshortcuts={
@@ -747,6 +809,7 @@ export function DayTimeline({
                         <span className="mt-0.5 block min-w-0 break-words text-xs font-semibold leading-4">
                           {task.title}
                         </span>
+                        <TimelineTaskMetadata task={task} />
                       </div>
                       {due != null && height >= 52 ? (
                         <span className="mt-0.5 flex items-center gap-1 text-[10px] text-error-foreground">

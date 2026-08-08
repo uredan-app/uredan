@@ -71,12 +71,21 @@ export const Default: Story = {
     await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeVisible();
     await userEvent.keyboard("{Enter}");
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Call Ana",
+      {
+        openDetails: false,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
+    const operationKeys = args.onSubmit.mock.calls[0]?.[2];
+    await expect(operationKeys?.createMutationId).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(operationKeys?.labelAssignmentIdempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     await expect(input).toHaveValue("");
     await expect(input).toHaveFocus();
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
@@ -89,7 +98,9 @@ export const DraftProperties: Story = {
     dueOptions: [
       { value: "2026-08-01", label: "Today" },
       { value: null, label: "No due date" }
-    ]
+    ],
+    listOptions: [{ id: "list-work", name: "Work", icon: "briefcase" }],
+    labelOptions: [{ id: "label-focus", name: "Focus", version: 1, colorToken: "blue" }]
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -102,6 +113,12 @@ export const DraftProperties: Story = {
     await expect(
       canvas.getByRole("button", { name: "Due date for new task: Not set" })
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("combobox", { name: "List for new task: No list" })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Labels for new task: No labels" })
+    ).toBeVisible();
 
     await userEvent.click(canvas.getByRole("button", { name: "Priority: No priority" }));
     await userEvent.click(body.getByRole("button", { name: "High priority" }));
@@ -109,14 +126,28 @@ export const DraftProperties: Story = {
     await userEvent.click(body.getByRole("button", { name: "30m" }));
     await userEvent.click(canvas.getByRole("button", { name: "Due date for new task: Not set" }));
     await userEvent.click(body.getByRole("button", { name: "Today" }));
+    await userEvent.click(canvas.getByRole("combobox", { name: "List for new task: No list" }));
+    await userEvent.click(body.getByRole("option", { name: "Work" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Labels for new task: No labels" }));
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Focus" }));
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("Prepare review", {
-      openDetails: false,
-      priority: "high",
-      plannedMinutes: 30,
-      dueDate: "2026-08-01"
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Prepare review",
+      {
+        openDetails: false,
+        priority: "high",
+        plannedMinutes: 30,
+        listId: "list-work",
+        dueDate: "2026-08-01",
+        labelIds: ["label-focus"]
+      },
+      expect.any(Object)
+    );
+    const operationKeys = args.onSubmit.mock.calls[0]?.[2];
+    await expect(operationKeys?.createMutationId).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(operationKeys?.labelAssignmentIdempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(input).toHaveValue(""));
   }
 };
@@ -130,12 +161,18 @@ export const PointerSubmitRestoresFocus: Story = {
     await userEvent.type(input, "Call Ana");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Call Ana",
+      {
+        openDetails: false,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
     await expect(input).toHaveAttribute("readonly");
     resolvePointerSubmit?.();
     await waitFor(() => expect(input).toHaveValue(""));
@@ -180,12 +217,18 @@ export const OpenDetailsShortcut: Story = {
     await userEvent.type(input, "Draft proposal");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("Draft proposal", {
-      openDetails: true,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Draft proposal",
+      {
+        openDetails: true,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
   }
 };
 
@@ -197,12 +240,18 @@ export const OpenDetailsMetaShortcut: Story = {
     await userEvent.type(input, "Draft proposal");
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("Draft proposal", {
-      openDetails: true,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Draft proposal",
+      {
+        openDetails: true,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
   }
 };
 
@@ -227,6 +276,54 @@ export const WhitespaceDraft: Story = {
     await userEvent.type(input, "   ");
 
     await expect(canvas.queryByRole("button", { name: "Add task to Tuesday" })).toBeNull();
+  }
+};
+
+export const WrappedLongTitle: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const initialHeight = input.getBoundingClientRect().height;
+
+    await userEvent.type(
+      input,
+      "Prepare the detailed customer review before the afternoon planning call with the complete project team"
+    );
+
+    await waitFor(() =>
+      expect(input.getBoundingClientRect().height).toBeGreaterThan(initialHeight)
+    );
+    await expect(input.scrollWidth).toBeLessThanOrEqual(input.clientWidth + 1);
+    await expect(input.getBoundingClientRect().height).toBeLessThanOrEqual(160);
+  }
+};
+
+export const LabelFollowUpRetry: Story = {
+  args: {
+    onSubmit: fn(() =>
+      Promise.resolve({
+        followUp: {
+          id: "labels-task-1",
+          message: "Task was created, but its labels still need to be applied.",
+          retry: fn(() => Promise.resolve())
+        }
+      })
+    )
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Create with labels{Enter}");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "Task was created, but its labels still need to be applied."
+    );
+    const result = await args.onSubmit.mock.results[0]?.value;
+    await userEvent.click(canvas.getByRole("button", { name: "Retry labels" }));
+    await expect(result?.followUp.retry).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(canvas.queryByRole("button", { name: "Retry labels" })).not.toBeInTheDocument()
+    );
   }
 };
 
@@ -259,12 +356,18 @@ export const PendingSubmit: Story = {
 
     await userEvent.type(input, "A task being saved{Enter}");
 
-    await expect(args.onSubmit).toHaveBeenCalledWith("A task being saved", {
-      openDetails: false,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "A task being saved",
+      {
+        openDetails: false,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
     await expect(input).toHaveValue("A task being saved");
     await expect(input).toHaveAttribute("readonly");
     await expect(input.closest("form")).toHaveAttribute("aria-busy", "true");

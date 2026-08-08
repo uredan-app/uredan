@@ -84,12 +84,18 @@ export const Today: Story = {
     await userEvent.click(
       canvas.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
     );
-    await expect(args.onAddTask).toHaveBeenCalledWith("Call Ana", {
-      openDetails: false,
-      priority: "none",
-      plannedMinutes: null,
-      dueDate: null
-    });
+    await expect(args.onAddTask).toHaveBeenCalledWith(
+      "Call Ana",
+      {
+        openDetails: false,
+        priority: "none",
+        plannedMinutes: null,
+        listId: null,
+        dueDate: null,
+        labelIds: []
+      },
+      expect.any(Object)
+    );
     await expect(
       canvasElement.querySelector('[data-task-composer="2026-07-27"]')
     ).toBeInTheDocument();

@@ -1,34 +1,95 @@
 "use client";
 
 import { LoaderCircleIcon, PlusIcon } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState
+} from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
-import { Input } from "./input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { taskCardSurfaceClassName, type TaskPriority } from "./task-card";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
+import { TaskLabelPickerPopover, type TaskLabelOption } from "./task-label-picker";
+import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
+import { Textarea } from "./textarea";
+
+export type TaskComposerListOption = {
+  id: string;
+  name: string;
+  icon: TaskListIconName | null;
+};
+
+export type TaskComposerOperationKeys = {
+  createMutationId: string;
+  labelAssignmentIdempotencyKey: string;
+};
+
+export type TaskComposerFollowUp = {
+  id: string;
+  message: string;
+  retry: () => Promise<void>;
+};
+
+export type TaskComposerSubmitResult = void | {
+  followUp: TaskComposerFollowUp;
+};
 
 export type TaskComposerSubmitOptions = {
   openDetails: boolean;
   priority: TaskPriority;
   plannedMinutes: number | null;
+  listId: string | null;
   dueDate: string | null;
+  labelIds: string[];
 };
 
 export type TaskComposerProps = {
   destinationId: string;
   destinationLabel: string;
-  onSubmit: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
+  onSubmit: (
+    title: string,
+    options: TaskComposerSubmitOptions,
+    operationKeys: TaskComposerOperationKeys
+  ) => TaskComposerSubmitResult | Promise<TaskComposerSubmitResult>;
   placeholder?: string;
   submitErrorMessage?: string;
   dueOptions?: TaskDayOption[];
+  listOptions?: TaskComposerListOption[];
+  labelOptions?: TaskLabelOption[];
+  labelsLoading?: boolean;
+  metadataOffline?: boolean;
   readOnly?: boolean;
   className?: string;
   inputClassName?: string;
 };
+
+type TaskComposerDraftOperation = {
+  fingerprint: string;
+  keys: TaskComposerOperationKeys;
+};
+
+function createOperationId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+function operationFingerprint(title: string, options: TaskComposerSubmitOptions): string {
+  return JSON.stringify({
+    title: title.trim(),
+    priority: options.priority,
+    plannedMinutes: options.plannedMinutes,
+    listId: options.listId,
+    dueDate: options.dueDate,
+    labelIds: [...options.labelIds].sort()
+  });
+}
 
 function TaskComposer({
   destinationId,
@@ -37,6 +98,10 @@ function TaskComposer({
   placeholder = "Add",
   submitErrorMessage = "Task could not be added. Try again.",
   dueOptions = [],
+  listOptions = [],
+  labelOptions = [],
+  labelsLoading = false,
+  metadataOffline = false,
   readOnly = false,
   className,
   inputClassName
@@ -44,19 +109,69 @@ function TaskComposer({
   const inputId = useId();
   const errorId = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
+  const operationRef = useRef<TaskComposerDraftOperation | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("none");
   const [plannedMinutes, setPlannedMinutes] = useState<number | null>(null);
+  const [listId, setListId] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState<string | null>(null);
+  const [labelIds, setLabelIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [followUps, setFollowUps] = useState<TaskComposerFollowUp[]>([]);
+  const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const selectedList = listOptions.find((list) => list.id === listId);
   const showActions = title.trim().length > 0 || submitting || error !== null;
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    if (title.length === 0) {
+      input.style.height = "44px";
+      input.style.overflowY = "hidden";
+      return;
+    }
+    input.style.height = "auto";
+    const nextHeight = Math.min(input.scrollHeight, 160);
+    input.style.height = `${nextHeight}px`;
+    input.style.overflowY = input.scrollHeight > 160 ? "auto" : "hidden";
+  }, [title]);
+
+  function resetDraft() {
+    operationRef.current = null;
+    setTitle("");
+    setPriority("none");
+    setPlannedMinutes(null);
+    setListId(null);
+    setDueDate(null);
+    setLabelIds([]);
+    setError(null);
+  }
 
   async function submit(openDetails: boolean, restoreFocusAfterSubmit = false) {
     const trimmedTitle = title.trim();
     if (!trimmedTitle || readOnly || submittingRef.current) return;
+    const options: TaskComposerSubmitOptions = {
+      openDetails,
+      priority,
+      plannedMinutes,
+      listId,
+      dueDate,
+      labelIds: [...labelIds].sort()
+    };
+    const fingerprint = operationFingerprint(trimmedTitle, options);
+    if (operationRef.current?.fingerprint !== fingerprint) {
+      operationRef.current = {
+        fingerprint,
+        keys: {
+          createMutationId: createOperationId(),
+          labelAssignmentIdempotencyKey: createOperationId()
+        }
+      };
+    }
 
     const form = formRef.current;
     let focusMovedOutside = false;
@@ -77,11 +192,14 @@ function TaskComposer({
     setError(null);
 
     try {
-      await onSubmit(trimmedTitle, { openDetails, priority, plannedMinutes, dueDate });
-      setTitle("");
-      setPriority("none");
-      setPlannedMinutes(null);
-      setDueDate(null);
+      const result = await onSubmit(trimmedTitle, options, operationRef.current.keys);
+      if (result?.followUp) {
+        setFollowUps((current) => [
+          ...current.filter(({ id }) => id !== result.followUp.id),
+          result.followUp
+        ]);
+      }
+      resetDraft();
       if (restoreFocusAfterSubmit && !focusMovedOutside) {
         requestAnimationFrame(() => {
           const activeElement = document.activeElement;
@@ -110,19 +228,33 @@ function TaskComposer({
     void submit(false, true);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       if (submittingRef.current) return;
-      setTitle("");
-      setError(null);
+      resetDraft();
       event.currentTarget.blur();
       return;
     }
 
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (event.key === "Enter") {
       event.preventDefault();
-      void submit(true);
+      const openDetails = event.metaKey || event.ctrlKey;
+      void submit(openDetails, !openDetails);
+    }
+  }
+
+  async function retryFollowUp(followUp: TaskComposerFollowUp) {
+    if (retryingFollowUpId) return;
+    setRetryingFollowUpId(followUp.id);
+    try {
+      await followUp.retry();
+      setFollowUps((current) => current.filter(({ id }) => id !== followUp.id));
+      setAnnouncement("Labels applied.");
+    } catch {
+      setAnnouncement("Labels still could not be applied.");
+    } finally {
+      setRetryingFollowUpId(null);
     }
   }
 
@@ -142,9 +274,11 @@ function TaskComposer({
         <label htmlFor={inputId} className="sr-only">
           Add task to {destinationLabel}
         </label>
-        <Input
+        <Textarea
           ref={inputRef}
           id={inputId}
+          data-task-composer-title
+          rows={1}
           value={title}
           maxLength={240}
           placeholder={placeholder}
@@ -159,7 +293,7 @@ function TaskComposer({
           }}
           onKeyDown={handleKeyDown}
           className={cn(
-            "h-11 border-0 bg-transparent px-1 py-1 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
+            "min-h-11 max-h-40 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0 sm:py-2",
             inputClassName
           )}
         />
@@ -179,6 +313,47 @@ function TaskComposer({
               disabled={readOnly || submitting}
               onSelect={(value) => setPlannedMinutes(value)}
             />
+            <Select
+              value={listId ?? "none"}
+              disabled={readOnly || submitting || metadataOffline}
+              onValueChange={(value) => {
+                if (value) setListId(value === "none" ? null : value);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                showChevron={false}
+                aria-label={`List for new task: ${selectedList?.name ?? "No list"}`}
+                className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
+              >
+                <SelectValue>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <TaskListIcon icon={selectedList?.icon} />
+                    {selectedList ? (
+                      <span className="max-w-20 truncate text-[0.6875rem]">
+                        {selectedList.name}
+                      </span>
+                    ) : null}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                <SelectItem value="none">
+                  <span className="flex items-center gap-2">
+                    <TaskListIcon variant="none" />
+                    No list
+                  </span>
+                </SelectItem>
+                {listOptions.map((list) => (
+                  <SelectItem key={list.id} value={list.id}>
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={list.icon} />
+                      {list.name}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <TaskDayPicker
               value={dueDate}
               options={dueOptions}
@@ -189,6 +364,23 @@ function TaskComposer({
               disabled={readOnly || submitting}
               onSelect={(value) => setDueDate(value)}
               className="text-muted-foreground"
+            />
+            <TaskLabelPickerPopover
+              taskTitle="new task"
+              labels={labelOptions}
+              selectedIds={labelIds}
+              loading={labelsLoading}
+              pending={submitting}
+              readOnly={readOnly}
+              offline={metadataOffline}
+              allowCreate={false}
+              onToggle={(label, selected) => {
+                setLabelIds((current) =>
+                  selected
+                    ? [...new Set([...current, label.id])]
+                    : current.filter((labelId) => labelId !== label.id)
+                );
+              }}
             />
             <Button
               type="submit"
@@ -212,6 +404,27 @@ function TaskComposer({
           {error}
         </InlineError>
       ) : null}
+      {followUps.map((followUp) => (
+        <div
+          key={followUp.id}
+          role="alert"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-border bg-warning-surface px-2.5 py-1.5 text-xs text-warning-foreground"
+        >
+          <span>{followUp.message}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={retryingFollowUpId !== null}
+            onClick={() => void retryFollowUp(followUp)}
+          >
+            {retryingFollowUpId === followUp.id ? "Retrying…" : "Retry labels"}
+          </Button>
+        </div>
+      ))}
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
     </div>
   );
 }
