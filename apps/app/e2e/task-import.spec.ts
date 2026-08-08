@@ -312,6 +312,16 @@ test("keeps Quick Add available on Account and Import routes", async ({ page }, 
     await expect(quickAdd).toBeVisible();
     const title = path === "/settings" ? "Account capture" : "Import capture";
     await quickAdd.getByRole("textbox", { name: "Task title" }).fill(title);
+    await page
+      .locator('[data-slot="quick-add-popup-backdrop"]')
+      .click({ position: { x: 1, y: 1 } });
+    await expect(quickAdd).toHaveCount(0);
+    if (isCompactLayout(page)) {
+      await page.getByRole("button", { name: "Create a task" }).click();
+    } else {
+      await page.keyboard.press("q");
+    }
+    await expect(quickAdd.getByRole("textbox", { name: "Task title" })).toHaveValue(title);
     await quickAdd.getByRole("button", { name: "Add task" }).click();
     await expect(quickAdd.getByRole("textbox", { name: "Task title" })).toHaveValue("");
     await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();

@@ -62,9 +62,7 @@ async function expectTranslucentBackdrop(locator: Locator) {
 async function expectAlphaIdentityOverlay(identity: Locator) {
   await expect(identity).toBeVisible();
   const interactiveIdentity = identity.locator(":scope > :not([data-alpha-identity-flag]):visible");
-  const explicitAnchor = identity.locator(
-    "[data-alpha-identity-anchor]:visible, [data-braindump-toggle-identity]:visible"
-  );
+  const explicitAnchor = identity.locator("[data-alpha-identity-anchor]:visible");
   const visualIdentity =
     (await explicitAnchor.count()) > 0 ? explicitAnchor.first() : interactiveIdentity;
   const flag = identity.locator(":scope > [data-alpha-identity-flag]");
@@ -264,7 +262,8 @@ test("centers desktop week navigation and keeps planner controls compact", async
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   const header = page.getByRole("banner");
-  await expect(header.getByRole("img", { name: "Uredan" })).toBeVisible();
+  const identityLink = header.getByRole("link", { name: "Uredan" });
+  await expect(identityLink.getByRole("img", { name: "Uredan" })).toBeVisible();
   expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   await expect(primaryNavigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(
     1
@@ -272,18 +271,21 @@ test("centers desktop week navigation and keeps planner controls compact", async
   await expect(primaryNavigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(
     1
   );
-  const braindumpToggle = header.getByRole("button", { name: "Uredan Hide Braindump" });
+  const braindumpToggle = header.getByRole("button", { name: "Hide Braindump" });
   const toggleIcon = braindumpToggle.locator("[data-braindump-toggle-icon]");
-  const [toggleBox, navigationBox, toggleIconBox, toggleGlyphBox] = await Promise.all([
+  const [identityBox, toggleBox, navigationBox, toggleIconBox, toggleGlyphBox] = await Promise.all([
+    identityLink.boundingBox(),
     braindumpToggle.boundingBox(),
     primaryNavigation.boundingBox(),
     toggleIcon.boundingBox(),
     toggleIcon.locator("svg").boundingBox()
   ]);
+  expect(identityBox).not.toBeNull();
   expect(toggleBox).not.toBeNull();
   expect(navigationBox).not.toBeNull();
   expect(toggleIconBox).not.toBeNull();
   expect(toggleGlyphBox).not.toBeNull();
+  expect(toggleBox!.x).toBeGreaterThanOrEqual(identityBox!.x + identityBox!.width);
   expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
   expect(toggleIconBox!.width).toBe(32);
   expect(toggleIconBox!.height).toBe(32);

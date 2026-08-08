@@ -148,6 +148,7 @@ import {
   formatTimelineTime,
   OfflineCaptureStatus,
   QuickAddPanel,
+  QuickAddPopup,
   Select,
   SelectContent,
   SelectItem,
@@ -208,8 +209,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
-  TagIcon,
-  XIcon
+  TagIcon
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -6574,26 +6574,25 @@ export function PlannerClient({
               tabIndex={-1}
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <AlphaIdentity flagClassName="md:right-auto md:left-9 md:-translate-x-1/2">
+              <AlphaIdentity>
                 <span data-alpha-identity-anchor className="md:hidden">
                   <Logo appearance={appearancePhase} size={30} title="Uredan" />
                 </span>
-                <BraindumpToggle
-                  ref={braindumpToggleRef}
-                  expanded={!desktopBraindumpCollapsed}
-                  panelId="planner-desktop-braindump"
-                  className="hidden md:inline-flex"
-                  identity={
-                    <Logo
-                      appearance={appearancePhase}
-                      size={30}
-                      title="Uredan"
-                      className="!size-[30px]"
-                    />
-                  }
-                  onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
-                />
+                <Link
+                  href="/planner"
+                  data-alpha-identity-anchor
+                  className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
+                >
+                  <Logo appearance={appearancePhase} size={30} title="Uredan" />
+                </Link>
               </AlphaIdentity>
+              <BraindumpToggle
+                ref={braindumpToggleRef}
+                expanded={!desktopBraindumpCollapsed}
+                panelId="planner-desktop-braindump"
+                className="hidden md:inline-flex"
+                onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
+              />
             </span>
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
@@ -6735,30 +6734,7 @@ export function PlannerClient({
         <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
 
         {quickAddOpen ? (
-          <div
-            role="dialog"
-            aria-label="Quick Add"
-            className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]"
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.stopPropagation();
-              setQuickAddOpen(false);
-              requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
-            }}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Close Quick Add"
-              className="absolute right-2 top-2 z-10"
-              onClick={() => {
-                setQuickAddOpen(false);
-                requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
-              }}
-            >
-              <XIcon />
-            </Button>
+          <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
             <QuickAddPanel
               listOptions={quickAddLists}
               labelOptions={quickAddLabels}
@@ -6775,7 +6751,7 @@ export function PlannerClient({
               offline={quickAddOffline}
               onSubmit={createQuickTask}
             />
-          </div>
+          </QuickAddPopup>
         ) : null}
 
         <Dialog open={signOutWarningOpen} onOpenChange={setSignOutWarningOpen}>

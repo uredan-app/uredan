@@ -1,7 +1,7 @@
 "use client";
 
 import { InboxIcon } from "lucide-react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, type ButtonProps } from "./button";
@@ -11,12 +11,11 @@ export type BraindumpToggleProps = Omit<
   "aria-controls" | "aria-expanded" | "children" | "size" | "title" | "variant"
 > & {
   expanded: boolean;
-  identity: ReactNode;
   panelId: string;
 };
 
 const BraindumpToggle = forwardRef<HTMLButtonElement, BraindumpToggleProps>(
-  ({ className, expanded, identity, panelId, ...props }, ref) => {
+  ({ className, expanded, panelId, ...props }, ref) => {
     const action = expanded ? "Hide Braindump" : "Show Braindump";
 
     return (
@@ -25,20 +24,14 @@ const BraindumpToggle = forwardRef<HTMLButtonElement, BraindumpToggleProps>(
         ref={ref}
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
         data-slot="braindump-toggle"
         data-state={expanded ? "expanded" : "collapsed"}
         aria-controls={panelId}
         aria-expanded={expanded}
         title={action}
-        className={cn("h-9 min-h-9 min-w-0 gap-1 px-0", className)}
+        className={cn("shrink-0", className)}
       >
-        <span
-          data-braindump-toggle-identity
-          className="grid size-[30px] shrink-0 place-items-center [&_svg]:!size-[30px]"
-        >
-          {identity}
-        </span>
         <span
           data-braindump-toggle-icon
           className={cn(

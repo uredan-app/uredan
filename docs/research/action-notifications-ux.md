@@ -309,3 +309,62 @@ navigation. Existing authoritative rollback, ownership, entitlement, and MCP
 contracts are unchanged. Verification covers stable layout bounds, one sanitized
 notification per ID, persistent recovery actions, idle cleanup, route cleanup,
 and narrow viewport accessibility.
+
+## Narrow follow-up: opaque notification surfaces
+
+Reviewed: 2026-08-09
+
+### User outcome and frequency
+
+Whenever transient or persistent action feedback appears, its title,
+description, Close control, and optional recovery action stay legible over every
+authenticated canvas theme. Notifications are uncommon compared with routine
+task work, but failure and recovery messages must be immediately readable.
+
+### Existing journey and regression surface
+
+The shared Sonner layer, semantic brand tokens, dark/light stories, safe-area
+placement, keyboard path, and reduced-motion coverage were rechecked. Neutral
+notifications already use an opaque raised surface. Dark semantic error, info,
+warning, and success surfaces use translucent page-level status tokens, which
+allows the ambient app canvas to show through a floating notification. The
+regression surface is semantic contrast, dark and light themes, scoped dialog
+toasters, action layout, focus visibility, swipe dismissal, and narrow wrapping.
+
+### Current pattern evidence
+
+The existing action-notification research remains exact: floating recovery
+feedback uses one raised semantic surface above the changing app canvas. This
+follow-up corrects the surface opacity without changing that workflow, so
+additional external product research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Add backdrop blur behind translucent notifications. Rejected because text
+   contrast would still depend on the canvas and blur is not opacity.
+2. Make every status notification neutral. Rejected because it removes useful
+   semantic recognition already supplied by text, icon, border, and color.
+3. Mix each opaque semantic foreground into the opaque raised surface. Chosen
+   because it retains a restrained status tint while guaranteeing a fully
+   opaque result in every appearance mode.
+
+### Recommended integration and before/after steps
+
+Notification entry, reading, keyboard access, action, swipe/Close dismissal,
+and focus restoration are unchanged. The standard-flow step delta is zero; only
+the rendered background changes from potentially translucent to opaque.
+
+### State, responsive, accessibility, and data contract
+
+Passive, persistent, deduplicated, action, modal-scoped, narrow, and dark-mode
+notifications use the same opaque contract. Loading, empty, disabled,
+read-only, rollback, destructive recovery, touch, keyboard, focus, reduced
+motion, ownership, and server authority are unchanged. The status tint remains
+supplemental to text and icons, and no capability or MCP contract changes.
+
+### Verification plan
+
+- Assert a semantic dark notification resolves to alpha 1 in Storybook while
+  retaining its title, description, focus, and dismissal behavior.
+- Re-run passive, action, narrow, scoped-dialog, keyboard, and reduced-motion
+  notification coverage plus formatting, lint, typecheck, and builds.

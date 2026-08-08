@@ -235,3 +235,70 @@ change the decision.
 - Re-run keyboard reorder, cross-destination drag, completed disclosure,
   read-only, failure rollback, offline capture, responsive Planner, MCP parity,
   architecture, formatting, lint, typecheck, and relevant builds/tests.
+
+## Narrow follow-up: separate desktop identity and Braindump control
+
+Reviewed: 2026-08-09
+
+### User outcome and frequency
+
+On desktop, the persistent Uredan identity reads as navigation while the
+frequently available Braindump visibility action reads as its own Inbox
+control. Toggling the rail remains one action and the logo no longer implies
+that clicking the product identity hides work.
+
+### Existing journey and regression surface
+
+The accepted header guidance, ADR 0019, Alpha identity/flag overlay, Planner and
+Tasks headers, panel Close focus recovery, persisted collapse state, primary
+navigation, and 375 px mobile navigation were rechecked. The current single
+button contains both the logo and Inbox glyph and exposes the combined name
+`Uredan Hide Braindump`. The regression surface is desktop spacing, Alpha flag
+placement, logo destination, toggle expanded state and focus, rail geometry,
+cross-route persistence, keyboard order, and mobile exclusion.
+
+### Current pattern evidence
+
+The brand guide already requires the app mark to remain unmodified and the
+authenticated header to stay visually light. The user's explicit product
+decision separates the mixed navigation/action control while retaining the
+same mark, Inbox glyph, left rail, and primary destinations. This is an exact
+clarification of the accepted Uredan pattern; external product research would
+not change it.
+
+### Options and rejected alternatives
+
+1. Keep one combined logo/Inbox button. Rejected because it is the ambiguity
+   identified by the product decision.
+2. Move Braindump into primary navigation or a menu. Rejected because it hides
+   a frequent visibility control and changes the accepted rail workflow.
+3. Keep the logo as a Planner link with the Alpha flag, followed immediately by
+   an icon-only Inbox toggle. Chosen because each control has one purpose while
+   preserving the compact header and rail state.
+
+### Recommended integration and before/after steps
+
+Before and after, toggling Braindump is one button activation and the rail's
+Close action returns to that button. After, the mark separately opens Planner
+and the toggle is named only `Hide Braindump` or `Show Braindump`. No recurring
+step, destination, modal, or task-flow step is added.
+
+### State, responsive, accessibility, and data contract
+
+The split applies at desktop widths on Planner and Tasks. Mobile identity and
+the dedicated Braindump destination remain unchanged. The Inbox toggle keeps
+its visible selected surface, title, `aria-controls`, `aria-expanded`, focus
+ring, and effective target. Empty, loading, error, disabled, read-only,
+rollback, destructive, touch, and reduced-motion states are unaffected. The
+change is presentation-only and does not alter tasks, ownership, entitlement,
+collapse persistence, browser capabilities, or MCP parity.
+
+### Verification plan
+
+- Update the shared BraindumpToggle story for the independent accessible name,
+  expanded state, click behavior, and focus.
+- Assert desktop Planner and Tasks expose separate logo links and Inbox toggles,
+  keep the Alpha flag attached to the logo, preserve compact spacing, focus
+  recovery, collapse persistence, rail geometry, and mobile navigation.
+- Re-run layout, accessibility, format, architecture, MCP parity, lint,
+  typecheck, Storybook, app build, and focused browser coverage.

@@ -11,15 +11,6 @@ function ToggleDemo({ initialExpanded = true }: { initialExpanded?: boolean }) {
     <BraindumpToggle
       expanded={expanded}
       panelId="storybook-braindump"
-      identity={
-        <span
-          role="img"
-          aria-label="Uredan"
-          className="grid size-[30px] place-items-center rounded-full bg-foreground text-background"
-        >
-          U
-        </span>
-      }
       onClick={() => setExpanded((current) => !current)}
     />
   );
@@ -30,7 +21,6 @@ const meta = {
   component: BraindumpToggle,
   args: {
     expanded: true,
-    identity: <span>Uredan</span>,
     panelId: "storybook-braindump"
   },
   render: () => <ToggleDemo />
@@ -42,11 +32,11 @@ type Story = StoryObj<typeof meta>;
 export const Expanded: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const toggle = canvas.getByRole("button", { name: "Uredan Hide Braindump" });
+    const toggle = canvas.getByRole("button", { name: "Hide Braindump" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(canvasElement.querySelector("[data-braindump-toggle-icon]")).toBeVisible();
     await userEvent.click(toggle);
-    await expect(canvas.getByRole("button", { name: "Uredan Show Braindump" })).toHaveAttribute(
+    await expect(canvas.getByRole("button", { name: "Show Braindump" })).toHaveAttribute(
       "aria-expanded",
       "false"
     );

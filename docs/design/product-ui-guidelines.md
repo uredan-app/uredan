@@ -134,15 +134,16 @@ Desktop planner:
   strip; loading or failed lists show a quiet unavailable value instead of a
   false zero.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
-  mobile destination. The authenticated desktop header identity toggles that
-  rail on Planner and Tasks. Keep the brand mark unmodified and pair it with a
-  separate Inbox glyph inside the same labelled control so the behavior is
-  visible. Size the Inbox action region and glyph like the adjacent compact
-  navigation items while keeping it icon-only; do not separate it from
+  mobile destination. In the authenticated desktop header, keep the Uredan mark
+  as an independent Planner link and place a separate icon-only Inbox toggle
+  immediately after it on Planner and Tasks. Attach the Alpha flag only to the
+  mark, and expose the toggle's Braindump name and expanded state without
+  merging either action into the identity. Size the Inbox control and glyph
+  like the adjacent compact navigation items; do not separate it from
   navigation with an ornamental rule. Collapsing removes the rail and its grid
   column completely; it does not leave a restore strip or empty full-height
   surface. Preserve the state while navigating between Planner and Tasks, keep
-  focus on the header toggle, and pin the expanded rail only along the
+  focus on the Inbox toggle, and pin the expanded rail only along the
   horizontal scrolling axis.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
@@ -627,9 +628,14 @@ action open that same surface without navigating. It always defaults to
 Braindump with no execution placement; List, planned date, due date/time,
 priority, duration, and existing labels remain progressively disclosed. `Q`
 does not fire from an editable control or while another overlay or drag
-operation owns input. Escape unwinds a nested picker before closing Quick Add
-and returning focus to the exact invoker. A failed submit preserves the
-complete draft, and retry is idempotent.
+operation owns input. The first outside pointer press dismisses Quick Add
+without activating the control underneath and preserves its draft for the next
+open. A portalled List, date, label, duration, or attachment picker counts as
+inside Quick Add and unwinds before the shell. Escape unwinds a nested picker
+before closing Quick Add and returning focus to the exact invoker. The explicit
+Close action also returns focus; outside pointer dismissal leaves pointer focus
+with the dismissal gesture. A failed submit preserves the complete draft, and
+retry is idempotent.
 
 Offline Quick Add uses the same active owner-partitioned planner replica and
 semantic outbox as contextual creation; it must not create a second local
@@ -1065,8 +1071,10 @@ launch failure, and recoverable destructive actions such as Move to Trash.
   actions from publishing new notifications after their originating route
   unmounts.
 - Use semantic surface, foreground, border, status, and focus tokens. Position
-  compact notifications away from mobile navigation and safe-area edges, and
-  preserve reduced-motion behavior.
+  compact notifications away from mobile navigation and safe-area edges. Every
+  notification surface is fully opaque in light and dark modes so the ambient
+  app canvas cannot show through its copy or actions. Preserve reduced-motion
+  behavior.
 
 The complete decision and verification contract is recorded in
 `docs/research/action-notifications-ux.md`.
