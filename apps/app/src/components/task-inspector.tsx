@@ -41,6 +41,8 @@ type TaskInspectorProps = {
   planningDisabled?: boolean;
   planningDisabledReason?: string;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  onSuggestDuration?: () => Promise<number>;
+  onSuggestLabels?: () => Promise<readonly string[]>;
   onClose: () => void;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
@@ -111,6 +113,8 @@ function TaskInspector({
   planningDisabled = false,
   planningDisabledReason,
   prepareTask,
+  onSuggestDuration,
+  onSuggestLabels,
   onClose,
   onUpdate,
   onMove,
@@ -504,6 +508,7 @@ function TaskInspector({
               disabled={readOnly}
               trigger="field"
               taskTitle={task.title}
+              onSuggest={onSuggestDuration}
               selectionErrorMessage="The planned time could not be changed. Try again."
               onSelect={async (plannedMinutes) => {
                 const saved = await savePlannedMinutes(
@@ -642,6 +647,7 @@ function TaskInspector({
           readOnly={readOnly}
           online={online}
           prepareTask={prepareTask}
+          onSuggestLabels={onSuggestLabels}
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
 

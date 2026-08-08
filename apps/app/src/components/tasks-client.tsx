@@ -7232,6 +7232,24 @@ export function TasksClient({
                 dueDayOptions={dueOptions}
                 listOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
                 readOnly={taskViewReadOnly || selectedView === "trash"}
+                onSuggestDuration={
+                  aiTaskSuggestionsEnabled &&
+                  mode === "live" &&
+                  offlineQuickAdd.online &&
+                  !taskViewReadOnly &&
+                  selectedView !== "trash"
+                    ? () => suggestDuration(activeInspectedTask)
+                    : undefined
+                }
+                onSuggestLabels={
+                  aiTaskSuggestionsEnabled &&
+                  mode === "live" &&
+                  offlineQuickAdd.online &&
+                  !taskViewReadOnly &&
+                  selectedView !== "trash"
+                    ? () => suggestLabels(activeInspectedTask)
+                    : undefined
+                }
                 onClose={closeTaskInspector}
                 onUpdate={updateInspectedTask}
                 onMove={moveInspectedTask}

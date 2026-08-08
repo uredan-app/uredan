@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  ChevronDownIcon,
-  LoaderCircleIcon,
-  PlusIcon,
-  SparklesIcon,
-  TagIcon,
-  TagsIcon,
-  XIcon
-} from "lucide-react";
+import { ChevronDownIcon, PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { AiSuggestionButton } from "./ai-suggestion-button";
 import { Button, buttonVariants } from "./button";
 import { Checkbox } from "./checkbox";
 import { InlineError } from "./inline-error";
@@ -189,23 +182,13 @@ function TaskLabelPicker({
         </div>
         <div className="flex items-center gap-1">
           {onSuggest && activeLabels.length > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={disabled || suggesting}
+            <AiSuggestionButton
+              label="Suggest labels"
+              loadingLabel="Suggesting labels..."
+              loading={suggesting}
+              disabled={disabled}
               onClick={() => void suggestLabels()}
-            >
-              {suggesting ? (
-                <LoaderCircleIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <SparklesIcon aria-hidden="true" />
-              )}
-              {suggesting ? "Suggesting…" : "Suggest"}
-            </Button>
+            />
           ) : null}
           {allowCreate ? (
             <Button

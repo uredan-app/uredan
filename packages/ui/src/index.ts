@@ -1,3 +1,4 @@
+export * from "./components/ai-suggestion-button";
 export * from "./components/alpha-banner";
 export * from "./components/dismissible-alpha-banner";
 export * from "./components/badge";

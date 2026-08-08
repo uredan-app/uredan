@@ -1,0 +1,75 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import type { PlannerTask } from "@/lib/planner";
+
+vi.mock("@uredan/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@uredan/ui")>();
+  return {
+    ...actual,
+    TaskDurationPicker: ({ onSuggest }: { onSuggest?: () => Promise<number> }) => (
+      <div data-test-duration-suggestion={onSuggest ? "available" : "unavailable"} />
+    ),
+    TaskLabelPickerPopover: ({ onSuggest }: { onSuggest?: () => Promise<readonly string[]> }) => (
+      <div data-test-label-suggestion={onSuggest ? "available" : "unavailable"} />
+    )
+  };
+});
+
+import { TaskInspector } from "./task-inspector";
+
+const task: PlannerTask = {
+  id: "11111111-1111-4111-8111-111111111111",
+  title: "Prepare weekly review",
+  notes: "Keep the review concise.",
+  plannedMinutes: 45,
+  priority: "none",
+  plannedDate: "2026-08-08",
+  backlogWeekStart: null,
+  completed: false,
+  rolloverCount: 0,
+  sortKey: 1,
+  version: 3,
+  listId: null,
+  dueDate: null,
+  dueTime: null,
+  labelIds: [],
+  labels: []
+};
+
+function renderInspector(suggestions: boolean): string {
+  return renderToStaticMarkup(
+    <TaskInspector
+      task={task}
+      today="2026-08-08"
+      timeZone="Europe/Zagreb"
+      mode="mock"
+      online
+      dayOptions={[]}
+      dueDayOptions={[]}
+      listOptions={[]}
+      readOnly={false}
+      onSuggestDuration={suggestions ? async () => 60 : undefined}
+      onSuggestLabels={suggestions ? async () => [] : undefined}
+      onClose={vi.fn()}
+      onUpdate={vi.fn(async () => undefined)}
+      onMove={vi.fn(async () => undefined)}
+      onSetDue={vi.fn(async () => undefined)}
+      onAssignList={vi.fn(async () => undefined)}
+      onAdvancedMetadataChange={vi.fn()}
+      onDelete={vi.fn()}
+    />
+  );
+}
+
+describe("TaskInspector AI suggestions", () => {
+  it("exposes duration and label suggestions only when their callbacks are available", () => {
+    const available = renderInspector(true);
+    expect(available).toContain('data-test-duration-suggestion="available"');
+    expect(available).toContain('data-test-label-suggestion="available"');
+
+    const unavailable = renderInspector(false);
+    expect(unavailable).toContain('data-test-duration-suggestion="unavailable"');
+    expect(unavailable).toContain('data-test-label-suggestion="unavailable"');
+  });
+});

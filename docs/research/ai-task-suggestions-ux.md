@@ -135,11 +135,14 @@ After manual: unchanged. After suggestion: open Planned time -> Suggest time ->
 review/edit the filled Hours/Minutes -> Save. Suggestion therefore adds one
 optional action and performs no mutation by itself.
 
-Place a quiet **Suggest time** action after the existing presets and before the
-custom fields. While loading, keep every manual field enabled and label only
-the action **Suggesting...**. A valid value fills the existing draft and a
-polite status states the suggestion. Saving and clearing retain their current
-paths.
+Place a quiet, borderless Sparkles icon action after the existing presets and
+before the custom fields in both compact task controls and task details. Its
+accessible name and tooltip are **Suggest time**; no visible AI text, border,
+glow, or provider treatment is added. While loading, keep every manual field
+enabled, swap only to the reduced-motion-safe progress icon, and update the
+accessible name to **Suggesting time...**. A valid value fills the existing
+draft and a polite status states the suggestion. Saving and clearing retain
+their current paths.
 
 ### Labels
 
@@ -149,6 +152,11 @@ After manual: unchanged. After suggestion: open Labels -> Suggest labels ->
 review the highlighted existing matches -> toggle any desired label. The model
 cannot create, archive, recolor, or apply a label. Suggested labels stay in the
 same searchable list and remain named; no color-only or second picker is added.
+
+Use the same borderless Sparkles icon action in the compact Labels picker and
+task details. Its accessible name and tooltip are **Suggest labels**; loading
+uses **Suggesting labels...** without replacing, disabling, or shifting the
+search, Create action, or label choices.
 
 ### Grouping title
 
@@ -164,9 +172,11 @@ user-entered title intact and does not add an error that blocks grouping.
 ## State, responsive, accessibility, and data contract
 
 - **Desktop and mobile:** duration and labels reuse their current anchored,
-  width-bounded surfaces and 44 px effective targets. No card action or page
-  width changes. Grouping remains the existing bounded desktop/Tasks dialog;
-  no mobile long-press menu is added.
+  width-bounded surfaces and 44 px effective touch targets. Their shared
+  borderless icon affordance appears inside both compact controls and task
+  details, without adding a card action or changing page width. Grouping
+  remains the existing bounded desktop/Tasks dialog; no mobile long-press menu
+  is added.
 - **Keyboard and focus:** suggestion actions follow the popover heading and
   existing presets/search in logical order. Status uses a polite live region
   without moving focus. Escape closes the existing surface and returns focus.

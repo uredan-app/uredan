@@ -7296,6 +7296,36 @@ export function PlannerClient({
                     : undefined
                 }
                 prepareTask={prepareTaskForCanonicalMutation}
+                onSuggestDuration={
+                  aiTaskSuggestionsEnabled && !quickAddOffline && !readOnly
+                    ? async () => {
+                        const result = await requestTaskSuggestion({
+                          kind: "duration",
+                          taskId: activeInspectedTask.id,
+                          expectedVersion: activeInspectedTask.version ?? 0
+                        });
+                        if (result.kind !== "duration") {
+                          throw new Error("Unexpected suggestion");
+                        }
+                        return result.minutes;
+                      }
+                    : undefined
+                }
+                onSuggestLabels={
+                  aiTaskSuggestionsEnabled && !quickAddOffline && !readOnly
+                    ? async () => {
+                        const result = await requestTaskSuggestion({
+                          kind: "labels",
+                          taskId: activeInspectedTask.id,
+                          expectedVersion: activeInspectedTask.version ?? 0
+                        });
+                        if (result.kind !== "labels") {
+                          throw new Error("Unexpected suggestion");
+                        }
+                        return result.labels.map(({ id }) => id);
+                      }
+                    : undefined
+                }
                 onClose={closeInspector}
                 onUpdate={updateTask}
                 onMove={moveTaskToGroup}
