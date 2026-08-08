@@ -273,7 +273,10 @@ async function loadTaskCardMetadata(
     )
   );
   const attachmentByTask = new Map(
-    attachmentRows.map((attachment) => [attachment.taskId, attachment])
+    attachmentRows.map(({ taskId, id, filename, contentType }) => [
+      taskId,
+      { id, filename, contentType }
+    ])
   );
   return new Map(
     tasks.map((task) => [
