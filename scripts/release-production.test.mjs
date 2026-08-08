@@ -177,6 +177,7 @@ describe("production release safeguards", () => {
           meta: { githubCommitSha: "a".repeat(40) },
           project: { id: "prj_app" },
           readyState: "READY",
+          regions: ["fra1", "iad1"],
           target: "production"
         },
         {
@@ -193,6 +194,7 @@ describe("production release safeguards", () => {
           meta: { githubCommitSha: "b".repeat(40) },
           project: { id: "prj_app" },
           readyState: "READY",
+          regions: ["iad1", "fra1"],
           target: "production"
         },
         {
@@ -202,6 +204,23 @@ describe("production release safeguards", () => {
         }
       )
     ).toThrow("does not match release");
+
+    expect(() =>
+      assertDeploymentMetadata(
+        {
+          meta: { githubCommitSha: "a".repeat(40) },
+          project: { id: "prj_app" },
+          readyState: "READY",
+          regions: ["iad1"],
+          target: "production"
+        },
+        {
+          expectedProjectId: "prj_app",
+          expectedSha: "a".repeat(40),
+          label: "Uredan app"
+        }
+      )
+    ).toThrow("does not use the reviewed Vercel Function regions");
   });
 
   it("uses the newest prior successful deployment ledger as provenance", async () => {

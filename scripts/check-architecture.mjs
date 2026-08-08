@@ -30,6 +30,7 @@ async function walk(directory) {
 }
 
 const files = await walk(root);
+const reviewedVercelRegions = ["fra1", "iad1"];
 
 for (const path of files) {
   const name = relative(root, path);
@@ -52,6 +53,15 @@ for (const path of files) {
 for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
   try {
     const config = JSON.parse(await readFile(join(root, name), "utf8"));
+    const configuredRegions = Array.isArray(config.regions) ? [...config.regions].sort() : [];
+    if (
+      configuredRegions.length !== reviewedVercelRegions.length ||
+      configuredRegions.some((region, index) => region !== reviewedVercelRegions[index])
+    ) {
+      violations.push(
+        `${name}: regions must remain iad1 and fra1 so staged releases provide the reviewed US/EU Function topology.`
+      );
+    }
     if (config.git?.deploymentEnabled?.main !== false) {
       violations.push(
         `${name}: git.deploymentEnabled.main must remain false; automatic main deployments bypass migration-first production releases.`
