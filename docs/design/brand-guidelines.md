@@ -160,6 +160,12 @@ saved start-time accent alongside visible time and `Scheduled` text. It does not
 recolor ordinary task cards or replace semantic warning, error, success,
 priority, focus, or selection colors.
 
+Selection uses dedicated paired light/dark semantic tokens. Task selection
+combines its surface with a clearly distinct border/ring and structural state;
+native text selection uses the stronger highlight plus a contrasting
+foreground. Do not derive either treatment from the subtle hover surface or a
+selected ambient theme.
+
 ## Typography
 
 Figtree is the product and brand typeface. Use the variable font when

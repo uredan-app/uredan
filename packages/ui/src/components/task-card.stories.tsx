@@ -182,10 +182,43 @@ export const Selected: Story = {
   args: { selected: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("article")).toHaveAttribute("data-selected", "true");
+    const card = canvas.getByRole("article");
+    await expect(card).toHaveAttribute("data-selected", "true");
+    await expect(card).toHaveClass(
+      "data-[selected]:border-selection-border",
+      "data-[selected]:bg-selection-surface"
+    );
     await expect(
       canvas.getByRole("button", { name: `View details for ${task.title}` })
     ).toHaveAttribute("aria-pressed", "true");
+  }
+};
+
+export const SelectedLightAndDark: Story = {
+  render: (args) => (
+    <div className="grid gap-4">
+      {(["light", "dark"] as const).map((colorMode) => (
+        <div
+          key={colorMode}
+          data-color-mode={colorMode}
+          data-uredan-theme-scope
+          className="rounded-xl bg-background p-4 text-foreground"
+        >
+          <TaskCard {...args} selected />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const cards = within(canvasElement).getAllByRole("article");
+    await expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      const scope = card.closest<HTMLElement>("[data-color-mode]")!;
+      const cardStyle = getComputedStyle(card);
+      const scopeStyle = getComputedStyle(scope);
+      await expect(cardStyle.backgroundColor).not.toBe(scopeStyle.backgroundColor);
+      await expect(cardStyle.borderColor).not.toBe("rgba(0, 0, 0, 0)");
+    }
   }
 };
 

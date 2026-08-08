@@ -796,7 +796,11 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Clear", exact: true }).click();
-  const labelsTrigger = page.getByRole("button", {
+  const reviewCard = page
+    .getByRole("button", { name: "View details for Review launch notes" })
+    .locator("xpath=ancestor::article");
+  if (!isCompactLayout(page)) await reviewCard.hover();
+  const labelsTrigger = reviewCard.getByRole("button", {
     name: "Labels for Review launch notes: No labels"
   });
   const positioned = await labelsTrigger.evaluate((element) => {
@@ -819,6 +823,7 @@ test("creates a colored label, assigns it from a task card, and preserves its li
     return true;
   });
   expect(positioned).toBe(true);
+  if (!isCompactLayout(page)) await reviewCard.hover();
   await labelsTrigger.click();
   const focusLabel = page.getByRole("checkbox", { name: "Apply Focus label" });
   await focusLabel.click();

@@ -28,6 +28,8 @@
   --border-strong: var(--uredan-border-strong);
   --input: var(--uredan-input);
   --ring: var(--uredan-focus);
+  --selection-surface: var(--uredan-selection-surface);
+  --selection-border: var(--uredan-selection-border);
   --overlay: var(--uredan-overlay);
   --error-foreground: var(--uredan-error-text);
   --error-surface: var(--uredan-error-surface);
@@ -68,6 +70,8 @@
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-selection-surface: var(--selection-surface);
+  --color-selection-border: var(--selection-border);
   --color-overlay: var(--overlay);
   --color-error-foreground: var(--error-foreground);
   --color-error-surface: var(--error-surface);
@@ -110,8 +114,8 @@ body {
 }
 
 ::selection {
-  background: var(--accent);
-  color: var(--foreground);
+  background: var(--selection-border);
+  color: var(--primary-foreground);
 }
 
 @media (hover: hover) and (pointer: fine) {

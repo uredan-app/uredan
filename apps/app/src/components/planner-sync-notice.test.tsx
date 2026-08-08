@@ -30,6 +30,37 @@ describe("planner sync notification", () => {
     ).toBeNull();
   });
 
+  it("keeps healthy background synchronization silent", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "syncing",
+        pendingCount: 4,
+        conflictCount: 0
+      })
+    ).toBeNull();
+    expect(
+      getPlannerSyncNotification({
+        phase: "syncing",
+        pendingCount: 0,
+        conflictCount: 0
+      })
+    ).toBeNull();
+  });
+
+  it("retains offline durability guidance", () => {
+    expect(
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount: 2,
+        conflictCount: 0
+      })
+    ).toMatchObject({
+      tone: "info",
+      message: "Offline · 2 changes saved on this device.",
+      persistent: true
+    });
+  });
+
   it("keeps plain storage guidance while hiding structured validation payloads", () => {
     expect(safeStorageDescription("Browser storage is unavailable.")).toBe(
       "Browser storage is unavailable."

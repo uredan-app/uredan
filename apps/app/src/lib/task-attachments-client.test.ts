@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@vercel/blob/client", () => ({ upload: vi.fn() }));
 
-import { attachDraftsToTask } from "./task-attachments-client";
+import {
+  attachDraftsToTask,
+  pendingTaskAttachmentItem,
+  reconcilePendingTaskAttachments,
+  restoreTaskAttachment,
+  savedTaskAttachmentItem
+} from "./task-attachments-client";
 
 const ownerId = "99999999-9999-4999-8999-999999999999";
 const taskId = "11111111-1111-4111-8111-111111111111";
@@ -53,5 +59,88 @@ describe("task attachment client batches", () => {
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({ draft: second, error: expect.any(Error) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("projects uploads immediately and replaces only successful pending items", () => {
+    const task = {
+      taskId,
+      taskTitle: "Review garden",
+      taskCompleted: false,
+      taskTrashed: false
+    };
+    const firstDraft = {
+      id: firstId,
+      kind: "file" as const,
+      file: new File(["image-data"], "garden.jpg", { type: "image/jpeg" }),
+      previewUrl: null
+    };
+    const secondDraft = {
+      id: secondId,
+      kind: "image_url" as const,
+      url: "https://images.example.test/second.jpg"
+    };
+    const pending = [
+      pendingTaskAttachmentItem(task, firstDraft, "blob:preview", "2026-08-08T12:00:00.000Z"),
+      pendingTaskAttachmentItem(task, secondDraft, null, "2026-08-08T12:00:01.000Z")
+    ];
+    expect(pending).toEqual([
+      expect.objectContaining({
+        id: firstId,
+        filename: "garden.jpg",
+        state: "uploading",
+        previewUrl: "blob:preview"
+      }),
+      expect.objectContaining({
+        id: secondId,
+        filename: "images.example.test",
+        state: "uploading"
+      })
+    ]);
+
+    const saved = {
+      id: firstId,
+      ...task,
+      filename: "garden.jpg",
+      contentType: "image/jpeg",
+      sizeBytes: 10,
+      createdAt: "2026-08-08T12:00:02.000Z",
+      contentUrl: `/api/task-attachments/${firstId}/content`
+    };
+    expect(reconcilePendingTaskAttachments(pending, [firstId, secondId], [saved])).toEqual([
+      expect.objectContaining({ id: firstId, state: "saved", previewUrl: null })
+    ]);
+  });
+
+  it("restores a failed optimistic removal at its prior position", () => {
+    const task = {
+      taskId,
+      taskTitle: "Review garden",
+      taskCompleted: false,
+      taskTrashed: false
+    };
+    const first = savedTaskAttachmentItem({
+      id: firstId,
+      ...task,
+      filename: "first.jpg",
+      contentType: "image/jpeg",
+      sizeBytes: 3,
+      createdAt: "2026-08-08T12:00:00.000Z",
+      contentUrl: `/api/task-attachments/${firstId}/content`
+    });
+    const second = savedTaskAttachmentItem({
+      id: secondId,
+      ...task,
+      filename: "second.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 4,
+      createdAt: "2026-08-08T12:00:01.000Z",
+      contentUrl: `/api/task-attachments/${secondId}/content`
+    });
+
+    expect(restoreTaskAttachment([second], first, 0).map(({ id }) => id)).toEqual([
+      firstId,
+      secondId
+    ]);
+    expect(restoreTaskAttachment([first, second], first, 0)).toHaveLength(2);
   });
 });

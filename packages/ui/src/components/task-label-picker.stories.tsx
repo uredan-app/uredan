@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
@@ -36,6 +37,29 @@ export const Default: Story = {
 };
 
 const suggestLabels = fn(async () => ["label-2"]);
+
+function BackgroundAssignmentExample() {
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+
+  return (
+    <div className="flex min-h-64 w-[20rem] items-start p-8">
+      <TaskLabelPickerPopover
+        taskTitle="Prepare weekly review"
+        labels={labels}
+        selectedIds={selectedIds}
+        allowCreate={false}
+        onToggle={(label, selected) => {
+          setSelectedIds((current) =>
+            selected
+              ? [...new Set([...current, label.id])]
+              : current.filter((id) => id !== label.id)
+          );
+          return new Promise<void>(() => undefined);
+        }}
+      />
+    </div>
+  );
+}
 
 export const SuggestionsRequireManualApply: Story = {
   args: { selectedIds: [], onSuggest: suggestLabels },
@@ -155,6 +179,20 @@ export const CompactTaskCardAction: Story = {
     await waitFor(async () => {
       await expect(body.queryByRole("checkbox", { name: "Apply Waiting" })).not.toBeInTheDocument();
     });
+  }
+};
+
+export const BackgroundAssignmentKeepsPickerUsable: Story = {
+  render: () => <BackgroundAssignmentExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Labels for Prepare weekly review: No labels" })
+    );
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Deep work" }));
+    await expect(body.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
+    await expect(body.getByRole("checkbox", { name: "Apply Waiting" })).toBeEnabled();
   }
 };
 

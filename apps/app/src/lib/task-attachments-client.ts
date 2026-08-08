@@ -18,6 +18,11 @@ export type ClientTaskAttachment = {
   contentUrl: string;
 };
 
+export type ClientTaskAttachmentItem = ClientTaskAttachment & {
+  state: "saved" | "uploading";
+  previewUrl: string | null;
+};
+
 export type TaskAttachmentBatchResult = {
   attachments: ClientTaskAttachment[];
   failures: Array<{ draft: TaskAttachmentDraft; error: Error }>;
@@ -35,6 +40,61 @@ function sanitizeFilename(value: string): string {
       .trim()
       .slice(0, 240) || "attachment"
   );
+}
+
+export function savedTaskAttachmentItem(
+  attachment: ClientTaskAttachment
+): ClientTaskAttachmentItem {
+  return { ...attachment, state: "saved", previewUrl: null };
+}
+
+export function pendingTaskAttachmentItem(
+  task: Pick<ClientTaskAttachment, "taskId" | "taskTitle" | "taskCompleted" | "taskTrashed">,
+  draft: TaskAttachmentDraft,
+  previewUrl: string | null,
+  createdAt = new Date().toISOString()
+): ClientTaskAttachmentItem {
+  const remoteHost =
+    draft.kind === "image_url" ? new URL(draft.url).hostname.replace(/^www\./, "") : null;
+  return {
+    id: draft.id,
+    ...task,
+    filename: draft.kind === "file" ? sanitizeFilename(draft.file.name) : remoteHost || "Image",
+    contentType:
+      draft.kind === "file" ? draft.file.type || "application/octet-stream" : "image/remote",
+    sizeBytes: draft.kind === "file" ? draft.file.size : 0,
+    createdAt,
+    contentUrl: "",
+    state: "uploading",
+    previewUrl
+  };
+}
+
+export function reconcilePendingTaskAttachments(
+  current: readonly ClientTaskAttachmentItem[],
+  draftIds: readonly string[],
+  saved: readonly ClientTaskAttachment[]
+): ClientTaskAttachmentItem[] {
+  const attemptedIds = new Set(draftIds);
+  const savedById = new Map(saved.map((attachment) => [attachment.id, attachment]));
+  return current.flatMap((attachment) => {
+    if (!attemptedIds.has(attachment.id) || attachment.state !== "uploading") {
+      return [attachment];
+    }
+    const authoritative = savedById.get(attachment.id);
+    return authoritative ? [savedTaskAttachmentItem(authoritative)] : [];
+  });
+}
+
+export function restoreTaskAttachment(
+  current: readonly ClientTaskAttachmentItem[],
+  attachment: ClientTaskAttachmentItem,
+  index: number
+): ClientTaskAttachmentItem[] {
+  if (current.some(({ id }) => id === attachment.id)) return [...current];
+  const next = [...current];
+  next.splice(Math.max(0, Math.min(index, next.length)), 0, attachment);
+  return next;
 }
 
 async function readAttachmentResponse(response: Response): Promise<ClientTaskAttachment> {

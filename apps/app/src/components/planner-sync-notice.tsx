@@ -75,18 +75,14 @@ export function getPlannerSyncNotification({
     };
   }
 
-  if (phase === "idle") return null;
+  if (phase === "idle" || phase === "syncing") return null;
 
   return {
     tone: "info",
     message:
-      phase === "offline"
-        ? pendingCount > 0
-          ? `Offline · ${changeLabel(pendingCount)} saved on this device.`
-          : "Offline · Your saved tasks are available on this device."
-        : pendingCount > 0
-          ? `Syncing ${changeLabel(pendingCount)}…`
-          : "Checking for planner changes…",
+      pendingCount > 0
+        ? `Offline · ${changeLabel(pendingCount)} saved on this device.`
+        : "Offline · Your saved tasks are available on this device.",
     persistent: phase === "offline" && pendingCount > 0
   };
 }
@@ -132,12 +128,6 @@ export function PlannerSyncNotice({
       };
       notifications[notification.tone](notification.message, options);
     };
-
-    if (phase === "syncing" && conflictCount === 0 && !storageError) {
-      notifications.dismiss(PLANNER_SYNC_NOTIFICATION_ID);
-      const timeoutId = window.setTimeout(publish, 600);
-      return () => window.clearTimeout(timeoutId);
-    }
 
     publish();
   }, [conflictCount, pendingCount, phase, storageError]);
