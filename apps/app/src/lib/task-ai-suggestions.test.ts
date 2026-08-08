@@ -23,7 +23,10 @@ describe("task AI suggestions", () => {
     aiMocks.createGateway.mockReturnValue((model: string) => ({ model }));
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
   it("uses Luna through the separate Gateway key with privacy and budget controls", async () => {
     aiMocks.generateText.mockResolvedValue({ output: { minutes: 45 } });
@@ -42,7 +45,7 @@ describe("task AI suggestions", () => {
         model: { model: "openai/gpt-5.6-luna" },
         maxOutputTokens: 128,
         maxRetries: 1,
-        reasoning: "minimal",
+        reasoning: "none",
         timeout: 8_000,
         telemetry: { isEnabled: false },
         providerOptions: {
@@ -69,6 +72,7 @@ describe("task AI suggestions", () => {
   });
 
   it("normalizes provider failures to a content-free unavailable error", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     aiMocks.generateText.mockRejectedValue(new Error("provider prompt details"));
     const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
 
@@ -81,5 +85,9 @@ describe("task AI suggestions", () => {
       code: "UNAVAILABLE",
       message: "AI suggestions are currently unavailable."
     });
+    expect(consoleError).toHaveBeenCalledWith("Uredan AI task suggestion request failed", {
+      errorType: "Error"
+    });
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain("provider prompt details");
   });
 });
