@@ -88,24 +88,26 @@ trusted domains.
 
 `uredan-app`:
 
-| Variable                             | Production               | Preview/Development                   |
-| ------------------------------------ | ------------------------ | ------------------------------------- |
-| Neon connection variables            | production resource      | development resource or its branch    |
-| `NEON_AUTH_BASE_URL`                 | production Auth          | branchable development Auth           |
-| `NEON_AUTH_COOKIE_SECRET`            | production-only secret   | separate nonproduction secret         |
-| `RATE_LIMIT_SECRET`                  | production-only secret   | separate nonproduction secret         |
-| `CRON_SECRET`                        | production-only secret   | optional test secret                  |
-| `UREDAN_AUTH_MODE`                   | `live`                   | `live` for hosted previews            |
-| `UREDAN_BILLING_MODE`                | `disabled` until Stripe  | `disabled`                            |
-| `UREDAN_MCP_ENABLED`                 | `false`                  | `false`                               |
-| `UREDAN_WEB_PUSH_ENABLED`            | `false` until push gate  | `false`                               |
-| `UREDAN_REMINDER_DELIVERY_SCHEDULED` | `false` until push gate  | `false`                               |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`          | production push gate     | omit                                  |
-| `WEB_PUSH_VAPID_PRIVATE_KEY`         | production-only secret   | omit                                  |
-| `WEB_PUSH_VAPID_SUBJECT`             | Uredan contact URI       | omit                                  |
-| `UREDAN_PREVIEW_DATABASE_ISOLATED`   | omit                     | `true` only after branch verification |
-| Stripe variables                     | omit until billing setup | never use live values                 |
-| both `NEXT_PUBLIC_*_URL`s            | public canonical URLs    | public canonical URLs                 |
+| Variable                                     | Production               | Preview/Development                   |
+| -------------------------------------------- | ------------------------ | ------------------------------------- |
+| Neon connection variables                    | production resource      | development resource or its branch    |
+| `NEON_AUTH_BASE_URL`                         | production Auth          | branchable development Auth           |
+| `NEON_AUTH_COOKIE_SECRET`                    | production-only secret   | separate nonproduction secret         |
+| `RATE_LIMIT_SECRET`                          | production-only secret   | separate nonproduction secret         |
+| `CRON_SECRET`                                | production-only secret   | optional test secret                  |
+| `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
+| `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
+| `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
+| `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
+| `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | dedicated production key | separate nonproduction key            |
+| `UREDAN_WEB_PUSH_ENABLED`                    | `false` until push gate  | `false`                               |
+| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `false` until push gate  | `false`                               |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production push gate     | omit                                  |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret   | omit                                  |
+| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI       | omit                                  |
+| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                     | `true` only after branch verification |
+| Stripe variables                             | omit until billing setup | never use live values                 |
+| both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs    | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
 
@@ -121,6 +123,31 @@ Keep `UREDAN_MCP_ENABLED=false` in every environment until the accepted OAuth
 verifier and production task-application composition are present and the
 interoperability, rate-limit, and rollout gates in `docs/mcp.md` pass. The
 transport has no runtime test principal or browser-session fallback.
+
+### AI task-suggestion rollout gate
+
+Duration, existing-label, and grouping-title suggestions use
+`openai/gpt-5.6-luna` through Vercel AI Gateway. They remain absent unless both
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true` and the dedicated
+`UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` are present. Create task-suggestion
+keys separately for Production and nonproduction; never reuse them for chat or
+another AI complexity tier.
+
+Before enabling either environment:
+
+1. disable Gateway prompt logging for the project;
+2. confirm the plan supports request-level zero-data-retention enforcement and
+   the selected OpenAI route remains eligible for both zero retention and no
+   prompt training;
+3. verify the 20-request-per-owner-per-minute browser limit plus the MCP read
+   limit, eight-second timeout, 128-output-token budget, and content-free
+   telemetry;
+4. test duration review-and-save, manual label application, grouping-title edit
+   protection, offline/read-only absence, version conflict, provider failure,
+   and flag rollback.
+
+If any gate fails, leave the flag `false` or remove it. Removing the flag is the
+rollback: the existing manual task controls and stored data remain unchanged.
 
 ### Reminder delivery rollout gate
 

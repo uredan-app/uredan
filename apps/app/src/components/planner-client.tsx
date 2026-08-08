@@ -74,6 +74,7 @@ import {
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { copyTasksToClipboard } from "@/lib/task-copy";
+import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
 import {
   duplicateIncompleteChecklistItems,
   duplicateTaskCreatePayload
@@ -1479,6 +1480,7 @@ function TimelineDropTargets({
 
 type SortableTaskProps = {
   task: PlannerTask;
+  aiSuggestionsEnabled: boolean;
   list?: QuickAddListOption;
   today: string;
   currentMinutes: number;
@@ -1529,6 +1531,7 @@ type SortableTaskProps = {
 
 function SortableTask({
   task,
+  aiSuggestionsEnabled,
   list,
   today,
   currentMinutes,
@@ -1666,6 +1669,19 @@ function SortableTask({
                   value={task.plannedMinutes ?? null}
                   taskTitle={task.title}
                   disabled={inlinePropertiesDisabled}
+                  onSuggest={
+                    aiSuggestionsEnabled
+                      ? async () => {
+                          const result = await requestTaskSuggestion({
+                            kind: "duration",
+                            taskId: task.id,
+                            expectedVersion: task.version ?? 0
+                          });
+                          if (result.kind !== "duration") throw new Error("Unexpected suggestion");
+                          return result.minutes;
+                        }
+                      : undefined
+                  }
                   onSelect={(plannedMinutes) => onUpdate(task, { plannedMinutes })}
                 />
               )
@@ -1716,6 +1732,19 @@ function SortableTask({
                   offline={labelsOffline}
                   readOnly={inlinePropertiesDisabled}
                   allowCreate={false}
+                  onSuggest={
+                    aiSuggestionsEnabled
+                      ? async () => {
+                          const result = await requestTaskSuggestion({
+                            kind: "labels",
+                            taskId: task.id,
+                            expectedVersion: task.version ?? 0
+                          });
+                          if (result.kind !== "labels") throw new Error("Unexpected suggestion");
+                          return result.labels.map(({ id }) => id);
+                        }
+                      : undefined
+                  }
                   onToggle={(label, isSelected) => onToggleLabel(task, label, isSelected)}
                 />
               )
@@ -1881,6 +1910,7 @@ function SortableTask({
 
 export function PlannerClient({
   initialTasks,
+  aiTaskSuggestionsEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -3470,6 +3500,19 @@ export function PlannerClient({
     setGroupingTasks(selectedTasks);
     setGroupingError(null);
     setGroupingDialogOpen(true);
+  }
+
+  async function suggestGroupingTitle(): Promise<string> {
+    const sourceTaskIds = groupingTasks.map(({ id }) => id);
+    const result = await requestTaskSuggestion({
+      kind: "grouping_title",
+      sourceTaskIds,
+      expectedVersions: Object.fromEntries(
+        groupingTasks.map(({ id, version }) => [id, version ?? 0])
+      )
+    });
+    if (result.kind !== "grouping_title") throw new Error("Unexpected suggestion");
+    return result.title;
   }
 
   async function submitTaskGrouping(title: string) {
@@ -5657,6 +5700,7 @@ export function PlannerClient({
               />
               <SortableTask
                 task={task}
+                aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
                 list={listsById.get(task.listId ?? "")}
                 today={today}
                 currentMinutes={currentLocalMinutes}
@@ -5849,6 +5893,7 @@ export function PlannerClient({
         />
         <SortableTask
           task={plannerTask}
+          aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
           list={listsById.get(plannerTask.listId ?? "")}
           today={today}
           currentMinutes={currentLocalMinutes}
@@ -6037,6 +6082,7 @@ export function PlannerClient({
                 />
                 <SortableTask
                   task={task as PlannerTask}
+                  aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
                   list={listsById.get((task as PlannerTask).listId ?? "")}
                   today={today}
                   currentMinutes={currentLocalMinutes}
@@ -6804,6 +6850,9 @@ export function PlannerClient({
                                   />
                                   <SortableTask
                                     task={task as PlannerTask}
+                                    aiSuggestionsEnabled={
+                                      aiTaskSuggestionsEnabled && !quickAddOffline
+                                    }
                                     list={listsById.get((task as PlannerTask).listId ?? "")}
                                     today={today}
                                     currentMinutes={currentLocalMinutes}
@@ -7113,6 +7162,11 @@ export function PlannerClient({
           count={groupingTasks.length}
           saving={groupingSaving}
           error={groupingError}
+          onSuggestTitle={
+            aiTaskSuggestionsEnabled && !quickAddOffline && !readOnly
+              ? suggestGroupingTitle
+              : undefined
+          }
           onOpenChange={(open) => {
             if (groupingSaving) return;
             setGroupingDialogOpen(open);

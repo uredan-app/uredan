@@ -50,6 +50,13 @@ capability ships with browser and MCP semantics in the same change unless its
 registry entry records an allowed presentation, sign-in, billing, account
 administration, or internal-operations exemption.
 
+[ADR 0023](./docs/adr/0023-ai-assisted-task-suggestions.md) accepts a second
+bounded AI expansion: optional duration and existing-label suggestions at the
+current property controls plus an editable title suggestion while grouping
+selected tasks. Suggestions never mutate a task until the user applies or
+submits them, manual controls remain complete, and browser and MCP adapters call
+the same owner-scoped application capability.
+
 ## Repository shape
 
 Use pnpm workspaces and Turborepo. The intended dependency direction is:

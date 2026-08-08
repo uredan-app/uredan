@@ -27,6 +27,7 @@ import {
 } from "@/lib/task-system-request";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { copyTasksToClipboard } from "@/lib/task-copy";
+import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
 import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
 import {
   openTaskContextMenuFromKeyboard,
@@ -292,6 +293,7 @@ type TaskLibrarySavedView = {
 
 type TasksClientProps = {
   initialTasks: PlannerTask[];
+  aiTaskSuggestionsEnabled?: boolean;
   initialView: TaskLibraryView;
   initialQuery?: string;
   initialPriorities?: TaskLibraryPriority[];
@@ -1079,6 +1081,7 @@ function sortBraindumpProjection(tasks: PlannerTask[]): PlannerTask[] {
 
 export function TasksClient({
   initialTasks,
+  aiTaskSuggestionsEnabled = false,
   initialView,
   initialQuery = "",
   initialPriorities = [],
@@ -3141,6 +3144,36 @@ export function TasksClient({
     setGroupingDialogOpen(true);
   }
 
+  async function suggestDuration(task: PlannerTask): Promise<number> {
+    const result = await requestTaskSuggestion({
+      kind: "duration",
+      taskId: task.id,
+      expectedVersion: task.version ?? 0
+    });
+    if (result.kind !== "duration") throw new Error("Unexpected suggestion");
+    return result.minutes;
+  }
+
+  async function suggestLabels(task: PlannerTask): Promise<readonly string[]> {
+    const result = await requestTaskSuggestion({
+      kind: "labels",
+      taskId: task.id,
+      expectedVersion: task.version ?? 0
+    });
+    if (result.kind !== "labels") throw new Error("Unexpected suggestion");
+    return result.labels.map(({ id }) => id);
+  }
+
+  async function suggestGroupingTitle(): Promise<string> {
+    const result = await requestTaskSuggestion({
+      kind: "grouping_title",
+      sourceTaskIds: groupingTasks.map(({ id }) => id),
+      expectedVersions: exactTaskVersions(groupingTasks)
+    });
+    if (result.kind !== "grouping_title") throw new Error("Unexpected suggestion");
+    return result.title;
+  }
+
   async function submitTaskGrouping(title: string) {
     if (groupingTasks.length < 2 || groupingSaving) return;
     if (mode === "mock" || !offlineQuickAdd.online) {
@@ -4594,6 +4627,11 @@ export function TasksClient({
               <TaskDurationPicker
                 value={plannerTask.plannedMinutes ?? null}
                 taskTitle={plannerTask.title}
+                onSuggest={
+                  aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
+                    ? () => suggestDuration(plannerTask)
+                    : undefined
+                }
                 onSelect={(plannedMinutes) =>
                   updateInspectedTask(plannerTask, { plannedMinutes }, false)
                 }
@@ -4647,6 +4685,11 @@ export function TasksClient({
                 loading={metadataLoading}
                 offline={mode === "live" && !offlineQuickAdd.online}
                 allowCreate={false}
+                onSuggest={
+                  aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
+                    ? () => suggestLabels(plannerTask)
+                    : undefined
+                }
                 onToggle={(option, isSelected) => {
                   const label = labelsById.get(option.id);
                   if (!label) {
@@ -6681,6 +6724,13 @@ export function TasksClient({
                                         <TaskDurationPicker
                                           value={task.plannedMinutes ?? null}
                                           taskTitle={task.title}
+                                          onSuggest={
+                                            aiTaskSuggestionsEnabled &&
+                                            mode === "live" &&
+                                            offlineQuickAdd.online
+                                              ? () => suggestDuration(task)
+                                              : undefined
+                                          }
                                           onSelect={(plannedMinutes) =>
                                             updateInspectedTask(task, { plannedMinutes })
                                           }
@@ -6735,6 +6785,13 @@ export function TasksClient({
                                           loading={metadataLoading}
                                           offline={mode === "live" && !offlineQuickAdd.online}
                                           allowCreate={false}
+                                          onSuggest={
+                                            aiTaskSuggestionsEnabled &&
+                                            mode === "live" &&
+                                            offlineQuickAdd.online
+                                              ? () => suggestLabels(task)
+                                              : undefined
+                                          }
                                           onToggle={(option, isSelected) => {
                                             const label = labelsById.get(option.id);
                                             if (!label) {
@@ -6902,6 +6959,11 @@ export function TasksClient({
           count={groupingTasks.length}
           saving={groupingSaving}
           error={groupingError}
+          onSuggestTitle={
+            aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online && !readOnly
+              ? suggestGroupingTitle
+              : undefined
+          }
           onOpenChange={(open) => {
             if (groupingSaving) return;
             setGroupingDialogOpen(open);

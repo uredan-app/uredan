@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskGroupingDialog } from "./task-grouping-dialog";
 
@@ -36,4 +36,22 @@ export const Pending: Story = {
 
 export const Error: Story = {
   args: { error: "A selected task changed. Refresh and try again." }
+};
+
+const delayedSuggestion = fn(
+  () => new Promise<string>((resolve) => window.setTimeout(() => resolve("AI launch plan"), 50))
+);
+
+export const SuggestionNeverOverwritesTyping: Story = {
+  args: { onSuggestTitle: delayedSuggestion },
+  play: async ({ args }) => {
+    const body = within(document.body);
+    const title = body.getByRole("textbox", { name: "Parent task title" });
+    await userEvent.type(title, "My launch plan");
+    await waitFor(async () => {
+      await expect(args.onSuggestTitle).toHaveBeenCalledOnce();
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 75));
+    await expect(title).toHaveValue("My launch plan");
+  }
 };

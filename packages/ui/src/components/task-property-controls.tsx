@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
+import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
@@ -202,6 +202,7 @@ function TaskPriorityPicker({
 export type TaskDurationPickerProps = {
   value?: number | null;
   onSelect: (minutes: number | null) => void | Promise<void>;
+  onSuggest?: () => Promise<number>;
   taskTitle?: string;
   disabled?: boolean;
   selectionErrorMessage?: string;
@@ -212,6 +213,7 @@ export type TaskDurationPickerProps = {
 function TaskDurationPicker({
   value,
   onSelect,
+  onSuggest,
   taskTitle,
   disabled = false,
   selectionErrorMessage = "Planned time could not be changed. Try again.",
@@ -227,6 +229,11 @@ function TaskDurationPicker({
   const [draftMinutes, setDraftMinutes] = useState(initialDraft.minutes);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const draftRevision = useRef(0);
+  const openRef = useRef(false);
   const label = taskTitle
     ? `Planned time for ${taskTitle}: ${value ? formatPlannedDuration(value, "long") : "Not set"}`
     : `Planned time: ${value ? formatPlannedDuration(value, "long") : "Not set"}`;
@@ -247,6 +254,26 @@ function TaskDurationPicker({
       setError(selectionErrorMessage);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function suggestMinutes() {
+    if (!onSuggest || disabled || busy || suggesting) return;
+    const revision = draftRevision.current;
+    setSuggesting(true);
+    setSuggestionMessage(null);
+    setSuggestionError(null);
+    try {
+      const minutes = await onSuggest();
+      if (!openRef.current || draftRevision.current !== revision) return;
+      const nextDraft = durationDraft(minutes);
+      setDraftHours(nextDraft.hours);
+      setDraftMinutes(nextDraft.minutes);
+      setSuggestionMessage(`Suggested ${formatPlannedDuration(minutes, "long")}. Review and save.`);
+    } catch {
+      if (openRef.current) setSuggestionError("A time suggestion is unavailable. Try again.");
+    } finally {
+      setSuggesting(false);
     }
   }
 
@@ -290,11 +317,17 @@ function TaskDurationPicker({
       open={open}
       onOpenChange={(nextOpen) => {
         if (!busy) {
+          openRef.current = nextOpen;
           setOpen(nextOpen);
           const nextDraft = durationDraft(value);
           setDraftHours(nextDraft.hours);
           setDraftMinutes(nextDraft.minutes);
-          if (!nextOpen) setError(null);
+          draftRevision.current = 0;
+          if (!nextOpen) {
+            setError(null);
+            setSuggestionMessage(null);
+            setSuggestionError(null);
+          }
         }
       }}
     >
@@ -344,6 +377,35 @@ function TaskDurationPicker({
             </Button>
           ))}
         </div>
+        {onSuggest ? (
+          <div className="mt-2 grid gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || suggesting}
+              onClick={() => void suggestMinutes()}
+            >
+              {suggesting ? (
+                <LoaderCircleIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <SparklesIcon aria-hidden="true" />
+              )}
+              {suggesting ? "Suggesting…" : "Suggest time"}
+            </Button>
+            {suggestionMessage ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {suggestionMessage}
+              </p>
+            ) : null}
+            {suggestionError ? (
+              <InlineError className="text-xs">{suggestionError}</InlineError>
+            ) : null}
+          </div>
+        ) : null}
         <form className="mt-3 grid gap-2" onSubmit={submitCustomMinutes}>
           <fieldset className="grid grid-cols-2 gap-2">
             <legend className="sr-only">Custom planned time</legend>
@@ -361,8 +423,10 @@ function TaskDurationPicker({
                 aria-invalid={Boolean(error) || undefined}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(event) => {
+                  draftRevision.current += 1;
                   setDraftHours(event.currentTarget.value);
                   setError(null);
+                  setSuggestionMessage(null);
                 }}
               />
             </label>
@@ -380,8 +444,10 @@ function TaskDurationPicker({
                 aria-invalid={Boolean(error) || undefined}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(event) => {
+                  draftRevision.current += 1;
                   setDraftMinutes(event.currentTarget.value);
                   setError(null);
+                  setSuggestionMessage(null);
                 }}
               />
             </label>

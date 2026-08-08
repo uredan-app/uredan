@@ -46,6 +46,7 @@ import {
   encodePlannerListCursor,
   PlannerListCursorError
 } from "./planner-list-cursor";
+import { createAiTaskSuggestionPort } from "./task-ai-suggestions";
 
 export type BrowserTaskPayload = {
   id: string;
@@ -98,7 +99,7 @@ export type BrowserTaskApplication = {
 
 type ActiveRepositories = ReturnType<TaskSystemContext["repositoriesFor"]>;
 type TaskApplicationAuthority = Partial<
-  Pick<TaskApplicationPorts, "profiles" | "entitlements" | "rollover">
+  Pick<TaskApplicationPorts, "profiles" | "entitlements" | "rollover" | "suggestions">
 >;
 
 function createDatabaseProfileAuthority(
@@ -562,6 +563,16 @@ export function createBrowserTaskApplication(
         assertOwner(ownerId);
       }
     },
+    suggestions:
+      authority?.suggestions ??
+      createAiTaskSuggestionPort({
+        async listActiveLabels(ownerId) {
+          assertOwner(ownerId);
+          return (
+            await activeRepositories.taskLabelRepository.list(ownerId, { archived: false })
+          ).map(({ id, name }) => ({ id, name }));
+        }
+      }),
     idempotency: {
       execute: executeIdempotently
     },

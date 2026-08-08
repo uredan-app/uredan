@@ -146,7 +146,10 @@ export {
   type TaskListRepositoryPort,
   type TaskProfilePort,
   type TaskRepositoryPort,
-  type TaskRolloverPort
+  type TaskRolloverPort,
+  type TaskSuggestionContext,
+  type TaskSuggestionDraft,
+  type TaskSuggestionPort
 } from "./tasks/service";
 export * as taskAdvancedChecklists from "./tasks/advanced/checklists";
 export {

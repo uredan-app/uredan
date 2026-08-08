@@ -1,7 +1,15 @@
 "use client";
 
-import { ChevronDownIcon, PlusIcon, TagIcon, TagsIcon, XIcon } from "lucide-react";
-import { type FormEvent, useId, useMemo, useState } from "react";
+import {
+  ChevronDownIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  SparklesIcon,
+  TagIcon,
+  TagsIcon,
+  XIcon
+} from "lucide-react";
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
@@ -85,6 +93,7 @@ export type TaskLabelPickerProps = {
   offline?: boolean;
   error?: string | null;
   onToggle: (label: TaskLabelOption, selected: boolean) => void | Promise<void>;
+  onSuggest?: () => Promise<readonly string[]>;
   onCreate?: (name: string, colorToken: TaskLabelColorToken) => void | Promise<void>;
   allowCreate?: boolean;
   className?: string;
@@ -99,6 +108,7 @@ function TaskLabelPicker({
   offline = false,
   error,
   onToggle,
+  onSuggest,
   onCreate,
   allowCreate = true,
   className
@@ -108,6 +118,11 @@ function TaskLabelPicker({
   const [name, setName] = useState("");
   const [colorToken, setColorToken] = useState<TaskLabelColorToken>("stone");
   const [query, setQuery] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestedIds, setSuggestedIds] = useState<readonly string[]>([]);
+  const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const suggestionRevision = useRef(0);
   const disabled = pending || readOnly || offline;
   const selected = new Set(selectedIds);
   const normalizedQuery = query.trim().toLocaleLowerCase("en");
@@ -133,6 +148,30 @@ function TaskLabelPicker({
     }
   }
 
+  async function suggestLabels() {
+    if (!onSuggest || disabled || suggesting) return;
+    const revision = suggestionRevision.current;
+    setSuggesting(true);
+    setSuggestionMessage(null);
+    setSuggestionError(null);
+    try {
+      const labelIds = await onSuggest();
+      if (suggestionRevision.current !== revision) return;
+      const activeIds = new Set(activeLabels.map(({ id }) => id));
+      const nextSuggestedIds = [...new Set(labelIds)].filter((id) => activeIds.has(id)).slice(0, 3);
+      setSuggestedIds(nextSuggestedIds);
+      setSuggestionMessage(
+        nextSuggestedIds.length === 0
+          ? "No matching labels were suggested."
+          : "Suggested labels are marked below. Review and apply them yourself."
+      );
+    } catch {
+      setSuggestionError("Label suggestions are unavailable. Try again.");
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
   return (
     <section aria-labelledby={headingId} className={cn("space-y-2", className)}>
       <div className="flex min-h-8 items-center justify-between gap-3">
@@ -148,20 +187,48 @@ function TaskLabelPicker({
                 : `${selected.size} ${selected.size === 1 ? "label" : "labels"} applied`}
           </p>
         </div>
-        {allowCreate ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={disabled || labels.length >= 500}
-            aria-expanded={creating}
-            onClick={() => setCreating(true)}
-          >
-            <PlusIcon />
-            Create
-          </Button>
-        ) : null}
+        <div className="flex items-center gap-1">
+          {onSuggest && activeLabels.length > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled || suggesting}
+              onClick={() => void suggestLabels()}
+            >
+              {suggesting ? (
+                <LoaderCircleIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <SparklesIcon aria-hidden="true" />
+              )}
+              {suggesting ? "Suggesting…" : "Suggest"}
+            </Button>
+          ) : null}
+          {allowCreate ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled || labels.length >= 500}
+              aria-expanded={creating}
+              onClick={() => setCreating(true)}
+            >
+              <PlusIcon />
+              Create
+            </Button>
+          ) : null}
+        </div>
       </div>
+
+      {suggestionMessage ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {suggestionMessage}
+        </p>
+      ) : null}
+      {suggestionError ? <InlineError>{suggestionError}</InlineError> : null}
 
       {!loading && activeLabels.length > 0 ? (
         <label className="grid gap-1 text-xs font-medium">
@@ -201,6 +268,9 @@ function TaskLabelPicker({
               <Checkbox
                 checked={selected.has(label.id)}
                 onCheckedChange={(checked) => {
+                  suggestionRevision.current += 1;
+                  setSuggestedIds((current) => current.filter((id) => id !== label.id));
+                  setSuggestionMessage(null);
                   void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
                 }}
               />
@@ -209,6 +279,9 @@ function TaskLabelPicker({
                 <span className="sr-only">Apply </span>
                 {label.name}
               </span>
+              {suggestedIds.includes(label.id) ? (
+                <span className="ml-auto text-xs text-muted-foreground">Suggested</span>
+              ) : null}
             </label>
           ))}
         </fieldset>
@@ -311,6 +384,7 @@ function TaskLabelPickerPopover({
   offline = false,
   error,
   onToggle,
+  onSuggest,
   onCreate,
   allowCreate = false,
   trigger = "compact",
@@ -442,6 +516,7 @@ function TaskLabelPickerPopover({
           offline={offline}
           error={actionError ?? error}
           onToggle={toggleLabel}
+          onSuggest={onSuggest}
           onCreate={onCreate ? createLabel : undefined}
           allowCreate={allowCreate}
         />

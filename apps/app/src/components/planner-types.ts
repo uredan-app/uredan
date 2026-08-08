@@ -65,6 +65,8 @@ export type PlannerMutationCallbacks = {
 
 export type PlannerClientProps = {
   initialTasks: PlannerTask[];
+  /** Enables bounded, user-reviewed AI suggestions when the server rollout is configured. */
+  aiTaskSuggestionsEnabled?: boolean;
   /** Opaque cursor for explicitly loading the next bounded server page. */
   initialNextCursor?: string | null;
   initialStartDate: string;

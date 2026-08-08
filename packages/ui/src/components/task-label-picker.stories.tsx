@@ -35,6 +35,25 @@ export const Default: Story = {
   }
 };
 
+const suggestLabels = fn(async () => ["label-2"]);
+
+export const SuggestionsRequireManualApply: Story = {
+  args: { selectedIds: [], onSuggest: suggestLabels },
+  play: async ({ canvasElement, args }) => {
+    suggestLabels.mockClear();
+    args.onToggle.mockClear();
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Suggest" }));
+    await waitFor(async () => {
+      await expect(canvas.getByText("Suggested")).toBeVisible();
+    });
+    await expect(canvas.getByRole("checkbox", { name: /Apply Waiting/ })).not.toBeChecked();
+    await expect(args.onToggle).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("checkbox", { name: /Apply Waiting/ }));
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+  }
+};
+
 export const Create: Story = {
   args: { labels: [], selectedIds: [] },
   play: async ({ canvasElement, args }) => {

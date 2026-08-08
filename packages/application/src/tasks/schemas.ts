@@ -641,6 +641,58 @@ export const deleteTaskOutputSchema = z
   })
   .strict();
 
+const singleTaskSuggestionInputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    expectedVersion: taskVersionSchema
+  })
+  .strict();
+
+export const taskSuggestionInputSchema = z.discriminatedUnion("kind", [
+  singleTaskSuggestionInputSchema.extend({ kind: z.literal("duration") }).strict(),
+  singleTaskSuggestionInputSchema.extend({ kind: z.literal("labels") }).strict(),
+  z
+    .object({
+      kind: z.literal("grouping_title"),
+      sourceTaskIds: z.array(taskIdSchema).min(2).max(MAX_BATCH_SIZE),
+      expectedVersions: expectedTaskVersionsSchema
+    })
+    .strict()
+    .superRefine(({ sourceTaskIds, expectedVersions }, context) => {
+      addExactVersionIssues(sourceTaskIds, expectedVersions, context, ["expectedVersions"]);
+    })
+]);
+
+export const taskSuggestionOutputSchema = z
+  .object({
+    suggestion: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("duration"),
+          taskId: taskIdSchema,
+          taskVersion: taskVersionSchema,
+          minutes: z.number().int().min(1).max(1440)
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("labels"),
+          taskId: taskIdSchema,
+          taskVersion: taskVersionSchema,
+          labels: z.array(taskQueryLabelSchema).max(3)
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("grouping_title"),
+          sourceTaskIds: z.array(taskIdSchema).min(2).max(MAX_BATCH_SIZE),
+          title: taskTitleInputSchema
+        })
+        .strict()
+    ])
+  })
+  .strict();
+
 const taskListNameSchema = z.string().trim().min(1).max(100);
 
 export const listTaskListsInputSchema = z
@@ -785,6 +837,10 @@ export const capabilitySchemasById = {
     input: getTaskInputSchema,
     output: getTaskOutputSchema
   },
+  "tasks.suggest": {
+    input: taskSuggestionInputSchema,
+    output: taskSuggestionOutputSchema
+  },
   "tasks.create_v2": {
     input: createTaskInputSchema,
     output: createTaskOutputSchema
@@ -916,6 +972,7 @@ export type CoreTaskReadCapabilityId =
   | "tasks.list_v2"
   | "tasks.query"
   | "tasks.get_v2"
+  | "tasks.suggest"
   | "planning.timeline_read"
   | "planning.working_hours_read"
   | "planning.increment_read"

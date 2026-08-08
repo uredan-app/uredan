@@ -27,6 +27,7 @@ const applicationMethodByCapability = {
   "tasks.list_v2": "list",
   "tasks.query": "query",
   "tasks.get_v2": "get",
+  "tasks.suggest": "suggest",
   "tasks.create_v2": "create",
   "tasks.update_v2": "update",
   "tasks.set_completion_v2": "setCompleted",

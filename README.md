@@ -76,6 +76,15 @@ application are composed and interoperability, rate-limit, and rollout gates
 have passed. Even when set early, the incomplete production composition
 challenges `POST /mcp` instead of inventing a principal.
 
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` also defaults to `false`. When explicitly
+enabled with a dedicated
+`UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and
+task-grouping controls can request bounded suggestions from
+`openai/gpt-5.6-luna` through Vercel AI Gateway. Suggestions never save or
+assign values themselves. Use a separate Gateway project key in each
+environment, do not reuse these keys for future chat AI, and keep Gateway
+prompt logging disabled.
+
 Useful focused commands:
 
 ```sh
@@ -154,6 +163,13 @@ subscription reconciliation route. Also set a high-entropy
 `RATE_LIMIT_SECRET` of at least 32 characters. Uredan uses it only to HMAC owner
 and request-source identifiers before storing rate-limit windows in Postgres;
 use different values for production and nonproduction.
+
+AI task suggestions are a separate opt-in rollout. Configure an
+environment-specific Gateway project key, turn off prompt logging, and verify
+the provider's no-training and zero-data-retention eligibility before setting
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED=true`. The request-level zero-retention
+filter requires a Vercel plan that supports it; on an unsupported plan the
+feature deliberately fails closed without changing task data.
 
 After a successful `main` CI run, GitHub Actions automatically verifies the
 immutable migration ledger, applies the expand-only chain under a PostgreSQL
