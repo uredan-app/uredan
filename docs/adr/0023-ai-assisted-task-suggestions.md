@@ -93,21 +93,23 @@ is server-only.
 
 #### No-training policy amendment (2026-08-08)
 
-The accepted production privacy control is request-level no-prompt-training,
-not Zero Data Retention. The Gateway request sets
-`disallowPromptTraining: true` and does not require `zeroDataRetention`. Luna
-had no eligible route when request-level ZDR was enforced, so that stricter
-policy made every suggestion unavailable. The product owner explicitly chose
-to keep Luna and restore the feature with training use prohibited instead of
-leaving suggestions disabled or changing model families.
+The accepted production policy relies on the OpenAI API Platform default that
+inputs and outputs are not used to train or improve models unless the customer
+explicitly opts in. The Gateway request restricts routing to OpenAI but does
+not set either `zeroDataRetention` or `disallowPromptTraining`. Production
+canaries proved that Luna had no usable route when either additional Gateway
+filter was enforced: ZDR returned no eligible provider, and the follow-up
+no-training-only canary returned two `GatewayInternalServerError` failures.
+Both canaries were rolled back before normal availability.
 
-This decision permits task-suggestion context to be processed under the
-provider's standard retention terms. It does not permit training on that
-context, application or Gateway prompt-content logging, broader task context,
-or content-bearing telemetry. If Gateway cannot satisfy the no-training
-restriction, the request still fails closed as unavailable. Adding ZDR later
-remains a compatible privacy hardening change once a verified Luna route is
-available.
+The product owner explicitly chose to keep Luna and restore the feature under
+the provider's default API no-training policy instead of leaving suggestions
+disabled or changing model families. This permits task-suggestion context to
+be retained under the provider's standard abuse-monitoring terms, currently up
+to 30 days unless longer retention is legally required. It does not permit an
+opt-in to training, application or Gateway prompt-content logging, broader task
+context, or content-bearing telemetry. Adding a verified Gateway no-training
+or ZDR route later remains a compatible privacy hardening change.
 
 The model receives only the minimum context for the selected kind:
 

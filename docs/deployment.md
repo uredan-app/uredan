@@ -136,11 +136,12 @@ another AI complexity tier.
 Before enabling either environment:
 
 1. disable Gateway prompt logging for the project;
-2. confirm the selected OpenAI route accepts the request-level
-   `disallowPromptTraining` restriction. Per the accepted ADR 0023 amendment,
-   task-suggestion requests do not require Zero Data Retention and may follow
-   the provider's standard retention terms, while training use remains
-   prohibited;
+2. confirm the selected route remains OpenAI and the relevant provider account
+   has not opted in to API data sharing. Per the accepted ADR 0023 amendment,
+   task-suggestion requests rely on the provider's default API no-training
+   policy and do not send Gateway ZDR or no-training routing filters. Standard
+   abuse-monitoring retention, currently up to 30 days unless legally required
+   longer, may apply;
 3. verify the 20-request-per-owner-per-minute browser limit plus the MCP read
    limit, eight-second timeout, 128-output-token budget, and content-free
    telemetry;
