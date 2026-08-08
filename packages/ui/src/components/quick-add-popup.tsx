@@ -48,6 +48,7 @@ function QuickAddPopup({ children, className, onOpenChange, returnFocusRef }: Qu
         >
           <DialogPrimitive.Close
             aria-label="Close Quick Add"
+            title="Close Quick Add"
             className={cn(
               buttonVariants({ variant: "ghost", size: "icon-xs" }),
               "absolute right-2 top-2 z-10"

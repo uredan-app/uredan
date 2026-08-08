@@ -4669,6 +4669,7 @@ export function PlannerClient({
           origin: options.celebrationOrigin
         }));
       }
+      clearTaskSelection();
       return true;
     } catch (error) {
       failMutation(mutationId);
@@ -6578,6 +6579,7 @@ export function PlannerClient({
               </span>
               <Link
                 href="/planner"
+                title="Planner"
                 className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
               >
                 <Logo appearance={appearancePhase} size={30} title="Uredan" />

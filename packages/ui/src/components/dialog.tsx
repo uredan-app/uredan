@@ -56,8 +56,15 @@ function DialogPortal(props: DialogPrimitive.Portal.Props) {
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
-function DialogClose(props: DialogPrimitive.Close.Props) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
+function DialogClose({ title, ...props }: DialogPrimitive.Close.Props) {
+  const ariaLabel = props["aria-label"];
+  return (
+    <DialogPrimitive.Close
+      data-slot="dialog-close"
+      title={title ?? (typeof ariaLabel === "string" ? ariaLabel : undefined)}
+      {...props}
+    />
+  );
 }
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
@@ -100,6 +107,7 @@ function DialogContent({
         {showCloseButton ? (
           <DialogPrimitive.Close
             aria-label="Close"
+            title="Close"
             disabled={closeButtonDisabled}
             className="absolute right-3 top-3 grid size-11 place-content-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:size-8"
           >

@@ -621,6 +621,7 @@ export function DayTimeline({
               type="button"
               className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
               aria-label="Zoom in timeline"
+              title="Zoom in timeline"
               disabled={zoomIndex === TIMELINE_ZOOM_LEVELS.length - 1}
               onClick={() => changeZoom(zoomIndex + 1)}
             >
@@ -636,6 +637,7 @@ export function DayTimeline({
               type="button"
               className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35"
               aria-label="Zoom out timeline"
+              title="Zoom out timeline"
               disabled={zoomIndex === 0}
               onClick={() => changeZoom(zoomIndex - 1)}
             >
@@ -823,6 +825,7 @@ export function DayTimeline({
                         type="button"
                         className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         aria-label={`Return ${task.title} to automatic placement`}
+                        title={`Return ${task.title} to automatic placement`}
                         disabled={pending}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={() => void onChangeStart?.(task.id, null)}

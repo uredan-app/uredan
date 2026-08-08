@@ -595,7 +595,7 @@ function TaskInspector({
     }
   }
 
-  function blurOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+  function blurOnEnter(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
       event.currentTarget.blur();
@@ -611,7 +611,7 @@ function TaskInspector({
     blurOnEnter(event);
   }
 
-  function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -654,7 +654,9 @@ function TaskInspector({
           <h2 id={inspectorTitleId} className="text-sm font-semibold">
             Task details
           </h2>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{task.title}</p>
+          <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-4 text-muted-foreground">
+            {task.title}
+          </p>
         </div>
         <Button data-task-inspector-close type="button" size="sm" variant="ghost" onClick={onClose}>
           <ArrowLeftIcon className="md:hidden" aria-hidden="true" />
@@ -669,11 +671,13 @@ function TaskInspector({
           <label htmlFor={titleId} className="text-sm font-medium">
             Task
           </label>
-          <Input
+          <Textarea
             id={titleId}
+            rows={2}
             value={draft.title}
             maxLength={240}
             disabled={readOnly}
+            className="min-h-20 whitespace-pre-wrap break-words"
             aria-invalid={!draft.title.trim() || undefined}
             onChange={(event) => {
               const title = event.currentTarget.value;
