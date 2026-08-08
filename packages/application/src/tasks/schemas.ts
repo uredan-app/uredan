@@ -607,7 +607,8 @@ export const planningIncrementSchema = z.union([
   z.literal(5),
   z.literal(10),
   z.literal(15),
-  z.literal(30)
+  z.literal(30),
+  z.literal(60)
 ]);
 export const getPlanningIncrementInputSchema = z.object({}).strict();
 export const getPlanningIncrementOutputSchema = z

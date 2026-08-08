@@ -1438,7 +1438,7 @@ function TaskCardInsertionTargets({ group, index, disabled }: TaskCardInsertionT
 type TimelineDropSlotProps = {
   date: string;
   startMinutes: number;
-  incrementMinutes: 5 | 10 | 15 | 30;
+  incrementMinutes: 5 | 10 | 15 | 30 | 60;
   hourHeight: number;
   disabled: boolean;
 };
@@ -2111,7 +2111,9 @@ export function PlannerClient({
   const [plannerMode, setPlannerMode] = useState<PlannerMode>("tasks");
   const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
   const [workingHours, setWorkingHours] = useState({ startMinutes: 540, endMinutes: 1020 });
-  const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<5 | 10 | 15 | 30>(5);
+  const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<5 | 10 | 15 | 30 | 60>(
+    5
+  );
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
@@ -6121,7 +6123,7 @@ export function PlannerClient({
           planningIncrementResponse.json()
         ])) as [
           { workingHours?: { startMinutes: number; endMinutes: number } },
-          { planningIncrementMinutes?: 5 | 10 | 15 | 30 }
+          { planningIncrementMinutes?: 5 | 10 | 15 | 30 | 60 }
         ];
         if (
           !workingHoursResponse.ok ||

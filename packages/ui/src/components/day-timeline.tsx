@@ -37,7 +37,7 @@ const timelineFixedSurfaceClassName =
 const timelinePlanningTimeClassName =
   "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]";
 
-export type PlanningIncrementMinutes = 5 | 10 | 15 | 30;
+export type PlanningIncrementMinutes = 5 | 10 | 15 | 30 | 60;
 
 export type DayTimelineTask = {
   id: string;

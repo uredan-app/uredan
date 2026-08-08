@@ -369,7 +369,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "planning.increment_read.input.v1",
-      "outputSchema": "planning.increment_read.output.v1",
+      "outputSchema": "planning.increment_read.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/preferences/planning-increment/route.ts",
@@ -383,13 +383,13 @@
     },
     {
       "id": "planning.increment_update",
-      "description": "Update the owner's planning increment to 5, 10, 15, or 30 minutes.",
+      "description": "Update the owner's planning increment to 5, 10, 15, 30, or 60 minutes.",
       "application": "planning.increment_update",
       "authentication": "required",
       "data": "user",
       "mode": "write",
-      "inputSchema": "planning.increment_update.input.v1",
-      "outputSchema": "planning.increment_update.output.v1",
+      "inputSchema": "planning.increment_update.input.v2",
+      "outputSchema": "planning.increment_update.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/preferences/planning-increment/route.ts",

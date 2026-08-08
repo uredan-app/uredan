@@ -143,7 +143,7 @@ export type TaskProfilePort = {
   }): Promise<{ workingHoursStartMinutes: number | null; workingHoursEndMinutes: number | null }>;
   updatePlanningIncrement?(input: {
     ownerId: string;
-    planningIncrementMinutes: 5 | 10 | 15 | 30;
+    planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
   }): Promise<{ planningIncrementMinutes: number | null }>;
 };
 
