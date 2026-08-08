@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -42,6 +42,8 @@ function reminderView(reminder: TaskReminder): TaskReminder {
     localTime: reminder.localTime.slice(0, 5)
   };
 }
+
+const taskReminderColumns = getTableColumns(taskReminders);
 
 export type ReconcileReadOnlyReminder = (
   reminder: TaskReminder,
@@ -265,50 +267,89 @@ export function createTaskReminderRepository<
 
       return database.transaction(
         async (transaction) => {
-          const candidates = await transaction
-            .select()
-            .from(taskReminders)
-            .where(
-              and(
-                eq(taskReminders.status, "scheduled"),
-                lte(taskReminders.resolvedAt, through),
-                or(
-                  isNull(taskReminders.nextDeliveryAttemptAt),
-                  lte(taskReminders.nextDeliveryAttemptAt, claimedAt)
-                ),
-                or(
-                  isNull(taskReminders.deliveryClaimedAt),
-                  lte(taskReminders.deliveryClaimedAt, leaseExpiredAt)
-                )
-              )
+          const eligible = and(
+            eq(taskReminders.status, "scheduled"),
+            lte(taskReminders.resolvedAt, through),
+            or(
+              isNull(taskReminders.nextDeliveryAttemptAt),
+              lte(taskReminders.nextDeliveryAttemptAt, claimedAt)
+            ),
+            or(
+              isNull(taskReminders.deliveryClaimedAt),
+              lte(taskReminders.deliveryClaimedAt, leaseExpiredAt)
             )
-            .orderBy(asc(taskReminders.resolvedAt), asc(taskReminders.id))
+          );
+          const ownerRank = sql<number>`row_number() over (
+            partition by ${taskReminders.ownerId}
+            order by ${taskReminders.resolvedAt}, ${taskReminders.id}
+          )`.as("owner_rank");
+          const rankedDueReminders = transaction.$with("ranked_due_reminders").as(
+            transaction
+              .select({
+                id: taskReminders.id,
+                ownerRank,
+                resolvedAt: taskReminders.resolvedAt
+              })
+              .from(taskReminders)
+              .where(eligible)
+          );
+          const fairCandidates = await transaction
+            .with(rankedDueReminders)
+            .select(taskReminderColumns)
+            .from(taskReminders)
+            .innerJoin(rankedDueReminders, eq(rankedDueReminders.id, taskReminders.id))
+            .where(eq(rankedDueReminders.ownerRank, 1))
+            .orderBy(asc(rankedDueReminders.resolvedAt), asc(taskReminders.id))
             .limit(limit)
-            .for("update", { skipLocked: true });
+            .for("update", { of: taskReminders, skipLocked: true });
 
           const claimed: TaskReminder[] = [];
-          for (const candidate of candidates) {
-            const claimToken = randomUUID();
-            const [updated] = await transaction
-              .update(taskReminders)
-              .set({
-                deliveryClaimedAt: claimedAt,
-                deliveryClaimToken: claimToken,
-                deliveryAttempts: (candidate.deliveryAttempts ?? 0) + 1,
-                nextDeliveryAttemptAt: null,
-                updatedAt: claimedAt
-              })
-              .where(
-                and(
-                  eq(taskReminders.id, candidate.id),
-                  eq(taskReminders.ownerId, candidate.ownerId),
-                  eq(taskReminders.status, "scheduled"),
-                  eq(taskReminders.scheduleVersion, candidate.scheduleVersion)
+          async function claim(candidates: TaskReminder[]) {
+            for (const candidate of candidates) {
+              const claimToken = randomUUID();
+              const [updated] = await transaction
+                .update(taskReminders)
+                .set({
+                  deliveryClaimedAt: claimedAt,
+                  deliveryClaimToken: claimToken,
+                  deliveryAttempts: (candidate.deliveryAttempts ?? 0) + 1,
+                  nextDeliveryAttemptAt: null,
+                  updatedAt: claimedAt
+                })
+                .where(
+                  and(
+                    eq(taskReminders.id, candidate.id),
+                    eq(taskReminders.ownerId, candidate.ownerId),
+                    eq(taskReminders.status, "scheduled"),
+                    eq(taskReminders.scheduleVersion, candidate.scheduleVersion),
+                    lte(taskReminders.resolvedAt, through),
+                    or(
+                      isNull(taskReminders.nextDeliveryAttemptAt),
+                      lte(taskReminders.nextDeliveryAttemptAt, claimedAt)
+                    ),
+                    or(
+                      isNull(taskReminders.deliveryClaimedAt),
+                      lte(taskReminders.deliveryClaimedAt, leaseExpiredAt)
+                    )
+                  )
                 )
-              )
-              .returning();
-            if (updated) claimed.push(reminderView(updated));
+                .returning();
+              if (updated) claimed.push(reminderView(updated));
+            }
           }
+
+          await claim(fairCandidates);
+          const remaining = limit - claimed.length;
+          if (remaining <= 0) return claimed;
+
+          const capacityCandidates = await transaction
+            .select()
+            .from(taskReminders)
+            .where(eligible)
+            .orderBy(asc(taskReminders.resolvedAt), asc(taskReminders.id))
+            .limit(remaining)
+            .for("update", { skipLocked: true });
+          await claim(capacityCandidates);
           return claimed;
         },
         {

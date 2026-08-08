@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 type PushStatus = {
   available: boolean;
+  deliveryMode?: "manual_preview" | "scheduled";
   subscribed: boolean;
   subscriptionCount: number;
   vapidPublicKey?: string;
@@ -21,6 +22,44 @@ type ViewState =
   | "denied"
   | "not_enabled"
   | "enabled";
+
+export function notificationDescription(input: {
+  cleanupPending: boolean;
+  status: PushStatus | null;
+  viewState: ViewState;
+}): string {
+  const { cleanupPending, status, viewState } = input;
+  if (cleanupPending) {
+    return "Disabled in this browser. Removing the saved server subscription still needs a retry.";
+  }
+  if (viewState === "loading") return "Checking browser notification support…";
+  if (viewState === "unavailable") {
+    return "Background notifications are not configured on this deployment.";
+  }
+  if (viewState === "deployment_paused") {
+    return "Background notifications are paused on this deployment. You can remove this browser's existing subscription.";
+  }
+  if (viewState === "unsupported") {
+    return "Push notifications are unsupported in this browser or browsing context.";
+  }
+  if (viewState === "worker_unavailable") {
+    return "The notification worker is unavailable. Reload after the app finishes updating and try again.";
+  }
+  if (viewState === "denied") {
+    return "Permission is denied. Use this browser's site settings if you want to allow notifications.";
+  }
+  if (viewState === "enabled") {
+    return status?.deliveryMode === "manual_preview"
+      ? "Enabled on this Preview browser. Delivery runs only when the authorized Preview reminder check is invoked."
+      : "Enabled on this browser. The browser or operating system can still delay or suppress delivery.";
+  }
+  if (status?.deliveryMode === "manual_preview") {
+    return "Preview testing is available. Delivery runs only when the authorized Preview reminder check is invoked.";
+  }
+  return status && status.subscriptionCount > 0
+    ? "Not enabled on this browser. Another browser is subscribed to this account."
+    : "Not enabled. Permission is requested only after you choose Enable notifications.";
+}
 
 function applicationServerKey(value: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
@@ -299,25 +338,11 @@ export function NotificationSettings({ readOnly }: { readOnly: boolean }) {
     }
   }
 
-  const description = cleanupEndpoint
-    ? "Disabled in this browser. Removing the saved server subscription still needs a retry."
-    : viewState === "loading"
-      ? "Checking browser notification support…"
-      : viewState === "unavailable"
-        ? "Background notifications are not configured on this deployment."
-        : viewState === "deployment_paused"
-          ? "Background notifications are paused on this deployment. You can remove this browser's existing subscription."
-          : viewState === "unsupported"
-            ? "Push notifications are unsupported in this browser or browsing context."
-            : viewState === "worker_unavailable"
-              ? "The notification worker is unavailable. Reload after the app finishes updating and try again."
-              : viewState === "denied"
-                ? "Permission is denied. Use this browser's site settings if you want to allow notifications."
-                : viewState === "enabled"
-                  ? "Enabled on this browser. The browser or operating system can still delay or suppress delivery."
-                  : status && status.subscriptionCount > 0
-                    ? "Not enabled on this browser. Another browser is subscribed to this account."
-                    : "Not enabled. Permission is requested only after you choose Enable notifications.";
+  const description = notificationDescription({
+    cleanupPending: cleanupEndpoint !== null,
+    status,
+    viewState
+  });
 
   return (
     <section aria-labelledby="notification-settings-heading">

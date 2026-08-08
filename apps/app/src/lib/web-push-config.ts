@@ -4,7 +4,11 @@ import type { WebPushConfiguration } from "./web-push";
 
 export type WebPushAvailability =
   | Readonly<{ available: false }>
-  | Readonly<{ available: true; configuration: WebPushConfiguration }>;
+  | Readonly<{
+      available: true;
+      deliveryMode: "manual_preview" | "scheduled";
+      configuration: WebPushConfiguration;
+    }>;
 
 function canonicalBase64Url(value: string, length: number): Buffer | null {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
@@ -26,9 +30,15 @@ function validSubject(value: string): boolean {
 export function getWebPushAvailability(
   environment: NodeJS.ProcessEnv = process.env
 ): WebPushAvailability {
+  const scheduled = environment.UREDAN_REMINDER_DELIVERY_SCHEDULED === "true";
+  const manualPreview =
+    environment.VERCEL_ENV === "preview" && environment.UREDAN_REMINDER_DELIVERY_MANUAL === "true";
   if (
     environment.UREDAN_WEB_PUSH_ENABLED !== "true" ||
-    environment.UREDAN_REMINDER_DELIVERY_SCHEDULED !== "true" ||
+    scheduled === manualPreview ||
+    (environment.VERCEL_ENV === "preview" && scheduled) ||
+    (environment.VERCEL_ENV !== "preview" &&
+      environment.UREDAN_REMINDER_DELIVERY_MANUAL === "true") ||
     !environment.CRON_SECRET?.trim() ||
     environment.CRON_SECRET.trim().length < 32 ||
     !environment.RATE_LIMIT_SECRET?.trim() ||
@@ -56,6 +66,7 @@ export function getWebPushAvailability(
   }
   return {
     available: true,
+    deliveryMode: manualPreview ? "manual_preview" : "scheduled",
     configuration: { publicKey, privateKey, subject }
   };
 }

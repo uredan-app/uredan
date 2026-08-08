@@ -28,6 +28,7 @@ import {
   advancedMutationReceipts,
   taskLabelAssignments,
   taskOrganization,
+  taskReminders,
   tasks
 } from "../src/schema";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
@@ -383,6 +384,90 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(recurrence.getStatusesByTasks(ownerId, [nextTaskId])).resolves.toEqual([
       { taskId: nextTaskId, status: "paused" }
     ]);
+  });
+
+  it("claims a top-of-hour backlog owner-fairly before filling spare capacity", async () => {
+    const owners = Array.from(
+      { length: 12 },
+      (_, index) => `11000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
+    );
+    await harness.seedAuthUsers(owners);
+    for (const userId of owners) {
+      await createProfileRepository(harness.database).ensureWithTrial({
+        userId,
+        now: new Date("2026-08-10T08:00:00.000Z")
+      });
+    }
+
+    const taskRows = [];
+    const reminderRows = [];
+    for (const [ownerIndex, userId] of owners.entries()) {
+      for (let taskIndex = 0; taskIndex < 6; taskIndex += 1) {
+        const suffix = String(ownerIndex * 100 + taskIndex + 1).padStart(12, "0");
+        const taskId = `31000000-0000-4000-8000-${suffix}`;
+        const reminderId = `41000000-0000-4000-8000-${suffix}`;
+        taskRows.push({
+          id: taskId,
+          ownerId: userId,
+          title: `Synthetic reminder ${ownerIndex}-${taskIndex}`,
+          version: 1
+        });
+        reminderRows.push({
+          id: reminderId,
+          taskId,
+          ownerId: userId,
+          version: 1,
+          scheduleVersion: 1,
+          localDate: "2026-08-10",
+          localTime: "09:00",
+          timezone: "UTC",
+          scheduleKind: "exact" as const,
+          dueOffsetMinutes: null,
+          resolvedAt: new Date("2026-08-10T09:00:00.000Z"),
+          resolution: "exact" as const,
+          status: "scheduled" as const,
+          deliveryKey: `${reminderId}:v1`,
+          deliveredAt: null,
+          suspensionReason: null,
+          cancellationReason: null
+        });
+      }
+    }
+    await harness.database.insert(tasks).values(taskRows);
+    await harness.database.insert(taskReminders).values(reminderRows);
+
+    const claimed = await createTaskReminderRepository(harness.database).claimDue(
+      new Date("2026-08-10T09:00:00.000Z"),
+      {
+        claimedAt: new Date("2026-08-10T09:00:00.000Z"),
+        limit: 10
+      }
+    );
+    const claimedOwners = new Map<string, number>();
+    for (const reminder of claimed) {
+      claimedOwners.set(reminder.ownerId, (claimedOwners.get(reminder.ownerId) ?? 0) + 1);
+    }
+
+    expect(claimed).toHaveLength(10);
+    expect(claimedOwners.size).toBe(10);
+    expect([...claimedOwners.values()]).toEqual(Array.from({ length: 10 }, () => 1));
+
+    const nextClaimed = await createTaskReminderRepository(harness.database).claimDue(
+      new Date("2026-08-10T09:00:00.000Z"),
+      {
+        claimedAt: new Date("2026-08-10T09:00:01.000Z"),
+        limit: 20
+      }
+    );
+    const nextClaimedOwners = new Map<string, number>();
+    for (const reminder of nextClaimed) {
+      nextClaimedOwners.set(reminder.ownerId, (nextClaimedOwners.get(reminder.ownerId) ?? 0) + 1);
+    }
+
+    expect(nextClaimed).toHaveLength(20);
+    expect(nextClaimedOwners.size).toBe(12);
+    expect([...nextClaimedOwners.values()].every((count) => count >= 1)).toBe(true);
+    expect([...nextClaimedOwners.values()].some((count) => count > 1)).toBe(true);
   });
 
   it("rejects unavailable recurrence template Lists and labels before materialization or transition", async () => {

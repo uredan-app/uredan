@@ -4,6 +4,8 @@
 - Date: 2026-07-28
 - Supersedes: [ADR 0005](./0005-safe-database-migrations.md) and the production
   delivery statement in [ADR 0001](./0001-turborepo-and-vercel-projects.md)
+- Partially superseded by:
+  [ADR 0025](./0025-reminder-delivery-production-rollout.md)
 
 ## Context
 

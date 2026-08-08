@@ -57,6 +57,7 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json(
       {
         available: true,
+        deliveryMode: availability.deliveryMode,
         subscribed: subscriptions.length > 0,
         subscriptionCount: subscriptions.length,
         vapidPublicKey: availability.configuration.publicKey
@@ -91,7 +92,7 @@ export async function POST(request: Request): Promise<Response> {
         (!subscription.expirationTime || subscription.expirationTime > now)
     );
     return Response.json(
-      { available: true, subscribed },
+      { available: true, deliveryMode: availability.deliveryMode, subscribed },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
@@ -124,7 +125,7 @@ export async function PUT(request: Request): Promise<Response> {
     );
     await createPushSubscriptionRepository().upsertForOwner(session.user.id, input);
     return Response.json(
-      { available: true, subscribed: true },
+      { available: true, deliveryMode: availability.deliveryMode, subscribed: true },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

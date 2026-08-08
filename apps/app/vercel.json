@@ -8,6 +8,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/deliver-reminders",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/reconcile-subscriptions",
       "schedule": "17 3 * * *"
     },

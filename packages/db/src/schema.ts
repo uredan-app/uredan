@@ -650,6 +650,7 @@ export const taskReminders = pgTable(
       table.resolvedAt,
       table.id
     ),
+    index("task_reminders_due_schedule_idx").on(table.status, table.resolvedAt, table.id),
     check("task_reminders_version_valid", sql`${table.version} >= 1`),
     check("task_reminders_schedule_version_valid", sql`${table.scheduleVersion} >= 1`),
     check(

@@ -40,6 +40,7 @@ describe("reminder delivery cron route", () => {
     vi.stubEnv("CRON_SECRET", cronSecret);
     cronMocks.getWebPushAvailability.mockReturnValue({
       available: true,
+      deliveryMode: "scheduled",
       configuration: {
         publicKey: "public",
         privateKey: "private",

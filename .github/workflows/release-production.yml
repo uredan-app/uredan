@@ -109,6 +109,21 @@ jobs:
           MIGRATION_BASE_SHA: ${{ steps.provenance.outputs.base_sha }}
         run: pnpm --filter @uredan/db db:check
 
+      - name: Prepare reminder delivery index online
+        if: >-
+          steps.freshness.outputs.current == 'true' &&
+          steps.preflight.outputs.already_released != 'true'
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}
+          UREDAN_MIGRATION_ADVISORY_LOCK_WAIT_MS: "120000"
+          UREDAN_MIGRATION_DDL_LOCK_TIMEOUT: 5s
+          UREDAN_MIGRATION_IDLE_TRANSACTION_TIMEOUT: 1min
+          UREDAN_MIGRATION_MAX_ATTEMPTS: "3"
+          UREDAN_MIGRATION_STATEMENT_TIMEOUT: 5min
+        run: >-
+          timeout --signal=TERM --kill-after=30s 30m
+          pnpm --filter @uredan/db db:prepare-reminder-index
+
       - name: Apply locked, hash-verified production migrations
         if: >-
           steps.freshness.outputs.current == 'true' &&
