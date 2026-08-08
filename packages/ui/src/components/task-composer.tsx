@@ -1,9 +1,11 @@
 "use client";
 
-import { LoaderCircleIcon, PlusIcon } from "lucide-react";
+import { LoaderCircleIcon, PaperclipIcon, PlusIcon } from "lucide-react";
 import {
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -18,6 +20,14 @@ import { taskCardSurfaceClassName, type TaskPriority } from "./task-card";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPickerPopover, type TaskLabelOption } from "./task-label-picker";
 import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import {
+  appendAttachmentDrafts,
+  draftForImageUrl,
+  draftsForFiles,
+  releaseAttachmentDraft,
+  TaskAttachmentDraftList,
+  type TaskAttachmentDraft
+} from "./task-attachment-drafts";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 import { Textarea } from "./textarea";
 
@@ -49,7 +59,10 @@ export type TaskComposerSubmitOptions = {
   listId: string | null;
   dueDate: string | null;
   labelIds: string[];
+  attachments: TaskAttachmentDraft[];
 };
+
+export type { TaskAttachmentDraft } from "./task-attachment-drafts";
 
 export type TaskComposerProps = {
   destinationId: string;
@@ -87,7 +100,8 @@ function operationFingerprint(title: string, options: TaskComposerSubmitOptions)
     plannedMinutes: options.plannedMinutes,
     listId: options.listId,
     dueDate: options.dueDate,
-    labelIds: [...options.labelIds].sort()
+    labelIds: [...options.labelIds].sort(),
+    attachmentIds: options.attachments.map(({ id }) => id).sort()
   });
 }
 
@@ -110,6 +124,7 @@ function TaskComposer({
   const errorId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
   const operationRef = useRef<TaskComposerDraftOperation | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -124,7 +139,54 @@ function TaskComposer({
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const selectedList = listOptions.find((list) => list.id === listId);
-  const showActions = title.trim().length > 0 || submitting || error !== null;
+  const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  const showActions =
+    title.trim().length > 0 || attachments.length > 0 || submitting || error !== null;
+
+  useEffect(
+    () => () => {
+      for (const draft of attachmentsRef.current) releaseAttachmentDraft(draft);
+    },
+    []
+  );
+
+  function addAttachments(next: TaskAttachmentDraft[]) {
+    if (next.length === 0) return;
+    setAttachments((current) => appendAttachmentDrafts(current, next));
+    setError(null);
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((current) => {
+      const draft = current.find((item) => item.id === id);
+      if (draft) releaseAttachmentDraft(draft);
+      return current.filter((item) => item.id !== id);
+    });
+  }
+
+  function clearAttachments() {
+    setAttachments((current) => {
+      for (const draft of current) releaseAttachmentDraft(draft);
+      return [];
+    });
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (readOnly || metadataOffline || submittingRef.current) return;
+    const files = Array.from(event.clipboardData.files);
+    if (files.length > 0) {
+      event.preventDefault();
+      addAttachments(draftsForFiles(files));
+      return;
+    }
+    const text = event.clipboardData.getData("text/plain");
+    const draft = draftForImageUrl(text);
+    if (!draft) return;
+    event.preventDefault();
+    addAttachments([draft]);
+  }
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -148,6 +210,7 @@ function TaskComposer({
     setListId(null);
     setDueDate(null);
     setLabelIds([]);
+    clearAttachments();
     setError(null);
   }
 
@@ -160,7 +223,8 @@ function TaskComposer({
       plannedMinutes,
       listId,
       dueDate,
-      labelIds: [...labelIds].sort()
+      labelIds: [...labelIds].sort(),
+      attachments: [...attachments]
     };
     const fingerprint = operationFingerprint(trimmedTitle, options);
     if (operationRef.current?.fingerprint !== fingerprint) {
@@ -292,10 +356,17 @@ function TaskComposer({
             setError(null);
           }}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           className={cn(
             "min-h-11 max-h-40 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0 sm:py-2",
             inputClassName
           )}
+        />
+
+        <TaskAttachmentDraftList
+          drafts={attachments}
+          disabled={readOnly || submitting}
+          onRemove={removeAttachment}
         />
 
         {showActions ? (
@@ -382,6 +453,28 @@ function TaskComposer({
                 );
               }}
             />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              tabIndex={-1}
+              className="sr-only"
+              aria-label="Choose files to attach"
+              onChange={(event) => {
+                addAttachments(draftsForFiles(Array.from(event.currentTarget.files ?? [])));
+                event.currentTarget.value = "";
+              }}
+            />
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              disabled={readOnly || metadataOffline || submitting || attachments.length >= 20}
+              aria-label="Attach files"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PaperclipIcon aria-hidden="true" />
+            </Button>
             <Button
               type="submit"
               size="icon-sm"

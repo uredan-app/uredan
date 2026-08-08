@@ -24,6 +24,9 @@ const listId = "33333333-3333-4333-8333-333333333333";
 const mutationId = "44444444-4444-4444-8444-444444444444";
 
 const applicationMethodByCapability = {
+  "attachments.list": "listAttachments",
+  "attachments.add": "addAttachment",
+  "attachments.remove": "removeAttachment",
   "tasks.list_v2": "list",
   "tasks.query": "query",
   "tasks.get_v2": "get",

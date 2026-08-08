@@ -12,6 +12,10 @@ import { getReadablePlannerContext, PlannerAuthenticationError } from "@/lib/pla
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
+import {
+  finalizeTaskAttachmentAccountDeletion,
+  prepareTaskAttachmentAccountDeletion
+} from "@/lib/task-attachment-storage";
 
 const deletionRequestSchema = z
   .object({
@@ -76,7 +80,9 @@ export async function DELETE(request: Request): Promise<Response> {
     }
 
     await revokeMcpAccessForAccountDeletion(session.user.id);
+    await prepareTaskAttachmentAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });
+    await finalizeTaskAttachmentAccountDeletion(session.user.id);
 
     return new Response(null, { status: 204 });
   } catch (error) {

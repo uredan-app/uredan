@@ -68,7 +68,8 @@ export const Default: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );

@@ -12,6 +12,7 @@ const repositoryMocks = vi.hoisted(() => ({
   getLabelsForTasks: vi.fn(),
   getRecurrenceStatuses: vi.fn(),
   getRemindersForTasks: vi.fn(),
+  getAttachmentPreviews: vi.fn(),
   getSubscription: vi.fn(),
   reconcileReadOnlyReminders: vi.fn(),
   rolloverIncompleteTasks: vi.fn()
@@ -49,6 +50,9 @@ vi.mock("@uredan/db", async (importOriginal) => {
     createTaskReminderRepository: () => ({
       listForTasks: repositoryMocks.getRemindersForTasks,
       reconcileReadOnly: repositoryMocks.reconcileReadOnlyReminders
+    }),
+    createTaskAttachmentRepository: () => ({
+      listPreviewsForTasks: repositoryMocks.getAttachmentPreviews
     })
   };
 });
@@ -170,6 +174,7 @@ beforeEach(() => {
   repositoryMocks.getLabelsForTasks.mockResolvedValue([]);
   repositoryMocks.getRecurrenceStatuses.mockResolvedValue([{ taskId, status: "active" }]);
   repositoryMocks.getRemindersForTasks.mockResolvedValue([]);
+  repositoryMocks.getAttachmentPreviews.mockResolvedValue([]);
   repositoryMocks.reconcileReadOnlyReminders.mockResolvedValue({
     resumed: 0,
     expired: 0,

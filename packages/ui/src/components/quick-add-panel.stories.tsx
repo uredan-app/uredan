@@ -104,7 +104,8 @@ export const Default: Story = {
       {
         createMutationId: expect.any(String),
         labelAssignmentIdempotencyKey: expect.any(String)
-      }
+      },
+      []
     );
     await expect(title).toHaveValue("");
     await waitFor(() => expect(title).toHaveFocus());
@@ -219,7 +220,8 @@ export const OfflineQueue: Story = {
       {
         createMutationId: expect.any(String),
         labelAssignmentIdempotencyKey: expect.any(String)
-      }
+      },
+      []
     );
   }
 };
@@ -242,7 +244,7 @@ export const CreatedWithLabelsPending: Story = {
 
     await expect(title).toHaveValue("");
     await userEvent.type(title, "A different draft");
-    await userEvent.click(canvas.getByRole("button", { name: "Retry labels" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
 
     await expect(retryLabels).toHaveBeenCalledTimes(1);
     await expect(args.onSubmit).toHaveBeenCalledTimes(1);
@@ -272,12 +274,14 @@ export const ReorderedLabelRetry: Story = {
     await expect(args.onSubmit).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
-      firstKeys
+      firstKeys,
+      []
     );
     await expect(args.onSubmit).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ labelIds: ["label-focus", "label-waiting"] }),
-      firstKeys
+      firstKeys,
+      []
     );
   }
 };
@@ -301,7 +305,8 @@ export const RemountedCreateRetry: Story = {
     await expect(args.onSubmit).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ title: "Keep operation" }),
-      firstKeys
+      firstKeys,
+      []
     );
   }
 };

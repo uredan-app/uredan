@@ -693,6 +693,87 @@ export const taskSuggestionOutputSchema = z
   })
   .strict();
 
+export const taskAttachmentSchema = z
+  .object({
+    id: z.uuid(),
+    taskId: taskIdSchema,
+    taskTitle: legacyTaskTitleSchema,
+    taskCompleted: z.boolean(),
+    taskTrashed: z.boolean(),
+    filename: z.string().trim().min(1).max(240),
+    contentType: z.string().trim().min(1).max(200),
+    sizeBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(25 * 1024 * 1024),
+    createdAt: instantSchema
+  })
+  .strict();
+
+export const listTaskAttachmentsInputSchema = z
+  .object({
+    category: z.enum(["all", "photos", "files"]).default("all"),
+    taskId: taskIdSchema.optional(),
+    query: z.string().trim().max(240).default(""),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.number().int().min(1).max(100).default(50)
+  })
+  .strict();
+
+export const listTaskAttachmentsOutputSchema = z
+  .object({
+    attachments: z.array(taskAttachmentSchema).max(100),
+    nextCursor: z.string().min(1).max(512).nullable(),
+    total: z.number().int().nonnegative()
+  })
+  .strict();
+
+const uploadedTaskAttachmentSourceSchema = z
+  .object({
+    kind: z.literal("uploaded_file"),
+    pathname: z.string().min(1).max(1_000),
+    filename: z.string().trim().min(1).max(240),
+    contentType: z.string().trim().min(1).max(200),
+    sizeBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(25 * 1024 * 1024)
+  })
+  .strict();
+
+const imageUrlTaskAttachmentSourceSchema = z
+  .object({
+    kind: z.literal("image_url"),
+    url: z
+      .url()
+      .max(2_000)
+      .refine((value) => new URL(value).protocol === "https:", "Image URLs must use HTTPS.")
+  })
+  .strict();
+
+export const addTaskAttachmentInputSchema = z
+  .object({
+    attachmentId: z.uuid(),
+    taskId: taskIdSchema,
+    source: z.discriminatedUnion("kind", [
+      uploadedTaskAttachmentSourceSchema,
+      imageUrlTaskAttachmentSourceSchema
+    ])
+  })
+  .strict();
+
+export const addTaskAttachmentOutputSchema = z
+  .object({ attachment: taskAttachmentSchema })
+  .strict();
+
+export const removeTaskAttachmentInputSchema = z.object({ attachmentId: z.uuid() }).strict();
+
+export const removeTaskAttachmentOutputSchema = z
+  .object({ attachmentId: z.uuid(), removed: z.literal(true) })
+  .strict();
+
 const taskListNameSchema = z.string().trim().min(1).max(100);
 
 export const listTaskListsInputSchema = z
@@ -841,6 +922,18 @@ export const capabilitySchemasById = {
     input: taskSuggestionInputSchema,
     output: taskSuggestionOutputSchema
   },
+  "attachments.list": {
+    input: listTaskAttachmentsInputSchema,
+    output: listTaskAttachmentsOutputSchema
+  },
+  "attachments.add": {
+    input: addTaskAttachmentInputSchema,
+    output: addTaskAttachmentOutputSchema
+  },
+  "attachments.remove": {
+    input: removeTaskAttachmentInputSchema,
+    output: removeTaskAttachmentOutputSchema
+  },
   "tasks.create_v2": {
     input: createTaskInputSchema,
     output: createTaskOutputSchema
@@ -973,6 +1066,7 @@ export type CoreTaskReadCapabilityId =
   | "tasks.query"
   | "tasks.get_v2"
   | "tasks.suggest"
+  | "attachments.list"
   | "planning.timeline_read"
   | "planning.working_hours_read"
   | "planning.increment_read"
@@ -992,6 +1086,8 @@ export type TaskMutationCapabilityId =
   | "tasks.trash"
   | "tasks.restore"
   | "tasks.delete"
+  | "attachments.add"
+  | "attachments.remove"
   | "lists.create"
   | "lists.create_v2"
   | "lists.update"
@@ -1014,3 +1110,8 @@ export type TaskListV2 = z.output<typeof taskListV2Schema>;
 export type TaskListIcon = z.output<typeof taskListIconSchema>;
 export type TaskOrganization = z.output<typeof taskOrganizationSchema>;
 export type TaskPlacement = z.output<typeof taskPlacementSchema>;
+export type TaskAttachment = z.output<typeof taskAttachmentSchema>;
+export type ListTaskAttachmentsInput = z.output<typeof listTaskAttachmentsInputSchema>;
+export type ListTaskAttachmentsOutput = z.output<typeof listTaskAttachmentsOutputSchema>;
+export type AddTaskAttachmentInput = z.output<typeof addTaskAttachmentInputSchema>;
+export type AddTaskAttachmentOutput = z.output<typeof addTaskAttachmentOutputSchema>;

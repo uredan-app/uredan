@@ -21,6 +21,58 @@ async function selectTaskView(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Task views" }).getByRole("button", { name }).click();
 }
 
+test("stages clipboard images in task capture and keeps the Files library central", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover the shared attachment journey."
+  );
+  await gotoTasks(page);
+
+  if (testInfo.project.name === "chromium-desktop-1280") {
+    const composer = page.getByRole("textbox", { name: "Add task to Braindump" });
+    await composer.evaluate((element) => {
+      const clipboard = new DataTransfer();
+      clipboard.setData("text/plain", "https://images.example.test/garden.jpg");
+      element.dispatchEvent(
+        new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard })
+      );
+    });
+    await expect(composer).toHaveValue("");
+    await expect(page.getByText("images.example.test")).toBeVisible();
+    await composer.fill("Review garden photo");
+    await page.getByRole("button", { name: "Add task to Braindump" }).click();
+    await expect(page.getByText("Review garden photo", { exact: true })).toBeVisible();
+
+    await composer.evaluate((element) => {
+      const clipboard = new DataTransfer();
+      clipboard.items.add(new File(["image-data"], "garden.png", { type: "image/png" }));
+      element.dispatchEvent(
+        new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard })
+      );
+    });
+    await expect(page.getByText("garden.png")).toBeVisible();
+    await composer.fill("Keep garden file");
+    await page.getByRole("button", { name: "Add task to Braindump" }).click();
+    await expect(page.getByText("Keep garden file", { exact: true })).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Files", exact: true }).click();
+  const libraryContent = page.locator('[data-slot="task-library-content"]');
+  await expect(libraryContent.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
+  await expect(libraryContent.getByRole("button", { name: "Photos", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await expect(libraryContent.getByRole("heading", { name: "No photos attached" })).toBeVisible();
+  await libraryContent.getByRole("button", { name: "Files", exact: true }).click();
+  await expect(libraryContent.getByRole("heading", { name: "No files attached" })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+});
+
 async function openTaskFilters(page: Page) {
   const disclosure = page.getByRole("button", { name: /^Filters/ });
   if ((await disclosure.getAttribute("aria-expanded")) !== "true") {

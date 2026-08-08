@@ -1,13 +1,21 @@
 "use client";
 
-import { ChevronDownIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { ChevronDownIcon, LoaderCircleIcon, PaperclipIcon, PlusIcon } from "lucide-react";
+import { type ClipboardEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
+import {
+  appendAttachmentDrafts,
+  draftForImageUrl,
+  draftsForFiles,
+  releaseAttachmentDraft,
+  TaskAttachmentDraftList,
+  type TaskAttachmentDraft
+} from "./task-attachment-drafts";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
 import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
@@ -58,7 +66,8 @@ export type QuickAddPanelProps = {
   dueOptions: TaskDayOption[];
   onSubmit: (
     value: QuickAddValue,
-    operationKeys: QuickAddOperationKeys
+    operationKeys: QuickAddOperationKeys,
+    attachments: TaskAttachmentDraft[]
   ) => QuickAddSubmitResult | Promise<QuickAddSubmitResult>;
   initialDraft?: QuickAddValue;
   onDraftChange?: (value: QuickAddValue) => void;
@@ -114,6 +123,7 @@ function QuickAddPanel({
   const titleId = useId();
   const errorId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
   const operationRef = useRef<QuickAddDraftOperation | null>(initialOperation ?? null);
   const followUpsRef = useRef<QuickAddFollowUp[]>(initialFollowUps);
@@ -128,6 +138,9 @@ function QuickAddPanel({
   const [announcement, setAnnouncement] = useState("");
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const selectedList = listOptions.find(({ id }) => id === value.listId);
   const hasDraft =
     value.title.length > 0 ||
@@ -137,7 +150,15 @@ function QuickAddPanel({
     value.dueTime !== null ||
     value.priority !== "none" ||
     value.plannedMinutes !== null ||
-    value.labelIds.length > 0;
+    value.labelIds.length > 0 ||
+    attachments.length > 0;
+
+  useEffect(
+    () => () => {
+      for (const draft of attachmentsRef.current) releaseAttachmentDraft(draft);
+    },
+    []
+  );
 
   useEffect(() => {
     onDraftChange?.(value);
@@ -155,11 +176,43 @@ function QuickAddPanel({
     operationRef.current = null;
     onOperationChange?.(null);
     setValue(emptyValue);
+    setAttachments((current) => {
+      for (const draft of current) releaseAttachmentDraft(draft);
+      return [];
+    });
     onDraftChange?.(emptyValue);
     setDetailsOpen(false);
     setError(null);
     setAnnouncement("Quick Add draft cleared.");
     requestAnimationFrame(() => titleRef.current?.focus());
+  }
+
+  function addAttachments(next: TaskAttachmentDraft[]) {
+    if (next.length === 0) return;
+    setAttachments((current) => appendAttachmentDrafts(current, next));
+    setError(null);
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((current) => {
+      const draft = current.find((item) => item.id === id);
+      if (draft) releaseAttachmentDraft(draft);
+      return current.filter((item) => item.id !== id);
+    });
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+    if (readOnly || offline || submittingRef.current) return;
+    const files = Array.from(event.clipboardData.files);
+    if (files.length > 0) {
+      event.preventDefault();
+      addAttachments(draftsForFiles(files));
+      return;
+    }
+    const draft = draftForImageUrl(event.clipboardData.getData("text/plain"));
+    if (!draft) return;
+    event.preventDefault();
+    addAttachments([draft]);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -188,7 +241,7 @@ function QuickAddPanel({
         };
         onOperationChange?.(operationRef.current);
       }
-      const result = await onSubmit(submittedValue, operationRef.current.keys);
+      const result = await onSubmit(submittedValue, operationRef.current.keys, [...attachments]);
       if (result?.followUp) {
         updateFollowUps((current) => [
           ...current.filter(({ id }) => id !== result.followUp.id),
@@ -198,6 +251,10 @@ function QuickAddPanel({
       operationRef.current = null;
       onOperationChange?.(null);
       setValue(emptyValue);
+      setAttachments((current) => {
+        for (const draft of current) releaseAttachmentDraft(draft);
+        return [];
+      });
       onDraftChange?.(emptyValue);
       setDetailsOpen(false);
       setAnnouncement(
@@ -226,9 +283,9 @@ function QuickAddPanel({
     try {
       await followUp.retry();
       updateFollowUps((current) => current.filter(({ id }) => id !== followUp.id));
-      setAnnouncement("Labels applied.");
+      setAnnouncement("Task details applied.");
     } catch {
-      setAnnouncement("Labels still could not be applied.");
+      setAnnouncement("Task details still could not be applied.");
     } finally {
       setRetryingFollowUpId(null);
     }
@@ -273,8 +330,15 @@ function QuickAddPanel({
               setValue((current) => ({ ...current, title }));
               setError(null);
             }}
+            onPaste={handlePaste}
           />
         </div>
+
+        <TaskAttachmentDraftList
+          drafts={attachments}
+          disabled={readOnly || offline || submitting}
+          onRemove={removeAttachment}
+        />
 
         {detailsOpen && !offline ? (
           <div className="grid gap-3 rounded-lg bg-stone-50 p-3 sm:grid-cols-2">
@@ -443,7 +507,7 @@ function QuickAddPanel({
               disabled={retryingFollowUpId !== null}
               onClick={() => void retryFollowUp(followUp)}
             >
-              {retryingFollowUpId === followUp.id ? "Retrying…" : "Retry labels"}
+              {retryingFollowUpId === followUp.id ? "Retrying…" : "Retry"}
             </Button>
           </div>
         ))}
@@ -467,6 +531,28 @@ function QuickAddPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              tabIndex={-1}
+              className="sr-only"
+              aria-label="Choose files to attach"
+              onChange={(event) => {
+                addAttachments(draftsForFiles(Array.from(event.currentTarget.files ?? [])));
+                event.currentTarget.value = "";
+              }}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={readOnly || submitting || offline || attachments.length >= 20}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PaperclipIcon aria-hidden="true" />
+              Attach files
+            </Button>
             <Button
               type="button"
               variant="ghost"

@@ -6,6 +6,7 @@ import { normalizeAppearancePreferences, type AppearancePreferences } from "@ure
 import {
   createProfileRepository,
   createSubscriptionRepository,
+  createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskReminderRepository,
@@ -121,6 +122,7 @@ type TaskCardMetadata = {
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
   reminder: PlannerTask["reminder"];
+  attachmentPreview: PlannerTask["attachmentPreview"];
 };
 
 type TaskMetadataRepositories = {
@@ -128,13 +130,15 @@ type TaskMetadataRepositories = {
   labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
   recurrence: Pick<ReturnType<typeof createTaskRecurrenceRepository>, "getStatusesByTasks">;
   reminders: Pick<ReturnType<typeof createTaskReminderRepository>, "listForTasks">;
+  attachments: Pick<ReturnType<typeof createTaskAttachmentRepository>, "listPreviewsForTasks">;
 };
 
 const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   checklistProgress: null,
   labels: [],
   recurrenceStatus: null,
-  reminder: null
+  reminder: null,
+  attachmentPreview: null
 });
 
 function isTaskView(task: Task | TaskView): task is TaskView {
@@ -167,7 +171,8 @@ function serializeTask(
     labels: metadata.labels.map(({ name }) => name),
     labelIds: metadata.labels.map(({ id }) => id),
     recurrenceStatus: metadata.recurrenceStatus,
-    reminder: metadata.reminder
+    reminder: metadata.reminder,
+    attachmentPreview: metadata.attachmentPreview
   };
 }
 
@@ -201,6 +206,7 @@ function serializeSyncTask(
     labels: metadata.labels,
     recurrenceStatus: metadata.recurrenceStatus ?? null,
     reminder: metadata.reminder ?? null,
+    attachmentPreview: metadata.attachmentPreview ?? null,
     revision: task.revision.toString(),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString()
@@ -230,12 +236,15 @@ async function loadTaskCardMetadata(
   repositories: TaskMetadataRepositories
 ): Promise<Map<string, TaskCardMetadata>> {
   const taskIds = tasks.map(({ id }) => id);
-  const [progressRows, labelRows, recurrenceRows, reminderRows] = await Promise.all([
-    repositories.checklist.listProgressForTasks(ownerId, taskIds),
-    repositories.labels.listForTasks(ownerId, taskIds),
-    repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
-    repositories.reminders.listForTasks(ownerId, taskIds)
-  ]);
+  const [progressRows, labelRows, recurrenceRows, reminderRows, attachmentRows] = await Promise.all(
+    [
+      repositories.checklist.listProgressForTasks(ownerId, taskIds),
+      repositories.labels.listForTasks(ownerId, taskIds),
+      repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
+      repositories.reminders.listForTasks(ownerId, taskIds),
+      repositories.attachments.listPreviewsForTasks(ownerId, taskIds)
+    ]
+  );
   const progressByTask = new Map(
     progressRows.map(({ taskId, completed, total }) => [taskId, { completed, total }])
   );
@@ -263,6 +272,9 @@ async function loadTaskCardMetadata(
         : []
     )
   );
+  const attachmentByTask = new Map(
+    attachmentRows.map((attachment) => [attachment.taskId, attachment])
+  );
   return new Map(
     tasks.map((task) => [
       task.id,
@@ -270,7 +282,8 @@ async function loadTaskCardMetadata(
         checklistProgress: progressByTask.get(task.id) ?? null,
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
-        reminder: reminderByTask.get(task.id) ?? null
+        reminder: reminderByTask.get(task.id) ?? null,
+        attachmentPreview: attachmentByTask.get(task.id) ?? null
       }
     ])
   );
@@ -366,7 +379,8 @@ async function getLiveContext(
     taskChecklistRepository: createTaskChecklistRepository(),
     taskLabelRepository: createTaskLabelRepository(),
     taskRecurrenceRepository: createTaskRecurrenceRepository(),
-    taskReminderRepository
+    taskReminderRepository,
+    taskAttachmentRepository: createTaskAttachmentRepository()
   };
 }
 
@@ -427,7 +441,8 @@ export async function loadPlanner(
     checklist: context.taskChecklistRepository,
     labels: context.taskLabelRepository,
     recurrence: context.taskRecurrenceRepository,
-    reminders: context.taskReminderRepository
+    reminders: context.taskReminderRepository,
+    attachments: context.taskAttachmentRepository
   });
 
   return {
@@ -478,7 +493,8 @@ export async function loadActivePlannerRangePage(
     checklist: context.taskChecklistRepository,
     labels: context.taskLabelRepository,
     recurrence: context.taskRecurrenceRepository,
-    reminders: context.taskReminderRepository
+    reminders: context.taskReminderRepository,
+    attachments: context.taskAttachmentRepository
   });
   return {
     tasks,

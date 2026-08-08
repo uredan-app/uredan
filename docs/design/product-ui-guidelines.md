@@ -227,7 +227,9 @@ Authenticated navigation and Tasks:
   add another planning rail, task store, or top-level destination.
 - Tasks is the single library destination for Today, Upcoming, All, Important,
   Overdue, Completed, saved views, Lists, labels, search, filters, Import,
-  Archived items, and Trash.
+  task attachments, Archived items, and Trash. Attachments use one secondary
+  **Files** view with **Photos** and **Files** filters; neither filter becomes a
+  top-level application destination.
 - Desktop adds one Tasks link to the light authenticated header. Inside Tasks,
   keep the Braindump work rail first, then the local task-library sidebar and
   one result pane. The Braindump rail is absent below 768 px, where the existing
@@ -696,7 +698,10 @@ or keyboard action.
 
 The task-details dialog saves title, notes, planned minutes, priority, List,
 execution placement, due date/time, one reminder, recurrence, labels, and
-checklist items as independent field changes. Title saves on Enter or blur and
+checklist items as independent field changes. It also groups private task
+attachments after Notes: image attachments use a compact preview grid and
+other files use filename, type, and size rows with labelled open/download and
+remove actions. Title saves on Enter or blur and
 reverts on Escape. Notes and minutes save on blur; discrete choices save
 immediately. Due uses a labelled anchored picker with short relative choices
 and the shared Calendar. Optional Time appears only after a due date exists.
@@ -712,6 +717,15 @@ Escape collapses an open editor and returns focus to its Add/Edit trigger.
 Loading, saved summaries, errors, Undo, and read-only state remain truthful
 without forcing the full editor open. Show saving and inline failure state
 inside the dialog without replacing the form.
+
+Existing task title and notes fields accept pasted clipboard images/files and
+an exact HTTPS image URL. Inline composers and Quick Add stage the same inputs
+inside their existing card before submission. Text-only capture keeps its
+current step count; mixed prose and URLs remain text. The first retained image
+may render as one compact thumbnail to the left of task-card title and notes,
+while the visible title, completion action, metadata, and 44 px touch targets
+remain unchanged. Attachment reads always use authenticated application routes;
+never render a private Blob URL or third-party pasted image URL directly.
 
 ## Task details dialog and Back behavior
 

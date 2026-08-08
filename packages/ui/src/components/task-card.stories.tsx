@@ -222,6 +222,30 @@ export const Minimal: Story = {
   }
 };
 
+export const ImageAttachmentPreview: Story = {
+  args: {
+    task: {
+      ...task,
+      attachmentPreview: {
+        id: "11111111-1111-4111-8111-111111111111",
+        filename: "garden.jpg",
+        contentType: "image/jpeg"
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const preview = canvasElement.querySelector<HTMLImageElement>(
+      '[data-slot="task-card-attachment-preview"]'
+    )!;
+    const title = within(canvasElement).getByText(task.title, { exact: true });
+    await expect(preview).toBeInTheDocument();
+    await expect(preview.getAttribute("src")).toContain(
+      "/api/task-attachments/11111111-1111-4111-8111-111111111111/content"
+    );
+    await expect(preview.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+};
+
 export const PersonalTaskMetadata: Story = {
   args: {
     task: {

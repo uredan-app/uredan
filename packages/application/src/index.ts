@@ -141,6 +141,7 @@ export {
   type AdvancedTaskIdempotencyPort,
   type TaskApplication,
   type TaskApplicationPorts,
+  type TaskAttachmentPort,
   type TaskEntitlementPort,
   type TaskIdempotencyPort,
   type TaskListRepositoryPort,

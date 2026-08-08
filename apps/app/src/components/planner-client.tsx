@@ -73,6 +73,7 @@ import {
   plannerRangePlacementIsBlocked
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { attachDraftsToTask } from "@/lib/task-attachments-client";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
 import {
@@ -181,7 +182,8 @@ import {
   type TaskCompletionOrigin,
   type TaskComposerOperationKeys,
   type TaskComposerSubmitOptions,
-  type TaskDayOption
+  type TaskDayOption,
+  type TaskAttachmentDraft
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
@@ -3959,6 +3961,7 @@ export function PlannerClient({
     input: CreateTaskInput,
     options: {
       openDetails?: boolean;
+      attachments?: TaskAttachmentDraft[];
       projection?: Partial<
         Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
       >;
@@ -4000,6 +4003,9 @@ export function PlannerClient({
 
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
+        if (usesReplica && options.attachments?.length && mode === "live") {
+          return postTask(input);
+        }
         if (usesReplica) {
           await currentReplica().create({ ...input, id: optimisticTask.id });
           return undefined;
@@ -4014,10 +4020,46 @@ export function PlannerClient({
         resolvedTaskIdsRef.current.set(optimisticTask.id, saved.id);
         setResolvedTaskIds(new Map(resolvedTaskIdsRef.current));
       }
-      confirmMutation(mutationId, saved ? [saved] : []);
+      let authoritativeTask = saved ?? optimisticTask;
+      let attachmentUploadFailed = false;
+      if (options.attachments?.length) {
+        if (mode === "live" && user.id && saved) {
+          try {
+            const result = await attachDraftsToTask(user.id, saved.id, options.attachments);
+            const preview = result.attachments.find(({ contentType }) =>
+              contentType.startsWith("image/")
+            );
+            if (preview) {
+              authoritativeTask = {
+                ...authoritativeTask,
+                attachmentPreview: {
+                  id: preview.id,
+                  filename: preview.filename,
+                  contentType: preview.contentType
+                }
+              };
+            }
+            attachmentUploadFailed = result.failures.length > 0;
+          } catch {
+            attachmentUploadFailed = true;
+          }
+        } else if (mode === "live") {
+          attachmentUploadFailed = true;
+        }
+      }
+      confirmMutation(mutationId, [authoritativeTask]);
       if (usesReplica) void syncReplica();
-      setActionAnnouncement(`Created ${input.title} in ${taskGroupLabel(group)}.`);
-      if (options.openDetails) openInspectTask(saved ?? optimisticTask, group);
+      setActionAnnouncement(
+        attachmentUploadFailed
+          ? `Created ${input.title} in ${taskGroupLabel(group)}, but its attachments still need to be added.`
+          : `Created ${input.title} in ${taskGroupLabel(group)}.`
+      );
+      if (attachmentUploadFailed) {
+        setNotice(
+          "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details."
+        );
+      }
+      if (options.openDetails) openInspectTask(authoritativeTask, group);
     } catch {
       failMutation(mutationId);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
@@ -4060,6 +4102,7 @@ export function PlannerClient({
   async function createQuickTask(
     value: QuickAddValue,
     operationKeys: QuickAddOperationKeys,
+    attachments: TaskAttachmentDraft[] = [],
     options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {}
   ): Promise<QuickAddSubmitResult> {
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
@@ -4140,6 +4183,7 @@ export function PlannerClient({
     }
 
     let submitResult: QuickAddSubmitResult = undefined;
+    let retryLabels: (() => Promise<void>) | null = null;
     if (value.labelIds.length > 0 && usesCanonicalQuickAdd) {
       const createdTask = savedTask;
       const applyLabels = async () => {
@@ -4165,15 +4209,9 @@ export function PlannerClient({
           labels: assignment.labels.map(({ name }) => name)
         };
       } catch {
-        submitResult = {
-          followUp: {
-            id: `quick-add-labels:${createdTask.id}`,
-            message: `${createdTask.title} was created, but its labels still need to be applied.`,
-            retry: async () => {
-              await applyLabels();
-              setActionAnnouncement(`Applied labels to ${createdTask.title}.`);
-            }
-          }
+        retryLabels = async () => {
+          await applyLabels();
+          setActionAnnouncement(`Applied labels to ${createdTask.title}.`);
         };
       }
     } else if (value.labelIds.length > 0) {
@@ -4187,6 +4225,56 @@ export function PlannerClient({
       };
     }
 
+    let retryAttachments: (() => Promise<void>) | null = null;
+    if (attachments.length > 0 && usesCanonicalQuickAdd) {
+      const createdTask = savedTask;
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!user.id) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(user.id, createdTask.id, pendingAttachments);
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          savedTask = {
+            ...savedTask,
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          };
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+      } catch {
+        retryAttachments = attachFiles;
+      }
+    }
+    const followUpMessage =
+      retryLabels && retryAttachments
+        ? `${savedTask.title} was created, but its labels and attachments still need to be applied.`
+        : retryLabels
+          ? `${savedTask.title} was created, but its labels still need to be applied.`
+          : retryAttachments
+            ? `${savedTask.title} was created, but its attachments still need to be uploaded.`
+            : null;
+    if (followUpMessage) {
+      submitResult = {
+        followUp: {
+          id: `quick-add-follow-up:${savedTask.id}`,
+          message: followUpMessage,
+          retry: async () => {
+            await retryLabels?.();
+            await retryAttachments?.();
+          }
+        }
+      };
+    }
+
     const keys = [
       taskQueueKey(savedTask.id),
       plannerListKey(savedTask.plannedDate, savedTask.backlogWeekStart),
@@ -4197,7 +4285,7 @@ export function PlannerClient({
     setNotice(null);
     setActionAnnouncement(
       submitResult?.followUp
-        ? `Created ${savedTask.title}${options.source === "contextual" ? ` in ${taskGroupLabel(taskGroup(savedTask))}` : " with Quick Add"}. Its labels still need to be applied.`
+        ? `Created ${savedTask.title}${options.source === "contextual" ? ` in ${taskGroupLabel(taskGroup(savedTask))}` : " with Quick Add"}. Some task details still need to be applied.`
         : `Created ${savedTask.title}${options.source === "contextual" ? ` in ${taskGroupLabel(taskGroup(savedTask))}` : " with Quick Add"}.`
     );
     if (options.openDetails) openInspectTask(savedTask, taskGroup(savedTask));
@@ -4222,7 +4310,7 @@ export function PlannerClient({
           dueDate: options.dueDate,
           dueTime: null
         },
-        { openDetails: options.openDetails }
+        { openDetails: options.openDetails, attachments: options.attachments }
       );
       return;
     }
@@ -4239,6 +4327,7 @@ export function PlannerClient({
         labelIds: options.labelIds
       },
       operationKeys,
+      options.attachments,
       { openDetails: options.openDetails, source: "contextual" }
     );
   }
@@ -7285,6 +7374,7 @@ export function PlannerClient({
                 timeZone={user.timeZone}
                 mode={mode}
                 online={mode === "mock" || offlineQuickAdd.online}
+                ownerId={mode === "live" ? (user.id ?? null) : null}
                 dayOptions={taskDayOptions}
                 dueDayOptions={quickAddDueOptions}
                 listOptions={quickAddLists}

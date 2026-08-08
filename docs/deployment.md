@@ -95,6 +95,7 @@ trusted domains.
 | `NEON_AUTH_COOKIE_SECRET`                    | production-only secret   | separate nonproduction secret         |
 | `RATE_LIMIT_SECRET`                          | production-only secret   | separate nonproduction secret         |
 | `CRON_SECRET`                                | production-only secret   | optional test secret                  |
+| `BLOB_READ_WRITE_TOKEN`                      | private production store | separate private nonproduction store  |
 | `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
 | `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
 | `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
@@ -110,6 +111,14 @@ trusted domains.
 | both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs    | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
+
+Connect a private Vercel Blob store to `uredan-app` in each environment before
+enabling task attachments. Production and nonproduction must use separate
+stores. The injected `BLOB_READ_WRITE_TOKEN` is server-only and must never be
+copied into a public variable, log, browser payload, or another environment;
+in particular, the production token must never be used in Preview.
+Missing Blob configuration fails attachment upload, ingestion, delivery, and
+cleanup closed without affecting ordinary task capture.
 
 `RATE_LIMIT_SECRET` also signs domain-separated, opaque offline Quick Add
 account-binding tokens. It never grants owner authority: the task route first
@@ -224,6 +233,28 @@ run or bounded backlog can delay cleanup further, so this is deliberately not
 described as exact 24-hour deletion. Do not log the route request, staged row
 payloads, source identifiers, filenames, titles, notes, labels, or checklist
 content from application code.
+
+### Task attachment cleanup
+
+`GET /api/cron/purge-task-attachments` is a direct internal operation protected
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers one
+daily bounded sweep. Permanent attachment or task deletion removes metadata in
+the database transaction and enqueues the private Blob pathname; the sweep
+retries failed object deletion without restoring task data. It returns only
+content-free counts and must not log pathnames, filenames, task content, Blob
+tokens, or request bodies.
+
+Account deletion first records pending owner cleanup, then deletes the Neon
+identity, then activates those rows. Pending rows are ineligible while their
+owner profile exists; after the profile cascade they become eligible even if
+the request could not record final activation. Do not bypass or reorder that
+boundary during account-deletion incident handling.
+
+An unsuccessful run or a backlog delays physical object deletion, so this is
+forward-fix cleanup rather than an exact-time deletion promise. Operators must
+monitor failures through aggregate counts, retain the queue until Blob deletion
+succeeds, and verify the private store and environment token before clearing a
+deployment incident.
 
 ## Migrations
 

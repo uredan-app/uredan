@@ -5,6 +5,7 @@ export const TASK_LIBRARY_VIEWS = [
   "important",
   "overdue",
   "completed",
+  "files",
   "archived",
   "trash"
 ] as const;

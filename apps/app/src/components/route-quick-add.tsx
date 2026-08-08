@@ -6,6 +6,7 @@ import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/plan
 import { createPlannerReplica } from "@/lib/planner-replica";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { attachDraftsToTask } from "@/lib/task-attachments-client";
 import type { TaskSystemTaskPayload } from "@/lib/task-system-client";
 import {
   Button,
@@ -19,7 +20,8 @@ import {
   type QuickAddSubmitResult,
   type QuickAddValue,
   type TaskLabelOption,
-  type TaskDayOption
+  type TaskDayOption,
+  type TaskAttachmentDraft
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import { PlusIcon, XIcon } from "lucide-react";
@@ -221,7 +223,8 @@ export function RouteQuickAdd({
 
   async function createQuickTask(
     value: QuickAddValue,
-    operationKeys: QuickAddOperationKeys
+    operationKeys: QuickAddOperationKeys,
+    attachments: TaskAttachmentDraft[]
   ): Promise<QuickAddSubmitResult> {
     if (offline) {
       const result = await offlineQuickAdd.capture(value.title);
@@ -259,6 +262,7 @@ export function RouteQuickAdd({
       }),
       "The task could not be created."
     );
+    let retryLabels: (() => Promise<void>) | null = null;
     if (value.labelIds.length > 0) {
       const applyLabels = async () => {
         await assignQuickAddLabels({
@@ -276,29 +280,64 @@ export function RouteQuickAdd({
       try {
         await applyLabels();
       } catch {
-        setError(null);
-        setAnnouncement(`Created ${payload.task.title}. Its labels still need to be applied.`);
+        retryLabels = applyLabels;
+      }
+    }
+    let retryAttachments: (() => Promise<void>) | null = null;
+    if (attachments.length > 0) {
+      let pendingAttachments = [...attachments];
+      const attachFiles = async () => {
+        if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(
+          offlineReplicaOwnerId,
+          payload.task.id,
+          pendingAttachments
+        );
+        pendingAttachments = result.failures.map(({ draft }) => draft);
         window.dispatchEvent(
           new CustomEvent("uredan:task-system-changed", {
             detail: { taskId: payload.task.id }
           })
         );
-        return {
-          followUp: {
-            id: `quick-add-labels:${payload.task.id}`,
-            message: `${payload.task.title} was created, but its labels still need to be applied.`,
-            retry: applyLabels
-          }
-        };
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+      };
+      try {
+        await attachFiles();
+      } catch {
+        retryAttachments = attachFiles;
       }
     }
     setError(null);
-    setAnnouncement(`Created ${payload.task.title}.`);
+    const followUpMessage =
+      retryLabels && retryAttachments
+        ? `${payload.task.title} was created, but its labels and attachments still need to be applied.`
+        : retryLabels
+          ? `${payload.task.title} was created, but its labels still need to be applied.`
+          : retryAttachments
+            ? `${payload.task.title} was created, but its attachments still need to be uploaded.`
+            : null;
+    setAnnouncement(
+      followUpMessage
+        ? `Created ${payload.task.title}. ${followUpMessage}`
+        : `Created ${payload.task.title}.`
+    );
     window.dispatchEvent(
       new CustomEvent("uredan:task-system-changed", {
         detail: { taskId: payload.task.id }
       })
     );
+    if (followUpMessage) {
+      return {
+        followUp: {
+          id: `quick-add-follow-up:${payload.task.id}`,
+          message: followUpMessage,
+          retry: async () => {
+            await retryLabels?.();
+            await retryAttachments?.();
+          }
+        }
+      };
+    }
   }
 
   async function retryOfflineCapture(itemId: string): Promise<void> {

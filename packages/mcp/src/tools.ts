@@ -107,6 +107,11 @@ const taskApplicationDispatch: Record<
     input: unknown
   ) => Promise<unknown>
 > = {
+  "attachments.list": (application, principal, input) =>
+    application.listAttachments(principal, input),
+  "attachments.add": (application, principal, input) => application.addAttachment(principal, input),
+  "attachments.remove": (application, principal, input) =>
+    application.removeAttachment(principal, input),
   "tasks.list_v2": (application, principal, input) => application.list(principal, input),
   "tasks.query": (application, principal, input) => application.query(principal, input),
   "tasks.get_v2": (application, principal, input) => application.get(principal, input),
@@ -192,6 +197,9 @@ const taskApplicationDispatch: Record<
 };
 
 const taskTitles: Record<TaskCapabilityId, string> = {
+  "attachments.list": "List task attachments",
+  "attachments.add": "Attach a file to a task",
+  "attachments.remove": "Remove a task attachment",
   "tasks.list_v2": "List tasks",
   "tasks.query": "Query tasks",
   "tasks.get_v2": "Get task",

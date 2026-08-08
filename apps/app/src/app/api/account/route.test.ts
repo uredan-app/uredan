@@ -5,16 +5,19 @@ import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as PlannerSyncScopeModule from "@/lib/planner-sync-scope";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as RuntimeModule from "@/lib/runtime";
+import type * as TaskAttachmentStorageModule from "@/lib/task-attachment-storage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const accountMocks = vi.hoisted(() => ({
   cancelSubscriptionImmediately: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
   enforceRateLimit: vi.fn(),
+  finalizeTaskAttachmentAccountDeletion: vi.fn(),
   getBillingMode: vi.fn(),
   getReadablePlannerContext: vi.fn(),
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn(),
+  prepareTaskAttachmentAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
 }));
@@ -77,6 +80,15 @@ vi.mock("@/lib/runtime", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/task-attachment-storage", async (importOriginal) => {
+  const original = await importOriginal<typeof TaskAttachmentStorageModule>();
+  return {
+    ...original,
+    finalizeTaskAttachmentAccountDeletion: accountMocks.finalizeTaskAttachmentAccountDeletion,
+    prepareTaskAttachmentAccountDeletion: accountMocks.prepareTaskAttachmentAccountDeletion
+  };
+});
+
 import { McpSettingsUnavailableError } from "@/lib/mcp-settings-server";
 
 import { DELETE } from "./route";
@@ -98,6 +110,8 @@ describe("account deletion MCP cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     accountMocks.isMockAuthMode.mockReturnValue(false);
+    accountMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
+    accountMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     accountMocks.getViewerSession.mockResolvedValue({
       user: {
         id: ownerId,
@@ -126,14 +140,26 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.revokeMcpAccessForAccountDeletion.mockImplementation(async () => {
       order.push("mcp");
     });
+    accountMocks.prepareTaskAttachmentAccountDeletion.mockImplementation(async () => {
+      order.push("attachments-prepare");
+    });
     accountMocks.deleteCurrentAuthUser.mockImplementation(async () => {
       order.push("neon");
+    });
+    accountMocks.finalizeTaskAttachmentAccountDeletion.mockImplementation(async () => {
+      order.push("attachments-finalize");
     });
 
     const response = await DELETE(deletionRequest());
 
     expect(response.status).toBe(204);
-    expect(order).toEqual(["billing", "mcp", "neon"]);
+    expect(order).toEqual([
+      "billing",
+      "mcp",
+      "attachments-prepare",
+      "neon",
+      "attachments-finalize"
+    ]);
     expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledWith(ownerId);
   });
 
@@ -151,6 +177,18 @@ describe("account deletion MCP cleanup", () => {
     });
     expect(accountMocks.cancelSubscriptionImmediately).toHaveBeenCalledOnce();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("stops before identity deletion when private attachment cleanup cannot be prepared", async () => {
+    accountMocks.prepareTaskAttachmentAccountDeletion.mockRejectedValue(
+      new Error("cleanup database unavailable")
+    );
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(500);
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+    expect(accountMocks.finalizeTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
   });
 
   it("still revokes AI access when there is no renewable subscription", async () => {

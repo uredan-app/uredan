@@ -1,5 +1,6 @@
 export * from "./billing-events";
 export * from "./advanced-mutation-receipts";
+export * from "./attachments";
 export * from "./advanced-task-helpers";
 export * from "./checklists";
 export * from "./imports";

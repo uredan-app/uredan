@@ -5,6 +5,7 @@ import {
   createTaskInputSchema as canonicalCreateTaskInputSchema
 } from "@uredan/application";
 import {
+  createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
@@ -152,6 +153,7 @@ function createCanonicalSyncApplication(
 ) {
   const repositoriesFor = (taskDatabase: TaskRepositoryDatabase) => ({
     taskRepository: createTaskRepository(taskDatabase),
+    taskAttachmentRepository: createTaskAttachmentRepository(taskDatabase),
     taskListRepository: createTaskListRepository(taskDatabase),
     taskChecklistRepository: createTaskChecklistRepository(taskDatabase),
     taskLabelRepository: createTaskLabelRepository(taskDatabase),
@@ -736,7 +738,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             checklist: createTaskChecklistRepository(transaction),
             labels: createTaskLabelRepository(transaction),
             recurrence: createTaskRecurrenceRepository(transaction),
-            reminders: createTaskReminderRepository(transaction)
+            reminders: createTaskReminderRepository(transaction),
+            attachments: createTaskAttachmentRepository(transaction)
           });
           const currentById = new Map(currentTasks.map((task) => [task.id, task]));
           const serializedById = new Map(serializedTasks.map((task) => [task.id, task]));

@@ -11,6 +11,8 @@ import {
   archiveTaskListInputSchema,
   archiveTaskListOutputSchema,
   archiveTaskListV2OutputSchema,
+  addTaskAttachmentInputSchema,
+  addTaskAttachmentOutputSchema,
   assignTaskOrganizationInputSchema,
   assignTaskOrganizationOutputSchema,
   clearTaskDueInputSchema,
@@ -34,6 +36,8 @@ import {
   listTaskListsInputSchema,
   listTaskListsOutputSchema,
   listTaskListsV2OutputSchema,
+  listTaskAttachmentsInputSchema,
+  listTaskAttachmentsOutputSchema,
   listTasksInputSchema,
   listTasksOutputSchema,
   moveTaskInputSchema,
@@ -42,6 +46,8 @@ import {
   queryTasksOutputSchema,
   removeTaskListInputSchema,
   removeTaskListOutputSchema,
+  removeTaskAttachmentInputSchema,
+  removeTaskAttachmentOutputSchema,
   reorderTaskInputSchema,
   reorderTaskListsInputSchema,
   reorderTaskListsOutputSchema,
@@ -75,6 +81,7 @@ import {
   updateTaskListV2OutputSchema,
   updateTaskOutputSchema,
   type Task,
+  type TaskAttachment,
   type TaskList,
   type TaskListIcon,
   type TaskListV2,
@@ -109,6 +116,10 @@ type RestoreTaskListInput = z.output<typeof restoreTaskListInputSchema>;
 type ReorderTaskListsInput = z.output<typeof reorderTaskListsInputSchema>;
 type RemoveTaskListInput = z.output<typeof removeTaskListInputSchema>;
 type TaskSuggestionOutput = z.output<typeof taskSuggestionOutputSchema>;
+type ListTaskAttachmentsInput = z.output<typeof listTaskAttachmentsInputSchema>;
+type ListTaskAttachmentsOutput = z.output<typeof listTaskAttachmentsOutputSchema>;
+type AddTaskAttachmentInput = z.output<typeof addTaskAttachmentInputSchema>;
+type RemoveTaskAttachmentInput = z.output<typeof removeTaskAttachmentInputSchema>;
 
 type WithoutMutationId<T extends { mutationId: string }> = Omit<T, "mutationId">;
 type CreateTaskListPortInput = WithoutMutationId<CreateTaskListInput> & {
@@ -252,6 +263,12 @@ export type TaskSuggestionPort = {
   generate(ownerId: string, context: TaskSuggestionContext): Promise<TaskSuggestionDraft>;
 };
 
+export type TaskAttachmentPort = {
+  list(ownerId: string, input: ListTaskAttachmentsInput): Promise<ListTaskAttachmentsOutput>;
+  add(ownerId: string, input: AddTaskAttachmentInput): Promise<TaskAttachment>;
+  remove(ownerId: string, input: RemoveTaskAttachmentInput): Promise<boolean>;
+};
+
 export type TaskApplicationPorts = {
   profiles: TaskProfilePort;
   entitlements: TaskEntitlementPort;
@@ -262,6 +279,7 @@ export type TaskApplicationPorts = {
   advanced?: AdvancedTaskApplicationPort;
   advancedIdempotency?: AdvancedTaskIdempotencyPort;
   suggestions?: TaskSuggestionPort;
+  attachments?: TaskAttachmentPort;
   clock?: () => Date;
 };
 
@@ -397,6 +415,42 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
 
   return {
     ...advancedApplication,
+    async listAttachments(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(listTaskAttachmentsInputSchema, input);
+      await prepare(principal, "tasks:read");
+      if (!ports.attachments) {
+        throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
+      }
+      return parseOutput(
+        listTaskAttachmentsOutputSchema,
+        await ports.attachments.list(principal.ownerId, parsedInput)
+      );
+    },
+
+    async addAttachment(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(addTaskAttachmentInputSchema, input);
+      await prepare(principal, "tasks:write");
+      if (!ports.attachments) {
+        throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
+      }
+      return parseOutput(addTaskAttachmentOutputSchema, {
+        attachment: await ports.attachments.add(principal.ownerId, parsedInput)
+      });
+    },
+
+    async removeAttachment(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(removeTaskAttachmentInputSchema, input);
+      await prepare(principal, "tasks:delete");
+      if (!ports.attachments) {
+        throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
+      }
+      if (!(await ports.attachments.remove(principal.ownerId, parsedInput))) throw notFoundError();
+      return parseOutput(removeTaskAttachmentOutputSchema, {
+        attachmentId: parsedInput.attachmentId,
+        removed: true
+      });
+    },
+
     async list(principal: ApplicationPrincipal, input: unknown): Promise<ListTasksOutput> {
       const parsedInput = parseInput(listTasksInputSchema, input);
       const { localToday } = await prepare(principal, "tasks:read");

@@ -4,6 +4,7 @@ import {
   createTaskApplication,
   taskListIconSchema,
   type ApplicationPrincipal,
+  type TaskAttachment as ApplicationTaskAttachment,
   type PersonalTask as Task,
   type TaskApplication,
   type TaskApplicationPorts,
@@ -15,12 +16,14 @@ import {
   type PersonalTaskPlacement as TaskPlacement
 } from "@uredan/application";
 import {
+  createTaskAttachmentCleanupRepository,
   createProfileRepository,
   TaskConflictError,
   TaskListConflictError,
   TaskListNotFoundError,
   TaskNotFoundError,
   type MutationReceiptResult,
+  type TaskAttachmentLibraryItem,
   type TaskList,
   type TaskView,
   type TrashedTaskView
@@ -47,6 +50,11 @@ import {
   PlannerListCursorError
 } from "./planner-list-cursor";
 import { createAiTaskSuggestionPort } from "./task-ai-suggestions";
+import {
+  deletePrivateTaskAttachment,
+  ingestRemoteTaskImage,
+  verifyUploadedTaskAttachment
+} from "./task-attachment-storage";
 
 export type BrowserTaskPayload = {
   id: string;
@@ -76,6 +84,11 @@ export type BrowserTaskPayload = {
     localTime: string;
     timezone: string;
     status: "scheduled" | "suspended";
+  } | null;
+  attachmentPreview?: {
+    id: string;
+    filename: string;
+    contentType: string;
   } | null;
 };
 
@@ -138,6 +151,45 @@ function createDatabaseProfileAuthority(
 
 function iso(value: Date): string {
   return value.toISOString();
+}
+
+function canonicalAttachment(attachment: TaskAttachmentLibraryItem): ApplicationTaskAttachment {
+  return {
+    id: attachment.id,
+    taskId: attachment.taskId,
+    taskTitle: attachment.taskTitle,
+    taskCompleted: attachment.taskCompletedAt !== null,
+    taskTrashed: attachment.taskDeletedAt !== null,
+    filename: attachment.filename,
+    contentType: attachment.contentType,
+    sizeBytes: attachment.sizeBytes,
+    createdAt: iso(attachment.createdAt)
+  };
+}
+
+function encodeAttachmentCursor(offset: number): string {
+  return Buffer.from(JSON.stringify({ version: 1, offset })).toString("base64url");
+}
+
+function decodeAttachmentCursor(value: string | undefined): number {
+  if (!value) return 0;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (
+      Object.keys(parsed).length !== 2 ||
+      parsed.version !== 1 ||
+      !Number.isInteger(parsed.offset) ||
+      (parsed.offset as number) < 0
+    ) {
+      throw new Error("invalid");
+    }
+    return parsed.offset as number;
+  } catch {
+    throw new ApplicationError("INVALID_INPUT", "The attachment cursor was not valid.");
+  }
 }
 
 function isTrashedTask(task: TaskView): task is TrashedTaskView {
@@ -312,6 +364,10 @@ export function createBrowserTaskApplication(
   authority?: TaskApplicationAuthority
 ): BrowserTaskApplication {
   const taskViews = new Map<string, TaskView>();
+  const attachmentPreviews = new Map<
+    string,
+    { id: string; filename: string; contentType: string }
+  >();
   const taskLists = new Map<string, TaskList>();
   let activeRepositories: ActiveRepositories = {
     taskRepository: context.taskRepository,
@@ -319,7 +375,8 @@ export function createBrowserTaskApplication(
     taskChecklistRepository: context.taskChecklistRepository,
     taskLabelRepository: context.taskLabelRepository,
     taskRecurrenceRepository: context.taskRecurrenceRepository,
-    taskReminderRepository: context.taskReminderRepository
+    taskReminderRepository: context.taskReminderRepository,
+    taskAttachmentRepository: context.taskAttachmentRepository
   };
 
   function assertOwner(ownerId: string): void {
@@ -573,6 +630,80 @@ export function createBrowserTaskApplication(
           ).map(({ id, name }) => ({ id, name }));
         }
       }),
+    attachments: {
+      async list(ownerId, input) {
+        assertOwner(ownerId);
+        const page = await activeRepositories.taskAttachmentRepository.list(ownerId, {
+          category: input.category,
+          ...(input.taskId ? { taskId: input.taskId } : {}),
+          ...(input.query ? { query: input.query } : {}),
+          limit: input.limit,
+          offset: decodeAttachmentCursor(input.cursor)
+        });
+        return {
+          attachments: page.attachments.map(canonicalAttachment),
+          nextCursor: page.nextOffset === null ? null : encodeAttachmentCursor(page.nextOffset),
+          total: page.total
+        };
+      },
+      async add(ownerId, input) {
+        assertOwner(ownerId);
+        const task = await activeRepositories.taskRepository.getById(ownerId, input.taskId);
+        if (!task) throw new TaskNotFoundError(input.taskId);
+        let stored: Awaited<ReturnType<typeof ingestRemoteTaskImage>> | undefined;
+        try {
+          stored =
+            input.source.kind === "image_url"
+              ? await ingestRemoteTaskImage({
+                  ownerId,
+                  taskId: input.taskId,
+                  attachmentId: input.attachmentId,
+                  url: input.source.url
+                })
+              : await verifyUploadedTaskAttachment({
+                  ownerId,
+                  taskId: input.taskId,
+                  attachmentId: input.attachmentId,
+                  ...input.source
+                });
+          const created = await activeRepositories.taskAttachmentRepository.create(ownerId, {
+            id: input.attachmentId,
+            taskId: input.taskId,
+            ...stored
+          });
+          attachmentPreviews.set(task.id, {
+            id: created.id,
+            filename: created.filename,
+            contentType: created.contentType
+          });
+          return canonicalAttachment({
+            ...created,
+            taskTitle: task.title,
+            taskCompletedAt: task.completedAt,
+            taskDeletedAt: null
+          });
+        } catch (error) {
+          if (stored) await deletePrivateTaskAttachment(stored.pathname).catch(() => undefined);
+          throw error;
+        }
+      },
+      async remove(ownerId, input) {
+        assertOwner(ownerId);
+        const removed = await activeRepositories.taskAttachmentRepository.remove(
+          ownerId,
+          input.attachmentId
+        );
+        if (!removed) return false;
+        const cleanup = createTaskAttachmentCleanupRepository();
+        try {
+          await deletePrivateTaskAttachment(removed.pathname);
+          await cleanup.complete(removed.pathname);
+        } catch {
+          await cleanup.fail(removed.pathname, "blob_delete_failed");
+        }
+        return true;
+      }
+    },
     idempotency: {
       execute: executeIdempotently
     },
@@ -591,13 +722,22 @@ export function createBrowserTaskApplication(
           ...(cursor ? { cursor } : {})
         });
         const taskIds = page.tasks.map(({ id }) => id);
-        const [labelRows, checklistProgressRows, recurrenceStatusRows, reminderRows] =
-          await Promise.all([
-            activeRepositories.taskLabelRepository.listForTasks(ownerId, taskIds),
-            activeRepositories.taskChecklistRepository.listProgressForTasks(ownerId, taskIds),
-            activeRepositories.taskRecurrenceRepository.getStatusesByTasks(ownerId, taskIds),
-            activeRepositories.taskReminderRepository.listForTasks(ownerId, taskIds)
-          ]);
+        const [
+          labelRows,
+          checklistProgressRows,
+          recurrenceStatusRows,
+          reminderRows,
+          attachmentPreviewRows
+        ] = await Promise.all([
+          activeRepositories.taskLabelRepository.listForTasks(ownerId, taskIds),
+          activeRepositories.taskChecklistRepository.listProgressForTasks(ownerId, taskIds),
+          activeRepositories.taskRecurrenceRepository.getStatusesByTasks(ownerId, taskIds),
+          activeRepositories.taskReminderRepository.listForTasks(ownerId, taskIds),
+          activeRepositories.taskAttachmentRepository.listPreviewsForTasks(ownerId, taskIds)
+        ]);
+        for (const preview of attachmentPreviewRows) {
+          attachmentPreviews.set(preview.taskId, preview);
+        }
         const labelsByTask = new Map<string, { id: string; name: string }[]>();
         for (const { taskId, label } of labelRows) {
           const labels = labelsByTask.get(taskId) ?? [];
@@ -661,6 +801,11 @@ export function createBrowserTaskApplication(
           },
           query as TaskLibraryQuery
         );
+        const previewRows = await activeRepositories.taskAttachmentRepository.listPreviewsForTasks(
+          ownerId,
+          page.tasks.map(({ id }) => id)
+        );
+        for (const preview of previewRows) attachmentPreviews.set(preview.taskId, preview);
         return {
           tasks: page.tasks.map((task) => ({
             ...cacheTask(task),
@@ -677,6 +822,11 @@ export function createBrowserTaskApplication(
         assertOwner(ownerId);
         const task = await activeRepositories.taskRepository.getByIdIncludingTrash(ownerId, taskId);
         if (!task) throw new TaskNotFoundError(taskId);
+        const [preview] = await activeRepositories.taskAttachmentRepository.listPreviewsForTasks(
+          ownerId,
+          [taskId]
+        );
+        if (preview) attachmentPreviews.set(taskId, preview);
         return cacheTask(task);
       },
       async create(ownerId, input) {
@@ -1037,6 +1187,7 @@ export function createBrowserTaskApplication(
         ...("labels" in task ? { labels: task.labels } : {}),
         ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
         ...("reminder" in task ? { reminder: task.reminder } : {}),
+        attachmentPreview: attachmentPreviews.get(task.id) ?? null,
         ...(task.lifecycle.state === "trashed" ? { deletedAt: task.lifecycle.trashedAt } : {})
       };
     },

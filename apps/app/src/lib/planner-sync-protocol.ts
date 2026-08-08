@@ -50,6 +50,13 @@ const syncTaskReminderSchema = z
     status: z.enum(["scheduled", "suspended"])
   })
   .strict();
+const syncTaskAttachmentPreviewSchema = z
+  .object({
+    id: z.uuid(),
+    filename: z.string().trim().min(1).max(240),
+    contentType: z.string().trim().min(1).max(200)
+  })
+  .strict();
 const syncContinuationSchema = z
   .object({
     revision: revisionSchema,
@@ -128,6 +135,7 @@ const syncTaskObjectSchema = z
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
     reminder: syncTaskReminderSchema.nullable().default(null),
+    attachmentPreview: syncTaskAttachmentPreviewSchema.nullable().optional(),
     revision: revisionSchema,
     createdAt: instantSchema,
     updatedAt: instantSchema

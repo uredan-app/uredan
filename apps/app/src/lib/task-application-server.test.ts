@@ -79,12 +79,14 @@ function contextWith(
     baseLabelRepository?: Record<string, unknown>;
     baseRecurrenceRepository?: Record<string, unknown>;
     baseReminderRepository?: Record<string, unknown>;
+    baseAttachmentRepository?: Record<string, unknown>;
     transactionTaskRepository?: Record<string, unknown>;
     transactionListRepository?: Record<string, unknown>;
     transactionChecklistRepository?: Record<string, unknown>;
     transactionLabelRepository?: Record<string, unknown>;
     transactionRecurrenceRepository?: Record<string, unknown>;
     transactionReminderRepository?: Record<string, unknown>;
+    transactionAttachmentRepository?: Record<string, unknown>;
     executeOnce?: ReturnType<typeof receiptExecutor>;
     getReceipt?: TaskSystemContext["mutationReceiptRepository"]["get"];
   } = {}
@@ -106,6 +108,10 @@ function contextWith(
     listForTasks: vi.fn().mockResolvedValue([]),
     ...(options.baseReminderRepository ?? {})
   };
+  const baseAttachmentRepository = {
+    listPreviewsForTasks: vi.fn().mockResolvedValue([]),
+    ...(options.baseAttachmentRepository ?? {})
+  };
   const transactionTaskRepository = options.transactionTaskRepository
     ? {
         getByIdIncludingTrash: baseTaskRepository.getByIdIncludingTrash,
@@ -125,6 +131,8 @@ function contextWith(
         ...options.transactionReminderRepository
       }
     : baseReminderRepository;
+  const transactionAttachmentRepository =
+    options.transactionAttachmentRepository ?? baseAttachmentRepository;
   const executeOnce = options.executeOnce ?? receiptExecutor();
   const repositoriesFor = vi.fn(() => ({
     taskRepository: transactionTaskRepository,
@@ -132,7 +140,8 @@ function contextWith(
     taskChecklistRepository: transactionChecklistRepository,
     taskLabelRepository: transactionLabelRepository,
     taskRecurrenceRepository: transactionRecurrenceRepository,
-    taskReminderRepository: transactionReminderRepository
+    taskReminderRepository: transactionReminderRepository,
+    taskAttachmentRepository: transactionAttachmentRepository
   }));
   const context = {
     ownerId,
@@ -143,6 +152,7 @@ function contextWith(
     taskLabelRepository: baseLabelRepository,
     taskRecurrenceRepository: baseRecurrenceRepository,
     taskReminderRepository: baseReminderRepository,
+    taskAttachmentRepository: baseAttachmentRepository,
     mutationReceiptRepository: {
       executeOnce,
       get: options.getReceipt ?? vi.fn().mockResolvedValue(null)

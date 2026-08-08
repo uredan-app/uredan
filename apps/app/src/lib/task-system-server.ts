@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   backlogWeekStartSchema,
   createMutationReceiptRepository,
+  createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
@@ -444,6 +445,7 @@ function taskLibraryCriteria(query: TaskLibraryQuery) {
 }
 
 type TaskRepository = ReturnType<typeof createTaskRepository>;
+type TaskAttachmentRepository = ReturnType<typeof createTaskAttachmentRepository>;
 type TaskListRepository = ReturnType<typeof createTaskListRepository>;
 type TaskRecurrenceRepository = ReturnType<typeof createTaskRecurrenceRepository>;
 type TaskReminderRepository = ReturnType<typeof createTaskReminderRepository>;
@@ -454,6 +456,7 @@ export interface TaskSystemContext {
   today: string;
   now: Date;
   taskRepository: TaskRepository;
+  taskAttachmentRepository: TaskAttachmentRepository;
   taskListRepository: TaskListRepository;
   taskChecklistRepository: TaskChecklistRepository;
   taskLabelRepository: TaskLabelRepository;
@@ -462,6 +465,7 @@ export interface TaskSystemContext {
   mutationReceiptRepository: MutationReceiptRepository;
   repositoriesFor(database: TaskRepositoryDatabase): {
     taskRepository: TaskRepository;
+    taskAttachmentRepository: TaskAttachmentRepository;
     taskListRepository: TaskListRepository;
     taskChecklistRepository: TaskChecklistRepository;
     taskLabelRepository: TaskLabelRepository;
@@ -500,6 +504,7 @@ function createContext(
     today: plannerContext.today,
     now,
     taskRepository: plannerContext.taskRepository,
+    taskAttachmentRepository: createTaskAttachmentRepository(),
     taskListRepository: createTaskListRepository(),
     taskChecklistRepository: createTaskChecklistRepository(),
     taskLabelRepository: createTaskLabelRepository(),
@@ -509,6 +514,7 @@ function createContext(
     repositoriesFor(database) {
       return {
         taskRepository: createTaskRepository(database),
+        taskAttachmentRepository: createTaskAttachmentRepository(database),
         taskListRepository: createTaskListRepository(database),
         taskChecklistRepository: createTaskChecklistRepository(database),
         taskLabelRepository: createTaskLabelRepository(database),
@@ -529,6 +535,7 @@ export function createTaskSystemContextForOwner(input: {
     today: input.today,
     now: input.now,
     taskRepository: createTaskRepository(),
+    taskAttachmentRepository: createTaskAttachmentRepository(),
     taskListRepository: createTaskListRepository(),
     taskChecklistRepository: createTaskChecklistRepository(),
     taskLabelRepository: createTaskLabelRepository(),
@@ -538,6 +545,7 @@ export function createTaskSystemContextForOwner(input: {
     repositoriesFor(database) {
       return {
         taskRepository: createTaskRepository(database),
+        taskAttachmentRepository: createTaskAttachmentRepository(database),
         taskListRepository: createTaskListRepository(database),
         taskChecklistRepository: createTaskChecklistRepository(database),
         taskLabelRepository: createTaskLabelRepository(database),

@@ -16,6 +16,7 @@ const taskId = "22222222-2222-4222-8222-222222222222";
 const secondTaskId = "22222222-2222-4222-8222-222222222223";
 const listId = "33333333-3333-4333-8333-333333333333";
 const mutationId = "44444444-4444-4444-8444-444444444444";
+const attachmentId = "55555555-5555-4555-8555-555555555555";
 const now = new Date("2026-07-28T22:30:00.000Z");
 
 const task: Task = {
@@ -63,6 +64,25 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
     },
     idempotency: {
       execute: vi.fn(executeIdempotently) as unknown as TaskIdempotencyPort["execute"]
+    },
+    attachments: {
+      list: vi.fn().mockResolvedValue({
+        attachments: [],
+        nextCursor: null,
+        total: 0
+      }),
+      add: vi.fn().mockResolvedValue({
+        id: attachmentId,
+        taskId,
+        taskTitle: task.title,
+        taskCompleted: false,
+        taskTrashed: false,
+        filename: "garden.jpg",
+        contentType: "image/jpeg",
+        sizeBytes: 1024,
+        createdAt: "2026-07-29T08:00:00.000Z"
+      }),
+      remove: vi.fn().mockResolvedValue(true)
     },
     tasks: {
       list: vi.fn().mockResolvedValue({
@@ -167,6 +187,50 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
 }
 
 describe("task application service", () => {
+  it("shares owner-scoped attachment reads and mutations across browser and MCP adapters", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const principal = createMcpPrincipal(
+      ownerId,
+      ["tasks:read", "tasks:write", "tasks:delete"],
+      "test-client"
+    );
+
+    await expect(application.listAttachments(principal, { category: "photos" })).resolves.toEqual({
+      attachments: [],
+      nextCursor: null,
+      total: 0
+    });
+    await expect(
+      application.addAttachment(principal, {
+        attachmentId,
+        taskId,
+        source: { kind: "image_url", url: "https://images.example.test/garden.jpg" }
+      })
+    ).resolves.toEqual({
+      attachment: expect.objectContaining({ id: attachmentId, taskId, contentType: "image/jpeg" })
+    });
+    await expect(application.removeAttachment(principal, { attachmentId })).resolves.toEqual({
+      attachmentId,
+      removed: true
+    });
+    expect(ports.attachments?.list).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ category: "photos", query: "", limit: 50 })
+    );
+    expect(ports.attachments?.add).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ attachmentId, taskId })
+    );
+    expect(ports.attachments?.remove).toHaveBeenCalledWith(ownerId, { attachmentId });
+
+    await expect(
+      application.removeAttachment(
+        createMcpPrincipal(ownerId, ["tasks:write"], "write-only-client"),
+        { attachmentId }
+      )
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
   it("keeps timeline placement and planning preferences behind their canonical scopes", async () => {
     const ports = createPorts({
       profiles: {
