@@ -21,6 +21,7 @@ export type TaskSystemTaskPayload = {
   checklistProgress?: { completed: number; total: number } | null;
   labels?: { id: string; name: string }[];
   recurrenceStatus?: "active" | "paused" | null;
+  recurrenceFutureDates?: string[];
   reminder?: {
     localDate: string;
     localTime: string;
@@ -62,6 +63,9 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
         }
       : {}),
     ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
+    ...(task.recurrenceFutureDates === undefined
+      ? {}
+      : { recurrenceFutureDates: task.recurrenceFutureDates }),
     ...("reminder" in task ? { reminder: task.reminder } : {}),
     ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
     ...(task.deletedAt ? { trashed: true } : {})
@@ -133,7 +137,10 @@ export async function transitionRecurringTask(
     throw new Error("Resume or stop repeating before changing this occurrence.");
   }
 
-  const result = await readTaskSystemJson<{ series: RecurrenceSeriesPayload }>(
+  const result = await readTaskSystemJson<{
+    series: RecurrenceSeriesPayload;
+    futureDates: string[];
+  }>(
     await fetch(`/api/task-system/recurrence/${encodeURIComponent(series.id)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -159,7 +166,11 @@ export async function transitionRecurringTask(
   if (nextOccurrenceId && nextOccurrenceId !== task.id) {
     nextTask = await fetchTask(nextOccurrenceId).catch(() => null);
     if (nextTask && (result.series.status === "active" || result.series.status === "paused")) {
-      nextTask = { ...nextTask, recurrenceStatus: result.series.status };
+      nextTask = {
+        ...nextTask,
+        recurrenceStatus: result.series.status,
+        recurrenceFutureDates: result.futureDates
+      };
     }
   }
   return { handled: true, closedTask, nextTask };

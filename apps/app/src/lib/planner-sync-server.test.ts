@@ -235,7 +235,8 @@ describe("planner sync server", () => {
         canWrite: false,
         writeEndsAt: now.toISOString()
       },
-      now
+      now,
+      localToday: "2026-07-30"
     };
 
     const response = await syncPlanner(
@@ -262,7 +263,12 @@ describe("planner sync server", () => {
       canWrite: false,
       now
     });
-    expect(pullChanges).toHaveBeenCalledWith({ ownerId, cursor: "8", continuation: null });
+    expect(pullChanges).toHaveBeenCalledWith({
+      ownerId,
+      cursor: "8",
+      continuation: null,
+      recurrencePreviewToday: "2026-07-30"
+    });
     expect(response).toEqual({
       schemaVersion: 1,
       results: [
@@ -307,7 +313,8 @@ describe("planner sync server", () => {
           canWrite: false,
           writeEndsAt: null
         },
-        now
+        now,
+        localToday: "2026-07-30"
       },
       {
         schemaVersion: 1,
@@ -323,7 +330,8 @@ describe("planner sync server", () => {
     expect(persistence.pullChanges).toHaveBeenCalledWith({
       ownerId,
       cursor: "12",
-      continuation: null
+      continuation: null,
+      recurrencePreviewToday: "2026-07-30"
     });
     expect(response.entitlement).toEqual({
       state: "read_only",

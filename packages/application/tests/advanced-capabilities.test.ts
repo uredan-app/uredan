@@ -307,7 +307,10 @@ describe("advanced capability contracts", () => {
           nextOccurrenceId: nextTaskId
         }
       })
-    ).resolves.toEqual({ series: recurrenceSeries });
+    ).resolves.toEqual({
+      series: recurrenceSeries,
+      futureDates: expect.arrayContaining(["2026-08-01", "2026-08-02"])
+    });
 
     expect(applyRecurrence).toHaveBeenCalledWith(ownerId, {
       seriesId: entityId,

@@ -1670,7 +1670,13 @@ export function TasksClient({
     values: Partial<
       Pick<
         PlannerTask,
-        "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+        | "version"
+        | "checklistProgress"
+        | "labels"
+        | "labelIds"
+        | "recurrenceStatus"
+        | "recurrenceFutureDates"
+        | "reminder"
       >
     >
   ) {

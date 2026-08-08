@@ -31,6 +31,7 @@ export interface PlannerTask {
   labels?: string[];
   labelIds?: string[];
   recurrenceStatus?: "active" | "paused" | null;
+  recurrenceFutureDates?: string[];
   reminder?: PlannerTaskReminder | null;
   attachmentPreview?: {
     id: string;

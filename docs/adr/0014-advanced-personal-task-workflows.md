@@ -33,7 +33,8 @@ provider-neutral application boundary.
 
 Accept only these additions:
 
-- recurring task series with one active materialized occurrence;
+- recurring task series with one active materialized occurrence plus bounded,
+  non-canonical future Planner previews;
 - one time-based reminder per active task occurrence;
 - one level of checklist items inside a task;
 - owner-managed flat labels and saved task-library views;
@@ -62,6 +63,18 @@ active occurrence at a time so Planner and Tasks do not fill with speculative
 future copies. Every occurrence is a canonical task with its own stable ID,
 completion history, placement, due fields, reminder, checklist state, and
 projection instances.
+
+The existing Planner may also render bounded, passive future-date previews for
+an active fixed series whose anchor is **Planned date**. The application derives
+those dates from the authoritative rule, current occurrence, saved local Today,
+end date, and occurrence-count limit. A preview is not an occurrence or task
+projection: it has no task ID, persistence, completion, editing, selection,
+drag, ordering, Timeline, reminder, search, pagination, or MCP mutation
+semantics, and it does not contribute planned minutes or task counts. Paused,
+stopped, due-date-anchored, and after-completion series have no Planner-day
+preview because their next planned day is not authoritative. Browser and MCP
+recurrence results expose the same bounded dates; rendering the quiet preview
+row is a presentation concern.
 
 Supported schedules are:
 
@@ -324,6 +337,8 @@ the compatibility column from a shared environment.
   applications, and operating-system global capture.
 - Planner remains day-first and visually quiet. These features add metadata
   and secondary task-library controls, not destinations or dashboard chrome.
+  Passive planned-repeat previews may forecast the loaded day rail but never
+  become task cards or actionable projections.
 - Reminder correctness depends on server scheduling and Web Push delivery;
   notification permission or platform delivery can still fail and must be
   visible rather than silently treated as success.

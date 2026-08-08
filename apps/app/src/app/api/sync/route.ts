@@ -63,7 +63,8 @@ export async function POST(request: Request): Promise<Response> {
       {
         ownerId: context.session.user.id,
         entitlement: serializeSyncEntitlement(context.entitlement),
-        now: context.now
+        now: context.now,
+        localToday: context.today
       },
       input
     );

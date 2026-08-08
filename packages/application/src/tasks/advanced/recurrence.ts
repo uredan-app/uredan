@@ -225,6 +225,15 @@ export type MaterializedRecurringOccurrence = z.output<
   typeof materializedRecurringOccurrenceSchema
 >;
 
+export const RECURRENCE_PREVIEW_LIMIT = 28;
+export const recurrencePreviewDatesSchema = z.array(dateOnlySchema).max(RECURRENCE_PREVIEW_LIMIT);
+const recurrencePreviewSourceSchema = z.object({
+  status: z.enum(["active", "paused", "stopped"]),
+  anchorKind: recurrenceAnchorKindSchema,
+  rule: recurrenceRuleSchema,
+  currentOccurrence: recurrenceOccurrenceSchema.nullable()
+});
+
 export type RecurrenceEffect =
   | Readonly<{
       kind: "cancel_occurrence_reminder";
@@ -422,6 +431,45 @@ export function nextRecurrenceDate(
   }
 
   return rule.endsOn && compareDateOnly(next, rule.endsOn) > 0 ? null : next;
+}
+
+export function recurrencePreviewDates(
+  seriesValue: unknown,
+  localTodayValue: string,
+  limit = RECURRENCE_PREVIEW_LIMIT
+): string[] {
+  const series = recurrencePreviewSourceSchema.parse(seriesValue);
+  const localToday = dateOnlySchema.parse(localTodayValue);
+  const boundedLimit = Math.max(0, Math.min(RECURRENCE_PREVIEW_LIMIT, Math.floor(limit)));
+  const occurrence = series.currentOccurrence;
+
+  if (
+    boundedLimit === 0 ||
+    series.status !== "active" ||
+    series.anchorKind !== "planned_date" ||
+    !occurrence ||
+    series.rule.kind === "after_completion"
+  ) {
+    return [];
+  }
+
+  const remainingOccurrences =
+    series.rule.occurrenceCount === null
+      ? boundedLimit
+      : Math.max(0, series.rule.occurrenceCount - occurrence.sequence);
+  const previewCount = Math.min(boundedLimit, remainingOccurrences);
+  const dates: string[] = [];
+  let threshold =
+    compareDateOnly(localToday, occurrence.anchorDate) > 0 ? localToday : occurrence.anchorDate;
+
+  while (dates.length < previewCount) {
+    const next = nextRecurrenceDate(series.rule, occurrence.anchorDate, threshold);
+    if (!next) break;
+    dates.push(next);
+    threshold = next;
+  }
+
+  return recurrencePreviewDatesSchema.parse(dates);
 }
 
 function materializeOccurrence(

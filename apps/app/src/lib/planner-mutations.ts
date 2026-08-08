@@ -398,7 +398,13 @@ export function mergePlannerTaskMetadata(
   values: Partial<
     Pick<
       PlannerTask,
-      "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+      | "version"
+      | "checklistProgress"
+      | "labels"
+      | "labelIds"
+      | "recurrenceStatus"
+      | "recurrenceFutureDates"
+      | "reminder"
     >
   >
 ): PlannerMutationState {
@@ -473,6 +479,7 @@ export function mergePlannerReplicaSnapshotTask(
     labels: currentTask.labels,
     labelIds: currentTask.labelIds,
     recurrenceStatus: currentTask.recurrenceStatus,
+    recurrenceFutureDates: currentTask.recurrenceFutureDates,
     reminder: currentTask.reminder
   };
 }

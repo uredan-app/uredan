@@ -883,9 +883,15 @@ Keep that one-active-occurrence behavior visible without reopening the full
 editor. An active collapsed summary pairs the schedule with **One task at a
 time**; a paused summary names only its paused state. When the editor is open,
 state that the next task is created after the current one is completed,
-skipped, or moved to Trash. Do not render speculative future task cards or
-imply that the current rule has failed because future occurrences are not yet
-materialized.
+skipped, or moved to Trash. For an active fixed rule anchored to **Planned
+date**, future loaded Planner days may render one bounded passive preview after
+their real task stack. Use a quiet dashed row with the task title, Repeat icon,
+and visible **Planned repeat** text. It is not a task card: give it no task ID,
+controls, focus stop, drag, selection, context menu, Timeline block, planned
+minutes, or mutation path. Omit previews for past or unavailable days and for
+paused, stopped, due-date-anchored, or after-completion rules. Do not imply that
+a preview is already materialized or that the current one-task-at-a-time rule
+has failed.
 
 Reminder supports an exact local date/time independent of due fields or a
 bounded minutes-before-due rule when both due date and time exist. Setting it

@@ -2350,6 +2350,24 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   ).toBeVisible();
 
   await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  }
+  const tomorrowDay = page.locator('[data-task-group="2026-07-28"]');
+  const plannedRepeat = tomorrowDay.getByRole("note", {
+    name: "Shape the day before it shapes you, planned repeat"
+  });
+  await expect(plannedRepeat).toBeVisible();
+  await expect(plannedRepeat).toContainText("Planned repeat");
+  await expect(plannedRepeat.locator("button, a, input, [data-task-id]")).toHaveCount(0);
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
+    ).toContainText("30m");
+    await page.getByRole("button", { name: "Monday, July 27, 2026", exact: true }).click();
+  } else {
+    await expect(tomorrowDay.getByLabel("30 minutes remaining planned time")).toHaveText("30m");
+  }
   const repeatTrigger = page.getByRole("button", {
     name: "Repeat for Shape the day before it shapes you: Repeating task"
   });
@@ -2426,6 +2444,10 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(
     inspector.getByText("Every week · One task at a time", { exact: true })
   ).toBeVisible();
+  const recurrencePreview = page.locator(
+    '[data-task-group="2026-07-28"] [data-slot="planned-repeat-preview"]'
+  );
+  await expect(recurrencePreview).toHaveCount(1);
   await expect(inspector.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
   await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
   await expect(
@@ -2435,8 +2457,10 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   ).toBeVisible();
   await inspector.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(inspector.getByText("Every week · Paused")).toBeVisible();
+  await expect(recurrencePreview).toHaveCount(0);
   await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
   await inspector.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(recurrencePreview).toHaveCount(1);
 
   await inspector.getByRole("button", { name: "Add reminder" }).click();
   await inspector.getByLabel("Reminder date").fill("2099-07-28");

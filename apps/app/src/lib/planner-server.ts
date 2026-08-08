@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { taskAdvancedReminders } from "@uredan/application";
+import { taskAdvancedRecurrence, taskAdvancedReminders } from "@uredan/application";
 import { evaluateEntitlement, type Entitlement } from "@uredan/billing";
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import {
@@ -121,6 +121,7 @@ type TaskCardMetadata = {
   checklistProgress: PlannerTask["checklistProgress"];
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
+  recurrenceFutureDates?: string[];
   reminder: PlannerTask["reminder"];
   attachmentPreview: PlannerTask["attachmentPreview"];
 };
@@ -128,7 +129,10 @@ type TaskCardMetadata = {
 type TaskMetadataRepositories = {
   checklist: Pick<ReturnType<typeof createTaskChecklistRepository>, "listProgressForTasks">;
   labels: Pick<ReturnType<typeof createTaskLabelRepository>, "listForTasks">;
-  recurrence: Pick<ReturnType<typeof createTaskRecurrenceRepository>, "getStatusesByTasks">;
+  recurrence: Pick<
+    ReturnType<typeof createTaskRecurrenceRepository>,
+    "getPreviewSourcesByTasks" | "getStatusesByTasks"
+  >;
   reminders: Pick<ReturnType<typeof createTaskReminderRepository>, "listForTasks">;
   attachments: Pick<ReturnType<typeof createTaskAttachmentRepository>, "listPreviewsForTasks">;
 };
@@ -137,6 +141,7 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   checklistProgress: null,
   labels: [],
   recurrenceStatus: null,
+  recurrenceFutureDates: undefined,
   reminder: null,
   attachmentPreview: null
 });
@@ -171,6 +176,9 @@ function serializeTask(
     labels: metadata.labels.map(({ name }) => name),
     labelIds: metadata.labels.map(({ id }) => id),
     recurrenceStatus: metadata.recurrenceStatus,
+    ...(metadata.recurrenceFutureDates === undefined
+      ? {}
+      : { recurrenceFutureDates: metadata.recurrenceFutureDates }),
     reminder: metadata.reminder,
     attachmentPreview: metadata.attachmentPreview
   };
@@ -205,6 +213,9 @@ function serializeSyncTask(
     checklistProgress: metadata.checklistProgress ?? null,
     labels: metadata.labels,
     recurrenceStatus: metadata.recurrenceStatus ?? null,
+    ...(metadata.recurrenceFutureDates === undefined
+      ? {}
+      : { recurrenceFutureDates: metadata.recurrenceFutureDates }),
     reminder: metadata.reminder ?? null,
     attachmentPreview: metadata.attachmentPreview ?? null,
     revision: task.revision.toString(),
@@ -233,18 +244,27 @@ function serializeSyncEntitlement(entitlement: Entitlement): SyncEntitlementView
 async function loadTaskCardMetadata(
   ownerId: string,
   tasks: TaskView[],
-  repositories: TaskMetadataRepositories
+  repositories: TaskMetadataRepositories,
+  recurrencePreviewToday?: string
 ): Promise<Map<string, TaskCardMetadata>> {
   const taskIds = tasks.map(({ id }) => id);
-  const [progressRows, labelRows, recurrenceRows, reminderRows, attachmentRows] = await Promise.all(
-    [
-      repositories.checklist.listProgressForTasks(ownerId, taskIds),
-      repositories.labels.listForTasks(ownerId, taskIds),
-      repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
-      repositories.reminders.listForTasks(ownerId, taskIds),
-      repositories.attachments.listPreviewsForTasks(ownerId, taskIds)
-    ]
-  );
+  const [
+    progressRows,
+    labelRows,
+    recurrenceRows,
+    recurrencePreviewRows,
+    reminderRows,
+    attachmentRows
+  ] = await Promise.all([
+    repositories.checklist.listProgressForTasks(ownerId, taskIds),
+    repositories.labels.listForTasks(ownerId, taskIds),
+    repositories.recurrence.getStatusesByTasks(ownerId, taskIds),
+    recurrencePreviewToday
+      ? repositories.recurrence.getPreviewSourcesByTasks(ownerId, taskIds)
+      : Promise.resolve([]),
+    repositories.reminders.listForTasks(ownerId, taskIds),
+    repositories.attachments.listPreviewsForTasks(ownerId, taskIds)
+  ]);
   const progressByTask = new Map(
     progressRows.map(({ taskId, completed, total }) => [taskId, { completed, total }])
   );
@@ -255,6 +275,14 @@ async function loadTaskCardMetadata(
     labelsByTask.set(taskId, labels);
   }
   const recurrenceByTask = new Map(recurrenceRows.map(({ taskId, status }) => [taskId, status]));
+  const recurrenceFutureDatesByTask = recurrencePreviewToday
+    ? new Map(
+        recurrencePreviewRows.map(({ taskId, ...source }) => [
+          taskId,
+          taskAdvancedRecurrence.recurrencePreviewDates(source, recurrencePreviewToday)
+        ])
+      )
+    : new Map<string, string[]>();
   const reminderByTask = new Map(
     reminderRows.flatMap((reminder) =>
       reminder.status === "scheduled" || reminder.status === "suspended"
@@ -285,6 +313,9 @@ async function loadTaskCardMetadata(
         checklistProgress: progressByTask.get(task.id) ?? null,
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
+        ...(recurrencePreviewToday
+          ? { recurrenceFutureDates: recurrenceFutureDatesByTask.get(task.id) ?? [] }
+          : {}),
         reminder: reminderByTask.get(task.id) ?? null,
         attachmentPreview: attachmentByTask.get(task.id) ?? null
       }
@@ -295,9 +326,15 @@ async function loadTaskCardMetadata(
 async function serializeTasksWithMetadata(
   ownerId: string,
   tasks: TaskView[],
-  repositories: TaskMetadataRepositories
+  repositories: TaskMetadataRepositories,
+  options: { recurrencePreviewToday?: string } = {}
 ): Promise<PlannerTask[]> {
-  const metadataByTask = await loadTaskCardMetadata(ownerId, tasks, repositories);
+  const metadataByTask = await loadTaskCardMetadata(
+    ownerId,
+    tasks,
+    repositories,
+    options.recurrencePreviewToday
+  );
   return tasks.map((task) =>
     serializeTask(task, metadataByTask.get(task.id) ?? emptyTaskCardMetadata())
   );
@@ -306,9 +343,15 @@ async function serializeTasksWithMetadata(
 async function serializeSyncTasksWithMetadata(
   ownerId: string,
   tasks: TaskView[],
-  repositories: TaskMetadataRepositories
+  repositories: TaskMetadataRepositories,
+  options: { recurrencePreviewToday?: string } = {}
 ): Promise<SyncTask[]> {
-  const metadataByTask = await loadTaskCardMetadata(ownerId, tasks, repositories);
+  const metadataByTask = await loadTaskCardMetadata(
+    ownerId,
+    tasks,
+    repositories,
+    options.recurrencePreviewToday
+  );
   return tasks.map((task) =>
     serializeSyncTask(task, metadataByTask.get(task.id) ?? emptyTaskCardMetadata())
   );
@@ -440,13 +483,18 @@ export async function loadPlanner(
     colorMode: context.profile.colorMode,
     visualTheme: context.profile.visualTheme
   });
-  const serializedTasks = await serializeTasksWithMetadata(context.session.user.id, page.tasks, {
-    checklist: context.taskChecklistRepository,
-    labels: context.taskLabelRepository,
-    recurrence: context.taskRecurrenceRepository,
-    reminders: context.taskReminderRepository,
-    attachments: context.taskAttachmentRepository
-  });
+  const serializedTasks = await serializeTasksWithMetadata(
+    context.session.user.id,
+    page.tasks,
+    {
+      checklist: context.taskChecklistRepository,
+      labels: context.taskLabelRepository,
+      recurrence: context.taskRecurrenceRepository,
+      reminders: context.taskReminderRepository,
+      attachments: context.taskAttachmentRepository
+    },
+    { recurrencePreviewToday: context.today }
+  );
 
   return {
     mode: "live",
@@ -492,13 +540,18 @@ export async function loadActivePlannerRangePage(
     ...(cursor ? { cursor } : {}),
     excludeCompletedBraindump: true
   });
-  const tasks = await serializeTasksWithMetadata(context.session.user.id, page.tasks, {
-    checklist: context.taskChecklistRepository,
-    labels: context.taskLabelRepository,
-    recurrence: context.taskRecurrenceRepository,
-    reminders: context.taskReminderRepository,
-    attachments: context.taskAttachmentRepository
-  });
+  const tasks = await serializeTasksWithMetadata(
+    context.session.user.id,
+    page.tasks,
+    {
+      checklist: context.taskChecklistRepository,
+      labels: context.taskLabelRepository,
+      recurrence: context.taskRecurrenceRepository,
+      reminders: context.taskReminderRepository,
+      attachments: context.taskAttachmentRepository
+    },
+    { recurrencePreviewToday: context.today }
+  );
   return {
     tasks,
     nextCursor:

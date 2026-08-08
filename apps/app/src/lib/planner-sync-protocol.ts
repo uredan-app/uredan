@@ -134,6 +134,7 @@ const syncTaskObjectSchema = z
       .default(null),
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
+    recurrenceFutureDates: z.array(dateOnlySchema).max(28).optional(),
     reminder: syncTaskReminderSchema.nullable().default(null),
     attachmentPreview: syncTaskAttachmentPreviewSchema.nullable().optional(),
     revision: revisionSchema,

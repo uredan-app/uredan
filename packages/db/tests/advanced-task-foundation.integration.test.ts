@@ -203,6 +203,27 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
       { taskId: firstTask.id, status: "active" }
     ]);
     await expect(recurrence.getStatusesByTasks(otherOwnerId, [firstTask.id])).resolves.toEqual([]);
+    await expect(recurrence.getPreviewSourcesByTasks(ownerId, [firstTask.id])).resolves.toEqual([
+      {
+        taskId: firstTask.id,
+        status: "active",
+        anchorKind: "planned_date",
+        rule: {
+          kind: "daily",
+          interval: 1,
+          endsOn: null,
+          occurrenceCount: null
+        },
+        currentOccurrence: {
+          id: firstTask.id,
+          sequence: 1,
+          anchorDate: "2026-08-10"
+        }
+      }
+    ]);
+    await expect(
+      recurrence.getPreviewSourcesByTasks(otherOwnerId, [firstTask.id])
+    ).resolves.toEqual([]);
 
     const transitioned = await recurrence.persistTransition(
       ownerId,
@@ -256,6 +277,14 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
         { taskId: nextTaskId, status: "active" }
       ])
     );
+    await expect(
+      recurrence.getPreviewSourcesByTasks(ownerId, [firstTask.id, nextTaskId])
+    ).resolves.toEqual([
+      expect.objectContaining({
+        taskId: nextTaskId,
+        currentOccurrence: expect.objectContaining({ id: nextTaskId, sequence: 2 })
+      })
+    ]);
 
     const reminder = await reminders.save(
       ownerId,

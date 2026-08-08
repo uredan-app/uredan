@@ -14,7 +14,11 @@ import type {
   SavedTaskView,
   SavedTaskViewCommand
 } from "./labels-saved-views";
-import type { RecurrenceCommand, RecurrenceSeries } from "./recurrence";
+import {
+  recurrencePreviewDates,
+  type RecurrenceCommand,
+  type RecurrenceSeries
+} from "./recurrence";
 import type { Reminder } from "./reminders";
 
 type SchemaInput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
@@ -171,14 +175,15 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
     execute: (
       port: AdvancedTaskApplicationPort,
       ownerId: string,
-      input: SchemaInput<Id>
+      input: SchemaInput<Id>,
+      context: { localToday: string; timezone: string; now: string }
     ) => Promise<unknown>
   ): Promise<SchemaOutput<Id>> {
     const parsed = parseInput(id, input);
-    await dependencies.prepare(principal, "tasks:read");
+    const context = await dependencies.prepare(principal, "tasks:read");
     return parseOutput(
       id,
-      await execute(requirePort(dependencies.port), principal.ownerId, parsed)
+      await execute(requirePort(dependencies.port), principal.ownerId, parsed, context)
     );
   }
 
@@ -212,9 +217,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
 
   return {
     getRecurrence(principal: ApplicationPrincipal, input: unknown) {
-      return read("recurrence.get", principal, input, async (port, ownerId, parsed) => ({
-        series: await port.getRecurrence(ownerId, parsed)
-      }));
+      return read(
+        "recurrence.get",
+        principal,
+        input,
+        async (port, ownerId, parsed, { localToday }) => {
+          const series = await port.getRecurrence(ownerId, parsed);
+          return {
+            series,
+            futureDates: series ? recurrencePreviewDates(series, localToday) : []
+          };
+        }
+      );
     },
 
     createRecurrence(principal: ApplicationPrincipal, input: unknown) {
@@ -223,9 +237,13 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,
-        async (port, ownerId, parsed, { timezone }) => ({
-          series: await port.createRecurrence(ownerId, { ...parsed, timezone })
-        })
+        async (port, ownerId, parsed, { localToday, timezone }) => {
+          const series = await port.createRecurrence(ownerId, { ...parsed, timezone });
+          return {
+            series,
+            futureDates: recurrencePreviewDates(series, localToday)
+          };
+        }
       );
     },
 
@@ -246,11 +264,13 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
                   actionLocalDate: localToday
                 }
               : (parsed.command as RecurrenceCommand);
+          const series = await port.applyRecurrence(ownerId, {
+            seriesId: parsed.seriesId,
+            command
+          });
           return {
-            series: await port.applyRecurrence(ownerId, {
-              seriesId: parsed.seriesId,
-              command
-            })
+            series,
+            futureDates: recurrencePreviewDates(series, localToday)
           };
         }
       );

@@ -89,6 +89,16 @@ type RecurrenceUndo = {
   before: RecurrenceSeries;
 };
 
+type RecurrencePayload = {
+  series: RecurrenceSeries;
+  futureDates: string[];
+};
+
+type OptionalRecurrencePayload = {
+  series: RecurrenceSeries | null;
+  futureDates: string[];
+};
+
 type TaskAdvancedPropertiesProps = {
   task: PlannerTask;
   today: string;
@@ -105,7 +115,13 @@ type TaskAdvancedPropertiesProps = {
     values: Partial<
       Pick<
         PlannerTask,
-        "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+        | "version"
+        | "checklistProgress"
+        | "labels"
+        | "labelIds"
+        | "recurrenceStatus"
+        | "recurrenceFutureDates"
+        | "reminder"
       >
     >
   ) => void;
@@ -163,6 +179,144 @@ function recurrenceValue(series: RecurrenceSeries | null): TaskRecurrenceValue |
     summary: recurrenceSummary(series.rule),
     currentOccurrenceId: series.currentOccurrence?.id ?? null
   };
+}
+
+type DateParts = { year: number; month: number; day: number };
+
+function dateParts(value: string): DateParts {
+  const [year, month, day] = value.split("-").map(Number);
+  return { year: year!, month: month!, day: day! };
+}
+
+function formatDate(year: number, month: number, day: number): string {
+  return [year, month, day]
+    .map((value, index) => value.toString().padStart(index === 0 ? 4 : 2, "0"))
+    .join("-");
+}
+
+function addDateDays(value: string, amount: number): string {
+  const { year, month, day } = dateParts(value);
+  const date = new Date(Date.UTC(year, month - 1, day + amount));
+  return formatDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function mondayOfWeek(value: string): string {
+  const { year, month, day } = dateParts(value);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7;
+  return addDateDays(value, 1 - weekday);
+}
+
+function dateWeekday(value: string): number {
+  const { year, month, day } = dateParts(value);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7;
+}
+
+function nextMockRecurrenceDate(
+  rule: TaskRecurrenceRule,
+  anchor: string,
+  threshold: string
+): string | null {
+  let next: string;
+  if (rule.kind === "daily") {
+    const elapsed = Math.max(
+      0,
+      Math.floor(
+        (Date.parse(`${threshold}T00:00:00Z`) - Date.parse(`${anchor}T00:00:00Z`)) / 86_400_000
+      )
+    );
+    next = addDateDays(anchor, (Math.floor(elapsed / rule.interval) + 1) * rule.interval);
+  } else if (rule.kind === "weekly") {
+    const phaseMonday = mondayOfWeek(anchor);
+    let candidate = addDateDays(threshold, 1);
+    for (;;) {
+      const candidateMonday = mondayOfWeek(candidate);
+      const weeksFromPhase =
+        (Date.parse(`${candidateMonday}T00:00:00Z`) - Date.parse(`${phaseMonday}T00:00:00Z`)) /
+        (7 * 86_400_000);
+      if (
+        weeksFromPhase >= 0 &&
+        weeksFromPhase % rule.interval === 0 &&
+        rule.weekdays.includes(dateWeekday(candidate))
+      ) {
+        next = candidate;
+        break;
+      }
+      candidate = addDateDays(candidate, 1);
+    }
+  } else if (rule.kind === "monthly") {
+    const anchorParts = dateParts(anchor);
+    const thresholdParts = dateParts(threshold);
+    const baseMonth = anchorParts.year * 12 + anchorParts.month - 1;
+    const thresholdMonth = thresholdParts.year * 12 + thresholdParts.month - 1;
+    let cycles = Math.ceil(Math.max(0, thresholdMonth - baseMonth) / rule.interval);
+    for (;;) {
+      const monthIndex = baseMonth + cycles * rule.interval;
+      const year = Math.floor(monthIndex / 12);
+      const month = (monthIndex % 12) + 1;
+      const candidate = formatDate(
+        year,
+        month,
+        Math.min(rule.dayOfMonth, daysInMonth(year, month))
+      );
+      if (candidate > threshold) {
+        next = candidate;
+        break;
+      }
+      cycles += 1;
+    }
+  } else if (rule.kind === "yearly") {
+    const anchorYear = dateParts(anchor).year;
+    let cycles = Math.max(0, Math.ceil((dateParts(threshold).year - anchorYear) / rule.interval));
+    for (;;) {
+      const year = anchorYear + cycles * rule.interval;
+      const candidate = formatDate(
+        year,
+        rule.month,
+        Math.min(rule.dayOfMonth, daysInMonth(year, rule.month))
+      );
+      if (candidate > threshold) {
+        next = candidate;
+        break;
+      }
+      cycles += 1;
+    }
+  } else {
+    return null;
+  }
+
+  return rule.endsOn && next > rule.endsOn ? null : next;
+}
+
+function mockRecurrenceFutureDates(series: RecurrenceSeries, localToday: string): string[] {
+  const occurrence = series.currentOccurrence;
+  if (
+    series.status !== "active" ||
+    series.anchorKind !== "planned_date" ||
+    !occurrence ||
+    series.rule.kind === "after_completion"
+  ) {
+    return [];
+  }
+
+  const limit = Math.min(
+    28,
+    series.rule.occurrenceCount === null
+      ? 28
+      : Math.max(0, series.rule.occurrenceCount - occurrence.sequence)
+  );
+  const dates: string[] = [];
+  let threshold = localToday > occurrence.anchorDate ? localToday : occurrence.anchorDate;
+  while (dates.length < limit) {
+    const next = nextMockRecurrenceDate(series.rule, occurrence.anchorDate, threshold);
+    if (!next) break;
+    dates.push(next);
+    threshold = next;
+  }
+  return dates;
 }
 
 function recurrenceReminder(
@@ -276,13 +430,14 @@ function TaskAdvancedProperties({
   );
 
   const commitRecurrence = useCallback(
-    (nextRecurrence: RecurrenceSeries | null) => {
+    (nextRecurrence: RecurrenceSeries | null, futureDates: string[] = []) => {
       setRecurrence(nextRecurrence);
       onTaskMetadataChange(task.id, {
         recurrenceStatus:
           nextRecurrence?.status === "active" || nextRecurrence?.status === "paused"
             ? nextRecurrence.status
-            : null
+            : null,
+        recurrenceFutureDates: nextRecurrence?.status === "active" ? futureDates : []
       });
     },
     [onTaskMetadataChange, task.id]
@@ -370,12 +525,12 @@ function TaskAdvancedProperties({
         );
         commitReminder(payload.reminder);
       } else if (section === "recurrence") {
-        const payload = await readJson<{ series: RecurrenceSeries | null }>(
+        const payload = await readJson<OptionalRecurrencePayload>(
           await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`, {
             cache: "no-store"
           })
         );
-        commitRecurrence(payload.series);
+        commitRecurrence(payload.series, payload.futureDates);
       } else {
         const payload = await readJson<TaskLabelsPayload>(
           await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
@@ -452,10 +607,10 @@ function TaskAdvancedProperties({
             `/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`,
             ({ reminder: nextReminder }) => commitReminder(nextReminder)
           ),
-          request<{ series: RecurrenceSeries | null }>(
+          request<OptionalRecurrencePayload>(
             "recurrence",
             `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
-            ({ series }) => commitRecurrence(series)
+            ({ series, futureDates }) => commitRecurrence(series, futureDates)
           ),
           request<{ labels: LabelPayload[] }>("labels", "/api/task-system/labels", (payload) =>
             setLabels(payload.labels)
@@ -890,7 +1045,7 @@ function TaskAdvancedProperties({
     try {
       if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
-        commitRecurrence({
+        const nextRecurrence: RecurrenceSeries = {
           id: recurrence?.id ?? createUuid(),
           version: (recurrence?.version ?? 0) + 1,
           status: recurrence?.status === "paused" ? "paused" : "active",
@@ -903,12 +1058,13 @@ function TaskAdvancedProperties({
             sequence: 1,
             anchorDate
           }
-        });
+        };
+        commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
         return;
       }
 
       if (recurrence && recurrence.status !== "stopped") {
-        const payload = await readJson<{ series: RecurrenceSeries }>(
+        const payload = await readJson<RecurrencePayload>(
           await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
             method: "PATCH",
             headers: { "content-type": "application/json" },
@@ -922,12 +1078,12 @@ function TaskAdvancedProperties({
             })
           })
         );
-        commitRecurrence(payload.series);
+        commitRecurrence(payload.series, payload.futureDates);
         setRecurrenceUndo(null);
         return;
       }
 
-      const payload = await readJson<{ series: RecurrenceSeries }>(
+      const payload = await readJson<RecurrencePayload>(
         await fetch("/api/task-system/recurrence", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -942,7 +1098,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series);
+      commitRecurrence(payload.series, payload.futureDates);
       setRecurrenceUndo(null);
     } catch (error) {
       await handleAdvancedFailure(
@@ -965,15 +1121,16 @@ function TaskAdvancedProperties({
         recurrence.currentOccurrence?.anchorDate ?? recurrenceAnchor(recurrence.anchorKind)
       );
       if (mode === "mock") {
-        commitRecurrence({
+        const nextRecurrence: RecurrenceSeries = {
           ...recurrence,
           template,
           version: recurrence.version + 1
-        });
+        };
+        commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
         setRecurrenceUndo(null);
         return;
       }
-      const payload = await readJson<{ series: RecurrenceSeries }>(
+      const payload = await readJson<RecurrencePayload>(
         await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -989,7 +1146,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series);
+      commitRecurrence(payload.series, payload.futureDates);
       setRecurrenceUndo(null);
     } catch (error) {
       await handleAdvancedFailure(
@@ -1019,34 +1176,40 @@ function TaskAdvancedProperties({
       if (mode === "mock") {
         if (kind === "skip") {
           const nextOccurrenceId = createUuid();
-          commitRecurrence({
+          const nextAnchorDate = mockRecurrenceFutureDates(before, today)[0] ?? null;
+          const nextRecurrence: RecurrenceSeries = {
             ...before,
             version: before.version + 1,
-            currentOccurrence: before.currentOccurrence
-              ? {
-                  ...before.currentOccurrence,
-                  id: nextOccurrenceId,
-                  sequence: before.currentOccurrence.sequence + 1
-                }
-              : null
-          });
+            status: nextAnchorDate ? "active" : "stopped",
+            currentOccurrence:
+              before.currentOccurrence && nextAnchorDate
+                ? {
+                    ...before.currentOccurrence,
+                    id: nextOccurrenceId,
+                    sequence: before.currentOccurrence.sequence + 1,
+                    anchorDate: nextAnchorDate
+                  }
+                : null
+          };
+          commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
           setRecurrenceUndo({ kind, before });
           window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
           return;
         }
-        commitRecurrence({
+        const nextRecurrence: RecurrenceSeries = {
           ...before,
           version: before.version + 1,
           status: kind === "pause" ? "paused" : kind === "resume" ? "active" : "stopped",
           currentOccurrence: kind === "stop" ? null : before.currentOccurrence
-        });
+        };
+        commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
         setRecurrenceUndo(kind === "resume" ? null : { kind, before });
         return;
       }
       if (kind === "skip" && !value.currentOccurrenceId) {
         throw new Error("The current recurring occurrence is unavailable. Refresh and try again.");
       }
-      const payload = await readJson<{ series: RecurrenceSeries }>(
+      const payload = await readJson<RecurrencePayload>(
         await fetch(`/api/task-system/recurrence/${encodeURIComponent(value.id)}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -1065,7 +1228,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series);
+      commitRecurrence(payload.series, payload.futureDates);
       setRecurrenceUndo(kind === "resume" ? null : { kind, before });
       if (kind === "skip") {
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
@@ -1100,10 +1263,11 @@ function TaskAdvancedProperties({
     try {
       if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
-        commitRecurrence({
+        const nextRecurrence: RecurrenceSeries = {
           ...undo.before,
           version: recurrence.version + 1
-        });
+        };
+        commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
         setRecurrenceUndo(null);
         if (undo.kind === "skip") {
           window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
@@ -1131,14 +1295,14 @@ function TaskAdvancedProperties({
                 previousOccurrence: previousOccurrence!,
                 generatedOccurrenceId: recurrence.currentOccurrence?.id ?? null
               };
-      const payload = await readJson<{ series: RecurrenceSeries }>(
+      const payload = await readJson<RecurrencePayload>(
         await fetch(`/api/task-system/recurrence/${encodeURIComponent(recurrence.id)}`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ command })
         })
       );
-      commitRecurrence(payload.series);
+      commitRecurrence(payload.series, payload.futureDates);
       setRecurrenceUndo(null);
       if (undo.kind === "skip") {
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
