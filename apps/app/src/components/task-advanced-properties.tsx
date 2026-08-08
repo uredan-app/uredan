@@ -97,6 +97,7 @@ type TaskAdvancedPropertiesProps = {
   online: boolean;
   display?: "all" | "recurrence";
   recurrenceInitiallyEditing?: boolean;
+  prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -198,8 +199,12 @@ function TaskAdvancedProperties({
   online,
   display = "all",
   recurrenceInitiallyEditing = false,
+  prepareTask,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
+  const taskRef = useRef(task);
+  const prepareTaskRef = useRef(prepareTask);
+  const preparationRef = useRef<Promise<PlannerTask> | null>(null);
   const taskVersionRef = useRef(task.version ?? 1);
   const checklistRef = useRef<TaskChecklistItem[]>([]);
   const taskLabelsRef = useRef<LabelPayload[]>([]);
@@ -224,6 +229,11 @@ function TaskAdvancedProperties({
     configured: false,
     available: false
   });
+
+  useEffect(() => {
+    taskRef.current = task;
+    prepareTaskRef.current = prepareTask;
+  }, [prepareTask, task]);
 
   function setSectionLoading(section: AdvancedSection, value: boolean) {
     setLoading((current) => ({ ...current, [section]: value }));
@@ -307,6 +317,28 @@ function TaskAdvancedProperties({
   function expectedTaskVersion(): number {
     return Math.max(taskVersionRef.current, task.version ?? 1);
   }
+
+  const ensureTaskPrepared = useCallback(async (): Promise<PlannerTask> => {
+    const currentTask = taskRef.current;
+    const prepare = prepareTaskRef.current;
+    if (mode === "mock" || !prepare) return currentTask;
+    if (preparationRef.current) return preparationRef.current;
+
+    const request = prepare(currentTask)
+      .then((preparedTask) => {
+        taskVersionRef.current = Math.max(
+          taskVersionRef.current,
+          preparedTask.version ?? taskVersionRef.current
+        );
+        return preparedTask;
+      })
+      .catch((error: unknown) => {
+        if (preparationRef.current === request) preparationRef.current = null;
+        throw error;
+      });
+    preparationRef.current = request;
+    return request;
+  }, [mode]);
 
   async function reconcileAdvancedConflict(
     section: AdvancedSection,
@@ -397,38 +429,60 @@ function TaskAdvancedProperties({
           if (!controller.signal.aborted) setSectionLoading(section, false);
         });
 
-    void Promise.allSettled([
-      request<ChecklistPayload>(
-        "checklist",
-        `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
-        (payload) => {
-          commitChecklist(payload.items, payload.taskVersion);
-        }
-      ),
-      request<{ reminder: ReminderPayload | null }>(
-        "reminder",
-        `/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`,
-        ({ reminder: nextReminder }) => commitReminder(nextReminder)
-      ),
-      request<{ series: RecurrenceSeries | null }>(
-        "recurrence",
-        `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
-        ({ series }) => commitRecurrence(series)
-      ),
-      request<{ labels: LabelPayload[] }>("labels", "/api/task-system/labels", (payload) =>
-        setLabels(payload.labels)
-      ),
-      request<TaskLabelsPayload>(
-        "labels",
-        `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
-        (payload) => {
-          commitTaskLabels(payload.labels, payload.taskVersion);
-        }
+    void ensureTaskPrepared()
+      .then(() =>
+        Promise.allSettled([
+          request<ChecklistPayload>(
+            "checklist",
+            `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
+            (payload) => {
+              commitChecklist(payload.items, payload.taskVersion);
+            }
+          ),
+          request<{ reminder: ReminderPayload | null }>(
+            "reminder",
+            `/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`,
+            ({ reminder: nextReminder }) => commitReminder(nextReminder)
+          ),
+          request<{ series: RecurrenceSeries | null }>(
+            "recurrence",
+            `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
+            ({ series }) => commitRecurrence(series)
+          ),
+          request<{ labels: LabelPayload[] }>("labels", "/api/task-system/labels", (payload) =>
+            setLabels(payload.labels)
+          ),
+          request<TaskLabelsPayload>(
+            "labels",
+            `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
+            (payload) => {
+              commitTaskLabels(payload.labels, payload.taskVersion);
+            }
+          )
+        ])
       )
-    ]);
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = errorMessage(error, "The task is still being prepared.");
+        setErrors({
+          checklist: message,
+          reminder: message,
+          recurrence: message,
+          labels: message
+        });
+        setLoading({ checklist: false, reminder: false, recurrence: false, labels: false });
+      });
 
     return () => controller.abort();
-  }, [commitChecklist, commitRecurrence, commitReminder, commitTaskLabels, mode, task.id]);
+  }, [
+    commitChecklist,
+    commitRecurrence,
+    commitReminder,
+    commitTaskLabels,
+    ensureTaskPrepared,
+    mode,
+    task.id
+  ]);
 
   useEffect(() => {
     if (mode === "mock") return;
@@ -453,6 +507,7 @@ function TaskAdvancedProperties({
   async function applyChecklist(command: Record<string, unknown>) {
     if (!beginSectionMutation("checklist")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
         const kind = command.kind;
         let next = [...checklistRef.current];
@@ -609,6 +664,7 @@ function TaskAdvancedProperties({
   async function setTaskReminder(schedule: TaskReminderScheduleInput) {
     if (!beginSectionMutation("reminder")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       const { localDate, localTime } = effectiveReminderSchedule(schedule);
       if (mode === "mock") {
         commitReminder({
@@ -660,6 +716,7 @@ function TaskAdvancedProperties({
   async function removeTaskReminder(value: TaskReminderValue) {
     if (!beginSectionMutation("reminder")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       const existing = reminder;
       if (mode === "mock") {
         if (existing) {
@@ -715,6 +772,7 @@ function TaskAdvancedProperties({
   ) {
     if (!beginSectionMutation("reminder")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
         commitReminder({
           ...(reminder as ReminderPayload),
@@ -763,6 +821,7 @@ function TaskAdvancedProperties({
   async function dismissTaskReminder(value: TaskReminderValue) {
     if (!beginSectionMutation("reminder")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
         commitReminder({
           ...(reminder as ReminderPayload),
@@ -820,6 +879,7 @@ function TaskAdvancedProperties({
     const anchorDate = recurrenceAnchor(anchorKind);
     if (!beginSectionMutation("recurrence")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
         commitRecurrence({
           id: recurrence?.id ?? createUuid(),
@@ -891,6 +951,7 @@ function TaskAdvancedProperties({
     if (!recurrence || recurrence.id !== value.id || recurrence.status === "stopped") return;
     if (!beginSectionMutation("recurrence")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       const template = currentRecurrenceTemplate(
         recurrence.currentOccurrence?.anchorDate ?? recurrenceAnchor(recurrence.anchorKind)
       );
@@ -941,6 +1002,7 @@ function TaskAdvancedProperties({
   ) {
     if (!beginSectionMutation("recurrence")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       const before = recurrence;
       if (!before || before.id !== value.id) {
         throw new Error("The repeat schedule changed. Refresh and try again.");
@@ -1027,6 +1089,7 @@ function TaskAdvancedProperties({
     }
     if (!beginSectionMutation("recurrence")) return;
     try {
+      if (mode === "live") await ensureTaskPrepared();
       if (mode === "mock") {
         commitRecurrence({
           ...undo.before,
@@ -1095,6 +1158,7 @@ function TaskAdvancedProperties({
       return label ? [label] : [];
     });
     try {
+      if (mode === "live") await ensureTaskPrepared();
       await runOptimisticMutation<TaskLabelsPayload>({
         applyOptimistic: () => commitTaskLabels(optimisticLabels),
         persist: async () =>
@@ -1138,6 +1202,7 @@ function TaskAdvancedProperties({
     const previousLabels = taskLabelsRef.current;
     const previousVersion = expectedTaskVersion();
     try {
+      if (mode === "live") await ensureTaskPrepared();
       const newLabel: LabelPayload =
         mode === "mock"
           ? {

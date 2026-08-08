@@ -40,6 +40,7 @@ type TaskInspectorProps = {
   readOnly: boolean;
   planningDisabled?: boolean;
   planningDisabledReason?: string;
+  prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
   onClose: () => void;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
@@ -109,6 +110,7 @@ function TaskInspector({
   readOnly,
   planningDisabled = false,
   planningDisabledReason,
+  prepareTask,
   onClose,
   onUpdate,
   onMove,
@@ -639,6 +641,7 @@ function TaskInspector({
           mode={mode}
           readOnly={readOnly}
           online={online}
+          prepareTask={prepareTask}
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
 

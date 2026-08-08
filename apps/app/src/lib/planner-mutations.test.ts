@@ -11,6 +11,7 @@ import {
   materializePlannerMutations,
   mergePlannerDestinationRange,
   mergePlannerRange,
+  mergePlannerReplicaSnapshotTask,
   mergePlannerTaskMetadata,
   plannerListKey,
   plannerOrganizationKey,
@@ -459,6 +460,46 @@ describe("planner optimistic mutation ledger", () => {
     expect(materializePlannerMutations(deleting)[dates[0]!]).toEqual([]);
   });
 
+  it("adopts canonical metadata when a just-created replica task finishes syncing", () => {
+    const optimistic = { ...task("created", dates[0]!), version: undefined };
+    const synced = {
+      ...task("created", dates[0]!),
+      version: 1,
+      listId: "list-one",
+      labels: ["Ready"],
+      labelIds: ["label-ready"]
+    };
+
+    expect(mergePlannerReplicaSnapshotTask(synced, optimistic)).toEqual(synced);
+  });
+
+  it("protects newer direct property metadata from an older replica snapshot", () => {
+    const current = {
+      ...task("one", dates[0]!),
+      version: 3,
+      listId: "list-new",
+      dueDate: "2026-08-12",
+      labels: ["New"],
+      labelIds: ["label-new"]
+    };
+    const olderReplica = {
+      ...task("one", dates[0]!),
+      version: 2,
+      listId: null,
+      dueDate: null,
+      labels: [],
+      labelIds: []
+    };
+
+    expect(mergePlannerReplicaSnapshotTask(olderReplica, current)).toMatchObject({
+      version: 3,
+      listId: "list-new",
+      dueDate: "2026-08-12",
+      labels: ["New"],
+      labelIds: ["label-new"]
+    });
+  });
+
   it("merges advanced task metadata without discarding a newer optimistic edit", () => {
     let state = createPlannerMutationState(
       [{ ...task("one", dates[0]!), recurrenceStatus: "paused" }],
@@ -544,6 +585,25 @@ describe("planner mutation queue", () => {
     releaseFirst();
     await Promise.all([first, second]);
     expect(events).toEqual(["first:start", "disjoint", "first:end", "second"]);
+  });
+
+  it("lets an immediate property change consume the create acknowledgement", async () => {
+    const enqueue = createPlannerMutationQueue();
+    let releaseCreate!: () => void;
+    const createGate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    let canonicalVersion = 0;
+
+    const create = enqueue([plannerTaskKey("new-task")], async () => {
+      await createGate;
+      canonicalVersion = 1;
+    });
+    const property = enqueue([plannerTaskKey("new-task")], async () => canonicalVersion);
+
+    releaseCreate();
+    await expect(property).resolves.toBe(1);
+    await create;
   });
 
   it("normalizes a supplied task group fixture", () => {

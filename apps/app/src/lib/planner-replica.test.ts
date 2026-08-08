@@ -514,6 +514,63 @@ describe("planner browser replica", () => {
     replica.close();
   });
 
+  it("returns the canonical version when a local-first create finishes syncing", async () => {
+    const databaseName = `replica-created-version-${crypto.randomUUID()}`;
+    const createdId = "00000000-0000-4000-8000-000000000099";
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      const create = request.mutations[0]!;
+      const canonical = task({
+        id: createdId,
+        title: "Clarify immediately",
+        plannedDate: null,
+        backlogWeekStart: null,
+        positionKey: create.kind === "create" ? create.task.positionKey : task().positionKey,
+        version: 1,
+        revision: "2"
+      });
+      return jsonResponse(
+        response({
+          results: [
+            {
+              mutationId: create.mutationId,
+              status: "applied",
+              revision: "2"
+            }
+          ],
+          changes: [{ kind: "upsert", revision: "2", task: canonical }],
+          cursor: "2"
+        })
+      );
+    });
+    const replica = createPlannerReplica(
+      options(databaseName, { initialTasks: [], fetch: fetcher as typeof fetch })
+    );
+    await replica.initialize();
+    await replica.create({
+      id: createdId,
+      title: "Clarify immediately",
+      plannedDate: null,
+      backlogWeekStart: null
+    });
+
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 1,
+      pendingCreates: [{ taskId: createdId }],
+      tasks: [{ id: createdId, version: 0 }]
+    });
+
+    const synced = await replica.sync();
+
+    expect(synced).toMatchObject({
+      pendingCount: 0,
+      pendingCreates: [],
+      tasks: [{ id: createdId, version: 1 }]
+    });
+    await replica.purge();
+    replica.close();
+  });
+
   it("commits the projected task and semantic outbox mutation atomically", async () => {
     const databaseName = `replica-atomic-${crypto.randomUUID()}`;
     const replica = createPlannerReplica(options(databaseName, { initialTasks: [task()] }));

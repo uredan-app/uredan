@@ -452,6 +452,31 @@ export function resolvePlannerTaskReference(
   return currentTask.id === resolvedId ? currentTask : { ...currentTask, id: resolvedId };
 }
 
+export function mergePlannerReplicaSnapshotTask(
+  replicaTask: PlannerTask,
+  currentTask?: PlannerTask
+): PlannerTask {
+  if (!currentTask) return replicaTask;
+
+  const replicaVersion = replicaTask.version ?? 0;
+  const currentVersion = currentTask.version ?? 0;
+  if (replicaVersion >= currentVersion) return replicaTask;
+
+  return {
+    ...replicaTask,
+    version: currentTask.version,
+    listId: currentTask.listId,
+    organizationSortKey: currentTask.organizationSortKey,
+    dueDate: currentTask.dueDate,
+    dueTime: currentTask.dueTime,
+    checklistProgress: currentTask.checklistProgress,
+    labels: currentTask.labels,
+    labelIds: currentTask.labelIds,
+    recurrenceStatus: currentTask.recurrenceStatus,
+    reminder: currentTask.reminder
+  };
+}
+
 export function createPlannerMutationQueue() {
   const tails = new Map<string, Promise<unknown>>();
 

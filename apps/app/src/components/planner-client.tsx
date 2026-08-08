@@ -28,6 +28,7 @@ import {
   materializePlannerMutations,
   mergePlannerDestinationRange,
   mergePlannerRange,
+  mergePlannerReplicaSnapshotTask,
   mergePlannerTaskMetadata,
   plannerListKey,
   plannerOrganizationKey,
@@ -2865,24 +2866,9 @@ export function PlannerClient({
         const currentTasks = new Map(
           flattenTaskGroups(current.authoritative).map((task) => [task.id, task])
         );
-        const tasks = snapshot.tasks.map((task) => {
-          const metadata = currentTasks.get(task.id);
-          return metadata
-            ? {
-                ...task,
-                version: metadata.version,
-                listId: metadata.listId,
-                organizationSortKey: metadata.organizationSortKey,
-                dueDate: metadata.dueDate,
-                dueTime: metadata.dueTime,
-                checklistProgress: metadata.checklistProgress,
-                labels: metadata.labels,
-                labelIds: metadata.labelIds,
-                recurrenceStatus: metadata.recurrenceStatus,
-                reminder: metadata.reminder
-              }
-            : task;
-        });
+        const tasks = snapshot.tasks.map((task) =>
+          mergePlannerReplicaSnapshotTask(task, currentTasks.get(task.id))
+        );
         return {
           ...current,
           authoritative: createPlannerMutationState(
@@ -3548,6 +3534,37 @@ export function PlannerClient({
     const replica = replicaRef.current;
     if (!replica) throw new Error("Offline storage is not ready.");
     return replica;
+  }
+
+  async function synchronizeCanonicalTask(task: PlannerTask): Promise<PlannerTask> {
+    const selectedTask = currentTask(task);
+    if (!usesReplica || mode !== "live") return selectedTask;
+    if (!offlineQuickAdd.online) {
+      throw new Error("This task property is unavailable while the planner is offline.");
+    }
+
+    const persistedTaskId = resolveTaskId(selectedTask.id);
+    const snapshot = await currentReplica().sync();
+    if (snapshot.pendingCreates.some(({ taskId }) => taskId === persistedTaskId)) {
+      throw new Error("This task is still being saved. Try again when synchronization finishes.");
+    }
+    const syncedTask = snapshot.tasks.find(({ id }) => id === persistedTaskId);
+    if (!syncedTask) {
+      throw new Error("This task could not be prepared for the property change.");
+    }
+
+    return mergePlannerReplicaSnapshotTask(
+      syncedTask,
+      currentTask({ ...selectedTask, id: persistedTaskId })
+    );
+  }
+
+  async function prepareTaskForCanonicalMutation(task: PlannerTask): Promise<PlannerTask> {
+    const selectedTask = currentTask(task);
+    if (!usesReplica || mode !== "live") return selectedTask;
+    return enqueueMutationRef.current([taskQueueKey(selectedTask.id)], () =>
+      synchronizeCanonicalTask(selectedTask)
+    );
   }
 
   const focusGroupFallback = useCallback((group: string) => {
@@ -4224,6 +4241,7 @@ export function PlannerClient({
           online={mode === "mock" || offlineQuickAdd.online}
           display="recurrence"
           recurrenceInitiallyEditing
+          prepareTask={prepareTaskForCanonicalMutation}
           onTaskMetadataChange={updateAdvancedTaskMetadata}
         />
       </TaskRecurrencePopover>
@@ -4331,7 +4349,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+        const persistedTask = await synchronizeCanonicalTask({
+          ...selectedTask,
+          id: persistedTaskId
+        });
         return mutations?.onSetTaskDue
           ? mutations.onSetTaskDue(persistedTaskId, dueDate, normalizedDueTime)
           : usesLiveMutationTransport
@@ -4405,7 +4426,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+        const persistedTask = await synchronizeCanonicalTask({
+          ...selectedTask,
+          id: persistedTaskId
+        });
         if (mode !== "live") {
           return {
             ...persistedTask,
@@ -4465,7 +4489,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+        const persistedTask = await synchronizeCanonicalTask({
+          ...selectedTask,
+          id: persistedTaskId
+        });
         if (!usesLiveMutationTransport) {
           return {
             ...persistedTask,
@@ -6975,6 +7002,7 @@ export function PlannerClient({
                     ? "Load all planner tasks before changing its date."
                     : undefined
                 }
+                prepareTask={prepareTaskForCanonicalMutation}
                 onClose={closeInspector}
                 onUpdate={updateTask}
                 onMove={moveTaskToGroup}

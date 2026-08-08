@@ -752,3 +752,89 @@ research would not change the integration choice.
   read-only, rollback, keyboard/Escape, responsive, accessibility, formatting,
   architecture, MCP parity, lint, typecheck, unit, Storybook, and app build
   checks.
+
+## Narrow follow-up: immediate properties after local-first creation
+
+Reviewed: 2026-08-08
+
+### User outcome and frequency
+
+A user can create a Planner task and immediately assign a label, List, due
+date, checklist, or another canonical property without waiting for background
+sync or receiving a transient not-found or version-conflict error. This is a
+frequent capture-to-clarify sequence. Success keeps the newly created card
+interactive and makes the first property change wait only for the required
+create acknowledgement internally, with no user-visible retry step.
+
+### Existing journey and regression surface
+
+The local-first Planner create path, mutation queue, replica snapshot merge,
+inline property controls, task inspector, sync protocol, ADR 0010, ADR 0013,
+ADR 0017, and ADR 0021 were revalidated. Creation becomes durable in the local
+replica before its server upload completes. Core edits already join that local
+queue, but labels, due dates, Lists, checklists, recurrence, and reminders use
+canonical task-system endpoints. Those requests can overtake the create upload.
+The snapshot merge also preserves the optimistic task's missing or older
+version after the server has returned the authoritative one.
+
+This is a repair of the accepted local-first and independent-property pattern,
+not a new workflow, so additional product comparison would not change the
+decision. Adjacent risks are duplicate submission, stale sync responses
+overwriting a newer property response, offline messaging, task-detail loading,
+property-scoped optimism and rollback, duplicate Planner projections, focus,
+and mock-mode determinism.
+
+### Options and rejected alternatives
+
+1. Disable property controls for a fixed delay after creation. Rejected because
+   it adds an unexplained waiting state and cannot guarantee server readiness.
+2. Retry failed property requests after a timer. Rejected because it masks the
+   ordering bug, produces avoidable errors, and makes latency nondeterministic.
+3. Sequence canonical property work behind the replica create upload and adopt
+   the synced task version before sending it. Chosen because it preserves the
+   existing zero-step interaction, server authority, and local-first contract.
+
+### Recommended integration and before/after steps
+
+- Before: create -> immediately choose a property -> error -> wait -> retry.
+- After: create -> immediately choose a property -> the client orders create
+  before property persistence -> success. The user loses one wait and retry;
+  no control, modal, destination, or recurring step is added.
+- Core local-replica edits remain immediate. A canonical property mutation uses
+  the task's queue, awaits the active sync when needed, and submits the synced
+  task ID and exact version.
+- A replica snapshot adopts canonical task metadata when its task version is at
+  least as new as the current projection, while a genuinely newer direct
+  property response remains protected from a late older snapshot.
+
+### State, responsive, accessibility, and data contract
+
+- **Loading and pending:** the selected property keeps its existing optimistic
+  or loading treatment while creation is acknowledged. The whole card is not
+  disabled and no arbitrary timer is exposed.
+- **Success, conflict, and rollback:** authoritative responses still determine
+  task versions and values. A real conflict rolls back only the initiating
+  property and uses existing guidance; a creation failure remains recoverable
+  through the replica conflict state.
+- **Offline and read-only:** existing offline-disabled canonical properties and
+  read-only controls remain disabled. Local-replica-supported edits keep their
+  current saved-on-device behavior. No false online success is introduced.
+- **Responsive and input modes:** desktop, mobile, pointer, keyboard, touch,
+  focus return, reduced motion, and destructive behavior do not change because
+  the repair is inside mutation sequencing and reconciliation.
+- **Data and parity:** task IDs, versions, ownership, entitlements, schemas,
+  browser capabilities, MCP contracts, and storage remain unchanged. The
+  canonical application service is still the authority.
+
+### Verification plan
+
+- Unit-test version-aware replica snapshot reconciliation for a just-synced
+  create and for a late snapshot older than a direct property response.
+- Browser-test create followed immediately by label, duration/priority, due
+  date, and List assignment without a sleep or retry, including a delayed sync
+  response that makes the former race deterministic.
+- Open task details immediately and verify canonical property loading waits for
+  creation rather than surfacing transient not-found errors.
+- Re-run offline local edits, property-scoped rollback, duplicate projections,
+  keyboard/focus, narrow viewport, formatting, architecture, MCP parity, lint,
+  typecheck, focused unit and end-to-end tests, Storybook, and app build checks.
