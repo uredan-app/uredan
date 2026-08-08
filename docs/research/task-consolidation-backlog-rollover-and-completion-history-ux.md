@@ -167,6 +167,73 @@ read-triggered rollover invariant. Completed Timeline history uses the existing
 column. Browser projections must retain that timestamp instead of reducing it
 to a boolean.
 
+## Checklist-grouping reliability repair (2026-08-09)
+
+### User outcome and frequency
+
+An occasional grouping attempt must create one inspectable parent checklist
+instead of returning the generic retry error. The target user, selection entry
+point, title step, submit action, success condition, and recoverable Trash
+consequence remain exactly as accepted above.
+
+### Existing journey and regression surface
+
+The Planner and Tasks clients already share the bounded grouping dialog and the
+versioned `tasks.group_as_checklist` capability. The current browser coverage
+opens and cancels the dialog, while persistence coverage replaces the database
+repositories with mocks; neither proves that a submitted route succeeds against
+the checked-in PostgreSQL migration chain. The regression surface is therefore
+the existing atomic parent/checklist/Trash transaction, inherited placement and
+List ordering, exact source versions, idempotent replay, source-task recovery,
+parent detail loading, and browser/MCP parity.
+
+The accepted Uredan grouping research and its revalidated Microsoft To Do and
+Things evidence still cover the exact interaction. This repair adds no workflow,
+surface, control, or user decision, so additional competitor research would not
+change the integration choice.
+
+### Options and recommended integration
+
+1. Add a second confirmation, retry step, or separate grouping surface. Rejected
+   because it would make the standard flow slower without repairing the
+   canonical capability.
+2. Fall back to separate parent, checklist, and Trash browser requests. Rejected
+   because partial completion would violate the recoverable atomic contract.
+3. Repair the existing server-backed capability and prove the real route against
+   disposable PostgreSQL while retaining the current client dialog and response
+   semantics. Chosen as the least disruptive integration.
+
+The standard flow remains select tasks -> Group as checklist -> enter or review
+the parent title -> Create parent task. The step-count delta is zero. Entry,
+Escape cancellation, title focus, focus return, loading copy, read-only/offline
+disablement, conflict recovery, and the recoverable destructive disclosure do
+not change.
+
+### State, responsive, accessibility, and data contract
+
+Desktop pointer and keyboard behavior, the explicit Tasks selection fallback,
+375 px layout, touch treatment, focus, reduced motion, loading, disabled,
+read-only, and offline states remain unchanged because the repair introduces no
+UI change. Empty does not apply after the existing two-task gate. On error the
+title remains available for retry and the transaction must leave every source
+unchanged; on success the server-authoritative parent opens with the selected
+titles in visible order and the originals are recoverable in Trash. Owner,
+entitlement, exact-version, idempotency, and browser/MCP contracts remain
+server-enforced and version-compatible.
+
+### Verification plan
+
+- Exercise the submitted browser route against the full disposable PostgreSQL
+  migration chain and assert the returned parent, checklist order, source Trash
+  state, and idempotent replay.
+- Prove transaction rollback when any source conflicts and preserve the focused
+  application, route, manifest, and MCP contract tests.
+- Re-run the shared dialog interaction story plus Planner and Tasks selection,
+  cancellation, error, successful parent-details, and Trash-recovery journeys
+  at desktop and 375 px references where applicable.
+- Run the repository format, architecture, MCP, lint, typecheck, database,
+  relevant unit/integration/end-to-end, Storybook, and application-build gates.
+
 ## Whole-journey verification
 
 - Unit-test grouping validation, exact version maps, shared/mixed placement and

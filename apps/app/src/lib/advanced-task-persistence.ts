@@ -273,6 +273,14 @@ function canonicalLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.Label
   });
 }
 
+function canonicalChecklist(
+  items: readonly { id: string; title: string; completed: boolean; version: number }[]
+): taskAdvancedChecklists.ChecklistItem[] {
+  return taskAdvancedChecklists.checklistSchema.parse(
+    items.map(({ id, title, completed, version }) => ({ id, title, completed, version }))
+  );
+}
+
 function canonicalSavedView(view: TaskSavedView): taskAdvancedLabelsAndSavedViews.SavedTaskView {
   return taskAdvancedLabelsAndSavedViews.savedTaskViewSchema.parse({
     id: view.id,
@@ -1332,12 +1340,14 @@ export function createAdvancedTaskPersistencePort(
       return {
         taskId,
         taskVersion: task.version,
-        items: taskAdvancedChecklists.checklistSchema.parse(items)
+        items: canonicalChecklist(items)
       };
     },
 
     async applyChecklist(ownerId, input) {
-      const current = await repositories().checklists.listForTask(ownerId, input.taskId);
+      const current = canonicalChecklist(
+        await repositories().checklists.listForTask(ownerId, input.taskId)
+      );
       const transition = requireDomainResult(
         taskAdvancedChecklists.applyChecklistCommand(current, input.command)
       );
@@ -1349,7 +1359,7 @@ export function createAdvancedTaskPersistencePort(
       return {
         taskId: input.taskId,
         taskVersion: persisted.taskVersion,
-        items: taskAdvancedChecklists.checklistSchema.parse(persisted.items),
+        items: canonicalChecklist(persisted.items),
         undo: transition.undo
       };
     },
@@ -1429,7 +1439,7 @@ export function createAdvancedTaskPersistencePort(
       return {
         parentTaskId: parent.id,
         parentTaskVersion: checklist.taskVersion,
-        items: taskAdvancedChecklists.checklistSchema.parse(checklist.items),
+        items: canonicalChecklist(checklist.items),
         trashedTaskIds: [...input.sourceTaskIds]
       };
     },
