@@ -2,13 +2,13 @@ import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
 const isVercelProduction = process.env.VERCEL_ENV === "production";
-const contentSecurityPolicy = [
+export const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://vercel.com",
   "frame-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
