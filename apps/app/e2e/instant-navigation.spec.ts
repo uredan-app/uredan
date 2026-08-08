@@ -18,7 +18,18 @@ test("keeps Planner-to-Tasks navigation instant", async ({ page }) => {
   await instant(page, async () => {
     await navigation.getByRole("link", { name: "Tasks" }).click();
     await page.waitForURL((url) => url.pathname === "/tasks/today");
-    await expect(page.getByRole("main", { name: "Loading Tasks" })).toBeVisible();
+    const loading = page.getByRole("main", { name: "Loading Tasks" });
+    await expect(loading).toBeVisible();
+    await expect(loading.locator('[data-loading-region="app-header"]')).toBeVisible();
+    await expect(loading.locator('[data-loading-region="task-library-content"]')).toBeVisible();
+    if (isCompactLayout(page)) {
+      await expect(loading.locator('[data-loading-region="mobile-navigation"]')).toBeVisible();
+    } else {
+      await expect(loading.locator('[data-loading-region="tasks-braindump"]')).toBeVisible();
+      await expect(
+        loading.locator('[data-loading-region="task-library-navigation"]')
+      ).toBeVisible();
+    }
     await expect(page.locator('[data-tasks-ready="true"]')).toHaveCount(0);
   });
 

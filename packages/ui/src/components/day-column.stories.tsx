@@ -158,6 +158,9 @@ export const PastDay: Story = {
     const completedDisclosure = canvas.getByRole("button", { name: "Completed, 1" });
 
     await expect(day).toHaveAttribute("data-past", "true");
+    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
+      "45m"
+    );
     await expect(getComputedStyle(completedDisclosure.parentElement!).borderTopWidth).toBe("0px");
     await expect(getComputedStyle(composer).opacity).toBe("0.7");
     await expect(cards).toHaveLength(2);
@@ -166,6 +169,16 @@ export const PastDay: Story = {
 
     canvas.getByRole("textbox", { name: /Add task to/ }).focus();
     await waitFor(() => expect(getComputedStyle(composer).opacity).toBe("1"));
+  }
+};
+export const PastDayWithoutPlannedTime: Story = {
+  args: { isToday: false, isPast: true, tasks: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("region", { name: "Monday, July 27, 2026 tasks" })
+    ).toHaveAttribute("data-past", "true");
+    await expect(canvasElement.querySelector('[data-slot="day-column-planned-time"]')).toBeNull();
   }
 };
 export const SwipeNavigation: Story = {

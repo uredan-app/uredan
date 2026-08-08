@@ -127,7 +127,9 @@ Desktop planner:
 - Each visible desktop column shows the relative day or weekday, then a quiet
   month-and-day label such as `August 1`. The full date remains accessible.
 - Show the sum of incomplete planned time at the right edge of every loaded
-  desktop Backlog and day header, including `0m` when the loaded list is empty.
+  desktop Backlog and current or future day header, including `0m` when the
+  loaded list is empty. Omit a past day's total only when it is `0m`; keep a
+  positive past-day total visible so unfinished planned work is not hidden.
   Use the same compact hours-and-minutes formatting as the mobile planning
   strip; loading or failed lists show a quiet unavailable value instead of a
   false zero.
@@ -983,7 +985,13 @@ Use tabular numerals for dates, durations, prices, and countdowns.
 
 Every async surface defines:
 
-- Loading: preserve layout; use quiet skeletons only where latency is visible.
+- Loading: preserve the destination's current responsive layout and use quiet
+  semantic-token skeletons only where latency is visible. Planner route loading
+  mirrors the authenticated header, optional desktop Braindump rail, and flat
+  day rail; Tasks route loading mirrors the header, optional desktop Braindump,
+  local navigation, result header, and task stack. Loading surfaces remain on
+  the selected app canvas and must not introduce a fixed light background in
+  dark mode.
 - Empty: one plain sentence and one next action.
 - Error: explain what did not save and provide retry where useful.
 - Disabled: communicate the reason in adjacent copy or a tooltip.

@@ -90,6 +90,7 @@ function DayColumn({
   const completedTasks = tasks
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => task.completed);
+  const showPlannedTime = remainingMinutes === null || remainingMinutes > 0 || !isPast;
   const renderEntry = ({ task, index }: { task: TaskCardTask; index: number }) =>
     renderTask ? (
       renderTask(task, index)
@@ -206,17 +207,19 @@ function DayColumn({
               {headerAction}
             </div>
           ) : null}
-          <span
-            data-slot="day-column-planned-time"
-            className="hidden text-xs tabular-nums text-muted-foreground md:inline"
-            aria-label={
-              remainingMinutes === null
-                ? "Planned time unavailable"
-                : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
-            }
-          >
-            {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
-          </span>
+          {showPlannedTime ? (
+            <span
+              data-slot="day-column-planned-time"
+              className="hidden text-xs tabular-nums text-muted-foreground md:inline"
+              aria-label={
+                remainingMinutes === null
+                  ? "Planned time unavailable"
+                  : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
+              }
+            >
+              {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+            </span>
+          ) : null}
         </div>
       </header>
 
