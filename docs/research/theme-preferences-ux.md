@@ -338,3 +338,89 @@ contract, one owner-scoped profile operation, and a strict partial update
 schema. The accepted MCP implementation must expose equivalent read and update
 capabilities for color mode and visual theme without routing an agent through
 the browser UI or weakening session-derived ownership.
+
+## Theme-coherent selection and identity follow-up
+
+Status: Accepted narrow correction
+
+Reviewed: 2026-08-09
+
+### User outcome and frequency
+
+When a user chooses a visual theme, selection, the rendered Uredan identity,
+and the browser-tab favicon should visibly belong to the same palette while
+remaining accessible. The setting journey, choice frequency, and success
+announcement do not change; success means the existing choice updates all four
+surfaces immediately and survives the existing persistence path.
+
+### Existing journey and regression surface
+
+The existing flow remains Settings -> Appearance or Theme -> one immediate
+choice -> return to planning, with zero added steps or focus transitions. The
+current implementation was traced through the shared brand tokens and Logo,
+the app and website theme runtimes, website pre-paint bootstrap, metadata
+favicon link, task-card and native text-selection styles, Storybook theme
+gallery, and theme Playwright coverage.
+
+The correction affects paint only. Its regression surface is the task-card and
+native text-selection contrast in light and dark modes, every curated palette,
+the header/footer/app logos, phase changes for Neutral and Time of day, browser
+tab favicon updates, static install icons, reduced motion, and initial website
+paint. The accepted theme research above still covers the exact settings
+pattern; another external workflow study would not change this paint-only
+integration.
+
+### Options and rejected alternatives
+
+1. Keep one blue selection pair for every theme. Rejected because it is the
+   reported mismatch and makes Neutral, Violet, Aurora, and Ember feel
+   disconnected from their chosen palette.
+2. Fill selection with the ambient gradient. Rejected because selection needs
+   predictable foreground and border contrast and must not rely on color alone.
+3. Recolor focus, status, and priority together with selection. Rejected
+   because those semantics remain independent and already have established
+   contrast contracts.
+4. Use a dedicated flat light/dark selection pair and vivid identity gradient
+   for each curated theme. Chosen because it preserves semantic structure and
+   AA contrast while making the theme coherent.
+
+### Recommended integration and before/after steps
+
+The shared brand package owns each theme's identity gradient and paired
+selection surface/border. Neutral and Time of day resolve logo and favicon from
+the current phase; Ocean, Violet, Aurora, and Ember use their matching identity
+gradient. Runtime favicons change with the rendered logo, while checked-in PWA,
+Apple, social, and fallback favicon assets remain deterministic.
+
+Before and after interaction steps are identical. Theme selection still saves
+through the existing browser or account path and retains focus. No control,
+modal, route, navigation item, data field, or MCP capability is added.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, mobile, touch, keyboard, focus, loading, disabled,
+  read-only, error rollback, persistence, offline task data, and destructive
+  behavior are unchanged because this correction adds no interaction or data.
+- Every flat selection surface keeps readable task text; every stronger
+  selection border also provides a contrasting native text-selection
+  foreground. Task selection retains its border/ring and structural selected
+  state, so hue is never the only cue.
+- Theme and phase updates replace the logo and favicon gradient immediately.
+  They add no animation; the existing 180 ms surface transition and reduced-
+  motion behavior remain unchanged.
+- The fallback favicon and installable icons remain usable before runtime and
+  in operating-system surfaces that cannot observe the selected theme.
+
+### Verification plan
+
+- Unit-test the bounded theme-to-gradient resolver, SVG favicon data, complete
+  theme selection palette, and contrast ratios for light/dark task and native
+  text selection.
+- Extend the brand Storybook gallery so every theme renders its matching logo
+  and selected sample in both color modes.
+- In Playwright, change website and authenticated-app themes and assert that
+  ambient paint, selection tokens, rendered logo gradient, and favicon update
+  together; keep the phase-boundary and static PWA coverage.
+- Re-run format, architecture, MCP registry, lint, typecheck, focused unit
+  tests, Storybook, browser accessibility, responsive layout, and production
+  builds.

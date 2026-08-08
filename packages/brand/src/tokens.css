@@ -14,8 +14,8 @@
   --uredan-color-light-text-strong: #0c0a09;
   --uredan-color-light-on-strong: #fafaf9;
   --uredan-color-light-focus: #1c1917;
-  --uredan-color-light-selection-surface: #bae6fd;
-  --uredan-color-light-selection-border: #0369a1;
+  --uredan-color-light-selection-surface: #e7e5e4;
+  --uredan-color-light-selection-border: #57534e;
   --uredan-color-light-overlay: rgb(12 10 9 / 0.45);
   --uredan-color-light-destructive: #b91c1c;
   --uredan-color-light-on-destructive: #ffffff;
@@ -48,8 +48,8 @@
   --uredan-color-dark-text-strong: #fafaf9;
   --uredan-color-dark-on-strong: #1c1917;
   --uredan-color-dark-focus: #e7e5e4;
-  --uredan-color-dark-selection-surface: #0369a1;
-  --uredan-color-dark-selection-border: #7dd3fc;
+  --uredan-color-dark-selection-surface: #57534e;
+  --uredan-color-dark-selection-border: #d6d3d1;
   --uredan-color-dark-overlay: rgb(0 0 0 / 0.62);
   --uredan-color-dark-destructive: #dc2626;
   --uredan-color-dark-on-destructive: #ffffff;
@@ -68,6 +68,39 @@
   --uredan-color-dark-info-text: #bae6fd;
   --uredan-color-dark-info-surface: rgb(12 74 110 / 0.32);
   --uredan-color-dark-info-border: #075985;
+
+  --uredan-selection-ocean-light-surface: #bae6fd;
+  --uredan-selection-ocean-light-border: #0369a1;
+  --uredan-selection-ocean-dark-surface: #075985;
+  --uredan-selection-ocean-dark-border: #7dd3fc;
+  --uredan-selection-violet-light-surface: #ddd6fe;
+  --uredan-selection-violet-light-border: #6d28d9;
+  --uredan-selection-violet-dark-surface: #5b21b6;
+  --uredan-selection-violet-dark-border: #c4b5fd;
+  --uredan-selection-aurora-light-surface: #ccfbf1;
+  --uredan-selection-aurora-light-border: #0f766e;
+  --uredan-selection-aurora-dark-surface: #115e59;
+  --uredan-selection-aurora-dark-border: #5eead4;
+  --uredan-selection-ember-light-surface: #ffedd5;
+  --uredan-selection-ember-light-border: #c2410c;
+  --uredan-selection-ember-dark-surface: #9a3412;
+  --uredan-selection-ember-dark-border: #fdba74;
+  --uredan-selection-time-dawn-light-surface: #ede9fe;
+  --uredan-selection-time-dawn-light-border: #6d28d9;
+  --uredan-selection-time-dawn-dark-surface: #5b21b6;
+  --uredan-selection-time-dawn-dark-border: #f9a8d4;
+  --uredan-selection-time-day-light-surface: #bae6fd;
+  --uredan-selection-time-day-light-border: #0369a1;
+  --uredan-selection-time-day-dark-surface: #075985;
+  --uredan-selection-time-day-dark-border: #7dd3fc;
+  --uredan-selection-time-sunset-light-surface: #ffedd5;
+  --uredan-selection-time-sunset-light-border: #c2410c;
+  --uredan-selection-time-sunset-dark-surface: #9a3412;
+  --uredan-selection-time-sunset-dark-border: #f9a8d4;
+  --uredan-selection-time-night-light-surface: #e0e7ff;
+  --uredan-selection-time-night-light-border: #4338ca;
+  --uredan-selection-time-night-dark-surface: #312e81;
+  --uredan-selection-time-night-dark-border: #a5b4fc;
 
   --uredan-label-stone: #78716c;
   --uredan-label-blue: #2563eb;
@@ -196,6 +229,22 @@
   --uredan-focus: var(--uredan-color-light-focus);
   --uredan-selection-surface: var(--uredan-color-light-selection-surface);
   --uredan-selection-border: var(--uredan-color-light-selection-border);
+  --uredan-selection-ocean-surface: var(--uredan-selection-ocean-light-surface);
+  --uredan-selection-ocean-border: var(--uredan-selection-ocean-light-border);
+  --uredan-selection-violet-surface: var(--uredan-selection-violet-light-surface);
+  --uredan-selection-violet-border: var(--uredan-selection-violet-light-border);
+  --uredan-selection-aurora-surface: var(--uredan-selection-aurora-light-surface);
+  --uredan-selection-aurora-border: var(--uredan-selection-aurora-light-border);
+  --uredan-selection-ember-surface: var(--uredan-selection-ember-light-surface);
+  --uredan-selection-ember-border: var(--uredan-selection-ember-light-border);
+  --uredan-selection-time-dawn-surface: var(--uredan-selection-time-dawn-light-surface);
+  --uredan-selection-time-dawn-border: var(--uredan-selection-time-dawn-light-border);
+  --uredan-selection-time-day-surface: var(--uredan-selection-time-day-light-surface);
+  --uredan-selection-time-day-border: var(--uredan-selection-time-day-light-border);
+  --uredan-selection-time-sunset-surface: var(--uredan-selection-time-sunset-light-surface);
+  --uredan-selection-time-sunset-border: var(--uredan-selection-time-sunset-light-border);
+  --uredan-selection-time-night-surface: var(--uredan-selection-time-night-light-surface);
+  --uredan-selection-time-night-border: var(--uredan-selection-time-night-light-border);
   --uredan-overlay: var(--uredan-color-light-overlay);
   --uredan-destructive: var(--uredan-color-light-destructive);
   --uredan-on-destructive: var(--uredan-color-light-on-destructive);
@@ -247,6 +296,22 @@
   --uredan-focus: var(--uredan-color-light-focus);
   --uredan-selection-surface: var(--uredan-color-light-selection-surface);
   --uredan-selection-border: var(--uredan-color-light-selection-border);
+  --uredan-selection-ocean-surface: var(--uredan-selection-ocean-light-surface);
+  --uredan-selection-ocean-border: var(--uredan-selection-ocean-light-border);
+  --uredan-selection-violet-surface: var(--uredan-selection-violet-light-surface);
+  --uredan-selection-violet-border: var(--uredan-selection-violet-light-border);
+  --uredan-selection-aurora-surface: var(--uredan-selection-aurora-light-surface);
+  --uredan-selection-aurora-border: var(--uredan-selection-aurora-light-border);
+  --uredan-selection-ember-surface: var(--uredan-selection-ember-light-surface);
+  --uredan-selection-ember-border: var(--uredan-selection-ember-light-border);
+  --uredan-selection-time-dawn-surface: var(--uredan-selection-time-dawn-light-surface);
+  --uredan-selection-time-dawn-border: var(--uredan-selection-time-dawn-light-border);
+  --uredan-selection-time-day-surface: var(--uredan-selection-time-day-light-surface);
+  --uredan-selection-time-day-border: var(--uredan-selection-time-day-light-border);
+  --uredan-selection-time-sunset-surface: var(--uredan-selection-time-sunset-light-surface);
+  --uredan-selection-time-sunset-border: var(--uredan-selection-time-sunset-light-border);
+  --uredan-selection-time-night-surface: var(--uredan-selection-time-night-light-surface);
+  --uredan-selection-time-night-border: var(--uredan-selection-time-night-light-border);
   --uredan-overlay: var(--uredan-color-light-overlay);
   --uredan-destructive: var(--uredan-color-light-destructive);
   --uredan-on-destructive: var(--uredan-color-light-on-destructive);
@@ -296,6 +361,22 @@
   --uredan-focus: var(--uredan-color-dark-focus);
   --uredan-selection-surface: var(--uredan-color-dark-selection-surface);
   --uredan-selection-border: var(--uredan-color-dark-selection-border);
+  --uredan-selection-ocean-surface: var(--uredan-selection-ocean-dark-surface);
+  --uredan-selection-ocean-border: var(--uredan-selection-ocean-dark-border);
+  --uredan-selection-violet-surface: var(--uredan-selection-violet-dark-surface);
+  --uredan-selection-violet-border: var(--uredan-selection-violet-dark-border);
+  --uredan-selection-aurora-surface: var(--uredan-selection-aurora-dark-surface);
+  --uredan-selection-aurora-border: var(--uredan-selection-aurora-dark-border);
+  --uredan-selection-ember-surface: var(--uredan-selection-ember-dark-surface);
+  --uredan-selection-ember-border: var(--uredan-selection-ember-dark-border);
+  --uredan-selection-time-dawn-surface: var(--uredan-selection-time-dawn-dark-surface);
+  --uredan-selection-time-dawn-border: var(--uredan-selection-time-dawn-dark-border);
+  --uredan-selection-time-day-surface: var(--uredan-selection-time-day-dark-surface);
+  --uredan-selection-time-day-border: var(--uredan-selection-time-day-dark-border);
+  --uredan-selection-time-sunset-surface: var(--uredan-selection-time-sunset-dark-surface);
+  --uredan-selection-time-sunset-border: var(--uredan-selection-time-sunset-dark-border);
+  --uredan-selection-time-night-surface: var(--uredan-selection-time-night-dark-surface);
+  --uredan-selection-time-night-border: var(--uredan-selection-time-night-dark-border);
   --uredan-overlay: var(--uredan-color-dark-overlay);
   --uredan-destructive: var(--uredan-color-dark-destructive);
   --uredan-on-destructive: var(--uredan-color-dark-on-destructive);
@@ -346,6 +427,22 @@
     --uredan-focus: var(--uredan-color-dark-focus);
     --uredan-selection-surface: var(--uredan-color-dark-selection-surface);
     --uredan-selection-border: var(--uredan-color-dark-selection-border);
+    --uredan-selection-ocean-surface: var(--uredan-selection-ocean-dark-surface);
+    --uredan-selection-ocean-border: var(--uredan-selection-ocean-dark-border);
+    --uredan-selection-violet-surface: var(--uredan-selection-violet-dark-surface);
+    --uredan-selection-violet-border: var(--uredan-selection-violet-dark-border);
+    --uredan-selection-aurora-surface: var(--uredan-selection-aurora-dark-surface);
+    --uredan-selection-aurora-border: var(--uredan-selection-aurora-dark-border);
+    --uredan-selection-ember-surface: var(--uredan-selection-ember-dark-surface);
+    --uredan-selection-ember-border: var(--uredan-selection-ember-dark-border);
+    --uredan-selection-time-dawn-surface: var(--uredan-selection-time-dawn-dark-surface);
+    --uredan-selection-time-dawn-border: var(--uredan-selection-time-dawn-dark-border);
+    --uredan-selection-time-day-surface: var(--uredan-selection-time-day-dark-surface);
+    --uredan-selection-time-day-border: var(--uredan-selection-time-day-dark-border);
+    --uredan-selection-time-sunset-surface: var(--uredan-selection-time-sunset-dark-surface);
+    --uredan-selection-time-sunset-border: var(--uredan-selection-time-sunset-dark-border);
+    --uredan-selection-time-night-surface: var(--uredan-selection-time-night-dark-surface);
+    --uredan-selection-time-night-border: var(--uredan-selection-time-night-dark-border);
     --uredan-overlay: var(--uredan-color-dark-overlay);
     --uredan-destructive: var(--uredan-color-dark-destructive);
     --uredan-on-destructive: var(--uredan-color-dark-on-destructive);
@@ -375,6 +472,54 @@
     --uredan-ambient-time-sunset: var(--uredan-ambient-time-sunset-dark);
     --uredan-ambient-time-night: var(--uredan-ambient-time-night-dark);
   }
+}
+
+:root[data-visual-theme="ocean"],
+[data-uredan-theme-scope][data-visual-theme="ocean"] {
+  --uredan-selection-surface: var(--uredan-selection-ocean-surface);
+  --uredan-selection-border: var(--uredan-selection-ocean-border);
+}
+
+:root[data-visual-theme="violet"],
+[data-uredan-theme-scope][data-visual-theme="violet"] {
+  --uredan-selection-surface: var(--uredan-selection-violet-surface);
+  --uredan-selection-border: var(--uredan-selection-violet-border);
+}
+
+:root[data-visual-theme="aurora"],
+[data-uredan-theme-scope][data-visual-theme="aurora"] {
+  --uredan-selection-surface: var(--uredan-selection-aurora-surface);
+  --uredan-selection-border: var(--uredan-selection-aurora-border);
+}
+
+:root[data-visual-theme="ember"],
+[data-uredan-theme-scope][data-visual-theme="ember"] {
+  --uredan-selection-surface: var(--uredan-selection-ember-surface);
+  --uredan-selection-border: var(--uredan-selection-ember-border);
+}
+
+:root[data-visual-theme="time"],
+[data-uredan-theme-scope][data-visual-theme="time"] {
+  --uredan-selection-surface: var(--uredan-selection-time-day-surface);
+  --uredan-selection-border: var(--uredan-selection-time-day-border);
+}
+
+:root[data-visual-theme="time"][data-logo-phase="dawn"],
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="dawn"] {
+  --uredan-selection-surface: var(--uredan-selection-time-dawn-surface);
+  --uredan-selection-border: var(--uredan-selection-time-dawn-border);
+}
+
+:root[data-visual-theme="time"][data-logo-phase="sunset"],
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="sunset"] {
+  --uredan-selection-surface: var(--uredan-selection-time-sunset-surface);
+  --uredan-selection-border: var(--uredan-selection-time-sunset-border);
+}
+
+:root[data-visual-theme="time"][data-logo-phase="night"],
+[data-uredan-theme-scope][data-visual-theme="time"][data-logo-phase="night"] {
+  --uredan-selection-surface: var(--uredan-selection-time-night-surface);
+  --uredan-selection-border: var(--uredan-selection-time-night-border);
 }
 
 [data-uredan-theme-scope] {

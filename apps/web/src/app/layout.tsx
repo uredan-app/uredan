@@ -8,10 +8,13 @@ import "@uredan/brand/tokens.css";
 import "@uredan/ui/styles.css";
 import "./globals.css";
 
-import { Logo } from "@uredan/brand";
 import { AlphaIdentity, AlphaNoticeBootScript, DismissibleAlphaBanner } from "@uredan/ui";
 
-import { WebsiteAppearanceControl, WebsiteThemeRuntime } from "@/components/website-theme";
+import {
+  WebsiteAppearanceControl,
+  WebsiteLogo,
+  WebsiteThemeRuntime
+} from "@/components/website-theme";
 import { getWebsiteAppearanceBootScript } from "@/lib/website-appearance";
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
@@ -108,7 +111,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                     className="brand-link"
                     href="/"
                   >
-                    <Logo appearance="day" title="Uredan" variant="lockup" size={30} />
+                    <WebsiteLogo title="Uredan" variant="lockup" size={30} />
                   </Link>
                 </AlphaIdentity>
               </div>
@@ -139,7 +142,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <div className="site-shell site-footer__grid">
               <div className="site-footer__brand">
                 <Link aria-label="Uredan home" className="brand-link" href="/">
-                  <Logo appearance="day" title="Uredan" variant="lockup" size={28} />
+                  <WebsiteLogo title="Uredan" variant="lockup" size={28} />
                 </Link>
                 <p>Make space for what matters now.</p>
               </div>

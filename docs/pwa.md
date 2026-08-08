@@ -147,8 +147,9 @@ The app manifest defines:
 The static manifest and checked-in icons do not derive color mode or phase from
 the current user or build-machine clock. After runtime starts, the app applies
 the validated saved appearance and resolves browser theme color to its current
-neutral light or dark canvas. Theme gradients stay in page content and are not
-placed in browser metadata.
+neutral light or dark canvas. It also replaces the browser-tab favicon with the
+selected theme's identity gradient. That runtime tab treatment does not alter
+the deterministic manifest, install, Apple touch, splash, or social assets.
 
 The manifest and icon set are intentionally suitable inputs for a later
 Android Trusted Web Activity or native web-view wrapper. They are not an App

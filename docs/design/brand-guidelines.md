@@ -50,9 +50,12 @@ The boundaries are deliberately simple and deterministic:
 | Sunset | 17:00–20:59 | Violet → magenta → orange → amber         |
 | Night  | 21:00–04:59 | Near-black slate → indigo → violet        |
 
-Static assets must select a named phase. Favicons use `day`; default social
-artwork uses `sunset`. Static metadata must never derive a phase from the build
-machine’s clock.
+Static assets must select a named phase. The checked-in fallback favicon uses
+`day`; default social artwork uses `sunset`. Static metadata must never derive
+a phase from the build machine’s clock. In a running browser, the tab favicon
+and rendered interface logo follow the selected visual theme's identity
+gradient. Neutral and Time of day keep the current dawn/day/sunset/night phase;
+the named colored themes use their matching curated identity gradients.
 
 Installable app icons also use the static `day` phase. They place the mark on a
 solid white or Stone-50 square with more than the normal clear space around the
@@ -147,9 +150,10 @@ browser's local IANA timezone and keeps its choice on that device. Ambient
 stops use substantially less chroma and opacity than the identity mark and
 remain behind opaque or near-opaque product surfaces.
 
-Browser chrome resolves to the current neutral canvas, never a gradient.
-Install splash surfaces and checked-in icons stay deterministic and use the
-static light/day treatment.
+Browser chrome resolves to the current neutral canvas, never a gradient. The
+runtime tab favicon follows the same selected identity gradient as the rendered
+logo. Install splash surfaces, checked-in fallback icons, and installable icons
+stay deterministic and use the static light/day treatment.
 
 Gradients are reserved for the logo, selected identity moments, small accents,
 and the authenticated app or public website's curated ambient canvas. Do not
@@ -162,11 +166,12 @@ saved start-time accent alongside visible time and `Scheduled` text. It does not
 recolor ordinary task cards or replace semantic warning, error, success,
 priority, focus, or selection colors.
 
-Selection uses dedicated paired light/dark semantic tokens. Task selection
-combines its surface with a clearly distinct border/ring and structural state;
-native text selection uses the stronger highlight plus a contrasting
-foreground. Do not derive either treatment from the subtle hover surface or a
-selected ambient theme.
+Selection uses dedicated, contrast-reviewed light/dark semantic tokens for
+each curated theme. Task selection combines its theme-matched surface with a
+clearly distinct border/ring and structural state; native text selection uses
+the matching stronger highlight plus a contrasting foreground. Do not derive
+either treatment from the subtle hover surface, the low-opacity ambient
+gradient, or the flat planning accent, and never rely on hue alone.
 
 ## Typography
 
@@ -255,7 +260,8 @@ Do not:
 - Put a phase mark on a background that compromises its circular edge.
 - Use a runtime-derived phase for static files.
 - Let an ambient theme recolor semantic text, focus, warning, error, success,
-  destructive, priority, or selection meaning.
+  destructive, or priority meaning, or weaken the structural and contrast
+  requirements of selection.
 - Let Time of day override an explicit Light or Dark appearance choice.
 - Give AI access, public AI education, or connected-client controls a separate
   visual identity, vendor color, glowing treatment, or decorative gradient.

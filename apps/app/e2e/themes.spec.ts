@@ -23,6 +23,40 @@ async function chooseRadio(page: Page, name: RegExp) {
   await expect(radio).toBeChecked();
 }
 
+async function faviconGradient(page: Page): Promise<string> {
+  const favicon = page.locator("link[data-uredan-runtime-favicon]");
+  await expect(favicon).toHaveCount(1);
+  await expect(favicon).toHaveAttribute("href", /^data:image\/svg\+xml,/);
+  const href = await favicon.getAttribute("href");
+  const svg = decodeURIComponent(href!.slice(href!.indexOf(",") + 1));
+  const appearance = svg.match(/data-uredan-gradient="([^"]+)"/)?.[1];
+  if (!appearance) throw new Error("The runtime favicon has no Uredan gradient marker.");
+  return appearance;
+}
+
+async function selectionPair(page: Page, selector: string) {
+  return page.locator(selector).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      surface: style.getPropertyValue("--uredan-selection-surface").trim(),
+      border: style.getPropertyValue("--uredan-selection-border").trim()
+    };
+  });
+}
+
+async function expectPlannerLogoGradient(page: Page, appearance: string) {
+  const shell = page.locator('[data-planner-ready="true"]');
+  await expect
+    .poll(async () => {
+      const logos = await shell.locator('header svg[aria-label="Uredan"]').count();
+      const gradients = await shell
+        .locator(`header [id^="uredan-${appearance}-"][id$="-gradient"]`)
+        .count();
+      return logos > 0 && gradients === logos;
+    })
+    .toBe(true);
+}
+
 test("appearance settings remain usable at every supported viewport", async ({ page }) => {
   await gotoAppearanceSettings(page);
 
@@ -101,6 +135,7 @@ test("website appearance follows the device and persists every curated theme", a
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#ffffff");
 
   const themedBackgrounds = new Set<string>();
+  const themedSelections = new Set<string>();
   for (const theme of ["ocean", "violet", "aurora", "ember"] as const) {
     await visualTheme.selectOption(theme);
     await expect(root).toHaveAttribute("data-visual-theme", theme);
@@ -109,8 +144,13 @@ test("website appearance follows the device and persists every curated theme", a
     );
     expect(background).not.toBe("none");
     themedBackgrounds.add(background);
+    const selection = await selectionPair(page, "html");
+    themedSelections.add(`${selection.surface}:${selection.border}`);
+    await expect(page.locator(`header [id^="uredan-${theme}-"][id$="-gradient"]`)).toHaveCount(1);
+    expect(await faviconGradient(page)).toBe(theme);
   }
   expect(themedBackgrounds.size).toBe(4);
+  expect(themedSelections.size).toBe(4);
 
   await colorMode.selectOption("dark");
   await visualTheme.selectOption("aurora");
@@ -119,6 +159,10 @@ test("website appearance follows the device and persists every curated theme", a
   await expect(visualTheme).toHaveValue("aurora");
   await expect(root).toHaveAttribute("data-resolved-color-mode", "dark");
   await expect(root).toHaveAttribute("data-visual-theme", "aurora");
+  expect(await selectionPair(page, "html")).toEqual({
+    surface: "#115e59",
+    border: "#5eead4"
+  });
 
   await visualTheme.selectOption("time");
   await expect(root).toHaveAttribute("data-logo-phase", /^(dawn|day|sunset|night)$/);
@@ -366,6 +410,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   );
 
   const themedBackgrounds = new Set<string>();
+  const themedSelections = new Set<string>();
   for (const theme of ["Ocean", "Violet", "Aurora", "Ember"] as const) {
     await chooseRadio(page, new RegExp(`^${theme}`));
     await expect(page.getByRole("status").filter({ hasText: `${theme} selected.` })).toBeVisible();
@@ -375,8 +420,11 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
     expect(background).not.toBe("none");
     expect(background).not.toBe(neutralBackground);
     themedBackgrounds.add(background);
+    const selection = await selectionPair(page, "html");
+    themedSelections.add(`${selection.surface}:${selection.border}`);
   }
   expect(themedBackgrounds.size).toBe(4);
+  expect(themedSelections.size).toBe(4);
 
   await chooseRadio(page, /^Aurora/);
   await expect(canvas).toHaveAttribute("data-visual-theme", "aurora");
@@ -411,6 +459,16 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   await page.reload();
   await expect(page.getByRole("radio", { name: /^Aurora/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /^Dark/ })).toBeChecked();
+
+  await gotoPlanner(page);
+  await expectPlannerLogoGradient(page, "aurora");
+  expect(await faviconGradient(page)).toBe("aurora");
+  expect(await selectionPair(page, "html")).toEqual({
+    surface: "#115e59",
+    border: "#5eead4"
+  });
+
+  await gotoAppearanceSettings(page);
 
   await chooseRadio(page, /^Time of day/);
   await expect(canvas).toHaveAttribute("data-visual-theme", "time");
@@ -571,14 +629,14 @@ test("time theme and planner identity advance together and survive a client rere
   const canvas = page.locator("[data-uredan-theme-scope]").first();
   await expect(root).toHaveAttribute("data-logo-phase", "day");
   await expect(canvas).toHaveAttribute("data-logo-phase", "day");
-  await expect(page.locator('header [id="uredan-day-gradient"]')).toHaveCount(1);
+  await expectPlannerLogoGradient(page, "day");
 
   await page.clock.fastForward(11_000);
   await expect(root).toHaveAttribute("data-logo-phase", "sunset");
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expect(page.locator('header [id="uredan-sunset-gradient"]')).toHaveCount(1);
+  await expectPlannerLogoGradient(page, "sunset");
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expect(page.locator('header [id="uredan-sunset-gradient"]')).toHaveCount(1);
+  await expectPlannerLogoGradient(page, "sunset");
 });

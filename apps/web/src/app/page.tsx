@@ -12,8 +12,7 @@ import {
   Plus
 } from "lucide-react";
 
-import { Logo } from "@uredan/brand";
-
+import { WebsiteLogo } from "@/components/website-theme";
 import { getAppUrl } from "@/lib/site-url";
 
 const appUrl = getAppUrl();
@@ -44,7 +43,7 @@ function PlannerPreview() {
     <div className="planner-frame" aria-hidden="true">
       <div className="planner-toolbar">
         <div className="planner-toolbar__brand">
-          <Logo appearance="day" size={22} variant="mark" />
+          <WebsiteLogo size={22} variant="mark" />
           <span>My week</span>
         </div>
         <div className="planner-toolbar__controls">
@@ -387,7 +386,7 @@ export default function HomePage() {
 
       <section className="final-cta">
         <div className="site-shell final-cta__inner">
-          <Logo appearance="sunset" size={46} variant="mark" />
+          <WebsiteLogo size={46} variant="mark" />
           <h2>Give today a clear shape.</h2>
           <p>Free throughout alpha. No card. Just enough structure to find your next step.</p>
           <a className="button button--primary" href={appUrl}>
