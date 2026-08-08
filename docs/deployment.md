@@ -38,52 +38,51 @@ connecting the repository.
 
 #### User outcome and frequency
 
-Every dynamic website and authenticated-app request should enter Uredan through
-nearby Vercel compute in either Europe or the United States. This is deployment
-infrastructure used on every server-rendered page, route-handler request, and
-server action; it does not add a product step or control.
+Every dynamic website and authenticated-app request should run in the same US
+region as Uredan's production database so repeated backend calls do not cross
+the Atlantic. This is deployment infrastructure used on every server-rendered
+page, route-handler request, and server action; it does not add a product step
+or control.
 
 #### Existing journey and regression surface
 
-Both projects previously used Vercel's `iad1` default. Static assets were
-already served globally by Vercel's CDN, so the change applies only to Vercel
-Functions. The production Neon primary remains in AWS US East. Database-bound
-work entering through `fra1` therefore still crosses the Atlantic; do not claim
-this configuration provides regional data residency or globally replicated
-database latency.
+Both projects currently configure `iad1` and `fra1`. Static assets remain
+served globally by Vercel's CDN, so this change applies only to Vercel
+Functions. The production Neon primary remains in AWS US East. The reported
+production regression is concentrated in database-bound work entering through
+`fra1`, where multiple sequential backend calls cross the Atlantic.
 
 The planner, website, sign-in, task mutations, MCP tools, cron jobs, release
 ordering, and rollback journey retain the same steps and server authority.
 
 #### Current pattern evidence
 
-Vercel supports up to three active Function regions on Pro and routes compute
-requests to the closest configured region. It recommends placing Functions
-near their data source and documents `regions` in the checked-in project
-configuration: <https://vercel.com/docs/functions/configuring-functions/region>.
-The reviewed live projects use Fluid Compute on Pro and previously reported
-only `iad1`; the production Neon endpoint reports AWS US East.
+Vercel recommends placing Functions near their data source and documents
+`regions` in the checked-in project configuration:
+<https://vercel.com/docs/functions/configuring-functions/region>. The production
+Neon endpoint reports AWS US East, so `iad1` is the reviewed Function region for
+both projects while the database remains in the United States.
 
 #### Options and rejected alternatives
 
-- Keep `iad1` only: preserves database proximity but does not provide European
-  compute, so it does not meet the requested regional deployment outcome.
+- Keep `iad1` and `fra1`: rejected because database-bound requests routed to
+  `fra1` repeatedly cross the Atlantic to the US-East Neon primary.
+- Keep `fra1` only: rejected because it places every database-bound request far
+  from the authoritative production database.
 - Configure regions only in the Vercel dashboard: supported, but it leaves the
   intended topology outside review and can drift between the app and website.
 - Convert routes to the Edge runtime: rejected because Uredan's authenticated
   application uses the Node.js runtime and server-only database, auth, billing,
   and application packages.
-- Add `functionFailoverRegions`: rejected because automatic Node.js region
-  failover is an Enterprise-only setting and the current projects are Pro.
-- Configure `iad1` and `fra1` in both project `vercel.json` files: chosen so the
-  two public surfaces share one reviewable EU/US Function topology while static
+- Configure only `iad1` in both project `vercel.json` files: chosen so the two
+  public surfaces share one reviewable US Function topology while static
   delivery remains global.
 
 #### Recommended integration and before/after steps
 
-Set `regions` to `iad1` and `fra1` in both project configurations. The normal
-user journey has a zero-step delta: requests continue to use the same domains
-and routes while Vercel selects the nearer configured Function region.
+Set `regions` to only `iad1` in both project configurations. The normal user
+journey has a zero-step delta: requests continue to use the same domains and
+routes, while dynamic execution and the Neon primary remain in US East.
 
 #### State, responsive, accessibility, and data contract
 
@@ -92,19 +91,20 @@ read-only, destructive, or rollback UI state changes. The authenticated app
 continues to derive ownership from the validated server session and uses the
 same authoritative US-East Neon primary. Client optimism and failed-mutation
 rollback remain unchanged. The existing production controller remains the only
-normal production path and can restore the previous deployment if regional
-staging or promotion fails.
+normal production path and can restore the previous deployment if staging or
+promotion fails. This does not provide European data residency; users in Europe
+reach US compute, while static assets continue to use Vercel's global CDN.
 
 #### Verification plan
 
 - Parse both `vercel.json` files in `pnpm check:architecture` and require the
   exact reviewed region set plus the existing disabled-`main` deployment guard.
-- Require each staged Production deployment's Vercel metadata to report both
-  regions before any alias is promoted.
+- Require each staged Production deployment's Vercel metadata to report only
+  `iad1` before any alias is promoted.
 - Keep the existing app authentication, migration-ledger, website, canonical
   domain, and rollback smoke checks unchanged.
 - After release, read back both production deployment records and confirm their
-  `regions` metadata is exactly `iad1` and `fra1`.
+  `regions` metadata is exactly `iad1`.
 
 The app and website use:
 

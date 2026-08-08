@@ -177,7 +177,7 @@ describe("production release safeguards", () => {
           meta: { githubCommitSha: "a".repeat(40) },
           project: { id: "prj_app" },
           readyState: "READY",
-          regions: ["fra1", "iad1"],
+          regions: ["iad1"],
           target: "production"
         },
         {
@@ -194,7 +194,7 @@ describe("production release safeguards", () => {
           meta: { githubCommitSha: "b".repeat(40) },
           project: { id: "prj_app" },
           readyState: "READY",
-          regions: ["iad1", "fra1"],
+          regions: ["iad1"],
           target: "production"
         },
         {
@@ -211,7 +211,7 @@ describe("production release safeguards", () => {
           meta: { githubCommitSha: "a".repeat(40) },
           project: { id: "prj_app" },
           readyState: "READY",
-          regions: ["iad1"],
+          regions: ["iad1", "fra1"],
           target: "production"
         },
         {
