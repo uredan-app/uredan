@@ -7,7 +7,7 @@ import {
   type TaskSuggestionDraft,
   type TaskSuggestionPort
 } from "@uredan/application";
-import { generateText, Output } from "ai";
+import { APICallError, generateText, Output } from "ai";
 import { z } from "zod";
 
 const TASK_SUGGESTION_MODEL = "openai/gpt-5.6-luna";
@@ -81,7 +81,7 @@ export function createAiTaskSuggestionPort(
       system: systemPrompt(context.kind),
       prompt: `TASK_DATA\n${promptData(context)}`,
       maxOutputTokens: 128,
-      reasoning: "minimal" as const,
+      reasoning: "none" as const,
       maxRetries: 1,
       timeout: 8_000,
       telemetry: { isEnabled: false },
@@ -110,7 +110,13 @@ export function createAiTaskSuggestionPort(
         output: Output.object({ schema: GROUPING_TITLE_SCHEMA })
       });
       return { kind: "grouping_title", title: result.output.title };
-    } catch {
+    } catch (error) {
+      console.error("Uredan AI task suggestion request failed", {
+        errorType: error instanceof Error ? error.name : "UnknownError",
+        ...(APICallError.isInstance(error)
+          ? { statusCode: error.statusCode, retryable: error.isRetryable }
+          : {})
+      });
       throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
     }
   }
