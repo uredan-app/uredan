@@ -114,6 +114,34 @@ body {
   color: var(--foreground);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  :where(.uredan-app-canvas, .uredan-app-canvas *) {
+    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: thin;
+  }
+
+  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar {
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+
+  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar-track,
+  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar-thumb {
+    border: 0.125rem solid transparent;
+    border-radius: var(--uredan-radius-full);
+    background-color: var(--border-strong);
+    background-clip: padding-box;
+  }
+
+  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+}
+
 .uredan-notification-toaster[data-sonner-toaster] {
   z-index: 60;
 }

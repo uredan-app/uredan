@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-07
+Last updated: 2026-08-08
 
 ## Product principle
 
@@ -145,6 +145,13 @@ Desktop planner:
   rail. Keep the desktop planner shell at a definite viewport height so this
   scrollbar stays at the bottom inset; when a day is dense, scroll that day's
   content vertically inside its column instead of growing the document.
+- On fine-pointer desktops, render themed app scrollbars with a thin neutral
+  thumb, transparent track, rounded ends, and the existing paired semantic
+  border tokens so they remain quiet in both light and dark modes. The thumb
+  may strengthen on direct hover, but it must remain discoverable without
+  hover and must not use an ambient-theme accent. Preserve native overlay and
+  auto-hiding behavior on touch devices, native scroll mechanics, and the
+  scrollbar gutter as a pointer-owned navigation surface.
 - On a desktop fine pointer, primary-button drag on non-interactive Weekly
   Backlog or day background directly pans that scroller. Keep the standard
   cursor at rest and show `grabbing` only after the horizontal threshold turns
