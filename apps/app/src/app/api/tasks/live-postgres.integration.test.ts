@@ -44,6 +44,7 @@ type PersistedTask = {
   ownerId: string;
   title: string;
   plannedDate: string | null;
+  backlogWeekStart: string | null;
   completedAt: Date | null;
   rolloverCount: number;
   sortKey: number;
@@ -164,6 +165,7 @@ async function persistedTasks(): Promise<PersistedTask[]> {
        task.owner_id as "ownerId",
        task.title,
        task.planned_date::text as "plannedDate",
+       task.backlog_week_start::text as "backlogWeekStart",
        task.completed_at as "completedAt",
        task.rollover_count as "rolloverCount",
        task.sort_key as "sortKey",
