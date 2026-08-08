@@ -171,9 +171,7 @@ test("planner contains mobile overflow and uses full-page desktop scrolling", as
   });
 });
 
-test("dismisses alpha notices per origin while keeping the header status visible", async ({
-  page
-}, testInfo) => {
+test("dismisses alpha notices per origin without an app logo flag", async ({ page }, testInfo) => {
   test.skip(
     ![
       "chromium-mobile-375",
@@ -186,8 +184,8 @@ test("dismisses alpha notices per origin while keeping the header status visible
 
   await gotoPlanner(page);
   const appIdentity = page.locator("[data-alpha-notice-focus-target]:visible");
-  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
-  await expectAlphaIdentityOverlay(appIdentity.locator('[data-slot="alpha-identity"]'));
+  await expect(appIdentity.getByRole("img", { name: "Uredan" })).toBeVisible();
+  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toHaveCount(0);
 
   const appNotice = page.getByRole("complementary", { name: "Alpha notice" });
   const appDismiss = appNotice.getByRole("button", { name: "Dismiss alpha notice" });
@@ -200,7 +198,7 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await page.reload();
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
-  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toBeVisible();
+  await expect(appIdentity.locator('[data-slot="alpha-flag"]')).toHaveCount(0);
 
   if (isCompactLayout(page)) {
     await expectNoDocumentVerticalOverflow(page);
@@ -215,7 +213,8 @@ test("dismisses alpha notices per origin while keeping the header status visible
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
-  await expectAlphaIdentityOverlay(page.locator('[data-slot="alpha-identity"]:visible'));
+  await expect(page.getByRole("banner").getByRole("img", { name: "Uredan" })).toBeVisible();
+  await expect(page.locator('[data-tasks-shell] [data-slot="alpha-flag"]')).toHaveCount(0);
 
   await page.goto(`${APP_URL}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -223,7 +222,8 @@ test("dismisses alpha notices per origin while keeping the header status visible
 
   await page.goto(`${APP_URL}/sign-in?returnTo=%2Fplanner`);
   await expect(page.getByRole("heading", { name: "Make space for now." })).toBeVisible();
-  await expectAlphaIdentityOverlay(page.locator('[data-slot="alpha-identity"]'));
+  await expect(page.getByRole("link", { name: "Uredan home" })).toBeVisible();
+  await expect(page.locator('[data-slot="alpha-flag"]')).toHaveCount(0);
 
   await gotoWebsite(page);
   const websiteNotice = page.getByRole("complementary", { name: "Alpha notice" });
@@ -265,33 +265,53 @@ test("centers desktop week navigation and keeps planner controls compact", async
   const identityLink = header.getByRole("link", { name: "Uredan" });
   await expect(identityLink.getByRole("img", { name: "Uredan" })).toBeVisible();
   expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
-  await expect(primaryNavigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(
-    1
-  );
-  await expect(primaryNavigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(
-    1
-  );
+  const plannerLink = primaryNavigation.getByRole("link", { name: "Planner" });
+  const tasksLink = primaryNavigation.getByRole("link", { name: "Tasks" });
+  await expect(plannerLink.locator("svg")).toHaveCount(1);
+  await expect(tasksLink.locator("svg")).toHaveCount(1);
   const braindumpToggle = header.getByRole("button", { name: "Hide Braindump" });
   const toggleIcon = braindumpToggle.locator("[data-braindump-toggle-icon]");
-  const [identityBox, toggleBox, navigationBox, toggleIconBox, toggleGlyphBox] = await Promise.all([
+  const [
+    identityBox,
+    toggleBox,
+    plannerLinkBox,
+    tasksLinkBox,
+    navigationBox,
+    toggleIconBox,
+    toggleGlyphBox
+  ] = await Promise.all([
     identityLink.boundingBox(),
     braindumpToggle.boundingBox(),
+    plannerLink.boundingBox(),
+    tasksLink.boundingBox(),
     primaryNavigation.boundingBox(),
     toggleIcon.boundingBox(),
     toggleIcon.locator("svg").boundingBox()
   ]);
   expect(identityBox).not.toBeNull();
   expect(toggleBox).not.toBeNull();
+  expect(plannerLinkBox).not.toBeNull();
+  expect(tasksLinkBox).not.toBeNull();
   expect(navigationBox).not.toBeNull();
   expect(toggleIconBox).not.toBeNull();
   expect(toggleGlyphBox).not.toBeNull();
   expect(toggleBox!.x).toBeGreaterThanOrEqual(identityBox!.x + identityBox!.width);
-  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  for (const box of [toggleBox, plannerLinkBox, tasksLinkBox]) {
+    expect(box!.height).toBeCloseTo(32, 0);
+  }
+  expect(plannerLinkBox!.x - (toggleBox!.x + toggleBox!.width)).toBeCloseTo(4, 0);
+  expect(tasksLinkBox!.x - (plannerLinkBox!.x + plannerLinkBox!.width)).toBeCloseTo(4, 0);
   expect(toggleIconBox!.width).toBe(32);
   expect(toggleIconBox!.height).toBe(32);
   expect(toggleGlyphBox!.width).toBe(16);
   expect(toggleGlyphBox!.height).toBe(16);
   await expect(toggleIcon).toHaveCSS("border-top-width", "0px");
+  const navigationColors = await Promise.all(
+    [braindumpToggle, plannerLink, tasksLink].map((control) =>
+      control.evaluate((element) => getComputedStyle(element).color)
+    )
+  );
+  expect(new Set(navigationColors).size).toBe(1);
 
   const composer = page.locator('[data-task-composer="braindump"]');
   const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });

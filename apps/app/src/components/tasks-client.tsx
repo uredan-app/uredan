@@ -55,7 +55,6 @@ import {
 } from "@/lib/task-library-views";
 import { Logo } from "@uredan/brand";
 import {
-  AlphaIdentity,
   BraindumpPanel,
   BraindumpToggle,
   Button,
@@ -5441,26 +5440,22 @@ export function TasksClient({
             id={alphaNoticeFocusTargetId}
             data-alpha-notice-focus-target
             tabIndex={-1}
-            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            <AlphaIdentity>
-              <Link
-                href="/planner"
-                data-alpha-identity-anchor
-                className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
-              </Link>
-            </AlphaIdentity>
+            <Link
+              href="/planner"
+              className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
+            </Link>
+          </span>
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <BraindumpToggle
               ref={braindumpToggleRef}
               expanded={!braindumpCollapsed}
               panelId="tasks-desktop-braindump"
-              className="hidden md:inline-flex"
               onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
             />
-          </span>
-          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               <CalendarDaysIcon aria-hidden="true" />
               Planner
@@ -6603,11 +6598,17 @@ export function TasksClient({
           }
           actions={
             selectedView === "files" ? (
-              <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5">
+              <div
+                data-slot="file-category-tabs"
+                role="group"
+                aria-label="File category"
+                className="inline-flex h-11 overflow-hidden rounded-md bg-muted/50 ring-1 ring-inset ring-border sm:h-8"
+              >
                 <Button
                   type="button"
                   size="sm"
                   variant={fileCategory === "photos" ? "secondary" : "ghost"}
+                  className="h-full min-h-0 rounded-none"
                   aria-pressed={fileCategory === "photos"}
                   onClick={() => setFileCategory("photos")}
                 >
@@ -6618,6 +6619,7 @@ export function TasksClient({
                   type="button"
                   size="sm"
                   variant={fileCategory === "files" ? "secondary" : "ghost"}
+                  className="h-full min-h-0 rounded-none"
                   aria-pressed={fileCategory === "files"}
                   onClick={() => setFileCategory("files")}
                 >

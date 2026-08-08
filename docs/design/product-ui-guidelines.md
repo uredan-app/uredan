@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 ## Product principle
 
@@ -21,6 +21,95 @@ Lucide supplies icons, and Stone is the neutral scale.
 Use the shared tokens in `@uredan/brand` for color, spacing, type, radius, motion,
 and elevation. Product code must not introduce a second neutral palette or
 recreate brand gradients.
+
+## Authenticated control and navigation consistency UX impact
+
+### User outcome and frequency
+
+People should read equal-sized controls as one control tier and scan the
+authenticated header without one navigation icon appearing smaller, quieter,
+or farther away than its peers. This affects every Planner or Tasks visit and
+every use of the Files view. Success means the Photos/Files category control
+matches the adjacent Filters control's rendered height, the Braindump, Planner,
+and Tasks controls use one icon geometry and spacing rhythm, and app identities
+do not carry an Alpha flag.
+
+### Existing journey and regression surface
+
+The existing journeys remain Tasks -> Files -> Photos or Files -> optionally
+open Filters, and logo/Braindump/Planner/Tasks -> chosen destination. The
+standard-flow step delta is zero. The regression surface is the authenticated
+Planner, Tasks, and sign-in identity; desktop header disclosure and navigation;
+mobile navigation; Files category selection; Filters disclosure; alpha-notice
+dismissal and focus return; touch target sizing; and narrow-layout wrapping.
+
+### Current pattern evidence
+
+The shared small Button already defines a fixed 32 px desktop height and a
+44 px effective mobile touch height. Before this correction, the Files category
+wrapper added its own padding around controls of that size. The accepted task-attachments
+brief keeps Photos and Files as inline filters inside one secondary Files view,
+and ADR 0013 keeps exactly Braindump, Planner, and Tasks as the mobile primary
+destinations. The Planner and Tasks headers used the same Lucide icon family,
+but the Braindump control added a larger outer button, a nested muted icon
+surface, and a wider inter-control gap. These are narrow corrections to
+accepted patterns, so external workflow research would not change the
+information hierarchy or interaction choice.
+
+### Options and rejected alternatives
+
+1. Increase Filters to the category wrapper's accidental outer height.
+   Rejected because it would create another compact-control size and make the
+   Tasks header less dense.
+2. Remove icons or replace the three navigation symbols. Rejected because the
+   existing Lucide symbols and labels are understood and the problem is their
+   container treatment, not their meaning.
+3. Keep the shared `sm`/`icon-sm` geometry, make grouped controls own that same
+   outer height, align the Braindump control with adjacent navigation, and
+   remove only the app identity's Alpha overlay. Selected because it preserves
+   every action and state without adding a surface or step.
+
+### Recommended integration and before/after steps
+
+Photos and Files remain one two-button category group beside Filters. The group
+owns the same 44 px mobile and 32 px desktop outer height as `sm`; its children
+fill that height without padding increasing it. Icons never change a control's
+declared size. In the desktop header, Braindump, Planner, and Tasks use 32 px
+controls, 16 px Lucide glyphs, the same foreground treatment, and a 4 px gap.
+Braindump keeps its expanded state through `aria-expanded` and the standard
+selected surface. The app logo remains the same 30 px time-adaptive mark, but
+Planner, Tasks, and sign-in omit the Alpha flag. The explanatory Alpha access
+notice and its dismissal behavior remain unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px layouts retain their current wrapping and safe-area
+  behavior. Mobile controls keep at least 44 px targets; desktop compact
+  controls remain 32 px.
+- Pointer, touch, keyboard, focus, loading, empty, error, disabled, read-only,
+  rollback, destructive, and reduced-motion behavior does not change. The
+  category buttons retain `aria-pressed`; Filters retains `aria-expanded` and
+  focus return; Braindump retains its labelled disclosure state.
+- Alpha-notice dismissal still returns focus to the app's local identity
+  target even though that target no longer renders the status flag. The public
+  website may retain its separate Alpha flag.
+- No task, attachment, ownership, entitlement, billing, persistence, browser
+  route, or MCP contract changes.
+
+### Verification plan
+
+- Render Files at desktop and 375 px and assert the category group, both
+  category buttons, and Filters share the intended size-tier height without
+  horizontal overflow.
+- Render Planner and Tasks headers and assert the Braindump, Planner, and Tasks
+  glyphs share 16 px bounds, the controls share 32 px height, and adjacent
+  controls use the same 4 px gap and foreground color.
+- Assert Planner, Tasks, and sign-in contain no Alpha flag while the Alpha
+  notice still dismisses, persists, and returns focus; retain website flag
+  coverage.
+- Re-run focused Tasks/layout coverage at desktop and 375 px, shared component
+  tests and stories, accessibility checks, and the repository's required
+  formatting, architecture, MCP, lint, type, and relevant build gates.
 
 ## Layout and spacing
 
@@ -136,15 +225,16 @@ Desktop planner:
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. In the authenticated desktop header, keep the Uredan mark
   as an independent Planner link and place a separate icon-only Inbox toggle
-  immediately after it on Planner and Tasks. Attach the Alpha flag only to the
-  mark, and expose the toggle's Braindump name and expanded state without
-  merging either action into the identity. Size the Inbox control and glyph
-  like the adjacent compact navigation items; do not separate it from
-  navigation with an ornamental rule. Collapsing removes the rail and its grid
-  column completely; it does not leave a restore strip or empty full-height
-  surface. Preserve the state while navigating between Planner and Tasks, keep
-  focus on the Inbox toggle, and pin the expanded rail only along the
-  horizontal scrolling axis.
+  immediately after it on Planner and Tasks. Do not attach the Alpha flag to
+  authenticated app identities. Expose the toggle's Braindump name and
+  expanded state without merging either action into the identity. Give
+  Braindump, Planner, and Tasks the same 32 px compact control height, 16 px
+  Lucide glyph size, foreground treatment, and 4 px inter-control gap; do not
+  separate them with an ornamental rule. Collapsing removes the rail and its
+  grid column completely; it does not leave a restore strip or empty
+  full-height surface. Preserve the state while navigating between Planner and
+  Tasks, keep focus on the Inbox toggle, and pin the expanded rail only along
+  the horizontal scrolling axis.
 - Opening task details uses a centered, bounded modal dialog without changing
   the planner rail geometry or horizontal scroll position. The dialog becomes
   a safe-area-aware full-screen surface below 768 px.
@@ -366,15 +456,16 @@ after dismissal. The notice is not urgent, modal, an alert, or a live region.
 It wraps without horizontal scrolling at 375 px and remains inside safe-area
 content gutters.
 
-Keep one compact neutral `Alpha` status flag over the upper-right edge of the
-primary website and authenticated-app header identity whether or not the notice
-is visible. The flag is visible text, not color-only meaning, and is a
-non-interactive layer separate from the logo asset and its accessible name. It
-must not consume layout width, enlarge the identity hit target, or obscure the
-identity's recognition. Do not add it to favicons, installed icons, social
-artwork, or offline marks. Do not use the identity gradient, warning color,
-motion, or a status flag without the full explanatory sentence being available
-before dismissal.
+The primary website may keep one compact neutral `Alpha` status flag over its
+header identity whether or not the notice is visible. Authenticated app and
+sign-in identities omit the flag; the in-product notice carries the alpha
+explanation. Where used, the flag is visible text, not color-only meaning, and
+is a non-interactive layer separate from the logo asset and its accessible
+name. It must not consume layout width, enlarge the identity hit target, or
+obscure the identity's recognition. Do not add it to favicons, installed icons,
+social artwork, or offline marks. Do not use the identity gradient, warning
+color, motion, or a status flag without the full explanatory sentence being
+available before dismissal.
 
 ## Surface and elevation
 

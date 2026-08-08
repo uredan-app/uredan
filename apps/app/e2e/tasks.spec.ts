@@ -61,12 +61,24 @@ test("stages clipboard images in task capture and keeps the Files library centra
   await page.getByRole("button", { name: "Files", exact: true }).click();
   const libraryContent = page.locator('[data-slot="task-library-content"]');
   await expect(libraryContent.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
-  await expect(libraryContent.getByRole("button", { name: "Photos", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
+  const categoryGroup = libraryContent.getByRole("group", { name: "File category" });
+  const photosCategory = categoryGroup.getByRole("button", { name: "Photos", exact: true });
+  const filesCategory = categoryGroup.getByRole("button", { name: "Files", exact: true });
+  const filters = libraryContent.getByRole("button", { name: /^Filters/ });
+  await expect(photosCategory).toHaveAttribute("aria-pressed", "true");
+  const [groupBox, photosBox, filesBox, filtersBox] = await Promise.all([
+    categoryGroup.boundingBox(),
+    photosCategory.boundingBox(),
+    filesCategory.boundingBox(),
+    filters.boundingBox()
+  ]);
+  const expectedControlHeight = isCompactLayout(page) ? 44 : 32;
+  for (const box of [groupBox, photosBox, filesBox, filtersBox]) {
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeCloseTo(expectedControlHeight, 0);
+  }
   await expect(libraryContent.getByRole("heading", { name: "No photos attached" })).toBeVisible();
-  await libraryContent.getByRole("button", { name: "Files", exact: true }).click();
+  await filesCategory.click();
   await expect(libraryContent.getByRole("heading", { name: "No files attached" })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
@@ -155,16 +167,42 @@ test("keeps icon-labelled primary navigation in the desktop task library", async
   expect(circleFill).toBe(`url(#${gradientId})`);
   expect((await header.innerText()).toLowerCase()).not.toContain("uredan");
   const navigation = page.getByRole("navigation", { name: "Primary navigation" });
-  await expect(navigation.getByRole("link", { name: "Planner" }).locator("svg")).toHaveCount(1);
-  await expect(navigation.getByRole("link", { name: "Tasks" }).locator("svg")).toHaveCount(1);
-  const braindumpToggle = page.getByRole("button", { name: "Hide Braindump" });
-  const [toggleBox, navigationBox] = await Promise.all([
+  const braindumpToggle = navigation.getByRole("button", { name: "Hide Braindump" });
+  const plannerLink = navigation.getByRole("link", { name: "Planner" });
+  const tasksLink = navigation.getByRole("link", { name: "Tasks" });
+  const controlIcons = [
+    braindumpToggle.locator("svg"),
+    plannerLink.locator("svg"),
+    tasksLink.locator("svg")
+  ];
+  for (const icon of controlIcons) await expect(icon).toHaveCount(1);
+  const [toggleBox, plannerBox, tasksBox, navigationBox, ...iconBoxes] = await Promise.all([
     braindumpToggle.boundingBox(),
-    navigation.boundingBox()
+    plannerLink.boundingBox(),
+    tasksLink.boundingBox(),
+    navigation.boundingBox(),
+    ...controlIcons.map((icon) => icon.boundingBox())
   ]);
   expect(toggleBox).not.toBeNull();
+  expect(plannerBox).not.toBeNull();
+  expect(tasksBox).not.toBeNull();
   expect(navigationBox).not.toBeNull();
-  expect(navigationBox!.x - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+  for (const box of [toggleBox, plannerBox, tasksBox]) {
+    expect(box!.height).toBeCloseTo(32, 0);
+  }
+  for (const box of iconBoxes) {
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeCloseTo(16, 0);
+    expect(box!.height).toBeCloseTo(16, 0);
+  }
+  expect(plannerBox!.x - (toggleBox!.x + toggleBox!.width)).toBeCloseTo(4, 0);
+  expect(tasksBox!.x - (plannerBox!.x + plannerBox!.width)).toBeCloseTo(4, 0);
+  const controlColors = await Promise.all(
+    [braindumpToggle, plannerLink, tasksLink].map((control) =>
+      control.evaluate((element) => getComputedStyle(element).color)
+    )
+  );
+  expect(new Set(controlColors).size).toBe(1);
   const resultTaskList = page.locator('[data-task-library-group] [data-slot="task-list"]').first();
   await expect(resultTaskList).toBeVisible();
   await expect(resultTaskList).toHaveCSS("row-gap", "6px");
