@@ -5,11 +5,11 @@ gate and reviewer-account readiness.
 
 Uredan uses one shared source package at [`plugins/uredan`](../plugins/uredan).
 Its root `plugin.json`, `skills/`, and `mcp.json` implement the portable Agent
-Plugins 1.0 contract. Native Codex and Claude manifests remain as marketplace
-adapters around that portable core. Every supported host connects to the same
-`https://app.uredan.com/mcp` protected resource and loads the same bounded
-skills. The package adds no browser route, planner control, token flow, or
-background mutation.
+Plugins 1.0 contract. The required Codex manifest and Claude marketplace entry
+remain as thin distribution adapters around that portable core. Every supported
+host connects to the same `https://app.uredan.com/mcp` protected resource and
+loads the same bounded skills. The package adds no browser route, planner
+control, token flow, or background mutation.
 
 ## Release contract
 
@@ -17,20 +17,19 @@ Treat the following as one versioned release unit:
 
 - `plugins/uredan/plugin.json` and `plugins/uredan/mcp.json`;
 - `plugins/uredan/.codex-plugin/plugin.json`;
-- `plugins/uredan/.claude-plugin/plugin.json`;
 - `plugins/uredan/.mcp.json`;
 - `plugins/uredan/skills/**` and their `agents/openai.yaml` metadata;
 - `plugins/uredan/evals/openai-submission.json`;
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json`.
 
-Keep the portable, Codex, and Claude manifest versions identical and use strict
-semantic versions. Patch versions fix copy or compatible workflow behavior,
-minor versions add backward-compatible workflows, metadata, or distribution
-support, and major versions mark an intentional breaking package contract. MCP
-v1 tools remain stable under ADR 0012; publish changed tool schemas as
-versioned application capabilities rather than treating a plugin version bump
-as permission to break them.
+Keep the portable and Codex manifest versions aligned with the Claude
+marketplace entry and use strict semantic versions. Patch versions fix copy or
+compatible workflow behavior, minor versions add backward-compatible workflows,
+metadata, or distribution support, and major versions mark an intentional
+breaking package contract. MCP v1 tools remain stable under ADR 0012; publish
+changed tool schemas as versioned application capabilities rather than treating
+a plugin version bump as permission to break them.
 
 Run before every local or public release:
 
@@ -41,13 +40,15 @@ python3 /path/to/plugin-creator/scripts/validate_plugin.py plugins/uredan
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/capture-work
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/plan-day
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/review-work
-claude plugin validate plugins/uredan --strict
 claude plugin validate .claude-plugin/marketplace.json --strict
 pnpm mcp:check
 ```
 
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
+Claude's standalone plugin validator expects a native plugin manifest even
+when the runtime can discover a manifestless plugin. Validate the authoritative
+`strict: false` marketplace catalog instead; it owns the Claude component paths.
 
 ## Portable Agent Plugins package
 
@@ -58,8 +59,10 @@ files are deliberately additive:
 - `plugin.json` is the closed, schema-versioned portable manifest;
 - `skills/` is the fixed Agent Skills discovery location;
 - `mcp.json` uses the portable `streamable-http` transport name;
-- `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, and `.mcp.json`
-  retain the native fields and transport spelling required by those hosts.
+- `.codex-plugin/plugin.json` retains OpenAI's required install-surface fields;
+- the Claude marketplace entry is authoritative for Claude metadata and points
+  to the shared skills and `.mcp.json` without a duplicate plugin manifest;
+- `.mcp.json` retains the native transport spelling required by both hosts.
 
 Do not put Codex interface metadata or Claude-specific fields into the portable
 manifest. Do not collapse `mcp.json` and `.mcp.json`: their schemas intentionally
@@ -122,8 +125,9 @@ before each release because fields and policy requirements can change.
 
 1. Make the server change backward-compatible first and deploy it behind the
    normal protected release path.
-2. Bump all three checked-in plugin manifests and update both MCP declarations,
-   skills, prompts, eval cases, listing metadata, and release notes together.
+2. Bump both checked-in plugin manifests and the Claude marketplace entry, then
+   update both MCP declarations, skills, prompts, eval cases, listing metadata,
+   and release notes together.
 3. Re-run local validation, authenticated host smokes, and the complete
    submission fixture.
 4. In the portal, rescan the MCP server and re-upload or re-import the final
@@ -142,31 +146,29 @@ conversation.
 ## Publish to Claude
 
 The checked-in `.claude-plugin/marketplace.json` supports direct repository and
-team testing. Public third-party discovery is handled through Anthropic's
-`claude-community` marketplace rather than by this repository alone.
+team testing. Public discovery requires submission to Anthropic's official
+marketplace rather than publishing this repository catalog alone.
 
 1. Validate and install the repository marketplace from a clean clone. Exercise
    OAuth and all eval cases in a fresh Claude profile.
-2. Follow Anthropic's current [plugin marketplace guide](https://code.claude.com/docs/en/plugin-marketplaces)
-   to propose Uredan for `claude-community`. Point the catalog entry at the
-   canonical repository and exact plugin source directory.
-3. Review the public description, category, source path, commit selector, and
-   version with the maintainers. The community catalog pins approved sources to
-   commits; its synchronization automation, not this local marketplace file,
-   controls when a new source snapshot becomes public.
-4. Verify the installed public package from a fresh profile after the catalog
-   update lands.
+2. Follow Anthropic's current [submission instructions](https://code.claude.com/docs/en/discover-plugins#submit-your-plugin-to-the-official-marketplace)
+   and open the in-app submission form from Claude.ai or the Anthropic Console.
+   Point the submission at the canonical repository and exact plugin source
+   directory.
+3. Review the public description, category, source path, version, permissions,
+   and support metadata in the submitted listing.
+4. Verify the installed public package from a fresh profile after Anthropic
+   publishes it.
 
 ### Update the Claude listing
 
-1. Bump the portable, Codex, and Claude plugin manifests for every released
-   package change and commit the final validated source. Claude will not treat
-   changed files with the same explicit native manifest version as a new
-   release.
-2. Update the `claude-community` source selector through its documented update
-   workflow. Approved sources are commit-pinned and the catalog's scheduled
-   sync may open or merge the selector update; verify the exact public commit
-   instead of assuming `main` is live.
+1. Bump the portable and Codex manifests plus the version in the Claude
+   marketplace entry for every released package change, then commit the final
+   validated source. Claude will not update an installed plugin while the
+   explicit marketplace version is unchanged.
+2. Submit the updated canonical source through Anthropic's documented official
+   marketplace workflow and verify the published version rather than assuming
+   a change on `main` is live.
 3. From a configured development marketplace, run
    `claude plugin marketplace update uredan` and
    `claude plugin update uredan@uredan --scope project`, restart Claude, and

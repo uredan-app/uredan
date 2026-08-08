@@ -5,10 +5,12 @@ Codex, and Claude distribution. It bundles the existing remote MCP server with
 three shared workflows: capturing work, planning a day, and reviewing
 unfinished work.
 
-The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex and
-Claude keep their native manifests under `.codex-plugin/` and `.claude-plugin/`
-and use `.mcp.json` as their compatibility MCP declaration. The native adapters
-must remain metadata- and version-aligned with the portable core.
+The portable core lives at `plugin.json`, `skills/`, and `mcp.json`. Codex keeps
+its required native manifest under `.codex-plugin/`. Claude's repository
+marketplace entry defines its metadata and component paths without duplicating
+a plugin-level manifest. Both native hosts use `.mcp.json` as their
+compatibility MCP declaration. These adapters must remain metadata- and
+version-aligned with the portable core.
 
 The package does not enable production MCP. Until the protected rollout in
 [`docs/mcp.md`](../../docs/mcp.md) passes and `UREDAN_MCP_ENABLED=true` is
@@ -22,7 +24,6 @@ From the repository root:
 ```sh
 pnpm plugins:check
 npx -y plugins discover ./plugins/uredan --remote
-claude plugin validate plugins/uredan --strict
 claude plugin validate .claude-plugin/marketplace.json --strict
 ```
 

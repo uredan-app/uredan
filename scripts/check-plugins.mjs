@@ -82,7 +82,6 @@ export function validatePluginPackage(
 ) {
   const portableManifest = readJson(root, "plugins/uredan/plugin.json");
   const codexManifest = readJson(root, "plugins/uredan/.codex-plugin/plugin.json");
-  const claudeManifest = readJson(root, "plugins/uredan/.claude-plugin/plugin.json");
   const portableMcp = readJson(root, "plugins/uredan/mcp.json");
   const nativeMcp = readJson(root, "plugins/uredan/.mcp.json");
   const codexMarketplace = readJson(root, ".agents/plugins/marketplace.json");
@@ -112,24 +111,21 @@ export function validatePluginPackage(
     codexManifest.name === portableManifest.name,
     "Codex plugin name must match portable plugin"
   );
-  invariant(claudeManifest.name === codexManifest.name, "Plugin names must match");
   invariant(SEMVER.test(portableManifest.version), "Plugin version must use strict semver");
   invariant(
     codexManifest.version === portableManifest.version,
     "Codex version must match portable plugin"
   );
-  invariant(claudeManifest.version === codexManifest.version, "Plugin versions must match");
   invariant(codexManifest.mcpServers === "./.mcp.json", "Codex must use shared MCP config");
-  invariant(claudeManifest.mcpServers === "./.mcp.json", "Claude must use shared MCP config");
+  invariant(
+    !existsSync(path.join(root, "plugins/uredan/.claude-plugin/plugin.json")),
+    "Claude metadata must live in the marketplace entry, not a duplicate plugin manifest"
+  );
 
   for (const field of ["description", "author", "homepage", "repository", "keywords"]) {
     invariant(
       JSON.stringify(codexManifest[field]) === JSON.stringify(portableManifest[field]),
       `Codex ${field} must match portable plugin metadata`
-    );
-    invariant(
-      JSON.stringify(claudeManifest[field]) === JSON.stringify(portableManifest[field]),
-      `Claude ${field} must match portable plugin metadata`
     );
   }
 
@@ -186,7 +182,24 @@ export function validatePluginPackage(
 
   const claudeEntry = claudeMarketplace.plugins?.find((entry) => entry.name === "uredan");
   invariant(claudeEntry?.source === "./plugins/uredan", "Claude marketplace path is invalid");
-  invariant(claudeEntry?.strict === true, "Claude marketplace must use strict validation");
+  invariant(
+    claudeEntry?.name === portableManifest.name,
+    "Claude plugin name must match portable plugin"
+  );
+  invariant(
+    claudeEntry?.version === portableManifest.version,
+    "Claude marketplace version must match portable plugin"
+  );
+  invariant(claudeEntry?.strict === false, "Claude marketplace entry must be authoritative");
+  invariant(claudeEntry?.category === "productivity", "Claude category is missing");
+  invariant(claudeEntry?.skills === "./skills/", "Claude must use the shared skills directory");
+  invariant(claudeEntry?.mcpServers === "./.mcp.json", "Claude must use shared MCP config");
+  for (const field of ["description", "author", "homepage", "repository", "keywords"]) {
+    invariant(
+      JSON.stringify(claudeEntry[field]) === JSON.stringify(portableManifest[field]),
+      `Claude ${field} must match portable plugin metadata`
+    );
+  }
 
   invariant(evals.positive?.length >= 5, "OpenAI submission needs at least five positive cases");
   invariant(evals.negative?.length >= 3, "OpenAI submission needs at least three negative cases");
