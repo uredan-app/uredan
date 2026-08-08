@@ -8,10 +8,10 @@ import { validatePluginPackage } from "./check-plugins.mjs";
 const repositoryRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 describe("plugin distribution package", () => {
-  it("keeps portable, Codex, and Claude metadata, skills, MCP, and evals aligned", () => {
+  it("keeps the portable package and native marketplace adapters aligned", () => {
     expect(validatePluginPackage(repositoryRoot)).toEqual({
       plugin: "uredan",
-      version: "0.2.0",
+      version: "0.2.1",
       portableSpec: "1.0.0",
       skills: 3,
       positiveCases: 5,

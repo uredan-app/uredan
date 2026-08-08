@@ -264,12 +264,13 @@ Reviewed from current official product documentation on 2026-08-08:
   tool test cases, review, and an explicit publish action. MCP metadata and
   skills are versioned snapshots, so later changes require another reviewed
   version.
-- [Claude plugins](https://code.claude.com/docs/en/plugins) package skills and
-  remote MCP servers behind `.claude-plugin/plugin.json`. The current
-  [Claude marketplace](https://code.claude.com/docs/en/plugin-marketplaces)
-  accepts third-party publication through `claude-community`, pins approved
-  sources to commits, and requires a version change when a manifest declares a
-  version.
+- [Claude plugins](https://code.claude.com/docs/en/plugins-reference) can
+  discover skills and remote MCP servers from their default locations without
+  a plugin-level manifest. The required
+  [Claude marketplace catalog](https://code.claude.com/docs/en/plugin-marketplaces)
+  can instead own metadata, version, and component paths with `strict: false`.
+  Public third-party publication uses Anthropic's in-app official marketplace
+  submission flow.
 
 Authenticated marketplace screens and production OAuth were not exercised.
 The implementation uses the vendors' documented schemas and validation paths;
@@ -341,8 +342,8 @@ OAuth credentials.
 - Validate the Codex manifest, repo marketplace, skill metadata, native remote
   MCP declaration, legal links, semantic version alignment, and starter
   prompts.
-- Validate the Claude manifest and marketplace in strict mode and install the
-  local package from a fresh host profile.
+- Validate the authoritative Claude marketplace entry in strict CLI mode and
+  install the local package from a fresh host profile.
 - Run at least five positive and three negative submission cases against an
   isolated non-production account, covering read, exact create, planned move,
   read-only rejection, ambiguous identity, foreign/missing IDs, and permanent
