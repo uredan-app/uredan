@@ -699,6 +699,54 @@ describe("MCP protocol transport", () => {
     });
   });
 
+  it("preserves planned recurrence previews in structured MCP output", async () => {
+    const recurrenceResult = {
+      series: {
+        id: listId,
+        version: 2,
+        status: "active" as const,
+        timezone: "Europe/Zagreb",
+        anchorKind: "planned_date" as const,
+        rule: {
+          kind: "daily" as const,
+          interval: 1,
+          endsOn: null,
+          occurrenceCount: null
+        },
+        template: {
+          title: "Review the day",
+          notes: null,
+          plannedMinutes: 20,
+          priority: "medium" as const,
+          organization: { kind: "braindump" as const },
+          labelIds: [],
+          checklistTitles: [],
+          reminder: null
+        },
+        currentOccurrence: {
+          id: taskId,
+          sequence: 1,
+          anchorDate: "2026-07-29"
+        }
+      },
+      futureDates: ["2026-07-30", "2026-07-31"]
+    };
+    const application = {
+      ...createTaskApplication(createPorts()),
+      getRecurrence: vi.fn().mockResolvedValue(recurrenceResult)
+    } as TaskApplication;
+
+    const result = await invokeTaskCapability(
+      "recurrence.get",
+      application,
+      createMcpPrincipal(ownerId, ["tasks:read"], "test-client"),
+      { taskId }
+    );
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual(recurrenceResult);
+  });
+
   it("rejects invalid canonical output before creating structured content", async () => {
     const base = createTaskApplication(createPorts());
     const invalidApplication = {

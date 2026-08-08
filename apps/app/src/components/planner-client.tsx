@@ -4578,7 +4578,13 @@ export function PlannerClient({
       values: Partial<
         Pick<
           PlannerTask,
-          "version" | "checklistProgress" | "labels" | "labelIds" | "recurrenceStatus" | "reminder"
+          | "version"
+          | "checklistProgress"
+          | "labels"
+          | "labelIds"
+          | "recurrenceStatus"
+          | "recurrenceFutureDates"
+          | "reminder"
         >
       >
     ) => {
@@ -5978,6 +5984,19 @@ export function PlannerClient({
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
+  const plannedRepeatPreviewsByDate = useMemo(() => {
+    const previews: Record<string, Array<{ key: string; title: string }>> = {};
+    for (const task of flattenTaskGroups(groups)) {
+      if (task.completed || task.recurrenceStatus !== "active") continue;
+      for (const date of task.recurrenceFutureDates ?? []) {
+        if (date <= today) continue;
+        const dayPreviews = previews[date] ?? [];
+        dayPreviews.push({ key: `${task.id}:${date}`, title: task.title });
+        previews[date] = dayPreviews;
+      }
+    }
+    return previews;
+  }, [groups, today]);
   const selectedTimelineTasks = useMemo(
     () =>
       (groups[selectedDate] ?? []).map((task) => {
@@ -7101,6 +7120,9 @@ export function PlannerClient({
                               dateSubLabel={format(parseISO(date), "MMMM d")}
                               dateAccessibleLabel={dateLabels[date] ?? date}
                               tasks={dayTasks}
+                              plannedRepeatPreviews={
+                                dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
+                              }
                               remainingMinutes={
                                 dateLoaded ? calculateRemainingMinutes(dayTasks) : null
                               }

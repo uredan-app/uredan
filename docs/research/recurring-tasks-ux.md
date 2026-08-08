@@ -191,6 +191,128 @@ research would not change those established product conventions.
 - Re-run UI unit, Storybook accessibility, application type/lint, production
   build, and focused recurrence browser checks.
 
+### Planned-occurrence previews (2026-08-09)
+
+#### User outcome and frequency
+
+After setting a fixed planned-date repeat, the user can see which already
+loaded future Planner days the routine is expected to land on without waiting
+for the current task to be completed. Repeat setup remains occasional; reading
+the upcoming rhythm is part of ordinary daily and weekly planning. Success is
+a truthful visual forecast that never claims another canonical task exists.
+
+#### Existing journey and regression surface
+
+The existing Planner renders one canonical task card in exactly one execution
+destination. Repeat setup keeps the same **Add/Edit repeat** flow and the server
+still materializes only the current occurrence. The 28-day rail, future day
+columns, and current Repeat summary provide the insertion point without a new
+destination, control, or recurring step.
+
+Static code, Storybook, and Planner end-to-end coverage were inspected on
+2026-08-09. A pre-change Playwright run was attempted, but the clean worktree
+had no production `.next` build, so the configured production web server could
+not start; whole-journey browser verification is required after the feature
+build. The adjacent regression surface is real-task completion, editing,
+selection, dragging, ordering, planned-time totals, Timeline, mobile day
+swiping, loading and failed days, read-only access, offline restore, recurrence
+pause/stop/Undo, fixed-date skipping, and task/MCP response parity.
+
+#### Current pattern evidence
+
+[Todoist recurring dates](https://www.todoist.com/help/articles/introduction-to-recurring-dates-YUYVJJAV)
+and its
+[calendar layout guide](https://www.todoist.com/help/articles/use-the-calendar-layout-in-todoist-lPHRQTu0o)
+were revalidated on 2026-08-09. Todoist keeps future occurrences hidden in
+ordinary layouts but can reveal them in its Upcoming calendar, showing that a
+date-planning surface can forecast a series without making every future row
+part of the default task list.
+
+[Things repeating to-dos](https://culturedcode.com/things/support/articles/2803564/)
+was revalidated on 2026-08-09. Things retains a repeating template and creates
+the actionable copy when its day arrives. That reinforces the boundary between
+a future schedule indication and the one task that can currently be completed
+or edited.
+
+[Microsoft To Do due dates and reminders](https://support.microsoft.com/en-us/todo/add-due-dates-and-reminders-in-microsoft-to-do)
+was revalidated on 2026-08-09. Repeat remains inside task details and scheduled
+tasks appear in the existing Planned hierarchy rather than a new recurrence
+destination. Uredan keeps that existing-surface placement but uses a visibly
+non-interactive preview because its one-active-occurrence identity contract is
+stricter.
+
+#### Options and rejected alternatives
+
+1. Keep only `One task at a time` copy. Rejected because it explains the data
+   model but does not answer which future days the routine will occupy.
+2. Materialize future canonical tasks. Rejected because it changes identity,
+   storage, completion, reminder, search, pagination, and MCP semantics.
+3. Render normal task cards with disabled controls. Rejected because card
+   anatomy still implies a real selectable, draggable, editable task and adds
+   false planned time.
+4. Render bounded passive previews in the existing future day columns.
+   Selected because it exposes the schedule at the planning point while
+   preserving one active occurrence and all standard-flow steps.
+
+#### Recommended integration and before/after steps
+
+For an active, fixed, planned-date series, the application returns a bounded
+set of authoritative future anchor dates calculated from the saved recurrence
+rule, current occurrence sequence, local Today, end date, and occurrence-count
+limit. The Planner filters that forecast to its loaded dates and renders one
+quiet dashed row after the real active-task stack. The row shows the task title,
+a Repeat icon, and visible **Planned repeat** text. It has no task ID, controls,
+links, focus stop, selection state, context menu, drag behavior, Timeline block,
+or mutation path.
+
+Paused series, stopped series, due-date anchors, and after-completion rules do
+not render day previews because no future planned day is currently
+authoritative. Previews are absent for past and unloaded/failed days. They do
+not count toward remaining planned time, empty-state decisions, pagination,
+search, smart views, weekly review, completion history, or accessibility task
+counts. Repeat creation, editing, completion, and day navigation gain zero
+steps and zero focus transitions.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, and 375 px mobile place the preview in the same day content
+  flow after real tasks, with wrapping titles and no horizontal overflow.
+- The preview is non-interactive and omitted from the tab order. Its full
+  accessible text identifies it as a planned repeat, not a task. It is marked
+  as presentation-adjacent status content rather than a disabled task card.
+- Touch, keyboard, focus return, reduced motion, drag, selection, and swipe
+  behavior remain unchanged because the row owns no input and introduces no
+  animation.
+- Loading or failed day data suppresses previews rather than showing a forecast
+  beside unavailable canonical tasks. Read-only users may see the same passive
+  forecast. Offline restore shows only preview data already present in its
+  authoritative bootstrap; no client clock invents new dates.
+- Creating, editing, pausing, resuming, stopping, skipping, undoing, or
+  completing recurrence replaces the affected forecast from the same
+  application response. Failure retains the last confirmed forecast.
+- The provider-neutral recurrence get/create/apply results own the bounded date
+  projection, so browser and MCP adapters receive identical rule semantics.
+  Planner bootstrap uses the same application projection function. No schema
+  migration, new user record, owner input, entitlement rule, or destructive
+  behavior is introduced.
+
+#### Verification plan
+
+- Unit-test bounded fixed-date projection across daily, weekly, monthly, yearly,
+  overdue, end-date, occurrence-count, paused, due-anchor, and
+  after-completion cases.
+- Extend recurrence application and MCP protocol tests for the projected dates
+  on get, create, and apply responses.
+- Add DayColumn Storybook interaction and accessibility coverage showing that
+  previews wrap, remain unfocusable, do not affect totals, and do not block
+  empty-space day swiping.
+- Extend the Planner recurrence journey on desktop and 375 px mobile to prove
+  previews appear immediately after save on subsequent loaded days, remain
+  non-actionable, disappear on pause, and leave one real task card.
+- Re-run the existing recurrence editor, task completion, drag/reorder,
+  Timeline, planned-total, loading/error, read-only, offline, and narrow-layout
+  regression gates.
+
 ## Options and rejected alternatives
 
 1. **Reset the same task after completion.** Rejected because completion

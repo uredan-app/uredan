@@ -82,6 +82,7 @@ export interface PlannerSyncPersistence {
     ownerId: string;
     cursor: string | null;
     continuation: SyncContinuation | null;
+    recurrencePreviewToday: string;
   }): Promise<{
     changes: SyncChange[];
     cursor: string;
@@ -94,6 +95,7 @@ export interface PlannerSyncContext {
   ownerId: string;
   entitlement: SyncEntitlementView;
   now: Date;
+  localToday: string;
 }
 
 export class PlannerSyncCursorError extends Error {
@@ -638,7 +640,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       throw new Error("The synchronization transaction could not be completed.");
     },
 
-    async pullChanges({ ownerId, cursor, continuation }) {
+    async pullChanges({ ownerId, cursor, continuation, recurrencePreviewToday }) {
       return database.transaction(
         async (transaction) => {
           await reconcileOwnerTaskChanges(transaction, ownerId);
@@ -734,13 +736,18 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const currentTasks = (
             await Promise.all(taskIds.map((taskId) => taskRepository.getById(ownerId, taskId)))
           ).flatMap((task) => (task ? [task] : []));
-          const serializedTasks = await serializeSyncTasksWithMetadata(ownerId, currentTasks, {
-            checklist: createTaskChecklistRepository(transaction),
-            labels: createTaskLabelRepository(transaction),
-            recurrence: createTaskRecurrenceRepository(transaction),
-            reminders: createTaskReminderRepository(transaction),
-            attachments: createTaskAttachmentRepository(transaction)
-          });
+          const serializedTasks = await serializeSyncTasksWithMetadata(
+            ownerId,
+            currentTasks,
+            {
+              checklist: createTaskChecklistRepository(transaction),
+              labels: createTaskLabelRepository(transaction),
+              recurrence: createTaskRecurrenceRepository(transaction),
+              reminders: createTaskReminderRepository(transaction),
+              attachments: createTaskAttachmentRepository(transaction)
+            },
+            { recurrencePreviewToday }
+          );
           const currentById = new Map(currentTasks.map((task) => [task.id, task]));
           const serializedById = new Map(serializedTasks.map((task) => [task.id, task]));
 
@@ -817,7 +824,8 @@ export async function syncPlanner(
   const pull = await persistence.pullChanges({
     ownerId: context.ownerId,
     cursor: request.cursor,
-    continuation: request.continuation
+    continuation: request.continuation,
+    recurrencePreviewToday: context.localToday
   });
 
   return plannerSyncResponseSchema.parse({

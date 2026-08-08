@@ -3,6 +3,7 @@ import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import {
   type RecurrenceTemplate,
+  type RecurrenceRule,
   createRecurrenceSeriesInputSchema,
   persistRecurrenceTransitionInputSchema,
   type CreateRecurrenceSeriesInput,
@@ -33,6 +34,18 @@ export type TaskRecurrenceSeriesView = TaskRecurrenceSeries & {
 export type TaskRecurrenceStatusByTask = {
   taskId: string;
   status: "active" | "paused";
+};
+
+export type TaskRecurrencePreviewSourceByTask = {
+  taskId: string;
+  status: "active" | "paused";
+  anchorKind: "planned_date" | "due_date";
+  rule: RecurrenceRule;
+  currentOccurrence: {
+    id: string;
+    sequence: number;
+    anchorDate: string;
+  };
 };
 
 async function currentOccurrence<TQueryResult extends PgQueryResultHKT>(
@@ -233,6 +246,59 @@ export function createTaskRecurrenceRepository<
       return rows.flatMap((row) =>
         row.status === "active" || row.status === "paused"
           ? [{ taskId: row.taskId, status: row.status }]
+          : []
+      );
+    },
+
+    async getPreviewSourcesByTasks(
+      ownerId: string,
+      taskIds: readonly string[]
+    ): Promise<TaskRecurrencePreviewSourceByTask[]> {
+      const uniqueTaskIds = [...new Set(taskIds)];
+      if (uniqueTaskIds.length === 0) return [];
+      const rows = await database
+        .select({
+          taskId: taskRecurrenceOccurrences.taskId,
+          status: taskRecurrenceSeries.status,
+          anchorKind: taskRecurrenceSeries.anchorKind,
+          rule: taskRecurrenceSeries.rule,
+          occurrenceId: taskRecurrenceOccurrences.taskId,
+          sequence: taskRecurrenceOccurrences.sequence,
+          anchorDate: taskRecurrenceOccurrences.anchorDate
+        })
+        .from(taskRecurrenceOccurrences)
+        .innerJoin(
+          taskRecurrenceSeries,
+          and(
+            eq(taskRecurrenceSeries.ownerId, taskRecurrenceOccurrences.ownerId),
+            eq(taskRecurrenceSeries.id, taskRecurrenceOccurrences.seriesId)
+          )
+        )
+        .where(
+          and(
+            eq(taskRecurrenceOccurrences.ownerId, ownerId),
+            eq(taskRecurrenceOccurrences.status, "active"),
+            eq(taskRecurrenceSeries.ownerId, ownerId),
+            inArray(taskRecurrenceOccurrences.taskId, uniqueTaskIds),
+            inArray(taskRecurrenceSeries.status, ["active", "paused"])
+          )
+        );
+
+      return rows.flatMap((row) =>
+        row.status === "active" || row.status === "paused"
+          ? [
+              {
+                taskId: row.taskId,
+                status: row.status,
+                anchorKind: row.anchorKind,
+                rule: row.rule,
+                currentOccurrence: {
+                  id: row.occurrenceId,
+                  sequence: row.sequence,
+                  anchorDate: row.anchorDate
+                }
+              }
+            ]
           : []
       );
     },

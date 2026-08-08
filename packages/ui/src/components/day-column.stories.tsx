@@ -129,6 +129,34 @@ export const UnavailablePlannedTime: Story = {
     await expect(canvas.getByLabelText("Planned time unavailable")).toHaveTextContent("—");
   }
 };
+
+export const PlannedRepeatPreviews: Story = {
+  args: {
+    tasks: [],
+    emptyTitle: "A clear day",
+    plannedRepeatPreviews: [
+      {
+        key: "morning-review-2026-07-28",
+        title: "Prepare the weekly review with a deliberately long title that wraps"
+      }
+    ]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const preview = canvas.getByRole("note", {
+      name: "Prepare the weekly review with a deliberately long title that wraps, planned repeat"
+    });
+
+    await expect(preview).toBeVisible();
+    await expect(preview).not.toHaveAttribute("tabindex");
+    await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
+    await expect(canvas.getByText("Planned repeat")).toBeVisible();
+    await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
+    await expect(canvas.getByLabelText("0 minutes remaining planned time")).toHaveTextContent("0m");
+    firePointerSwipe(preview, { x: 260, y: 220 }, { x: 180, y: 220 });
+    await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
+  }
+};
 export const WeeklyBacklog: Story = {
   args: {
     dateLabel: "Backlog",

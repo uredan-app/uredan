@@ -22,6 +22,7 @@ import {
   recurrenceAnchorKindSchema,
   recurrenceEditScopeSchema,
   recurrenceOccurrenceSchema,
+  recurrencePreviewDatesSchema,
   recurrenceRuleSchema,
   recurrenceSeriesSchema,
   recurrenceTemplateSchema
@@ -47,8 +48,18 @@ const recurrenceLookupInputSchema = z
     message: "Exactly one recurrence series ID or task ID is required."
   });
 
-const recurrenceResultSchema = z.object({ series: recurrenceSeriesSchema.nullable() }).strict();
-const recurrenceMutationResultSchema = z.object({ series: recurrenceSeriesSchema }).strict();
+const recurrenceResultSchema = z
+  .object({
+    series: recurrenceSeriesSchema.nullable(),
+    futureDates: recurrencePreviewDatesSchema
+  })
+  .strict();
+const recurrenceMutationResultSchema = z
+  .object({
+    series: recurrenceSeriesSchema,
+    futureDates: recurrencePreviewDatesSchema
+  })
+  .strict();
 
 const createRecurrenceInputSchema = z
   .object({

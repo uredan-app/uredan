@@ -749,7 +749,7 @@
       "data": "user",
       "mode": "read",
       "inputSchema": "recurrence.get.input.v1",
-      "outputSchema": "recurrence.get.output.v2",
+      "outputSchema": "recurrence.get.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
@@ -769,7 +769,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "recurrence.create.input.v2",
-      "outputSchema": "recurrence.create.output.v2",
+      "outputSchema": "recurrence.create.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
@@ -789,7 +789,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "recurrence.apply.input.v2",
-      "outputSchema": "recurrence.apply.output.v2",
+      "outputSchema": "recurrence.apply.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/recurrence/[seriesId]/route.ts",

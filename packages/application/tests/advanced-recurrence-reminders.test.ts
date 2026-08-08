@@ -11,6 +11,7 @@ import {
   fingerprintRecurrenceCommand,
   nextRecurrenceDate,
   recurrenceCommandSchema,
+  recurrencePreviewDates,
   recurrenceRuleSchema,
   transitionRecurrence,
   type RecurrenceSeries
@@ -157,6 +158,71 @@ describe("advanced recurrence domain", () => {
         "2026-08-02"
       )
     ).toBe("2026-08-05");
+  });
+
+  it("projects bounded authoritative planned dates without materializing tasks", () => {
+    expect(recurrencePreviewDates(recurrenceSeries, "2026-07-29", 3)).toEqual([
+      "2026-07-30",
+      "2026-07-31",
+      "2026-08-01"
+    ]);
+    expect(
+      recurrencePreviewDates(
+        {
+          ...recurrenceSeries,
+          rule: {
+            kind: "weekly",
+            interval: 1,
+            weekdays: [1, 3],
+            endsOn: null,
+            occurrenceCount: 10
+          }
+        },
+        "2026-07-29"
+      )
+    ).toEqual(["2026-08-03", "2026-08-05"]);
+    expect(
+      recurrencePreviewDates(
+        {
+          ...recurrenceSeries,
+          rule: {
+            kind: "monthly",
+            interval: 1,
+            dayOfMonth: 31,
+            endsOn: "2026-09-30",
+            occurrenceCount: null
+          },
+          currentOccurrence: {
+            id: occurrenceId,
+            sequence: 1,
+            anchorDate: "2026-07-31"
+          }
+        },
+        "2026-07-31",
+        3
+      )
+    ).toEqual(["2026-08-31", "2026-09-30"]);
+
+    expect(recurrencePreviewDates({ ...recurrenceSeries, status: "paused" }, "2026-07-29")).toEqual(
+      []
+    );
+    expect(
+      recurrencePreviewDates({ ...recurrenceSeries, anchorKind: "due_date" }, "2026-07-29")
+    ).toEqual([]);
+    expect(
+      recurrencePreviewDates(
+        {
+          ...recurrenceSeries,
+          rule: {
+            kind: "after_completion",
+            intervalDays: 1,
+            endsOn: null,
+            occurrenceCount: null
+          }
+        },
+        "2026-07-29"
+      )
+    ).toEqual([]);
   });
 
   it("closes one overdue occurrence and materializes exactly one future occurrence", () => {

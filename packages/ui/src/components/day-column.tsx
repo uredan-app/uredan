@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlusIcon, ChevronDownIcon } from "lucide-react";
+import { CalendarPlusIcon, ChevronDownIcon, Repeat2Icon } from "lucide-react";
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -22,6 +22,7 @@ export type DayColumnProps = {
   remainingMinutes?: number | null;
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
+  plannedRepeatPreviews?: Array<{ key: string; title: string }>;
   children?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
@@ -65,6 +66,7 @@ function DayColumn({
   remainingMinutes = calculateRemainingMinutes(tasks),
   headerAction,
   renderTask,
+  plannedRepeatPreviews = [],
   children,
   onAddTask,
   composerDueOptions,
@@ -247,7 +249,7 @@ function DayColumn({
         ) : null}
 
         {tasks.length === 0 && !children ? (
-          emptyTitle ? (
+          plannedRepeatPreviews.length === 0 && emptyTitle ? (
             <EmptyState
               compact
               icon={<CalendarPlusIcon />}
@@ -259,6 +261,28 @@ function DayColumn({
         ) : (
           <TaskList>{taskContent}</TaskList>
         )}
+
+        {plannedRepeatPreviews.length > 0 ? (
+          <div data-slot="planned-repeat-previews" className="grid gap-1.5">
+            {plannedRepeatPreviews.map((preview) => (
+              <div
+                key={preview.key}
+                data-slot="planned-repeat-preview"
+                role="note"
+                aria-label={`${preview.title}, planned repeat`}
+                className="flex min-w-0 items-start gap-2 rounded-lg border border-dashed border-border bg-muted/35 px-3 py-2.5 text-muted-foreground"
+              >
+                <Repeat2Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="break-words text-sm leading-5 text-foreground/75">
+                    {preview.title}
+                  </p>
+                  <p className="text-xs leading-4">Planned repeat</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );

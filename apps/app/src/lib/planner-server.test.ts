@@ -11,6 +11,7 @@ const repositoryMocks = vi.hoisted(() => ({
   getChecklistProgress: vi.fn(),
   getLabelsForTasks: vi.fn(),
   getRecurrenceStatuses: vi.fn(),
+  getRecurrencePreviewSources: vi.fn(),
   getRemindersForTasks: vi.fn(),
   getAttachmentPreviews: vi.fn(),
   getSubscription: vi.fn(),
@@ -45,7 +46,8 @@ vi.mock("@uredan/db", async (importOriginal) => {
       listForTasks: repositoryMocks.getLabelsForTasks
     }),
     createTaskRecurrenceRepository: () => ({
-      getStatusesByTasks: repositoryMocks.getRecurrenceStatuses
+      getStatusesByTasks: repositoryMocks.getRecurrenceStatuses,
+      getPreviewSourcesByTasks: repositoryMocks.getRecurrencePreviewSources
     }),
     createTaskReminderRepository: () => ({
       listForTasks: repositoryMocks.getRemindersForTasks,
@@ -173,6 +175,7 @@ beforeEach(() => {
   repositoryMocks.getChecklistProgress.mockResolvedValue([]);
   repositoryMocks.getLabelsForTasks.mockResolvedValue([]);
   repositoryMocks.getRecurrenceStatuses.mockResolvedValue([{ taskId, status: "active" }]);
+  repositoryMocks.getRecurrencePreviewSources.mockResolvedValue([]);
   repositoryMocks.getRemindersForTasks.mockResolvedValue([]);
   repositoryMocks.getAttachmentPreviews.mockResolvedValue([]);
   repositoryMocks.reconcileReadOnlyReminders.mockResolvedValue({
@@ -248,6 +251,41 @@ describe("planner entitlement clock", () => {
       filename: "garden.png",
       contentType: "image/png"
     });
+  });
+
+  it("adds bounded authoritative planned-repeat dates to planner task metadata", async () => {
+    repositoryMocks.getRecurrencePreviewSources.mockResolvedValue([
+      {
+        taskId,
+        status: "active",
+        anchorKind: "planned_date",
+        rule: {
+          kind: "weekly",
+          interval: 1,
+          weekdays: [1, 3],
+          endsOn: null,
+          occurrenceCount: 4
+        },
+        currentOccurrence: {
+          id: taskId,
+          sequence: 1,
+          anchorDate: "2026-07-27"
+        }
+      }
+    ]);
+
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks[0]?.recurrenceFutureDates).toEqual([
+      "2026-07-29",
+      "2026-08-03",
+      "2026-08-05"
+    ]);
+    expect(repositoryMocks.getRecurrencePreviewSources).toHaveBeenCalledWith(ownerId, [taskId]);
   });
 
   it("creates one 72-hour trial and enforces the exact before/at/after boundary", async () => {
