@@ -19,6 +19,7 @@ const GITHUB_API_VERSION = "2022-11-28";
 const PRODUCTION_DEPLOYMENT_CONTROLLER = "uredan-production-v1";
 const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "uredan-production";
 const PRODUCTION_DEPLOYMENT_TASK = "uredan-production";
+const PRODUCTION_FUNCTION_REGIONS = Object.freeze(["iad1", "fra1"]);
 const GITHUB_PAGE_SIZE = 100;
 
 export class ReleaseError extends Error {
@@ -753,7 +754,10 @@ async function successfulProductionDeploymentForTargets(
   return null;
 }
 
-export function assertDeploymentMetadata(metadata, { expectedProjectId, expectedSha, label }) {
+export function assertDeploymentMetadata(
+  metadata,
+  { expectedProjectId, expectedRegions = PRODUCTION_FUNCTION_REGIONS, expectedSha, label }
+) {
   const projectId = metadata.project?.id ?? metadata.projectId;
   if (metadata.readyState !== "READY") {
     throw new ReleaseError(`${label} deployment is ${metadata.readyState ?? "not ready"}.`);
@@ -766,6 +770,16 @@ export function assertDeploymentMetadata(metadata, { expectedProjectId, expected
   }
   if (metadata.meta?.githubCommitSha !== expectedSha) {
     throw new ReleaseError(`${label} deployment does not match release ${expectedSha}.`);
+  }
+  const actualRegions = Array.isArray(metadata.regions) ? [...metadata.regions].sort() : [];
+  const reviewedRegions = [...expectedRegions].sort();
+  if (
+    actualRegions.length !== reviewedRegions.length ||
+    actualRegions.some((region, index) => region !== reviewedRegions[index])
+  ) {
+    throw new ReleaseError(
+      `${label} deployment does not use the reviewed Vercel Function regions.`
+    );
   }
 }
 
