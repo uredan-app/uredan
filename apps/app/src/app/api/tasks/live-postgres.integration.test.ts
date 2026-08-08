@@ -14,6 +14,7 @@ import {
 } from "../task-system/tasks/[taskId]/route";
 import { PUT as reorderVersionedTasks } from "../task-system/planning/reorder/route";
 import { POST as createVersionedTask } from "../task-system/tasks/route";
+import { POST as groupTasksAsChecklist } from "../task-system/tasks/group-as-checklist/route";
 import { GET } from "./route";
 
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
@@ -244,6 +245,64 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
         }
       ]
     });
+  });
+
+  it("groups selected tasks into one parent checklist through the live PostgreSQL route", async () => {
+    const repository = createTaskRepository();
+    const first = await repository.create(ownerA, {
+      title: "Draft the outline",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    const second = await repository.create(ownerA, {
+      title: "Share the outline",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    const parentTaskId = mutationId(90);
+    const idempotencyKey = mutationId(91);
+    const body = {
+      idempotencyKey,
+      parentTaskId,
+      title: "Prepare the launch",
+      sourceTaskIds: [first.id, second.id],
+      expectedVersions: { [first.id]: first.version, [second.id]: second.version }
+    };
+    const response = await groupTasksAsChecklist(
+      routeRequest("/api/task-system/tasks/group-as-checklist", "POST", ownerA, body)
+    );
+
+    const responsePayload = await response.json();
+    expect(response.status, JSON.stringify(responsePayload)).toBe(201);
+    expect(responsePayload).toMatchObject({
+      parentTaskId,
+      parentTaskVersion: 2,
+      items: [
+        { title: "Draft the outline", completed: false, version: 1 },
+        { title: "Share the outline", completed: false, version: 1 }
+      ],
+      trashedTaskIds: [first.id, second.id]
+    });
+    const replay = await groupTasksAsChecklist(
+      routeRequest("/api/task-system/tasks/group-as-checklist", "POST", ownerA, body)
+    );
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(responsePayload);
+    await expect(repository.getById(ownerA, parentTaskId)).resolves.toMatchObject({
+      id: parentTaskId,
+      title: "Prepare the launch",
+      plannedDate: currentDay,
+      version: 2
+    });
+    await expect(repository.getById(ownerA, first.id)).resolves.toBeNull();
+    await expect(repository.getById(ownerA, second.id)).resolves.toBeNull();
+    await expect(persistedTasks()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: parentTaskId, trashed: false }),
+        expect.objectContaining({ id: first.id, trashed: true }),
+        expect.objectContaining({ id: second.id, trashed: true })
+      ])
+    );
   });
 
   it("keeps unauthenticated planner data private", async () => {
