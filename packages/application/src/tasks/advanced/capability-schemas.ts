@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { taskIdSchema, taskVersionSchema } from "../schemas";
+import { expectedTaskVersionsSchema, taskIdSchema, taskVersionSchema } from "../schemas";
 import { checklistCommandSchema, checklistSchema, checklistUndoTokenSchema } from "./checklists";
 import {
   importBatchStateSchema,
@@ -210,6 +210,51 @@ const applyChecklistInputSchema = z
   })
   .strict();
 
+const groupTasksAsChecklistInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    parentTaskId: taskIdSchema,
+    title: z.string().trim().min(1).max(240),
+    sourceTaskIds: z
+      .array(taskIdSchema)
+      .min(2)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Source task IDs must be unique."
+      }),
+    expectedVersions: expectedTaskVersionsSchema
+  })
+  .strict()
+  .superRefine(({ parentTaskId, sourceTaskIds, expectedVersions }, context) => {
+    if (sourceTaskIds.includes(parentTaskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "The parent task ID cannot also be a source task ID.",
+        path: ["parentTaskId"]
+      });
+    }
+    const expectedIds = Object.keys(expectedVersions);
+    if (
+      expectedIds.length !== sourceTaskIds.length ||
+      expectedIds.some((taskId) => !sourceTaskIds.includes(taskId))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the source task IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+  });
+
+const groupTasksAsChecklistOutputSchema = z
+  .object({
+    parentTaskId: taskIdSchema,
+    parentTaskVersion: taskVersionSchema,
+    items: checklistSchema,
+    trashedTaskIds: z.array(taskIdSchema).min(2).max(100)
+  })
+  .strict();
+
 const listLabelsInputSchema = z
   .object({
     archived: z.union([z.boolean(), z.literal("all")]).default(false)
@@ -393,6 +438,10 @@ export const advancedCapabilitySchemasById = {
     input: applyChecklistInputSchema,
     output: checklistResultSchema
   },
+  "tasks.group_as_checklist": {
+    input: groupTasksAsChecklistInputSchema,
+    output: groupTasksAsChecklistOutputSchema
+  },
   "labels.list": {
     input: listLabelsInputSchema,
     output: listLabelsOutputSchema
@@ -468,6 +517,7 @@ export {
   commitImportInputSchema,
   createRecurrenceInputSchema,
   getChecklistInputSchema,
+  groupTasksAsChecklistInputSchema,
   getReminderInputSchema,
   getTaskLabelsInputSchema,
   importBatchInputSchema,

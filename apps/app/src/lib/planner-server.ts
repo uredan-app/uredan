@@ -155,6 +155,7 @@ function serializeTask(
     plannedDate: task.plannedDate,
     backlogWeekStart: task.backlogWeekStart,
     completed: task.completedAt !== null,
+    completedAt: task.completedAt?.toISOString() ?? null,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey,
     version: task.version,

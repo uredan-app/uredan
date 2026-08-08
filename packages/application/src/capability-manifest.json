@@ -882,6 +882,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.group_as_checklist",
+      "description": "Atomically convert an ordered task selection into one new parent checklist and move the source tasks to Trash.",
+      "application": "tasks.group_as_checklist",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.group_as_checklist.input.v1",
+      "outputSchema": "tasks.group_as_checklist.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/group-as-checklist/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_group_as_checklist",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.list",
       "description": "List active, archived, or all owner labels.",
       "application": "labels.list",

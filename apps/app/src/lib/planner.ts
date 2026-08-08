@@ -19,6 +19,7 @@ export interface PlannerTask {
   plannedDate: string | null;
   backlogWeekStart: string | null;
   completed: boolean;
+  completedAt?: string | null;
   rolloverCount: number;
   sortKey: number;
   version?: number;

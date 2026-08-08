@@ -2,6 +2,7 @@
 
 import {
   BRAINDUMP_GROUP,
+  getPlannerWeekStart,
   placementForGroup,
   type EntitlementView,
   type PlannerTask
@@ -88,6 +89,7 @@ import {
   TaskCard,
   TaskDayPicker,
   TaskDurationPicker,
+  TaskGroupingDialog,
   LabelColorIcon,
   TaskLabelPickerPopover,
   TaskListIcon,
@@ -131,6 +133,7 @@ import {
   FileTextIcon,
   PencilIcon,
   ListPlusIcon,
+  ListChecksIcon,
   ListTodoIcon,
   PlusIcon,
   Trash2Icon,
@@ -1252,6 +1255,10 @@ export function TasksClient({
   const taskSelectionScopeRef = useRef<HTMLDivElement>(null);
   const selectionAnchorRef = useRef<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [groupingTasks, setGroupingTasks] = useState<PlannerTask[]>([]);
+  const [groupingDialogOpen, setGroupingDialogOpen] = useState(false);
+  const [groupingSaving, setGroupingSaving] = useState(false);
+  const [groupingError, setGroupingError] = useState<string | null>(null);
   const [batchSaving, setBatchSaving] = useState(false);
   const [completedGroupExpanded, setCompletedGroupExpanded] = useState(true);
   const [offlineDeleteUndo, setOfflineDeleteUndo] = useState<{
@@ -1467,6 +1474,10 @@ export function TasksClient({
       {
         value: format(addDays(parseISO(today), 7), "yyyy-MM-dd"),
         label: "In one week"
+      },
+      {
+        value: `backlog:${getPlannerWeekStart(today)}`,
+        label: "This week’s backlog"
       },
       { value: null, label: "No planned day" }
     ],
@@ -3119,6 +3130,62 @@ export function TasksClient({
       );
     } catch {
       setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  function openGroupingDialog() {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length < 2) return;
+    setGroupingTasks(selectedTasks);
+    setGroupingError(null);
+    setGroupingDialogOpen(true);
+  }
+
+  async function submitTaskGrouping(title: string) {
+    if (groupingTasks.length < 2 || groupingSaving) return;
+    if (mode === "mock" || !offlineQuickAdd.online) {
+      setGroupingError("Grouping tasks is unavailable while offline.");
+      return;
+    }
+    setGroupingSaving(true);
+    setGroupingError(null);
+    try {
+      const result = await readJson<{ parentTaskId: string }>(
+        await fetch("/api/task-system/tasks/group-as-checklist", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createMutationId(),
+            parentTaskId: createMutationId(),
+            title,
+            sourceTaskIds: groupingTasks.map(({ id }) => id),
+            expectedVersions: exactTaskVersions(groupingTasks)
+          })
+        })
+      );
+      const payload = await readJson<{ task: TaskSystemTaskPayload }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
+          cache: "no-store"
+        })
+      );
+      const parent = taskSystemTaskToPlannerTask(payload.task);
+      const sourceIds = new Set(groupingTasks.map(({ id }) => id));
+      setTasks((current) => [
+        parent,
+        ...current.filter((task) => !sourceIds.has(task.id) && task.id !== parent.id)
+      ]);
+      for (const source of groupingTasks) removeBraindumpTaskLocally(source.id);
+      mergeBraindumpTaskLocally(parent);
+      clearTaskSelection();
+      setGroupingDialogOpen(false);
+      setGroupingTasks([]);
+      setStatusMessage(`Created ${parent.title} with ${groupingTasks.length} checklist items.`);
+      setRefreshRevision((current) => current + 1);
+      openTaskInspector(parent);
+    } catch {
+      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } finally {
+      setGroupingSaving(false);
     }
   }
 
@@ -6731,6 +6798,19 @@ export function TasksClient({
                                       Open details
                                     </ContextMenuItem>
                                   ) : null}
+                                  {multipleTasksSelected ? (
+                                    <ContextMenuItem
+                                      icon={<ListChecksIcon />}
+                                      disabled={
+                                        contextMutationDisabled ||
+                                        mode === "mock" ||
+                                        !offlineQuickAdd.online
+                                      }
+                                      onClick={openGroupingDialog}
+                                    >
+                                      Group as checklist
+                                    </ContextMenuItem>
+                                  ) : null}
                                   <ContextMenuItem
                                     icon={<CheckIcon />}
                                     disabled={contextMutationDisabled}
@@ -6816,6 +6896,22 @@ export function TasksClient({
             </div>
           )}
         </TaskLibrary>
+
+        <TaskGroupingDialog
+          open={groupingDialogOpen}
+          count={groupingTasks.length}
+          saving={groupingSaving}
+          error={groupingError}
+          onOpenChange={(open) => {
+            if (groupingSaving) return;
+            setGroupingDialogOpen(open);
+            if (!open) {
+              setGroupingTasks([]);
+              setGroupingError(null);
+            }
+          }}
+          onSubmit={submitTaskGrouping}
+        />
 
         <Dialog
           open={Boolean(activeInspectedTask)}

@@ -40,6 +40,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     plannedDate: task.plannedDate,
     backlogWeekStart: task.backlogWeekStart,
     completed: task.completedAt !== null,
+    completedAt: task.completedAt,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey,
     version: task.version,

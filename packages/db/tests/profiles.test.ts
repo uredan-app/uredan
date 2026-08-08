@@ -278,6 +278,7 @@ describe("profile task rollover", () => {
         revision: 9n
       },
       {
+        backlogWeekStart: null,
         rolloverCount: 3,
         plannedDate: "2026-07-29",
         positionKey: positionKeyFromLegacySortKey(1024),

@@ -42,6 +42,7 @@ export type DayTimelineTask = {
   plannedStartMinutes?: number | null;
   dueTime?: string | null;
   completed?: boolean;
+  completedAtMinutes?: number | null;
 };
 
 export type DayTimelineProps = {
@@ -67,6 +68,7 @@ export type DayTimelineProps = {
 
 export type ArrangedDayTimelineTask = DayTimelineTask & {
   displayStartMinutes: number;
+  displayDurationMinutes: number;
   fixed: boolean;
 };
 
@@ -126,13 +128,18 @@ export function arrangeDayTimelineTasks(
     .toSorted((left, right) => left.start - right.start || left.end - right.end);
   let flexibleCursor = snapTimelineMinutesUp(workingStartMinutes, increment);
 
-  return activeTasks.map((task) => {
+  const activeArranged = activeTasks.map((task) => {
     if (task.plannedStartMinutes != null) {
       flexibleCursor = Math.max(
         flexibleCursor,
         Math.min(DAY_MINUTES, task.plannedStartMinutes + taskDuration(task))
       );
-      return { ...task, displayStartMinutes: task.plannedStartMinutes, fixed: true };
+      return {
+        ...task,
+        displayStartMinutes: task.plannedStartMinutes,
+        displayDurationMinutes: taskDuration(task),
+        fixed: true
+      };
     }
     const displayStartMinutes = nextFlexibleStart(
       flexibleCursor,
@@ -141,7 +148,31 @@ export function arrangeDayTimelineTasks(
       increment
     );
     flexibleCursor = displayStartMinutes + taskDuration(task);
-    return { ...task, displayStartMinutes, fixed: false };
+    return {
+      ...task,
+      displayStartMinutes,
+      displayDurationMinutes: taskDuration(task),
+      fixed: false
+    };
+  });
+  const activeById = new Map(activeArranged.map((task) => [task.id, task]));
+
+  return tasks.flatMap((task) => {
+    if (!task.completed) {
+      const active = activeById.get(task.id);
+      return active ? [active] : [];
+    }
+    if (task.completedAtMinutes == null) return [];
+    const end = Math.max(0, Math.min(DAY_MINUTES, task.completedAtMinutes));
+    const displayStartMinutes = Math.max(0, end - taskDuration(task));
+    return [
+      {
+        ...task,
+        displayStartMinutes,
+        displayDurationMinutes: Math.max(1, end - displayStartMinutes),
+        fixed: true
+      }
+    ];
   });
 }
 
@@ -260,7 +291,12 @@ export function DayTimeline({
     workingHours.startMinutes
   ]);
   const fixedTaskIds = useMemo(
-    () => new Set(tasks.filter((task) => task.plannedStartMinutes != null).map((task) => task.id)),
+    () =>
+      new Set(
+        tasks
+          .filter((task) => !task.completed && task.plannedStartMinutes != null)
+          .map((task) => task.id)
+      ),
     [tasks]
   );
   const taskLayout = useMemo(
@@ -268,7 +304,8 @@ export function DayTimeline({
       layoutDayTimelineTasks(
         arrangedTasks.map((task) => ({
           ...task,
-          plannedStartMinutes: task.displayStartMinutes
+          plannedStartMinutes: task.displayStartMinutes,
+          plannedMinutes: task.displayDurationMinutes
         }))
       ),
     [arrangedTasks]
@@ -301,7 +338,7 @@ export function DayTimeline({
   );
 
   function moveStart(event: PointerEvent<HTMLDivElement>, task: ArrangedDayTimelineTask) {
-    if (readOnly || pendingTaskIds.has(task.id)) return;
+    if (task.completed || readOnly || pendingTaskIds.has(task.id)) return;
     const originY = event.clientY;
     const originMinutes = task.displayStartMinutes;
     interactionCleanupRef.current?.();
@@ -341,7 +378,7 @@ export function DayTimeline({
   }
 
   function resizeStart(event: PointerEvent<HTMLButtonElement>, task: ArrangedDayTimelineTask) {
-    if (readOnly || pendingTaskIds.has(task.id)) return;
+    if (task.completed || readOnly || pendingTaskIds.has(task.id)) return;
     event.preventDefault();
     event.stopPropagation();
     const originY = event.clientY;
@@ -437,17 +474,23 @@ export function DayTimeline({
               ) : (
                 arrangedTasks.map((task) => {
                   const startPassed =
-                    currentMinutes != null && task.displayStartMinutes < currentMinutes;
+                    !task.completed &&
+                    currentMinutes != null &&
+                    task.displayStartMinutes < currentMinutes;
                   return (
                     <li
                       key={task.id}
                       data-timeline-fixed={task.fixed || undefined}
-                      data-timeline-tone={task.fixed ? "theme" : "neutral"}
+                      data-timeline-tone={
+                        task.completed ? "muted" : task.fixed ? "theme" : "neutral"
+                      }
                       className={cn(
                         "rounded-lg border px-3 py-2.5",
-                        task.fixed
-                          ? timelineFixedSurfaceClassName
-                          : "border-border bg-background/90"
+                        task.completed
+                          ? "border-border bg-muted/70 text-muted-foreground"
+                          : task.fixed
+                            ? timelineFixedSurfaceClassName
+                            : "border-border bg-background/90"
                       )}
                     >
                       <span
@@ -457,16 +500,19 @@ export function DayTimeline({
                           "block bg-transparent text-xs font-semibold leading-4 tabular-nums",
                           startPassed
                             ? "text-warning-foreground"
-                            : task.fixed
-                              ? timelinePlanningTimeClassName
-                              : "text-muted-foreground"
+                            : task.completed
+                              ? "text-muted-foreground"
+                              : task.fixed
+                                ? timelinePlanningTimeClassName
+                                : "text-muted-foreground"
                         )}
                       >
                         {formatTimelineTime(task.displayStartMinutes)}
                       </span>
                       <p className="mt-0.5 min-w-0 text-sm font-medium leading-5">{task.title}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {taskDuration(task)} min · {task.fixed ? "Scheduled" : "Automatic"}
+                        {taskDuration(task)} min ·{" "}
+                        {task.completed ? "Completed" : task.fixed ? "Scheduled" : "Automatic"}
                       </p>
                     </li>
                   );
@@ -577,6 +623,7 @@ export function DayTimeline({
                 />
               ))}
               {tasks.flatMap((task) => {
+                if (task.completed) return [];
                 const due = timeValue(task.dueTime);
                 return due == null
                   ? []
@@ -604,16 +651,19 @@ export function DayTimeline({
               {arrangedTasks.map((task) => {
                 const start = task.displayStartMinutes;
                 const duration = taskDuration(task);
+                const displayDuration = task.displayDurationMinutes;
                 const height = Math.max(
                   (MINIMUM_VISIBLE_BLOCK_MINUTES / 60) * hourHeight,
-                  (Math.min(duration, DAY_MINUTES - start) / 60) * hourHeight
+                  (Math.min(displayDuration, DAY_MINUTES - start) / 60) * hourHeight
                 );
-                const due = timeValue(task.dueTime);
+                const due = task.completed ? null : timeValue(task.dueTime);
                 const pending = pendingTaskIds.has(task.id);
                 const layout = taskLayout.get(task.id) ?? { lane: 0, laneCount: 1 };
                 const overlapDescription =
                   layout.laneCount > 1 ? ", overlaps another planned task" : "";
-                const startPassed = currentMinutes != null && start < currentMinutes;
+                const startPassed =
+                  !task.completed && currentMinutes != null && start < currentMinutes;
+                const completedAt = task.completedAtMinutes ?? start + displayDuration;
                 return (
                   <div
                     key={task.id}
@@ -626,26 +676,42 @@ export function DayTimeline({
                     }}
                   >
                     <div
-                      role="button"
-                      tabIndex={0}
+                      role={task.completed ? "group" : "button"}
+                      tabIndex={task.completed ? undefined : 0}
                       data-timeline-fixed={task.fixed || undefined}
-                      data-timeline-tone={task.fixed ? "theme" : "neutral"}
+                      data-timeline-completed={task.completed || undefined}
+                      data-timeline-tone={
+                        task.completed ? "muted" : task.fixed ? "theme" : "neutral"
+                      }
                       title={task.title}
-                      aria-label={`${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`}
-                      aria-disabled={readOnly || pending}
-                      aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                      aria-label={
+                        task.completed
+                          ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${overlapDescription}`
+                          : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
+                      }
+                      aria-disabled={task.completed ? undefined : readOnly || pending}
+                      aria-keyshortcuts={
+                        task.completed
+                          ? undefined
+                          : "ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                      }
                       className={cn(
                         "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                        task.fixed
-                          ? timelineFixedSurfaceClassName
-                          : "border-border bg-background/95",
-                        !readOnly && !pending && "cursor-grab touch-none active:cursor-grabbing",
-                        (readOnly || pending) && "opacity-70"
+                        task.completed
+                          ? "border-border bg-muted/80 text-muted-foreground"
+                          : task.fixed
+                            ? timelineFixedSurfaceClassName
+                            : "border-border bg-background/95",
+                        !task.completed &&
+                          !readOnly &&
+                          !pending &&
+                          "cursor-grab touch-none active:cursor-grabbing",
+                        !task.completed && (readOnly || pending) && "opacity-70"
                       )}
-                      onPointerDown={(event) => moveStart(event, task)}
+                      onPointerDown={task.completed ? undefined : (event) => moveStart(event, task)}
                       onKeyDown={(event) => {
-                        if (readOnly || pending) return;
+                        if (task.completed || readOnly || pending) return;
                         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                         event.preventDefault();
                         const delta =
@@ -657,20 +723,26 @@ export function DayTimeline({
                         );
                       }}
                     >
-                      <div className="min-w-0 pb-2 pr-7">
+                      <div className={cn("min-w-0", !task.completed && "pb-2 pr-7")}>
                         <span
                           data-timeline-start-time={formatTimelineTime(start)}
-                          data-state={startPassed ? "past" : "scheduled"}
+                          data-state={
+                            task.completed ? "completed" : startPassed ? "past" : "scheduled"
+                          }
                           className={cn(
                             "block bg-transparent text-[10px] font-semibold leading-3 tabular-nums",
                             startPassed
                               ? "text-warning-foreground"
-                              : task.fixed
-                                ? timelinePlanningTimeClassName
-                                : "text-muted-foreground"
+                              : task.completed
+                                ? "text-muted-foreground"
+                                : task.fixed
+                                  ? timelinePlanningTimeClassName
+                                  : "text-muted-foreground"
                           )}
                         >
-                          {formatTimelineTime(start)} · {duration}m
+                          {task.completed
+                            ? `${formatTimelineTime(start)}–${formatTimelineTime(completedAt)} · Completed`
+                            : `${formatTimelineTime(start)} · ${duration}m`}
                         </span>
                         <span className="mt-0.5 block min-w-0 break-words text-xs font-semibold leading-4">
                           {task.title}
@@ -683,7 +755,7 @@ export function DayTimeline({
                         </span>
                       ) : null}
                     </div>
-                    {!readOnly && fixedTaskIds.has(task.id) ? (
+                    {!task.completed && !readOnly && fixedTaskIds.has(task.id) ? (
                       <button
                         type="button"
                         className="absolute right-1 top-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -695,7 +767,7 @@ export function DayTimeline({
                         <RotateCcwIcon className="size-3.5" aria-hidden="true" />
                       </button>
                     ) : null}
-                    {!readOnly ? (
+                    {!task.completed && !readOnly ? (
                       <button
                         type="button"
                         className="absolute inset-x-1 bottom-0 flex h-3 cursor-ns-resize touch-none items-end justify-center rounded-b-md text-muted-foreground outline-none hover:bg-background/60 focus-visible:h-5 focus-visible:bg-background/80 focus-visible:ring-2 focus-visible:ring-ring"

@@ -109,6 +109,7 @@ describe("advanced capability contracts", () => {
       "reminders.dismiss",
       "checklists.get",
       "checklists.apply",
+      "tasks.group_as_checklist",
       "labels.list",
       "labels.get_for_task",
       "labels.apply",
@@ -147,6 +148,51 @@ describe("advanced capability contracts", () => {
       },
       mcp: { tool: "labels_remove", scope: "tasks:delete" }
     });
+  });
+
+  it("validates and dispatches atomic task-to-checklist grouping", async () => {
+    const parentTaskId = "66666666-6666-4666-8666-666666666666";
+    const input = {
+      idempotencyKey,
+      parentTaskId,
+      title: "Prepare launch",
+      sourceTaskIds: [taskId, nextTaskId],
+      expectedVersions: { [taskId]: 2, [nextTaskId]: 4 }
+    };
+    expect(
+      advancedCapabilitySchemasById["tasks.group_as_checklist"].input.safeParse(input).success
+    ).toBe(true);
+    expect(
+      advancedCapabilitySchemasById["tasks.group_as_checklist"].input.safeParse({
+        ...input,
+        expectedVersions: { [taskId]: 2 }
+      }).success
+    ).toBe(false);
+
+    const groupTasksAsChecklist = vi.fn().mockResolvedValue({
+      parentTaskId,
+      parentTaskVersion: 2,
+      items: [
+        { id: entityId, title: "First", completed: false, version: 1 },
+        { id: nextTaskId, title: "Second", completed: true, version: 1 }
+      ],
+      trashedTaskIds: [taskId, nextTaskId]
+    });
+    const { application, executeIdempotently } = createHarness({ groupTasksAsChecklist });
+    await expect(application.groupTasksAsChecklist(principal, input)).resolves.toMatchObject({
+      parentTaskId,
+      parentTaskVersion: 2,
+      trashedTaskIds: [taskId, nextTaskId]
+    });
+    expect(groupTasksAsChecklist).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        idempotencyKey,
+        operation: "tasks.group_as_checklist"
+      }),
+      expect.any(Function)
+    );
   });
 
   it("keeps import payloads bounded and derives adapter-owned context server-side", () => {

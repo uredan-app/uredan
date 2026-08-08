@@ -98,6 +98,58 @@ describe("day timeline helpers", () => {
     ]);
   });
 
+  it("keeps completed tasks at their derived completion slot without moving active work", () => {
+    const arranged = arrangeDayTimelineTasks(
+      [
+        { id: "active", title: "Active", plannedMinutes: 30 },
+        {
+          id: "completed",
+          title: "Completed",
+          plannedMinutes: 45,
+          completed: true,
+          completedAtMinutes: 615
+        },
+        { id: "after", title: "After", plannedMinutes: 20 }
+      ],
+      540,
+      5
+    );
+
+    expect(
+      arranged.map(({ id, displayStartMinutes, displayDurationMinutes, fixed }) => ({
+        id,
+        displayStartMinutes,
+        displayDurationMinutes,
+        fixed
+      }))
+    ).toEqual([
+      { id: "active", displayStartMinutes: 540, displayDurationMinutes: 30, fixed: false },
+      { id: "completed", displayStartMinutes: 570, displayDurationMinutes: 45, fixed: true },
+      { id: "after", displayStartMinutes: 570, displayDurationMinutes: 20, fixed: false }
+    ]);
+  });
+
+  it("clips a completed block at local midnight while retaining its estimate", () => {
+    const [completed] = arrangeDayTimelineTasks(
+      [
+        {
+          id: "completed",
+          title: "Completed",
+          plannedMinutes: 30,
+          completed: true,
+          completedAtMinutes: 10
+        }
+      ],
+      540
+    );
+
+    expect(completed).toMatchObject({
+      displayStartMinutes: 0,
+      displayDurationMinutes: 10,
+      plannedMinutes: 30
+    });
+  });
+
   it("assigns deterministic lanes to overlapping task groups", () => {
     const layout = layoutDayTimelineTasks([
       { id: "a", title: "A", plannedStartMinutes: 540, plannedMinutes: 60 },

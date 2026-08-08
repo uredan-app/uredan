@@ -72,6 +72,10 @@ export type AdvancedTaskApplicationPort = {
     items: ChecklistItem[];
     undo: ChecklistUndoToken | null;
   }>;
+  groupTasksAsChecklist(
+    ownerId: string,
+    input: SchemaInput<"tasks.group_as_checklist">
+  ): Promise<SchemaOutput<"tasks.group_as_checklist">>;
   listLabels(ownerId: string, input: SchemaInput<"labels.list">): Promise<readonly Label[]>;
   getTaskLabels(
     ownerId: string,
@@ -320,6 +324,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ command }) => command.idempotencyKey,
         (port, ownerId, parsed) => port.applyChecklist(ownerId, parsed)
+      );
+    },
+
+    groupTasksAsChecklist(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.group_as_checklist",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.groupTasksAsChecklist(ownerId, parsed)
       );
     },
 

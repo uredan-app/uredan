@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { getDb } from "../client";
-import { calendarDayDistance } from "../date";
+import { calendarDayDistance, calendarWeekStart } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
   profiles,
@@ -332,6 +332,7 @@ export function createProfileRepository(database: Database = getDb()) {
             .returning({ userId: profiles.userId });
           if (!claimedProfile) return 0;
 
+          const currentWeekStart = calendarWeekStart(today);
           const overdueTasks = await transaction
             .select()
             .from(tasks)
@@ -339,7 +340,7 @@ export function createProfileRepository(database: Database = getDb()) {
               and(
                 eq(tasks.ownerId, userId),
                 isNull(tasks.completedAt),
-                lt(tasks.plannedDate, today),
+                or(lt(tasks.plannedDate, today), lt(tasks.backlogWeekStart, currentWeekStart)),
                 sql`not exists (
                   select 1
                   from ${taskTrash}
@@ -354,12 +355,19 @@ export function createProfileRepository(database: Database = getDb()) {
           const revision = await allocateOwnerTaskRevision(transaction, userId);
           const updatedTasks: { id: string; updatedAt: Date }[] = [];
           for (const task of overdueTasks) {
-            if (task.plannedDate === null) continue;
+            if (task.plannedDate === null && task.backlogWeekStart === null) continue;
+            const overdueDayCount =
+              task.plannedDate === null ? 0 : calendarDayDistance(task.plannedDate, today);
+            const overdueWeekCount =
+              task.backlogWeekStart === null
+                ? 0
+                : Math.floor(calendarDayDistance(task.backlogWeekStart, currentWeekStart) / 7);
             const [updated] = await transaction
               .update(tasks)
               .set({
-                rolloverCount: task.rolloverCount + calendarDayDistance(task.plannedDate, today),
-                plannedDate: today,
+                rolloverCount: task.rolloverCount + overdueDayCount + overdueWeekCount,
+                plannedDate: task.plannedDate === null ? null : today,
+                backlogWeekStart: task.backlogWeekStart === null ? null : currentWeekStart,
                 positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
                 revision,
                 ...(task.version === undefined
