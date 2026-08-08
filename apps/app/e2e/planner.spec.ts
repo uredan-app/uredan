@@ -234,7 +234,14 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const firstUnsetDue = firstArticle.locator(
     '[data-task-card-optional-control="due"][data-assigned="false"]'
   );
+  const unsetPriority = plannerTask(page, "demo-book", "braindump").locator(
+    '[data-task-card-optional-control="priority"][data-assigned="false"]'
+  );
   await expect(firstUnsetDue).toHaveCSS("opacity", "0");
+  await expect(unsetPriority).toHaveCSS("opacity", "0");
+  await expect(unsetPriority).toHaveCSS("width", "0px");
+  await plannerTask(page, "demo-book", "braindump").hover();
+  await expect(unsetPriority).toHaveCSS("opacity", "1");
   await firstArticle.hover();
   await expect(firstUnsetDue).toHaveCSS("opacity", "1");
   const beforeContextBounds = await firstArticle.boundingBox();
@@ -293,6 +300,10 @@ test("uses native desktop selection and copies the task context as Markdown", as
   const multiMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
   await expect(multiMenu.getByText("2 tasks selected")).toBeVisible();
   await expect(multiMenu.getByRole("menuitem", { name: "Open details" })).toHaveCount(0);
+  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+    await expect(multiMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
+  }
+  await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).hover();
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "- [ ] Shape the day before it shapes you\n- [ ] Review launch notes"
@@ -341,6 +352,41 @@ test("opens task details from non-interactive task-card space", async ({ page },
   await expect(
     plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you", "2026-07-27")
   ).toBeFocused();
+});
+
+test("consumes the first outside press when dismissing a task property popover", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop pointer reference verifies popover dismissal does not click through."
+  );
+  await gotoPlanner(page);
+
+  const source = plannerTask(page, "demo-focus", "2026-07-27");
+  await source.hover();
+  await source
+    .getByRole("button", {
+      name: "Due date for Shape the day before it shapes you: Not set"
+    })
+    .click();
+  const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: "Due date" });
+  await expect(popover).toBeVisible();
+
+  const underlyingAction = page.getByRole("button", { name: /New task/ });
+  const selectedDayComposer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  const bounds = await underlyingAction.boundingBox();
+  expect(bounds).not.toBeNull();
+  const point = { x: bounds!.x + bounds!.width / 2, y: bounds!.y + bounds!.height / 2 };
+
+  await page.mouse.click(point.x, point.y);
+  await expect(popover).toHaveCount(0);
+  await expect(selectedDayComposer).not.toBeFocused();
+
+  await underlyingAction.click();
+  await expect(selectedDayComposer).toBeFocused();
 });
 
 test("duplicates one task from its desktop context menu", async ({ page }, testInfo) => {
@@ -877,8 +923,11 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   const plannerScroller = page.locator("[data-planner-scroll-container]");
   const scrollerWidthBefore = (await plannerScroller.boundingBox())!.width;
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveAttribute("title", "Timeline");
   await expect(toggle.locator("svg.lucide-calendar-clock")).toBeVisible();
   await expect(toggle.locator("svg.lucide-panel-right")).toHaveCount(0);
+  await expect(toggle).toHaveText("");
+  await expect(toggle).toHaveCSS("border-top-width", "0px");
 
   await toggle.click();
   const panel = page.getByRole("complementary", { name: /Timeline for/ });

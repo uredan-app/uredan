@@ -27,6 +27,12 @@ function PopoverContent({
 }: PopoverContentProps) {
   return (
     <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Backdrop
+        data-slot="popover-backdrop"
+        className="fixed inset-0 z-40 bg-transparent"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+      />
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}

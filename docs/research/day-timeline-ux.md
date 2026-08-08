@@ -906,3 +906,28 @@ inspection, reduced motion, and panel collapse focus return.
 - Preserve the existing collapse/focus, scroll-following, reduced-motion,
   desktop-only, zoom, accessibility, and no-overflow assertions; re-run format,
   architecture, MCP, lint, typecheck, focused tests, Storybook, and app build.
+
+## Header Timeline toggle hierarchy follow-up
+
+Reviewed: 2026-08-08
+
+The desktop authenticated header already owns one optional Timeline inspector
+toggle. The user outcome is faster recognition with less navigation weight:
+the control uses the same `CalendarClock` glyph as the Timeline surface and no
+visible label or outline, while retaining **Timeline** as its accessible name,
+tooltip, expanded state, and focus target. This is the exact accepted inspector
+entry point; current code and the existing Timeline research were revalidated,
+so no additional product comparison or new surface is needed.
+
+Keeping the panel glyph, outline, and text was rejected because it reads like a
+primary navigation destination and duplicates the panel's own title. Moving or
+removing the toggle was rejected because it would change the accepted journey.
+The chosen icon-only ghost control has zero step, focus, data, loading, error,
+read-only, rollback, destructive, touch, mobile, or reduced-motion delta.
+Timeline remains desktop-only and the panel still returns focus to this exact
+control when collapsed.
+
+Verification checks the `CalendarClock` icon, absence of visible Timeline text
+and border, accessible name/tooltip, `aria-expanded`, open/collapse focus
+return, 200% zoom, and absence below 768 px, followed by the existing focused
+Timeline, accessibility, format, lint, type, build, and browser gates.

@@ -65,7 +65,9 @@ Desktop planner:
   clipped at a separate flex boundary or replaced by another ambient-gradient
   region. It uses the same task blocks and mutations as Plan. Keep this
   inspector absent below 768 px; mobile continues to use Plan/Done for the
-  selected day.
+  selected day. The authenticated header
+  toggle is a quiet, borderless, icon-only control using the Lucide
+  `CalendarClock` icon; its accessible name and tooltip remain **Timeline**.
 - Desktop non-modal side panels use the shared side-panel shell. Use one
   near-translucent semantic background, restrained backdrop blur, border, and
   overlay shadow; never repaint the ambient gradient inside or around a panel.
@@ -431,15 +433,15 @@ A compact task row contains:
    filled semantic-success circle with a contrasting checkmark so completion
    is immediately visible without relying on the title alone.
 4. Stable clock, priority-circle, List, due-date, and Labels control slots on
-   writable rows. On a desktop fine pointer, a truly unset duration, List, due
-   date, or Labels action may collapse to zero visual width at rest and be
+   writable rows. On a desktop fine pointer, a truly unset duration, priority,
+   List, due date, or Labels action may collapse to zero visual width at rest and be
    revealed by card hover or `focus-within`; its DOM order remains stable so
    keyboard traversal and property order stay predictable without leaving
    unexplained gaps between assigned values. Touch layouts keep every writable action visible. A
    set duration adds a compact planned-time value: minutes below one hour and
-   hours plus any remaining minutes from one hour onward. No priority remains
-   visible because its clearly visible two-pixel neutral ring is the defined
-   value. Visible picker options and accessible names state priority in text.
+   hours plus any remaining minutes from one hour onward. Touch layouts keep
+   an unset writable priority action visible. Visible picker options and
+   accessible names state priority in text.
    The Labels action shows at most two assigned names with their small colored
    tag glyph on the left plus a count; its anchored picker retains visible
    names and checkbox semantics. An active or paused repeat uses the same
@@ -511,6 +513,11 @@ content, estimate, priority, deadline, labels, and incomplete checklist titles,
 and clears completion, rollover history, scheduled timeline start, recurrence, and
 reminder state. Multiple selected tasks add
 Markdown-checklist and plain-text copy actions in visible selection order.
+They also expose **List**, **Label**, **Priority**, **Plan**, and **Due date**
+as nested submenus rather than expanding every property choice into the root
+menu. Each submenu reuses the existing active catalog or date options and the
+same owner-scoped mutation path as the corresponding inline or explicit batch
+control.
 Clipboard actions are presentation-only. Mutating actions remain disabled for
 read-only rows and use the existing optimistic, server-authoritative task
 paths. Do not enable the context menu's long-press behavior below 768 px;
@@ -591,6 +598,11 @@ Centered dialogs remain appropriate for task details, destructive confirmation,
 billing, and conflicts that require an explicit decision. Frequent task
 properties remain inline or in anchored pickers so details are never a required
 step for routine planning.
+
+The first pointer press outside an open anchored popover dismisses only that
+popover. It must not also activate, select, drag, or open the task card or
+control underneath. Keyboard Escape keeps the existing close-and-focus-return
+behavior.
 
 The shared inline composer inherits its destination from the containing day,
 weekly Backlog, List, or Braindump. Enter creates a task and keeps capture

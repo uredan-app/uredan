@@ -367,22 +367,21 @@ describe("shared product components", () => {
     expect(html).not.toContain("block truncate text-[0.9375rem]");
   });
 
-  it("uses a priority circle and plain accessible due date instead of badges", () => {
+  it("uses an assigned priority circle and plain accessible due date instead of badges", () => {
     const html = renderToStaticMarkup(
       <TaskCard
         task={{
           ...task,
-          priority: "none",
+          priority: "high",
           dueLabel: "Jul 26",
           dueState: "overdue"
         }}
       />
     );
 
-    expect(html).toContain('data-task-priority="none"');
-    expect(html).toContain('aria-label="No priority"');
-    expect(html).toContain("border-2 border-current bg-background");
-    expect(html).toContain('style="border-color:currentColor"');
+    expect(html).toContain('data-task-priority="high"');
+    expect(html).toContain('aria-label="High priority"');
+    expect(html).toContain("border-error-foreground bg-error-foreground");
     expect(html).toContain("text-muted-foreground");
     expect(html).toContain('aria-label="Overdue: Jul 26"');
     expect(html).toContain('aria-hidden="true">Jul 26</span>');
@@ -400,7 +399,7 @@ describe("shared product components", () => {
   it("keeps quiet unset controls mounted in their stable property order", () => {
     const html = renderToStaticMarkup(
       <TaskCard
-        task={{ ...task, plannedMinutes: null, dueLabel: null }}
+        task={{ ...task, plannedMinutes: null, priority: "none", dueLabel: null }}
         priorityControl={<button type="button">Priority control</button>}
         durationControl={<button type="button">Duration control</button>}
         dueControl={<button type="button">Due control</button>}
@@ -420,7 +419,7 @@ describe("shared product components", () => {
     );
     expect(html).toContain('role="img" aria-label="Rolled over 2 times"');
     expect(html).toContain('data-slot="task-card-rollover-value" aria-hidden="true"');
-    expect(html.match(/uredan-task-card-unset-control/g)).toHaveLength(3);
+    expect(html.match(/uredan-task-card-unset-control/g)).toHaveLength(4);
     expect(html).toContain('data-assigned="false"');
   });
 

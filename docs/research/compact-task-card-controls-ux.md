@@ -956,3 +956,63 @@ comparison would not alter the integration.
   offline capture, rollback, accessibility, layout, formatting, architecture,
   MCP parity, lint, typecheck, unit tests, Storybook tests/build, application
   build, and focused desktop/mobile Planner and Tasks suites.
+
+## Narrow follow-up: consume outside dismissal and hide unset priority
+
+Reviewed: 2026-08-08
+
+### User outcome and current-pattern evidence
+
+A task-card user can dismiss an open property popover without the same pointer
+press opening, selecting, dragging, or changing the card underneath. A desktop
+user also sees only assigned properties at rest; **No priority** follows the
+same quiet reveal rule as unset duration, List, due date, and Labels.
+
+The shared Base UI popover wrapper, TaskCard action slots, property stories,
+and Planner/Tasks pointer journeys were rechecked. Base UI's current Popover
+documentation confirms that a Backdrop is the overlay beneath an open popover;
+the shared transparent backdrop consumes the dismissal sequence and stops its
+portal event from bubbling into the task card. This is a narrow correction of
+the accepted anchored-property and quiet-unset-control patterns, so another
+competitor comparison would not change the decision.
+
+### Options, decision, and step delta
+
+1. Close on outside press and allow the browser click to continue. Rejected
+   because one gesture then performs two unrelated actions.
+2. Require Close buttons on every compact property popover. Rejected because
+   it adds a recurring step and visual control to reversible anchored pickers.
+3. Make task property popovers consume outside pointer interaction while
+   retaining outside dismissal and Escape. Chosen because the first press only
+   closes; the next deliberate press can activate the underlying target.
+4. Keep the neutral no-priority ring always visible. Rejected because the user
+   has no assigned value and every other unset property is quiet at desktop
+   rest.
+
+The standard property flow and step count remain unchanged. Outside dismissal
+changes from **press -> dismiss plus underlying action** to **press -> dismiss**.
+No-priority stays in stable DOM/focus order, collapses at desktop fine-pointer
+rest, and reveals on card hover, `focus-within`, or selection.
+
+### State, responsive, accessibility, and data contract
+
+- **Keyboard/focus:** Escape closes and returns focus to the trigger. Tab order
+  remains priority after completion even while its desktop box is collapsed.
+- **Pointer/touch:** the first outside press is consumed. Touch keeps every
+  writable unset property visible; no long-press or swipe behavior changes.
+- **Loading/error/disabled/read-only/rollback:** busy pickers retain their
+  existing dismissal rules and recovery. Read-only cards do not gain an unset
+  action. No mutation or rollback is caused by dismissal.
+- **Reduced motion/destructive/data:** no new animation, destructive action,
+  schema, owner input, persistence, browser capability, or MCP contract.
+
+### Verification plan
+
+- Browser-test outside clicking a second control: the popover closes and the
+  underlying action does not run until a second click.
+- Update unset-control stories and static coverage so no priority collapses at
+  desktop rest, reveals on focus/hover, stays visible on mobile, and assigned
+  priority remains visible.
+- Re-run Planner and Tasks details, drag, modifier selection, property save,
+  Escape/focus return, 375 px touch, accessibility, format, architecture, MCP,
+  lint, typecheck, Storybook, app build, and focused browser checks.

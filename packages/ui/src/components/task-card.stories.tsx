@@ -431,7 +431,7 @@ export const InlineControls: Story = {
 
 export const UnsetControlsKeepStableOrder: Story = {
   args: {
-    task: { ...task, plannedMinutes: null, dueLabel: null },
+    task: { ...task, plannedMinutes: null, priority: "none", dueLabel: null },
     durationControl: (
       <TaskDurationPicker value={null} taskTitle={task.title} onSelect={updateDuration} />
     ),
@@ -452,22 +452,27 @@ export const UnsetControlsKeepStableOrder: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
-    const priority = canvas.getByRole("button", {
-      name: `Priority for ${task.title}: No priority`
-    });
+    const priority = card.querySelector<HTMLElement>('[data-task-priority-trigger="true"]')!;
+    const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
+    const prioritySlot = card.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="priority"]'
+    )!;
     const duration = card.querySelector<HTMLElement>(
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
     await expect(getComputedStyle(duration).opacity).toBe("0");
     await expect(getComputedStyle(due).opacity).toBe("0");
+    await expect(getComputedStyle(prioritySlot).opacity).toBe("0");
+    await expect(prioritySlot.getBoundingClientRect().width).toBe(0);
     await expect(duration.getBoundingClientRect().width).toBe(0);
     await expect(due.getBoundingClientRect().width).toBe(0);
-    await expect(getComputedStyle(priority).opacity).toBe("1");
     await expect(priority.compareDocumentPosition(duration)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await expect(duration.compareDocumentPosition(due)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    priority.focus();
+    details.focus();
     await waitFor(async () => {
+      await expect(getComputedStyle(prioritySlot).opacity).toBe("1");
+      await expect(prioritySlot.getBoundingClientRect().width).toBeGreaterThan(0);
       await expect(getComputedStyle(duration).opacity).toBe("1");
       await expect(getComputedStyle(due).opacity).toBe("1");
       await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);
@@ -481,10 +486,15 @@ export const MobileUnsetControlsStayVisible: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   play: async ({ canvasElement }) => {
     const card = within(canvasElement).getByRole("article");
+    const priority = card.querySelector<HTMLElement>(
+      '[data-task-card-optional-control="priority"]'
+    )!;
     const duration = card.querySelector<HTMLElement>(
       '[data-task-card-optional-control="duration"]'
     )!;
     const due = card.querySelector<HTMLElement>('[data-task-card-optional-control="due"]')!;
+    await expect(getComputedStyle(priority).opacity).toBe("1");
+    await expect(priority.getBoundingClientRect().width).toBeGreaterThan(0);
     await expect(getComputedStyle(duration).opacity).toBe("1");
     await expect(getComputedStyle(due).opacity).toBe("1");
     await expect(duration.getBoundingClientRect().width).toBeGreaterThan(0);

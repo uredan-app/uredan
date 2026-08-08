@@ -235,7 +235,7 @@ export type TaskSuggestionContext =
   | {
       kind: "labels";
       task: { title: string; notes: string | null };
-      labels: readonly { ref: string; name: string }[];
+      availableLabels: readonly { ref: string; name: string }[];
     }
   | {
       kind: "grouping_title";
@@ -513,7 +513,7 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       const draft = await suggestionPort.generate(principal.ownerId, {
         kind: "labels",
         task: suggestionTaskContext(task),
-        labels: Array.from(labelsByRef, ([ref, label]) => ({ ref, name: label.name }))
+        availableLabels: Array.from(labelsByRef, ([ref, label]) => ({ ref, name: label.name }))
       });
       if (draft.kind !== "labels") {
         throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
