@@ -3,9 +3,11 @@
 Status: repository package prepared; public release blocked by the MCP rollout
 gate and reviewer-account readiness.
 
-Uredan uses one shared source package at [`plugins/uredan`](../plugins/uredan)
-with native Codex and Claude manifests. Both hosts connect to the same
-`https://app.uredan.com/mcp` protected resource and load the same bounded
+Uredan uses one shared source package at [`plugins/uredan`](../plugins/uredan).
+Its root `plugin.json`, `skills/`, and `mcp.json` implement the portable Agent
+Plugins 1.0 contract. Native Codex and Claude manifests remain as marketplace
+adapters around that portable core. Every supported host connects to the same
+`https://app.uredan.com/mcp` protected resource and loads the same bounded
 skills. The package adds no browser route, planner control, token flow, or
 background mutation.
 
@@ -13,6 +15,7 @@ background mutation.
 
 Treat the following as one versioned release unit:
 
+- `plugins/uredan/plugin.json` and `plugins/uredan/mcp.json`;
 - `plugins/uredan/.codex-plugin/plugin.json`;
 - `plugins/uredan/.claude-plugin/plugin.json`;
 - `plugins/uredan/.mcp.json`;
@@ -21,17 +24,19 @@ Treat the following as one versioned release unit:
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json`.
 
-Keep both plugin manifest versions identical and use strict semantic versions.
-Patch versions fix copy or compatible workflow behavior, minor versions add
-backward-compatible workflows or metadata, and major versions mark an
-intentional breaking package contract. MCP v1 tools remain stable under ADR
-0012; publish changed tool schemas as versioned application capabilities rather
-than treating a plugin version bump as permission to break them.
+Keep the portable, Codex, and Claude manifest versions identical and use strict
+semantic versions. Patch versions fix copy or compatible workflow behavior,
+minor versions add backward-compatible workflows, metadata, or distribution
+support, and major versions mark an intentional breaking package contract. MCP
+v1 tools remain stable under ADR 0012; publish changed tool schemas as
+versioned application capabilities rather than treating a plugin version bump
+as permission to break them.
 
 Run before every local or public release:
 
 ```sh
 pnpm plugins:check
+npx -y plugins discover ./plugins/uredan --remote
 python3 /path/to/plugin-creator/scripts/validate_plugin.py plugins/uredan
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/capture-work
 python3 /path/to/skill-creator/scripts/quick_validate.py plugins/uredan/skills/plan-day
@@ -43,6 +48,25 @@ pnpm mcp:check
 
 The two Python validators require PyYAML. Install that dependency in an
 isolated tooling environment; do not add it to Uredan's runtime dependencies.
+
+## Portable Agent Plugins package
+
+Agent Plugins 1.0 standardizes the reusable package, not distribution,
+marketplace review, permissions, update policy, or OAuth UX. The portable
+files are deliberately additive:
+
+- `plugin.json` is the closed, schema-versioned portable manifest;
+- `skills/` is the fixed Agent Skills discovery location;
+- `mcp.json` uses the portable `streamable-http` transport name;
+- `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`, and `.mcp.json`
+  retain the native fields and transport spelling required by those hosts.
+
+Do not put Codex interface metadata or Claude-specific fields into the portable
+manifest. Do not collapse `mcp.json` and `.mcp.json`: their schemas intentionally
+use different transport identifiers. `pnpm plugins:check` keeps the identity,
+version, metadata, endpoint, and skills aligned, while `npx plugins discover`
+exercises cross-client discovery. A conforming package still needs the
+vendor-specific publication and update steps below.
 
 ## Public-release blockers
 
@@ -90,15 +114,16 @@ distribution; it does not publish the plugin publicly.
    approved snapshot and explicitly select **Publish** when the production
    release gates are still green.
 
-See the current official [submission guide](https://developers.openai.com/plugins/submit)
+See the current official
+[submission guide](https://developers.openai.com/plugins/deploy/submission)
 before each release because fields and policy requirements can change.
 
 ### Update the OpenAI listing
 
 1. Make the server change backward-compatible first and deploy it behind the
    normal protected release path.
-2. Bump both checked-in plugin manifests and update skills, prompts, eval cases,
-   listing metadata, and release notes together.
+2. Bump all three checked-in plugin manifests and update both MCP declarations,
+   skills, prompts, eval cases, listing metadata, and release notes together.
 3. Re-run local validation, authenticated host smokes, and the complete
    submission fixture.
 4. In the portal, rescan the MCP server and re-upload or re-import the final
@@ -134,9 +159,10 @@ team testing. Public third-party discovery is handled through Anthropic's
 
 ### Update the Claude listing
 
-1. Bump both plugin manifests for every released package change and commit the
-   final validated source. Claude will not treat changed files with the same
-   explicit manifest version as a new release.
+1. Bump the portable, Codex, and Claude plugin manifests for every released
+   package change and commit the final validated source. Claude will not treat
+   changed files with the same explicit native manifest version as a new
+   release.
 2. Update the `claude-community` source selector through its documented update
    workflow. Approved sources are commit-pinned and the catalog's scheduled
    sync may open or merge the selector update; verify the exact public commit

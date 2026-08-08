@@ -222,7 +222,7 @@ flag, and the correction adds no stored data or migration.
 
 Status: Accepted implementation brief
 
-Reviewed: 2026-08-02
+Reviewed: 2026-08-08
 
 ### User outcome, frequency, and insertion point
 
@@ -241,14 +241,25 @@ plugin metadata, and the provider-neutral language on `/ai`.
 
 ### Current pattern evidence
 
-Reviewed from current official product documentation on 2026-08-02:
+Reviewed from current official product documentation on 2026-08-08:
 
+- [Vercel's Agent Plugins announcement](https://vercel.com/blog/introducing-agent-plugins)
+  and the published [Agent Plugins 1.0 specification](https://agent-plugins.org)
+  define a portable root `plugin.json`, fixed `skills/` discovery, and a
+  schema-versioned root `mcp.json`. The standard intentionally leaves
+  installation, marketplace distribution, permissions, updates, and OAuth UX
+  to clients.
+- The Agent Plugins
+  [compatible-client registry](https://agent-plugins.org/compatible-clients)
+  lists ChatGPT and Codex with Agent Skills plus Streamable HTTP MCP support.
+  Portable components are validated independently so one unavailable MCP
+  connection does not invalidate otherwise valid skills.
 - [OpenAI plugin packaging](https://developers.openai.com/plugins/build/plugins)
   uses a `.codex-plugin/plugin.json`, optional packaged skills and MCP
   configuration, and a repo marketplace at
   `.agents/plugins/marketplace.json`. Public submissions are reviewed and then
   explicitly published to the shared ChatGPT and Codex directory.
-- [OpenAI plugin submission](https://developers.openai.com/plugins/submit)
+- [OpenAI plugin submission](https://developers.openai.com/plugins/deploy/submission)
   requires a production HTTPS endpoint, install-surface metadata, skill and
   tool test cases, review, and an explicit publish action. MCP metadata and
   skills are versioned snapshots, so later changes require another reviewed
@@ -275,10 +286,11 @@ gates.
 3. Add vendor-specific controls inside Uredan. Rejected because installation
    and authorization belong to the consuming client, while Uredan Settings
    already owns connection management.
-4. Package a shared `plugins/uredan` source with native Codex and Claude
-   manifests, one remote MCP declaration, shared skills, and separate
-   repo-marketplace catalogs. Chosen because it preserves provider-neutral
-   behavior while allowing each host to validate its native metadata.
+4. Package a shared `plugins/uredan` source with an Agent Plugins 1.0 portable
+   core, native Codex and Claude adapters, portable and native remote MCP
+   declarations, shared skills, and separate repo-marketplace catalogs. Chosen
+   because it gives portable clients fixed discovery without discarding the
+   richer metadata and publication paths each marketplace still requires.
 
 The first package contains only frequent, explainable workflows: capture work,
 plan a day, and review unfinished work. Skills must read before proposing a
@@ -324,8 +336,11 @@ OAuth credentials.
 
 ### Whole-journey verification plan
 
-- Validate the Codex manifest, repo marketplace, skill metadata, remote MCP
-  declaration, legal links, semantic version alignment, and starter prompts.
+- Validate the closed Agent Plugins manifest, portable Streamable HTTP MCP
+  declaration, cross-client discovery, and schema-version alignment.
+- Validate the Codex manifest, repo marketplace, skill metadata, native remote
+  MCP declaration, legal links, semantic version alignment, and starter
+  prompts.
 - Validate the Claude manifest and marketplace in strict mode and install the
   local package from a fresh host profile.
 - Run at least five positive and three negative submission cases against an

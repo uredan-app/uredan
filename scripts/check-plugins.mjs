@@ -4,6 +4,22 @@ import path from "node:path";
 
 const CANONICAL_MCP_URL = "https://app.uredan.com/mcp";
 const EXPECTED_SKILLS = ["capture-work", "plan-day", "review-work"];
+const AGENT_PLUGINS_SPEC_VERSION = "1.0.0";
+const AGENT_PLUGIN_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/plugin.schema.json`;
+const AGENT_PLUGIN_MCP_SCHEMA = `https://agent-plugins.org/schemas/${AGENT_PLUGINS_SPEC_VERSION}/mcp.schema.json`;
+const PORTABLE_MANIFEST_FIELDS = new Set([
+  "$schema",
+  "name",
+  "version",
+  "description",
+  "author",
+  "homepage",
+  "repository",
+  "license",
+  "keywords",
+  "extensions"
+]);
+const PORTABLE_PLUGIN_NAME = /^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -17,6 +33,16 @@ function readJson(root, relativePath) {
 
 function readText(root, relativePath) {
   return readFileSync(path.join(root, relativePath), "utf8");
+}
+
+function validateClosedObject(value, allowedFields, label) {
+  invariant(
+    value && typeof value === "object" && !Array.isArray(value),
+    `${label} must be an object`
+  );
+  for (const field of Object.keys(value)) {
+    invariant(allowedFields.has(field), `${label} contains unsupported field ${field}`);
+  }
 }
 
 function validateSkill(root, skillName, knownTools) {
@@ -54,25 +80,79 @@ function validateSkill(root, skillName, knownTools) {
 export function validatePluginPackage(
   root = path.resolve(fileURLToPath(new URL("..", import.meta.url)))
 ) {
+  const portableManifest = readJson(root, "plugins/uredan/plugin.json");
   const codexManifest = readJson(root, "plugins/uredan/.codex-plugin/plugin.json");
   const claudeManifest = readJson(root, "plugins/uredan/.claude-plugin/plugin.json");
-  const mcp = readJson(root, "plugins/uredan/.mcp.json");
+  const portableMcp = readJson(root, "plugins/uredan/mcp.json");
+  const nativeMcp = readJson(root, "plugins/uredan/.mcp.json");
   const codexMarketplace = readJson(root, ".agents/plugins/marketplace.json");
   const claudeMarketplace = readJson(root, ".claude-plugin/marketplace.json");
   const evals = readJson(root, "plugins/uredan/evals/openai-submission.json");
   const legacyRegistry = readJson(root, "packages/application/src/capability-registry.json");
   const capabilityManifest = readJson(root, "packages/application/src/capability-manifest.json");
 
-  invariant(codexManifest.name === "uredan", "Codex plugin name must be uredan");
+  validateClosedObject(portableManifest, PORTABLE_MANIFEST_FIELDS, "Portable plugin manifest");
+  invariant(portableManifest.$schema === AGENT_PLUGIN_SCHEMA, "Portable plugin schema is invalid");
+  invariant(portableManifest.name === "uredan", "Portable plugin name must be uredan");
+  invariant(
+    portableManifest.name.length <= 64 && PORTABLE_PLUGIN_NAME.test(portableManifest.name),
+    "Portable plugin name does not satisfy Agent Plugins 1.0"
+  );
+  validateClosedObject(portableManifest.author, new Set(["name", "email", "url"]), "Plugin author");
+  invariant(
+    Object.values(portableManifest.author).every((value) => typeof value === "string"),
+    "Portable plugin author values must be strings"
+  );
+  invariant(
+    Array.isArray(portableManifest.keywords) &&
+      portableManifest.keywords.every((keyword) => typeof keyword === "string"),
+    "Portable plugin keywords must be strings"
+  );
+  invariant(
+    codexManifest.name === portableManifest.name,
+    "Codex plugin name must match portable plugin"
+  );
   invariant(claudeManifest.name === codexManifest.name, "Plugin names must match");
-  invariant(SEMVER.test(codexManifest.version), "Plugin version must use strict semver");
+  invariant(SEMVER.test(portableManifest.version), "Plugin version must use strict semver");
+  invariant(
+    codexManifest.version === portableManifest.version,
+    "Codex version must match portable plugin"
+  );
   invariant(claudeManifest.version === codexManifest.version, "Plugin versions must match");
   invariant(codexManifest.mcpServers === "./.mcp.json", "Codex must use shared MCP config");
   invariant(claudeManifest.mcpServers === "./.mcp.json", "Claude must use shared MCP config");
 
-  const server = mcp.mcpServers?.uredan;
-  invariant(server?.type === "http", "Uredan MCP server must use remote HTTP");
-  invariant(server?.url === CANONICAL_MCP_URL, "Uredan MCP URL must be canonical");
+  for (const field of ["description", "author", "homepage", "repository", "keywords"]) {
+    invariant(
+      JSON.stringify(codexManifest[field]) === JSON.stringify(portableManifest[field]),
+      `Codex ${field} must match portable plugin metadata`
+    );
+    invariant(
+      JSON.stringify(claudeManifest[field]) === JSON.stringify(portableManifest[field]),
+      `Claude ${field} must match portable plugin metadata`
+    );
+  }
+
+  validateClosedObject(portableMcp, new Set(["$schema", "mcpServers"]), "Portable MCP config");
+  invariant(portableMcp.$schema === AGENT_PLUGIN_MCP_SCHEMA, "Portable MCP schema is invalid");
+  validateClosedObject(portableMcp.mcpServers, new Set(["uredan"]), "Portable MCP servers");
+  const portableServer = portableMcp.mcpServers?.uredan;
+  validateClosedObject(portableServer, new Set(["type", "url", "headers"]), "Portable MCP server");
+  invariant(
+    portableServer.type === "streamable-http",
+    "Portable MCP server must use Streamable HTTP"
+  );
+  invariant(portableServer.url === CANONICAL_MCP_URL, "Portable MCP URL must be canonical");
+  if (portableServer.headers) {
+    invariant(
+      Object.values(portableServer.headers).every((header) => typeof header === "string"),
+      "Portable MCP headers must be strings"
+    );
+  }
+
+  const nativeServer = nativeMcp.mcpServers?.uredan;
+  invariant(nativeServer?.type === "http", "Native MCP server must use remote HTTP");
+  invariant(nativeServer?.url === CANONICAL_MCP_URL, "Native MCP URL must be canonical");
 
   for (const field of ["websiteURL", "privacyPolicyURL", "termsOfServiceURL"]) {
     invariant(
@@ -122,6 +202,7 @@ export function validatePluginPackage(
   return {
     plugin: codexManifest.name,
     version: codexManifest.version,
+    portableSpec: AGENT_PLUGINS_SPEC_VERSION,
     skills: EXPECTED_SKILLS.length,
     positiveCases: evals.positive.length,
     negativeCases: evals.negative.length
