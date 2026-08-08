@@ -2,6 +2,7 @@ import type * as BillingModule from "@uredan/billing";
 import type * as BillingServerModule from "@uredan/billing/server";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
+import type * as TaskAttachmentStorageModule from "@/lib/task-attachment-storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -13,8 +14,10 @@ const billingMocks = vi.hoisted(() => ({
   createPortalSession: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
   enforceRateLimit: vi.fn(),
+  finalizeTaskAttachmentAccountDeletion: vi.fn(),
   getAuthSession: vi.fn(),
   getReadablePlannerContext: vi.fn(),
+  prepareTaskAttachmentAccountDeletion: vi.fn(),
   retrieveSubscription: vi.fn()
 }));
 
@@ -55,6 +58,15 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
   return {
     ...original,
     enforceRateLimit: billingMocks.enforceRateLimit
+  };
+});
+
+vi.mock("@/lib/task-attachment-storage", async (importOriginal) => {
+  const original = await importOriginal<typeof TaskAttachmentStorageModule>();
+  return {
+    ...original,
+    finalizeTaskAttachmentAccountDeletion: billingMocks.finalizeTaskAttachmentAccountDeletion,
+    prepareTaskAttachmentAccountDeletion: billingMocks.prepareTaskAttachmentAccountDeletion
   };
 });
 
@@ -101,6 +113,8 @@ describe("disabled billing routes", () => {
     process.env.RATE_LIMIT_SECRET = sessionScopeSecret;
     process.env.VERCEL_ENV = "production";
     billingMocks.enforceRateLimit.mockResolvedValue(undefined);
+    billingMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
+    billingMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     billingMocks.getAuthSession.mockResolvedValue({
       user: {
         id: "user-1",

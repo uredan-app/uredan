@@ -721,7 +721,8 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       labels: task.labels.map(({ name }) => name),
       labelIds: task.labels.map(({ id }) => id),
       recurrenceStatus: task.recurrenceStatus,
-      reminder: task.reminder
+      reminder: task.reminder,
+      attachmentPreview: task.attachmentPreview ?? null
     };
   });
 }

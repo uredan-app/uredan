@@ -26,6 +26,7 @@ import {
   taskSystemConflictTask
 } from "@/lib/task-system-request";
 import { createDueDateOptions } from "@/lib/task-date-options";
+import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
 import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
@@ -120,7 +121,8 @@ import {
   type TaskLabelColorToken,
   type TaskLibraryActionSurface,
   type TaskLibraryNavigationSection,
-  type TaskListIconName
+  type TaskListIconName,
+  type TaskAttachmentDraft
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import {
@@ -143,6 +145,8 @@ import {
   ListPlusIcon,
   ListChecksIcon,
   ListTodoIcon,
+  ImagesIcon,
+  PaperclipIcon,
   PlusIcon,
   TagIcon,
   Trash2Icon,
@@ -469,6 +473,10 @@ const VIEW_COPY: Record<
     title: "Completed",
     description: "Recently completed work, newest first."
   },
+  files: {
+    title: "Files",
+    description: "Photos and files from active, completed, and trashed tasks."
+  },
   archived: {
     title: "Archived items",
     description: "Restore Lists, labels, and saved views without changing their tasks or filters."
@@ -518,6 +526,7 @@ function matchesView(
   if (trashed) return false;
   if (view.startsWith("list:")) return task.listId === view.slice("list:".length);
   if (view === "archived") return false;
+  if (view === "files") return false;
   if (view === "completed") return completionOverride === undefined ? task.completed : true;
   if (completionOverride === undefined && task.completed) return false;
   if (view === "all") return true;
@@ -1197,6 +1206,13 @@ export function TasksClient({
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | undefined>(tasks.length);
+  const [fileCategory, setFileCategory] = useState<"photos" | "files">("photos");
+  const [fileItems, setFileItems] = useState<ClientTaskAttachment[]>([]);
+  const [fileCursor, setFileCursor] = useState<string | null>(null);
+  const [fileTotal, setFileTotal] = useState(0);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesLoadingMore, setFilesLoadingMore] = useState(false);
+  const [filesError, setFilesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(mode === "live");
   const [listsLoading, setListsLoading] = useState(mode === "live");
   const [listMetadataResolved, setListMetadataResolved] = useState(mode === "mock");
@@ -1725,7 +1741,7 @@ export function TasksClient({
         restoreWindow?: boolean;
       } = {}
     ): Promise<void> => {
-      if (selectedView === "archived") {
+      if (selectedView === "archived" || selectedView === "files") {
         taskLoadRef.current?.controller.abort();
         taskLoadRef.current = null;
         loadedTaskPageCountRef.current = 1;
@@ -1940,6 +1956,60 @@ export function TasksClient({
       cancelled = true;
     };
   }, [loadTasks, refreshRevision]);
+
+  const loadFiles = useCallback(
+    async (options: { append?: boolean; cursor?: string | null } = {}) => {
+      if (selectedView !== "files") return;
+      if (mode === "mock") {
+        setFileItems([]);
+        setFileCursor(null);
+        setFileTotal(0);
+        setFilesLoading(false);
+        setFilesLoadingMore(false);
+        setFilesError(null);
+        return;
+      }
+      if (options.append) setFilesLoadingMore(true);
+      else setFilesLoading(true);
+      setFilesError(null);
+      try {
+        const parameters = new URLSearchParams({ category: fileCategory, limit: "50" });
+        if (query) parameters.set("query", query);
+        if (options.cursor) parameters.set("cursor", options.cursor);
+        const payload = await readJson<{
+          attachments: ClientTaskAttachment[];
+          nextCursor: string | null;
+          total: number;
+        }>(await fetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
+        setFileItems((current) =>
+          options.append
+            ? [
+                ...current,
+                ...payload.attachments.filter(
+                  ({ id }) => !current.some((attachment) => attachment.id === id)
+                )
+              ]
+            : payload.attachments
+        );
+        setFileCursor(payload.nextCursor);
+        setFileTotal(payload.total);
+      } catch (loadError) {
+        setFilesError(
+          loadError instanceof Error ? loadError.message : "Files could not be loaded."
+        );
+      } finally {
+        setFilesLoading(false);
+        setFilesLoadingMore(false);
+      }
+    },
+    [fileCategory, mode, query, selectedView]
+  );
+
+  useEffect(() => {
+    if (selectedView !== "files") return;
+    void refreshRevision;
+    void loadFiles();
+  }, [loadFiles, refreshRevision, selectedView]);
 
   useEffect(
     () => () => {
@@ -4012,7 +4082,8 @@ export function TasksClient({
 
   async function createQuickTask(
     value: QuickAddValue,
-    operationKeys: QuickAddOperationKeys
+    operationKeys: QuickAddOperationKeys,
+    attachments: TaskAttachmentDraft[]
   ): Promise<QuickAddSubmitResult> {
     if (quickAddOffline) {
       if (!offlineCaptureEnabled) {
@@ -4083,7 +4154,8 @@ export function TasksClient({
         })
       })
     );
-    mergeBraindumpTaskLocally(taskSystemTaskToPlannerTask(task));
+    let savedTask = taskSystemTaskToPlannerTask(task);
+    let retryLabels: (() => Promise<void>) | null = null;
     if (value.labelIds.length > 0) {
       const applyLabels = async () => {
         await assignQuickAddLabels({
@@ -4097,18 +4169,63 @@ export function TasksClient({
       try {
         await applyLabels();
       } catch {
-        setRefreshRevision((current) => current + 1);
-        setError(null);
-        return {
-          followUp: {
-            id: `quick-add-labels:${task.id}`,
-            message: `${task.title} was created, but its labels still need to be applied.`,
-            retry: applyLabels
-          }
+        retryLabels = applyLabels;
+      }
+    }
+    let retryAttachments: (() => Promise<void>) | null = null;
+    if (attachments.length > 0) {
+      let pendingAttachments = [...attachments];
+      const attachFiles = async (): Promise<ClientTaskAttachment[]> => {
+        if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
+        const result = await attachDraftsToTask(offlineReplicaOwnerId, task.id, pendingAttachments);
+        pendingAttachments = result.failures.map(({ draft }) => draft);
+        const preview = result.attachments.find(({ contentType }) =>
+          contentType.startsWith("image/")
+        );
+        if (preview) {
+          savedTask = {
+            ...savedTask,
+            attachmentPreview: {
+              id: preview.id,
+              filename: preview.filename,
+              contentType: preview.contentType
+            }
+          };
+        }
+        if (pendingAttachments.length > 0) throw result.failures[0]!.error;
+        return result.attachments;
+      };
+      try {
+        await attachFiles();
+      } catch {
+        retryAttachments = async () => {
+          await attachFiles();
         };
       }
     }
+    mergeBraindumpTaskLocally(savedTask);
     setRefreshRevision((current) => current + 1);
+    const followUpMessage =
+      retryLabels && retryAttachments
+        ? `${task.title} was created, but its labels and attachments still need to be applied.`
+        : retryLabels
+          ? `${task.title} was created, but its labels still need to be applied.`
+          : retryAttachments
+            ? `${task.title} was created, but its attachments still need to be uploaded.`
+            : null;
+    if (followUpMessage) {
+      setError(null);
+      return {
+        followUp: {
+          id: `quick-add-follow-up:${task.id}`,
+          message: followUpMessage,
+          retry: async () => {
+            await retryLabels?.();
+            await retryAttachments?.();
+          }
+        }
+      };
+    }
   }
 
   async function retryOfflineCapture(itemId: string) {
@@ -4657,7 +4774,8 @@ export function TasksClient({
         plannedMinutes: options.plannedMinutes,
         labelIds: options.labelIds
       },
-      operationKeys
+      operationKeys,
+      options.attachments
     );
   }
 
@@ -5161,6 +5279,16 @@ export function TasksClient({
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const taskLibraryActions = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+      <Button
+        type="button"
+        variant={selectedView === "files" ? "secondary" : "outline"}
+        size="sm"
+        aria-current={selectedView === "files" ? "page" : undefined}
+        onClick={() => navigateToView("files")}
+      >
+        <PaperclipIcon />
+        Files
+      </Button>
       <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
         <UploadIcon />
         Import tasks
@@ -6100,7 +6228,7 @@ export function TasksClient({
           }}
           activeFilterCount={activeFilterCount}
           filterControls={
-            selectedView === "archived" ? null : (
+            selectedView === "archived" || selectedView === "files" ? null : (
               <>
                 <Select
                   value={
@@ -6477,58 +6605,194 @@ export function TasksClient({
               </>
             )
           }
-          actions={taskLibraryActions}
+          actions={
+            selectedView === "files" ? (
+              <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={fileCategory === "photos" ? "secondary" : "ghost"}
+                  aria-pressed={fileCategory === "photos"}
+                  onClick={() => setFileCategory("photos")}
+                >
+                  <ImagesIcon aria-hidden="true" />
+                  Photos
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={fileCategory === "files" ? "secondary" : "ghost"}
+                  aria-pressed={fileCategory === "files"}
+                  onClick={() => setFileCategory("files")}
+                >
+                  <FileTextIcon aria-hidden="true" />
+                  Files
+                </Button>
+              </div>
+            ) : (
+              taskLibraryActions
+            )
+          }
           resultCount={
-            selectedView === "archived"
-              ? visibleArchivedLists.length +
-                visibleArchivedLabels.length +
-                visibleArchivedSavedViews.length
-              : total
+            selectedView === "files"
+              ? fileTotal
+              : selectedView === "archived"
+                ? visibleArchivedLists.length +
+                  visibleArchivedLabels.length +
+                  visibleArchivedSavedViews.length
+                : total
           }
           resultUnit={
-            selectedView === "archived"
-              ? { singular: "item", plural: "items" }
-              : { singular: "task", plural: "tasks" }
+            selectedView === "files"
+              ? { singular: "file", plural: "files" }
+              : selectedView === "archived"
+                ? { singular: "item", plural: "items" }
+                : { singular: "task", plural: "tasks" }
           }
-          loading={loading || (selectedView === "archived" && (listsLoading || metadataLoading))}
-          loadingMore={loadingMore}
-          error={error}
-          onRetry={() => setRefreshRevision((current) => current + 1)}
+          loading={
+            selectedView === "files"
+              ? filesLoading
+              : loading || (selectedView === "archived" && (listsLoading || metadataLoading))
+          }
+          loadingMore={selectedView === "files" ? filesLoadingMore : loadingMore}
+          error={selectedView === "files" ? filesError : error}
+          onRetry={() =>
+            selectedView === "files"
+              ? void loadFiles()
+              : setRefreshRevision((current) => current + 1)
+          }
           hasResults={
-            selectedView === "archived"
-              ? visibleArchivedLists.length +
-                  visibleArchivedLabels.length +
-                  visibleArchivedSavedViews.length >
-                  0 || retainArchivedLabelsHeading
-              : tasks.length > 0 || archivedListView
+            selectedView === "files"
+              ? fileItems.length > 0
+              : selectedView === "archived"
+                ? visibleArchivedLists.length +
+                    visibleArchivedLabels.length +
+                    visibleArchivedSavedViews.length >
+                    0 || retainArchivedLabelsHeading
+                : tasks.length > 0 || archivedListView
           }
-          hasMore={Boolean(nextCursor)}
-          onLoadMore={() => void loadTasks({ append: true, cursor: nextCursor })}
+          hasMore={selectedView === "files" ? Boolean(fileCursor) : Boolean(nextCursor)}
+          onLoadMore={() =>
+            selectedView === "files"
+              ? void loadFiles({ append: true, cursor: fileCursor })
+              : void loadTasks({ append: true, cursor: nextCursor })
+          }
           readOnly={readOnly}
           empty={{
             title:
-              selectedView === "archived"
+              selectedView === "files"
                 ? query
-                  ? "No matching archived items"
-                  : "No archived items"
-                : selectedView === "trash"
-                  ? "Trash is empty"
-                  : query
-                    ? "No matching tasks"
-                    : `No tasks in ${viewCopy?.title ?? "this view"}`,
+                  ? `No matching ${fileCategory}`
+                  : fileCategory === "photos"
+                    ? "No photos attached"
+                    : "No files attached"
+                : selectedView === "archived"
+                  ? query
+                    ? "No matching archived items"
+                    : "No archived items"
+                  : selectedView === "trash"
+                    ? "Trash is empty"
+                    : query
+                      ? "No matching tasks"
+                      : `No tasks in ${viewCopy?.title ?? "this view"}`,
             description:
-              selectedView === "archived"
+              selectedView === "files"
                 ? query
                   ? "Try another search or clear the current query."
-                  : "Lists, labels, and saved views you archive will remain recoverable here."
-                : selectedView === "trash"
-                  ? "Tasks moved to Trash stay recoverable until you permanently delete them."
-                  : query
+                  : "Attachments from active, completed, and trashed tasks will appear here."
+                : selectedView === "archived"
+                  ? query
                     ? "Try another search or clear the current query."
-                    : "Capture a task when something belongs here."
+                    : "Lists, labels, and saved views you archive will remain recoverable here."
+                  : selectedView === "trash"
+                    ? "Tasks moved to Trash stay recoverable until you permanently delete them."
+                    : query
+                      ? "Try another search or clear the current query."
+                      : "Capture a task when something belongs here."
           }}
         >
-          {selectedView === "archived" ? (
+          {selectedView === "files" ? (
+            <div
+              className={cn(
+                fileCategory === "photos"
+                  ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                  : "grid gap-2"
+              )}
+            >
+              {fileItems.map((attachment) => {
+                const taskView = attachment.taskTrashed
+                  ? "trash"
+                  : attachment.taskCompleted
+                    ? "completed"
+                    : "all";
+                const taskStatus = attachment.taskTrashed
+                  ? "Trash"
+                  : attachment.taskCompleted
+                    ? "Completed"
+                    : "Active";
+                return fileCategory === "photos" ? (
+                  <article
+                    key={attachment.id}
+                    className="min-w-0 overflow-hidden rounded-xl border border-border bg-background shadow-sm"
+                  >
+                    <a
+                      href={attachment.contentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <img
+                        src={attachment.contentUrl}
+                        alt={attachment.filename}
+                        className="aspect-[4/3] w-full object-cover"
+                      />
+                    </a>
+                    <div className="grid gap-1 p-3">
+                      <span className="truncate text-sm font-medium" title={attachment.filename}>
+                        {attachment.filename}
+                      </span>
+                      <Link
+                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
+                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      >
+                        {attachment.taskTitle} · {taskStatus}
+                      </Link>
+                    </div>
+                  </article>
+                ) : (
+                  <article
+                    key={attachment.id}
+                    className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background p-3"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                      <FileTextIcon aria-hidden="true" />
+                    </span>
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <a
+                        href={`${attachment.contentUrl}?download=1`}
+                        className="truncate text-sm font-medium underline-offset-2 hover:underline"
+                      >
+                        {attachment.filename}
+                      </a>
+                      <Link
+                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
+                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      >
+                        {attachment.taskTitle} · {taskStatus}
+                      </Link>
+                    </span>
+                    <Button
+                      render={<a href={`${attachment.contentUrl}?download=1`} />}
+                      variant="ghost"
+                      size="sm"
+                    >
+                      Download
+                    </Button>
+                  </article>
+                );
+              })}
+            </div>
+          ) : selectedView === "archived" ? (
             <div className="grid gap-6">
               {visibleArchivedLists.length > 0 ? (
                 <section aria-labelledby="archived-lists-heading" className="grid gap-2">
@@ -7228,6 +7492,7 @@ export function TasksClient({
                 timeZone={timeZone}
                 mode={mode}
                 online={mode === "mock" || offlineQuickAdd.online}
+                ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
                 dayOptions={planningOptions}
                 dueDayOptions={dueOptions}
                 listOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}

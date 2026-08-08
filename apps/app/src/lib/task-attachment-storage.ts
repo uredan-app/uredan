@@ -1,0 +1,329 @@
+import { Buffer } from "node:buffer";
+import { lookup } from "node:dns/promises";
+import { isIP, type LookupFunction } from "node:net";
+
+import { del, get, head, put, type GetBlobResult } from "@vercel/blob";
+import { createTaskAttachmentCleanupRepository } from "@uredan/db";
+import { Agent, fetch as pinnedFetch } from "undici";
+
+export const MAX_TASK_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+export const MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_TASK_ATTACHMENTS = 20;
+
+const REMOTE_IMAGE_TIMEOUT_MS = 10_000;
+const MAX_REMOTE_REDIRECTS = 3;
+const BLOCKED_CONTENT_TYPES = new Set([
+  "image/svg+xml",
+  "text/html",
+  "application/xhtml+xml",
+  "application/javascript",
+  "text/javascript"
+]);
+
+export type StoredTaskAttachment = {
+  pathname: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+};
+
+export function sanitizeTaskAttachmentFilename(value: string): string {
+  const withoutControls = Array.from(value.normalize("NFKC"), (character) => {
+    const codePoint = character.codePointAt(0) ?? 0;
+    return codePoint <= 31 || codePoint === 127 ? "-" : character;
+  }).join("");
+  const normalized = withoutControls
+    .replace(/[/\\]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
+  return normalized || "attachment";
+}
+
+export function taskAttachmentUploadPath(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+  filename: string;
+}): string {
+  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeTaskAttachmentFilename(input.filename)}`;
+}
+
+export function taskAttachmentContentTypeAllowed(contentType: string): boolean {
+  const normalized = contentType.split(";", 1)[0]!.trim().toLowerCase();
+  return (
+    normalized.length > 0 &&
+    normalized.length <= 200 &&
+    !BLOCKED_CONTENT_TYPES.has(normalized) &&
+    !normalized.endsWith("+html")
+  );
+}
+
+function isPrivateIpv4(address: string): boolean {
+  const octets = address.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((value) => !Number.isInteger(value))) return true;
+  const [first, second] = octets as [number, number, number, number];
+  return (
+    first === 0 ||
+    first === 10 ||
+    first === 127 ||
+    (first === 100 && second >= 64 && second <= 127) ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 0) ||
+    (first === 192 && second === 168) ||
+    (first === 198 && (second === 18 || second === 19)) ||
+    first >= 224
+  );
+}
+
+function isPrivateIp(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return isPrivateIpv4(address);
+  if (family !== 6) return true;
+  const normalized = address.toLowerCase();
+  if (
+    normalized === "::" ||
+    normalized === "::1" ||
+    normalized.startsWith("fc") ||
+    normalized.startsWith("fd") ||
+    normalized.startsWith("fe8") ||
+    normalized.startsWith("fe9") ||
+    normalized.startsWith("fea") ||
+    normalized.startsWith("feb") ||
+    normalized.startsWith("ff")
+  ) {
+    return true;
+  }
+  const mappedIpv4 = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)?.[1];
+  return mappedIpv4 ? isPrivateIpv4(mappedIpv4) : false;
+}
+
+export async function assertPublicTaskAttachmentUrl(value: string): Promise<URL> {
+  const url = new URL(value);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    (url.port && url.port !== "443")
+  ) {
+    throw new Error("The image URL is not allowed.");
+  }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost")) {
+    throw new Error("The image URL is not allowed.");
+  }
+  if (isIP(hostname)) {
+    if (isPrivateIp(hostname)) throw new Error("The image URL is not allowed.");
+    return url;
+  }
+  const addresses = await lookup(hostname, { all: true, verbatim: true });
+  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateIp(address))) {
+    throw new Error("The image URL is not allowed.");
+  }
+  return url;
+}
+
+async function fetchPublicTaskAttachmentUrl(url: URL): Promise<{
+  response: Response;
+  dispatcher: Agent;
+}> {
+  const addresses = await lookup(url.hostname, { all: true, verbatim: true });
+  if (addresses.length === 0 || addresses.some(({ address }) => isPrivateIp(address))) {
+    throw new Error("The image URL is not allowed.");
+  }
+  const orderedAddresses = [...addresses].sort((left, right) => left.family - right.family);
+  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) {
+      callback(null, orderedAddresses);
+      return;
+    }
+    const address = orderedAddresses[0]!;
+    callback(null, address.address, address.family);
+  };
+  const dispatcher = new Agent({ connect: { lookup: pinnedLookup } });
+  try {
+    const response = (await pinnedFetch(url, {
+      dispatcher,
+      redirect: "manual",
+      signal: AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS),
+      headers: { Accept: "image/*", "User-Agent": "Uredan task attachment fetcher" }
+    })) as unknown as Response;
+    return { response, dispatcher };
+  } catch (error) {
+    await dispatcher.close();
+    throw error;
+  }
+}
+
+function filenameForRemoteImage(url: URL, contentType: string): string {
+  const pathnameName = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  if (pathnameName.trim()) return sanitizeTaskAttachmentFilename(pathnameName);
+  const extension =
+    contentType === "image/png"
+      ? "png"
+      : contentType === "image/webp"
+        ? "webp"
+        : contentType === "image/gif"
+          ? "gif"
+          : contentType === "image/avif"
+            ? "avif"
+            : "jpg";
+  return `pasted-image.${extension}`;
+}
+
+async function readBoundedResponse(response: Response, maximumBytes: number): Promise<Uint8Array> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
+    throw new Error("The image is larger than 10 MB.");
+  }
+  if (!response.body) throw new Error("The image could not be read.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maximumBytes) {
+      await reader.cancel();
+      throw new Error("The image is larger than 10 MB.");
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+export async function ingestRemoteTaskImage(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+  url: string;
+}): Promise<StoredTaskAttachment> {
+  let url = await assertPublicTaskAttachmentUrl(input.url);
+  for (let redirect = 0; redirect <= MAX_REMOTE_REDIRECTS; redirect += 1) {
+    const { response, dispatcher } = await fetchPublicTaskAttachmentUrl(url);
+    let bodyConsumed = false;
+    try {
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get("location");
+        if (!location || redirect === MAX_REMOTE_REDIRECTS) {
+          throw new Error("The image redirected too many times.");
+        }
+        url = await assertPublicTaskAttachmentUrl(new URL(location, url).toString());
+        continue;
+      }
+      if (!response.ok) throw new Error("The image could not be downloaded.");
+      const contentType =
+        response.headers.get("content-type")?.split(";", 1)[0]?.toLowerCase() ?? "";
+      if (!contentType.startsWith("image/") || !taskAttachmentContentTypeAllowed(contentType)) {
+        throw new Error("The URL does not point to a supported image.");
+      }
+      const body = await readBoundedResponse(response, MAX_REMOTE_IMAGE_BYTES);
+      bodyConsumed = true;
+      if (body.byteLength === 0) throw new Error("The image was empty.");
+      const filename = filenameForRemoteImage(url, contentType);
+      const blob = await put(
+        taskAttachmentUploadPath({
+          ownerId: input.ownerId,
+          taskId: input.taskId,
+          attachmentId: input.attachmentId,
+          filename
+        }),
+        Buffer.from(body),
+        {
+          access: "private",
+          addRandomSuffix: true,
+          contentType
+        }
+      );
+      return { pathname: blob.pathname, filename, contentType, sizeBytes: body.byteLength };
+    } finally {
+      if (!bodyConsumed) await response.body?.cancel().catch(() => undefined);
+      await dispatcher.close();
+    }
+  }
+  throw new Error("The image redirected too many times.");
+}
+
+export async function verifyUploadedTaskAttachment(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+  pathname: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+}): Promise<StoredTaskAttachment> {
+  const expectedPrefix = `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/`;
+  if (!input.pathname.startsWith(expectedPrefix)) {
+    throw new Error("The uploaded attachment path was invalid.");
+  }
+  if (
+    input.sizeBytes < 1 ||
+    input.sizeBytes > MAX_TASK_ATTACHMENT_BYTES ||
+    !taskAttachmentContentTypeAllowed(input.contentType)
+  ) {
+    throw new Error("The uploaded attachment was invalid.");
+  }
+  const metadata = await head(input.pathname);
+  const contentType = metadata.contentType.split(";", 1)[0]!.toLowerCase();
+  if (
+    metadata.pathname !== input.pathname ||
+    metadata.size !== input.sizeBytes ||
+    contentType !== input.contentType.toLowerCase() ||
+    !taskAttachmentContentTypeAllowed(contentType)
+  ) {
+    throw new Error("The uploaded attachment did not match its authorization.");
+  }
+  return {
+    pathname: metadata.pathname,
+    filename: sanitizeTaskAttachmentFilename(input.filename),
+    contentType,
+    sizeBytes: metadata.size
+  };
+}
+
+export async function readPrivateTaskAttachment(pathname: string): Promise<GetBlobResult | null> {
+  return get(pathname, { access: "private" });
+}
+
+export async function deletePrivateTaskAttachment(pathname: string): Promise<void> {
+  await del(pathname);
+}
+
+export async function prepareTaskAttachmentAccountDeletion(ownerId: string): Promise<void> {
+  await createTaskAttachmentCleanupRepository().prepareOwnerDeletion(ownerId);
+}
+
+export async function finalizeTaskAttachmentAccountDeletion(ownerId: string): Promise<void> {
+  await createTaskAttachmentCleanupRepository().activateOwner(ownerId);
+}
+
+export async function drainTaskAttachmentCleanup(limit = 100): Promise<{
+  deleted: number;
+  failed: number;
+  hasMore: boolean;
+}> {
+  const repository = createTaskAttachmentCleanupRepository();
+  const rows = await repository.list(limit + 1);
+  let deleted = 0;
+  let failed = 0;
+  for (const row of rows.slice(0, limit)) {
+    try {
+      await deletePrivateTaskAttachment(row.pathname);
+      await repository.complete(row.pathname);
+      deleted += 1;
+    } catch {
+      await repository.fail(row.pathname, "blob_delete_failed");
+      failed += 1;
+    }
+  }
+  return { deleted, failed, hasMore: rows.length > limit };
+}

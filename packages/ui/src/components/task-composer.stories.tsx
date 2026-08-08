@@ -79,7 +79,8 @@ export const Default: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );
@@ -141,7 +142,8 @@ export const DraftProperties: Story = {
         plannedMinutes: 30,
         listId: "list-work",
         dueDate: "2026-08-01",
-        labelIds: ["label-focus"]
+        labelIds: ["label-focus"],
+        attachments: []
       },
       expect.any(Object)
     );
@@ -149,6 +151,61 @@ export const DraftProperties: Story = {
     await expect(operationKeys?.createMutationId).toMatch(/^[0-9a-f-]{36}$/);
     await expect(operationKeys?.labelAssignmentIdempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(input).toHaveValue(""));
+  }
+};
+
+export const ClipboardImageUrl: Story = {
+  args: { onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    await userEvent.click(input);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+
+    await expect(input).toHaveValue("");
+    await expect(canvas.getByText("images.example.test")).toBeVisible();
+    await userEvent.type(input, "Review garden photo");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Review garden photo",
+      expect.objectContaining({
+        attachments: [
+          {
+            id: expect.any(String),
+            kind: "image_url",
+            url: "https://images.example.test/garden.jpg"
+          }
+        ]
+      }),
+      expect.any(Object)
+    );
+  }
+};
+
+export const ClipboardImageFile: Story = {
+  args: { onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const file = new File(["image-data"], "garden.png", { type: "image/png" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(file);
+    await userEvent.click(input);
+    await userEvent.paste(clipboard);
+
+    await expect(canvas.getByText("garden.png")).toBeVisible();
+    await userEvent.type(input, "Keep garden image");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
+    await expect(args.onSubmit).toHaveBeenCalled();
+    const [submittedTitle, submittedOptions] = args.onSubmit.mock.calls.at(-1)!;
+    await expect(submittedTitle).toBe("Keep garden image");
+    await expect(submittedOptions.attachments).toHaveLength(1);
+    const submittedAttachment = submittedOptions.attachments[0]!;
+    await expect(submittedAttachment.kind).toBe("file");
+    if (submittedAttachment.kind !== "file") throw new Error("Expected a pasted file draft.");
+    await expect(submittedAttachment.id).toEqual(expect.any(String));
+    await expect(submittedAttachment.file.name).toBe("garden.png");
+    await expect(submittedAttachment.file.type).toBe("image/png");
   }
 };
 
@@ -169,7 +226,8 @@ export const PointerSubmitRestoresFocus: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );
@@ -225,7 +283,8 @@ export const OpenDetailsShortcut: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );
@@ -248,7 +307,8 @@ export const OpenDetailsMetaShortcut: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );
@@ -364,7 +424,8 @@ export const PendingSubmit: Story = {
         plannedMinutes: null,
         listId: null,
         dueDate: null,
-        labelIds: []
+        labelIds: [],
+        attachments: []
       },
       expect.any(Object)
     );

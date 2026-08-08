@@ -52,6 +52,11 @@ export type TaskCardTask = {
   reminderLabel?: string | null;
   reminderStatus?: "scheduled" | "suspended" | null;
   reminderTimeZone?: string | null;
+  attachmentPreview?: {
+    id: string;
+    filename: string;
+    contentType: string;
+  } | null;
 };
 
 export type TaskCardProps = {
@@ -116,6 +121,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
     );
   }
   if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
+  if (task.attachmentPreview) values.push(`Image attachment ${task.attachmentPreview.filename}`);
   return values;
 }
 
@@ -157,6 +163,39 @@ function TaskCard({
       : task.rolloverCount < 100
         ? "text-[0.5rem]"
         : "text-[0.4375rem] tracking-[-0.04em]";
+  const taskText = (
+    <>
+      {plannedStartLabel ? (
+        <span
+          data-slot="task-card-start-time"
+          data-task-card-start-time={plannedStartLabel}
+          data-state={plannedStartPassed ? "past" : "scheduled"}
+          className={cn(
+            "mb-0.5 block w-full bg-transparent text-[0.6875rem] font-semibold leading-4 tabular-nums",
+            plannedStartPassed
+              ? "text-warning-foreground"
+              : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
+          )}
+        >
+          {plannedStartLabel}
+        </span>
+      ) : null}
+      <span
+        data-slot="task-card-title"
+        className={cn(
+          "block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5",
+          task.completed && "text-muted-foreground line-through"
+        )}
+      >
+        {task.title}
+      </span>
+      {task.notes ? (
+        <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
+          {task.notes}
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <article
@@ -197,37 +236,24 @@ function TaskCard({
           }
           aria-pressed={onEdit ? selected : undefined}
           onClick={(event) => onEdit?.(task, event)}
-          className="flex min-w-0 flex-1 flex-col rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2"
+          className={cn(
+            "flex min-w-0 flex-1 rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2",
+            task.attachmentPreview ? "items-center gap-2" : "flex-col"
+          )}
         >
-          {plannedStartLabel ? (
-            <span
-              data-slot="task-card-start-time"
-              data-task-card-start-time={plannedStartLabel}
-              data-state={plannedStartPassed ? "past" : "scheduled"}
-              className={cn(
-                "mb-0.5 block w-full bg-transparent text-[0.6875rem] font-semibold leading-4 tabular-nums",
-                plannedStartPassed
-                  ? "text-warning-foreground"
-                  : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
-              )}
-            >
-              {plannedStartLabel}
-            </span>
+          {task.attachmentPreview ? (
+            <img
+              data-slot="task-card-attachment-preview"
+              src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
+              alt=""
+              className="size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
+            />
           ) : null}
-          <span
-            data-slot="task-card-title"
-            className={cn(
-              "block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5",
-              task.completed && "text-muted-foreground line-through"
-            )}
-          >
-            {task.title}
-          </span>
-          {task.notes ? (
-            <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
-              {task.notes}
-            </span>
-          ) : null}
+          {task.attachmentPreview ? (
+            <span className="flex min-w-0 flex-1 flex-col">{taskText}</span>
+          ) : (
+            taskText
+          )}
         </button>
 
         {task.plannedMinutes ? (

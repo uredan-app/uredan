@@ -32,6 +32,12 @@ export interface PlannerTask {
   labelIds?: string[];
   recurrenceStatus?: "active" | "paused" | null;
   reminder?: PlannerTaskReminder | null;
+  attachmentPreview?: {
+    id: string;
+    filename: string;
+    contentType: string;
+  } | null;
+  trashed?: boolean;
 }
 
 export interface EntitlementView {

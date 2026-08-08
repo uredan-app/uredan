@@ -78,6 +78,20 @@
       "when": 1786013185754,
       "tag": "0010_fantastic_iron_fist",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1786196899317,
+      "tag": "0011_sad_thor",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1786198352803,
+      "tag": "0012_rapid_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

@@ -123,6 +123,7 @@ describe("planner sync server", () => {
       labels: [],
       recurrenceStatus: null,
       reminder: null,
+      attachmentPreview: null,
       revision: "17",
       createdAt: "2026-07-27T08:00:00.000Z",
       updatedAt: "2026-07-28T09:00:00.000Z"

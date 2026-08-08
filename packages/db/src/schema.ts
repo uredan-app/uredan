@@ -126,6 +126,81 @@ export const tasks = pgTable(
   ]
 );
 
+export const taskAttachments = pgTable(
+  "task_attachments",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    pathname: text("pathname").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    uniqueIndex("task_attachments_pathname_uidx").on(table.pathname),
+    index("task_attachments_owner_created_idx").on(table.ownerId, table.createdAt, table.id),
+    index("task_attachments_owner_task_created_idx").on(
+      table.ownerId,
+      table.taskId,
+      table.createdAt,
+      table.id
+    ),
+    check(
+      "task_attachments_filename_valid",
+      sql`char_length(btrim(${table.filename})) between 1 and 240`
+    ),
+    check(
+      "task_attachments_content_type_valid",
+      sql`char_length(btrim(${table.contentType})) between 1 and 200`
+    ),
+    check("task_attachments_size_valid", sql`${table.sizeBytes} between 1 and 26214400`),
+    check("task_attachments_pathname_valid", sql`char_length(${table.pathname}) between 1 and 1000`)
+  ]
+);
+
+export const taskAttachmentCleanup = pgTable(
+  "task_attachment_cleanup",
+  {
+    pathname: text("pathname").primaryKey(),
+    ownerId: uuid("owner_id"),
+    readyAt: timestamp("ready_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    attempts: integer("attempts").notNull().default(0),
+    lastErrorCode: text("last_error_code"),
+    lastAttemptAt: timestamp("last_attempt_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    index("task_attachment_cleanup_created_idx").on(table.createdAt, table.pathname),
+    check("task_attachment_cleanup_attempts_valid", sql`${table.attempts} >= 0`),
+    check(
+      "task_attachment_cleanup_error_valid",
+      sql`${table.lastErrorCode} is null or char_length(${table.lastErrorCode}) between 1 and 80`
+    )
+  ]
+);
+
 export const syncMutationReceipts = pgTable(
   "sync_mutation_receipts",
   {
@@ -1414,6 +1489,9 @@ export type Task = Omit<TaskRow, "version"> & {
   version?: TaskRow["version"];
 };
 export type NewTask = typeof tasks.$inferInsert;
+export type TaskAttachment = typeof taskAttachments.$inferSelect;
+export type NewTaskAttachment = typeof taskAttachments.$inferInsert;
+export type TaskAttachmentCleanup = typeof taskAttachmentCleanup.$inferSelect;
 export type SyncMutationReceipt = typeof syncMutationReceipts.$inferSelect;
 export type NewSyncMutationReceipt = typeof syncMutationReceipts.$inferInsert;
 export type TaskChange = typeof taskChanges.$inferSelect;

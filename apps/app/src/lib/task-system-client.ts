@@ -27,6 +27,12 @@ export type TaskSystemTaskPayload = {
     timezone: string;
     status: "scheduled" | "suspended";
   } | null;
+  attachmentPreview?: {
+    id: string;
+    filename: string;
+    contentType: string;
+  } | null;
+  deletedAt?: string;
 };
 
 export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): PlannerTask {
@@ -56,7 +62,9 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
         }
       : {}),
     ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
-    ...("reminder" in task ? { reminder: task.reminder } : {})
+    ...("reminder" in task ? { reminder: task.reminder } : {}),
+    ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
+    ...(task.deletedAt ? { trashed: true } : {})
   };
 }
 

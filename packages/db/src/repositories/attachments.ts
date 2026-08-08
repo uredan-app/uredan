@@ -1,0 +1,314 @@
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+
+import { getDb } from "../client";
+import {
+  profiles,
+  taskAttachmentCleanup,
+  taskAttachments,
+  taskTrash,
+  tasks,
+  type TaskAttachment
+} from "../schema";
+import { TaskConflictError, TaskNotFoundError, type TaskRepositoryDatabase } from "./task-helpers";
+
+export const MAX_TASK_ATTACHMENTS = 20;
+
+export type TaskAttachmentLibraryItem = TaskAttachment & {
+  taskTitle: string;
+  taskCompletedAt: Date | null;
+  taskDeletedAt: Date | null;
+};
+
+export type TaskAttachmentPreview = Pick<
+  TaskAttachment,
+  "id" | "taskId" | "filename" | "contentType"
+>;
+
+export type TaskAttachmentPage = {
+  attachments: TaskAttachmentLibraryItem[];
+  total: number;
+  nextOffset: number | null;
+};
+
+function activeTaskCondition(ownerId: string, taskId: string) {
+  return and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId), isNull(taskTrash.taskId));
+}
+
+async function requireActiveOwnedTask<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskId: string
+): Promise<void> {
+  const [task] = await database
+    .select({ id: tasks.id })
+    .from(tasks)
+    .leftJoin(taskTrash, eq(taskTrash.taskId, tasks.id))
+    .where(activeTaskCondition(ownerId, taskId))
+    .limit(1)
+    .for("update", { of: tasks });
+  if (!task) throw new TaskNotFoundError(taskId);
+}
+
+export async function enqueueTaskAttachmentCleanup<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  pathnames: readonly string[],
+  options: { ownerId?: string; ready?: boolean } = {}
+): Promise<void> {
+  if (pathnames.length === 0) return;
+  const uniquePathnames = [...new Set(pathnames)];
+  const readyAt = options.ready === false ? null : new Date();
+  await database
+    .insert(taskAttachmentCleanup)
+    .values(
+      uniquePathnames.map((pathname) => ({
+        pathname,
+        ownerId: options.ownerId ?? null,
+        readyAt
+      }))
+    )
+    .onConflictDoNothing();
+  if (readyAt) {
+    await database
+      .update(taskAttachmentCleanup)
+      .set({ readyAt })
+      .where(inArray(taskAttachmentCleanup.pathname, uniquePathnames));
+  }
+}
+
+export function createTaskAttachmentRepository<
+  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
+>(
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+) {
+  return {
+    async get(ownerId: string, attachmentId: string): Promise<TaskAttachment | null> {
+      const [attachment] = await database
+        .select()
+        .from(taskAttachments)
+        .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)))
+        .limit(1);
+      return attachment ?? null;
+    },
+
+    async list(
+      ownerId: string,
+      input: {
+        category: "all" | "photos" | "files";
+        taskId?: string;
+        query?: string;
+        limit: number;
+        offset: number;
+      }
+    ): Promise<TaskAttachmentPage> {
+      const categoryCondition =
+        input.category === "photos"
+          ? ilike(taskAttachments.contentType, "image/%")
+          : input.category === "files"
+            ? sql`not (${taskAttachments.contentType} ilike 'image/%')`
+            : undefined;
+      const normalizedQuery = input.query?.trim();
+      const queryCondition = normalizedQuery
+        ? or(
+            ilike(taskAttachments.filename, `%${normalizedQuery}%`),
+            ilike(tasks.title, `%${normalizedQuery}%`)
+          )
+        : undefined;
+      const condition = and(
+        eq(taskAttachments.ownerId, ownerId),
+        input.taskId ? eq(taskAttachments.taskId, input.taskId) : undefined,
+        categoryCondition,
+        queryCondition
+      );
+      const [rows, countRows] = await Promise.all([
+        database
+          .select({
+            id: taskAttachments.id,
+            ownerId: taskAttachments.ownerId,
+            taskId: taskAttachments.taskId,
+            filename: taskAttachments.filename,
+            contentType: taskAttachments.contentType,
+            sizeBytes: taskAttachments.sizeBytes,
+            pathname: taskAttachments.pathname,
+            createdAt: taskAttachments.createdAt,
+            taskTitle: tasks.title,
+            taskCompletedAt: tasks.completedAt,
+            taskDeletedAt: taskTrash.deletedAt
+          })
+          .from(taskAttachments)
+          .innerJoin(tasks, eq(tasks.id, taskAttachments.taskId))
+          .leftJoin(taskTrash, eq(taskTrash.taskId, tasks.id))
+          .where(condition)
+          .orderBy(desc(taskAttachments.createdAt), desc(taskAttachments.id))
+          .limit(input.limit + 1)
+          .offset(input.offset),
+        database
+          .select({ value: sql<number>`count(*)::int` })
+          .from(taskAttachments)
+          .innerJoin(tasks, eq(tasks.id, taskAttachments.taskId))
+          .where(condition)
+      ]);
+      const hasMore = rows.length > input.limit;
+      return {
+        attachments: rows.slice(0, input.limit),
+        total: countRows[0]?.value ?? 0,
+        nextOffset: hasMore ? input.offset + input.limit : null
+      };
+    },
+
+    async listPreviewsForTasks(
+      ownerId: string,
+      taskIds: readonly string[]
+    ): Promise<TaskAttachmentPreview[]> {
+      if (taskIds.length === 0) return [];
+      const rows = await database
+        .select({
+          id: taskAttachments.id,
+          taskId: taskAttachments.taskId,
+          filename: taskAttachments.filename,
+          contentType: taskAttachments.contentType
+        })
+        .from(taskAttachments)
+        .where(
+          and(
+            eq(taskAttachments.ownerId, ownerId),
+            inArray(taskAttachments.taskId, [...new Set(taskIds)]),
+            ilike(taskAttachments.contentType, "image/%")
+          )
+        )
+        .orderBy(asc(taskAttachments.createdAt), asc(taskAttachments.id));
+      const seen = new Set<string>();
+      return rows.filter(({ taskId }) => {
+        if (seen.has(taskId)) return false;
+        seen.add(taskId);
+        return true;
+      });
+    },
+
+    async create(
+      ownerId: string,
+      input: {
+        id: string;
+        taskId: string;
+        filename: string;
+        contentType: string;
+        sizeBytes: number;
+        pathname: string;
+      }
+    ): Promise<TaskAttachment> {
+      return database.transaction(async (transaction) => {
+        await requireActiveOwnedTask(transaction, ownerId, input.taskId);
+        const [{ value: attachmentCount }] = await transaction
+          .select({ value: sql<number>`count(*)::int` })
+          .from(taskAttachments)
+          .where(
+            and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, input.taskId))
+          );
+        if ((attachmentCount ?? 0) >= MAX_TASK_ATTACHMENTS) {
+          throw new TaskConflictError("A task can keep at most 20 attachments.");
+        }
+        const [created] = await transaction
+          .insert(taskAttachments)
+          .values({ ownerId, ...input })
+          .onConflictDoNothing()
+          .returning();
+        if (created) return created;
+        const [existing] = await transaction
+          .select()
+          .from(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, input.id)))
+          .limit(1);
+        if (
+          existing &&
+          existing.taskId === input.taskId &&
+          existing.filename === input.filename &&
+          existing.contentType === input.contentType &&
+          existing.sizeBytes === input.sizeBytes &&
+          existing.pathname === input.pathname
+        ) {
+          return existing;
+        }
+        throw new TaskConflictError("The attachment ID was already used.");
+      });
+    },
+
+    async remove(ownerId: string, attachmentId: string): Promise<TaskAttachment | null> {
+      return database.transaction(async (transaction) => {
+        const [attachment] = await transaction
+          .select()
+          .from(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)))
+          .limit(1);
+        if (!attachment) return null;
+        await enqueueTaskAttachmentCleanup(transaction, [attachment.pathname]);
+        await transaction
+          .delete(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)));
+        return attachment;
+      });
+    }
+  };
+}
+
+export function createTaskAttachmentCleanupRepository<
+  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
+>(
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+) {
+  return {
+    async prepareOwnerDeletion(ownerId: string): Promise<string[]> {
+      return database.transaction(async (transaction) => {
+        const rows = await transaction
+          .select({ pathname: taskAttachments.pathname })
+          .from(taskAttachments)
+          .where(eq(taskAttachments.ownerId, ownerId));
+        const pathnames = rows.map(({ pathname }) => pathname);
+        await enqueueTaskAttachmentCleanup(transaction, pathnames, { ownerId, ready: false });
+        return pathnames;
+      });
+    },
+    async activateOwner(ownerId: string): Promise<void> {
+      await database
+        .update(taskAttachmentCleanup)
+        .set({ readyAt: new Date() })
+        .where(eq(taskAttachmentCleanup.ownerId, ownerId));
+    },
+    async list(limit = 100) {
+      return database
+        .select({
+          pathname: taskAttachmentCleanup.pathname,
+          ownerId: taskAttachmentCleanup.ownerId,
+          readyAt: taskAttachmentCleanup.readyAt,
+          attempts: taskAttachmentCleanup.attempts,
+          lastErrorCode: taskAttachmentCleanup.lastErrorCode,
+          lastAttemptAt: taskAttachmentCleanup.lastAttemptAt,
+          createdAt: taskAttachmentCleanup.createdAt
+        })
+        .from(taskAttachmentCleanup)
+        .leftJoin(profiles, eq(profiles.userId, taskAttachmentCleanup.ownerId))
+        .where(
+          or(
+            isNotNull(taskAttachmentCleanup.readyAt),
+            and(isNotNull(taskAttachmentCleanup.ownerId), isNull(profiles.userId))
+          )
+        )
+        .orderBy(asc(taskAttachmentCleanup.createdAt), asc(taskAttachmentCleanup.pathname))
+        .limit(limit);
+    },
+    async complete(pathname: string): Promise<void> {
+      await database
+        .delete(taskAttachmentCleanup)
+        .where(eq(taskAttachmentCleanup.pathname, pathname));
+    },
+    async fail(pathname: string, errorCode: string, now = new Date()): Promise<void> {
+      await database
+        .update(taskAttachmentCleanup)
+        .set({
+          attempts: sql`${taskAttachmentCleanup.attempts} + 1`,
+          lastErrorCode: errorCode,
+          lastAttemptAt: now
+        })
+        .where(eq(taskAttachmentCleanup.pathname, pathname));
+    }
+  };
+}

@@ -82,6 +82,66 @@
       "exemption": null
     },
     {
+      "id": "attachments.list",
+      "description": "List owner-scoped task photos and files across active, completed, and trashed tasks.",
+      "application": "attachments.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "attachments.list.input.v1",
+      "outputSchema": "attachments.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-attachments/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "task_attachments_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "attachments.add",
+      "description": "Attach a verified private upload or HTTPS image URL to an active owned task.",
+      "application": "attachments.add",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "attachments.add.input.v1",
+      "outputSchema": "attachments.add.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-attachments/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "task_attachment_add",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "attachments.remove",
+      "description": "Remove one owned task attachment and enqueue its private blob for deletion.",
+      "application": "attachments.remove",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "attachments.remove.input.v1",
+      "outputSchema": "attachments.remove.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-attachments/[attachmentId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_attachment_remove",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.update_v2",
       "description": "Update task content, estimate, or priority without changing organization or placement.",
       "application": "tasks.update_v2",

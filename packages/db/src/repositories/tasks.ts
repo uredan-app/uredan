@@ -22,6 +22,7 @@ import { addCalendarDays } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
   taskChecklistItems,
+  taskAttachments,
   taskDue,
   taskLabelAssignments,
   taskLabels,
@@ -31,6 +32,7 @@ import {
   tasks,
   type Task
 } from "../schema";
+import { enqueueTaskAttachmentCleanup } from "./attachments";
 import {
   setTaskDueInputSchema,
   taskMutationOptionsSchema,
@@ -1551,6 +1553,17 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           { trashed: true }
         );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const attachmentPathnames = await taskDatabase
+          .select({ pathname: taskAttachments.pathname })
+          .from(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
+        await enqueueTaskAttachmentCleanup(
+          taskDatabase,
+          attachmentPathnames.map(({ pathname }) => pathname)
+        );
+        await taskDatabase
+          .delete(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
         const [deleted] = await taskDatabase
           .delete(tasks)
           .where(
@@ -1599,6 +1612,17 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           parsedOptions.expectedVersion
         );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
+        const attachmentPathnames = await taskDatabase
+          .select({ pathname: taskAttachments.pathname })
+          .from(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
+        await enqueueTaskAttachmentCleanup(
+          taskDatabase,
+          attachmentPathnames.map(({ pathname }) => pathname)
+        );
+        await taskDatabase
+          .delete(taskAttachments)
+          .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
         const [deleted] = await taskDatabase
           .delete(tasks)
           .where(
