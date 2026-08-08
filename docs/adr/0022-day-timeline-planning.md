@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-08 (derived completed-task history blocks)
+- Amended: 2026-08-09 (one-hour planning increment)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -45,7 +45,7 @@ Accept one in-context **Plan** mode for a selected planned day.
   rescheduling stays concise; the user may clear or move it afterward.
 - Owner preferences store one daily work window, defaulting to 09:00–17:00, and
   one planning increment, defaulting to five minutes. The increment may be 5,
-  10, 15, or 30 minutes. The work window guides shading and the initial flexible
+  10, 15, 30, or 60 minutes. The work window guides shading and the initial flexible
   schedule but does not prevent planning before or after working hours.
 - The list Planner remains the default. On desktop, **Plan** is a contextual
   action in each loaded day header; fine pointers reveal it when that header is

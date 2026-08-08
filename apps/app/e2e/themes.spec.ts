@@ -26,6 +26,38 @@ async function chooseRadio(page: Page, name: RegExp) {
 test("appearance settings remain usable at every supported viewport", async ({ page }) => {
   await gotoAppearanceSettings(page);
 
+  const viewportWidth = page.viewportSize()!.width;
+  await expect(page.getByRole("link", { name: "Account settings" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  if (viewportWidth >= 768) {
+    await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
+  } else {
+    const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
+    const quickAdd = page.getByRole("button", { name: "Create a task" });
+    await expect(mobileNavigation).toBeVisible();
+    await expect(quickAdd).toBeVisible();
+    const [navigationBox, quickAddBox] = await Promise.all([
+      mobileNavigation.boundingBox(),
+      quickAdd.boundingBox()
+    ]);
+    expect(navigationBox).not.toBeNull();
+    expect(quickAddBox).not.toBeNull();
+    expect(quickAddBox!.y + quickAddBox!.height).toBeLessThanOrEqual(navigationBox!.y - 8);
+  }
+  if (viewportWidth >= 1024) {
+    const sections = page.getByLabel("Settings sections");
+    await expect(sections).toBeVisible();
+    await expect(sections.getByRole("link", { name: "Profile" })).toHaveAttribute(
+      "aria-current",
+      "location"
+    );
+  } else {
+    await expect(page.getByRole("combobox", { name: "Settings section" })).toBeVisible();
+  }
+
   await expect(page.getByRole("radio", { name: /^System/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /^Neutral/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /^Ocean/ })).toBeVisible();
@@ -482,7 +514,10 @@ test("a completed save reconciles the planner after navigating away", async ({
   await gotoAppearanceSettings(page);
   await chooseRadio(page, /^Ocean/);
   await expect(page.locator("html")).toHaveAttribute("data-visual-theme", "ocean");
-  await page.getByRole("link", { name: "Back to planner" }).click();
+  await page
+    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("link", { name: "Planner" })
+    .click();
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
 
   const plannerCanvas = page.locator("[data-uredan-theme-scope]").first();

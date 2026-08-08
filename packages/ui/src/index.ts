@@ -25,6 +25,7 @@ export * from "./components/quick-add-popup";
 export * from "./components/select";
 export * from "./components/separator";
 export * from "./components/sheet";
+export * from "./components/sidebar";
 export * from "./components/side-panel";
 export * from "./components/task-card";
 export * from "./components/task-completion-celebration";

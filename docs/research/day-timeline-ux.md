@@ -88,7 +88,7 @@ field changes planned placement or creates a notification.
   selected day and returns focus to the same action. No top-level route, modal,
   content-level mode switch, or recurring prompt is added.
 - **Pointer, touch, and keyboard:** blocks drag directly and movement and resize
-  snap to the saved 5/10/15/30-minute increment. Blocks and resize handles are
+  snap to the saved 5/10/15/30/60-minute increment. Blocks and resize handles are
   separately focusable and expose time, duration, deadline, fixed/flexible
   state, overlap, and movement help. Arrow movement uses one increment and Shift
   uses 60 minutes. Reduced motion needs no alternate behavior because placement
@@ -113,7 +113,7 @@ field changes planned placement or creates a notification.
 - **Ownership:** `planned_start_minutes` is nullable, 0–1439, and a multiple of
   five. It is valid only with a planned date. Working start/end are owner
   preferences, default 540/1020, with 0 <= start < end <= 1440. Planning
-  increment is owner-scoped, constrained to 5/10/15/30, and defaults to 5.
+  increment is owner-scoped, constrained to 5/10/15/30/60, and defaults to 5.
   Server writes derive owner from validated auth, enforce entitlement and task
   version, and emit task sync revisions.
 - **Due-time authority:** only due date plus due time creates a strict deadline
@@ -182,7 +182,7 @@ Timeline, replica, route, MCP-parity, architecture, and type checks.
 
 Reviewed: 2026-08-06
 
-The accepted Timeline contract lets the user choose a 5, 10, 15, or 30-minute
+The accepted Timeline contract lets the user choose a 5, 10, 15, 30, or 60-minute
 planning increment and stores every fixed start on the shared five-minute grid.
 The Timeline writer, application capability, and database already accept that
 contract, but the offline sync protocol retained a quarter-hour validator for
@@ -255,7 +255,7 @@ mobile, read-only state, and failed-save rollback.
    rail instead of reserving a separate flex column.
 4. Treat zoom as a planning preference. Rejected because pixels per hour are
    local presentation; syncing them would conflate display density with the
-   server-authoritative 5/10/15/30-minute planning increment.
+   server-authoritative 5/10/15/30/60-minute planning increment.
 
 ### Recommended integration and before/after steps
 

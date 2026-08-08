@@ -1230,7 +1230,8 @@ test("configures the working window and planning increment", async ({ page }, te
 
   const increment = page.getByLabel("Round to");
   await expect(increment).toHaveValue("5");
-  await increment.selectOption("10");
+  await expect(increment.getByRole("option", { name: "1 hour" })).toHaveAttribute("value", "60");
+  await increment.selectOption("60");
   const incrementResponse = page.waitForResponse(
     (candidate) =>
       candidate.request().method() === "PATCH" &&
@@ -1241,6 +1242,7 @@ test("configures the working window and planning increment", async ({ page }, te
   await expect(
     page.getByRole("status").filter({ hasText: "Planning increment saved." })
   ).toBeVisible();
+  await expect(increment).toHaveValue("60");
 });
 
 test("celebrates confirmed completion and persists the device opt-out", async ({

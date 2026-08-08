@@ -197,7 +197,7 @@ Desktop planner:
   priority, List, and at most two Labels in one quiet wrapping metadata row
   below the title; retain names and compact recognition icons rather than
   relying on color alone. Bottom-edge resize changes the existing planned
-  duration. Placement and resize use the saved 5/10/15/30-minute increment,
+  duration. Placement and resize use the saved 5/10/15/30/60-minute increment,
   default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
   the rail in seven-day increments while preserving the visible scroll anchor,

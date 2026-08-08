@@ -27,6 +27,7 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 import { PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
@@ -35,6 +36,8 @@ export type RouteQuickAddProps = {
   mode: "mock" | "live";
   today: string;
   className?: string;
+  mobileTriggerClassName?: string;
+  portalMobileTrigger?: boolean;
   onOfflineQueueStateChange?: (state: RouteQuickAddOfflineQueueState) => void;
 };
 
@@ -76,11 +79,14 @@ export function RouteQuickAdd({
   mode,
   today,
   className,
+  mobileTriggerClassName,
+  portalMobileTrigger = false,
   onOfflineQueueStateChange
 }: RouteQuickAddProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [keyboardShortcutReady, setKeyboardShortcutReady] = useState(false);
+  const [mobilePortalReady, setMobilePortalReady] = useState(false);
   const [draft, setDraft] = useState<QuickAddValue>();
   const [draftOperation, setDraftOperation] = useState<QuickAddDraftOperation | null>(null);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>([]);
@@ -137,6 +143,10 @@ export function RouteQuickAdd({
   const readOnly = !canWrite || (offline && !offlineCaptureEnabled);
 
   useEffect(() => () => offlineReplica.close(), [offlineReplica]);
+
+  useEffect(() => {
+    if (portalMobileTrigger) setMobilePortalReady(true);
+  }, [portalMobileTrigger]);
 
   useEffect(() => {
     onOfflineQueueStateChange?.({
@@ -393,6 +403,29 @@ export function RouteQuickAdd({
     }
   }
 
+  const mobileTrigger = (
+    <Button
+      data-quick-add-trigger
+      data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
+      type="button"
+      size="icon-lg"
+      aria-label="Create a task"
+      title="Create a task"
+      aria-expanded={open}
+      disabled={readOnly}
+      className={cn(
+        "fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg sm:hidden",
+        mobileTriggerClassName
+      )}
+      onClick={(event) => {
+        triggerRef.current = event.currentTarget;
+        setOpen(true);
+      }}
+    >
+      <PlusIcon aria-hidden="true" />
+    </Button>
+  );
+
   return (
     <>
       <div className={cn("flex items-center gap-2", className)}>
@@ -432,23 +465,11 @@ export function RouteQuickAdd({
         </Button>
       </div>
 
-      <Button
-        data-quick-add-trigger
-        data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
-        type="button"
-        size="icon-lg"
-        aria-label="Create a task"
-        title="Create a task"
-        aria-expanded={open}
-        disabled={readOnly}
-        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg sm:hidden"
-        onClick={(event) => {
-          triggerRef.current = event.currentTarget;
-          setOpen(true);
-        }}
-      >
-        <PlusIcon aria-hidden="true" />
-      </Button>
+      {portalMobileTrigger
+        ? mobilePortalReady
+          ? createPortal(mobileTrigger, document.body)
+          : null
+        : mobileTrigger}
 
       {open ? (
         <QuickAddPopup

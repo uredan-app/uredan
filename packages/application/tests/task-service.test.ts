@@ -244,7 +244,7 @@ describe("task application service", () => {
           workingHoursStartMinutes: 480,
           workingHoursEndMinutes: 960
         }),
-        updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 10 })
+        updatePlanningIncrement: vi.fn().mockResolvedValue({ planningIncrementMinutes: 60 })
       }
     });
     const application = createTaskApplication(ports);
@@ -272,8 +272,8 @@ describe("task application service", () => {
       planningIncrementMinutes: 5
     });
     await expect(
-      application.updatePlanningIncrement(principal, { planningIncrementMinutes: 10 })
-    ).resolves.toEqual({ planningIncrementMinutes: 10 });
+      application.updatePlanningIncrement(principal, { planningIncrementMinutes: 60 })
+    ).resolves.toEqual({ planningIncrementMinutes: 60 });
   });
 
   it("derives the owner and local day from a validated principal before reads", async () => {

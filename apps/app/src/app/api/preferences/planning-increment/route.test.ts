@@ -65,15 +65,15 @@ describe("planning-increment preference route", () => {
   });
 
   it("updates one of the supported increments", async () => {
-    routeMocks.updatePlanningIncrement.mockResolvedValue({ planningIncrementMinutes: 10 });
-    const response = await PATCH(patchRequest({ planningIncrementMinutes: 10 }));
+    routeMocks.updatePlanningIncrement.mockResolvedValue({ planningIncrementMinutes: 60 });
+    const response = await PATCH(patchRequest({ planningIncrementMinutes: 60 }));
 
     expect(response.status).toBe(200);
     expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: "owner-1" })
     );
     expect(routeMocks.updatePlanningIncrement).toHaveBeenCalledWith(principal, {
-      planningIncrementMinutes: 10
+      planningIncrementMinutes: 60
     });
   });
 
