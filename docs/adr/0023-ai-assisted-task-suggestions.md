@@ -1,0 +1,147 @@
+# ADR 0023: AI-assisted task suggestions
+
+- Status: Accepted
+- Date: 2026-08-08
+- Partially supersedes:
+  [ADR 0013](./0013-personal-task-system-and-navigation.md) and
+  [ADR 0014](./0014-advanced-personal-task-workflows.md)
+- Extends:
+  [ADR 0006](./0006-postgres-backed-rate-limits.md),
+  [ADR 0012](./0012-mcp-first-application-access.md),
+  [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md), and
+  [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md)
+
+## Context
+
+Uredan already asks the user to estimate planned time, choose from their active
+labels, and name the parent created when selected tasks are converted into a
+checklist. These are small but repeated classification decisions. The confirmed
+product direction is to offer bounded AI help for those decisions through
+Vercel AI Gateway and OpenAI GPT-5.6 Luna while retaining the existing manual
+flows.
+
+The existing product contract excludes general AI features. A planner-wide
+assistant, chat destination, automatic property mutation, or hidden background
+classification would add a new mental model, expand the privacy surface, and
+compete with the day-first Planner. The feature therefore requires a narrow
+accepted exception with explicit authority, privacy, parity, failure, cost, and
+rollback boundaries.
+
+The interaction evidence and whole-journey regression plan are recorded in
+[AI task suggestions UX](../research/ai-task-suggestions-ux.md).
+
+## Decision
+
+Uredan accepts one optional, owner-scoped `tasks.suggest` application
+capability with three versioned suggestion kinds:
+
+- **duration** reads one current task and proposes one bounded planned-minute
+  value;
+- **labels** reads one current task and the owner's active label catalog and
+  proposes at most three existing label IDs; and
+- **grouping title** reads an ordered selection of two to 100 current tasks and
+  proposes one parent title.
+
+Suggestions are advisory. A response never updates a task, creates a label,
+groups tasks, or moves a source task to Trash. The user still activates the
+existing save, label toggle, or grouping submit action. A stale or failed
+suggestion leaves the current server-authoritative task state and every manual
+control unchanged.
+
+### Interaction boundary
+
+Duration and label suggestions live inside their existing anchored property
+surfaces. They do not add another compact task-card control. Duration fills the
+existing Hours and Minutes draft and requires Save. Labels identify existing
+choices in the current searchable picker and require the user to toggle each
+choice. No active labels means there is nothing to suggest.
+
+Opening the already accepted Group as checklist dialog requests a title in the
+background and may prefill its required input. The input remains editable and
+available immediately; a late response never overwrites user-entered text.
+Grouping still requires the explicit Create parent task submit that states the
+recoverable Trash consequence.
+
+No chat UI, planner header action, top-level destination, recurring prompt,
+automatic suggestion on ordinary task creation, or provider-branded visual
+treatment is added. Suggestions remain absent while offline, read-only, or
+disabled by rollout configuration.
+
+### Application and transport boundary
+
+`@uredan/application` owns validation, owner-scoped reads, prompt-ready bounded
+context, result validation, and stable errors. Browser and MCP adapters expose
+the same capability and schema in the same change. Inputs contain only a
+suggestion kind plus task IDs and current versions; no client supplies titles,
+notes, label names, owner IDs, prompts, model settings, or arbitrary output
+schemas.
+
+The application calls an injected task-suggestion port. The production adapter
+uses Vercel AI Gateway with the exact reviewed model ID
+`openai/gpt-5.6-luna`; deterministic mock adapters serve tests. The model ID,
+system instruction, schemas, output bounds, provider route, and timeouts are
+server-owned. Changing to another model family or using general chat requires a
+separate reviewed configuration and, when behavior changes materially, a new
+decision.
+
+The MCP tool uses `tasks:read` because it only reads owner data and returns a
+proposal. It does not inherit mutation authority. Read-only entitlement may
+request suggestions; offline browser state may not, because Gateway inference
+is server-only.
+
+### Privacy, security, and cost controls
+
+The model receives only the minimum context for the selected kind:
+
+- duration and labels receive the task title plus a bounded prefix of notes;
+- labels additionally receive active label names represented by request-local
+  opaque references rather than database IDs; and
+- grouping receives only the ordered source titles.
+
+Email, owner ID, task IDs, label IDs, dates, Lists, reminders, recurrence,
+comments, attachments, completed history, and unrelated tasks are excluded.
+Application and Gateway logs must not contain prompt or completion content.
+Uredan sends only a one-way owner pseudonym for abuse controls and content-free
+tags for environment, feature, and suggestion kind.
+
+The production adapter uses a dedicated AI Gateway project key stored in the
+server-only `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` environment variable.
+It must not reuse a future chat key. Development, Preview, and Production
+credentials remain independently scoped, and the key is never exposed through
+`NEXT_PUBLIC_`, logs, API responses, source, or MCP output. Gateway account
+settings keep prompt logging disabled, restrict providers to OpenAI for this
+model, and apply a bounded project budget.
+
+Existing Postgres-backed owner rate limiting runs before Gateway work. Inputs,
+outputs, and generations are bounded; calls time out; HTTP 402, 429, provider
+failure, invalid structured output, and missing configuration become one stable
+temporarily-unavailable result. If operational usage records are enabled, they
+retain only request ID, suggestion kind, model identifier, token counts,
+latency, outcome, and a one-way owner pseudonym. They contain no task or label
+content.
+
+### Rollout and rollback
+
+`UREDAN_AI_TASK_SUGGESTIONS_ENABLED` gates browser entry points and the
+production adapter. The MCP capability remains schema-registered for parity
+and returns the same stable unavailable result while the adapter is disabled.
+Partial configuration fails closed.
+The initial rollout remains off until the dedicated Gateway key, no-content-log
+setting, provider restriction, budget, preview smoke, rate-limit behavior, and
+production environment isolation are verified.
+
+Rollback disables the shared flag. Manual duration, label, and grouping flows
+remain complete. The change adds no task-data column and requires no data
+rollback; content-free usage records may remain for operational accounting.
+
+## Consequences
+
+- Three small decisions gain optional assistance without introducing a general
+  assistant or changing the day-first information architecture.
+- Users review every proposal before any canonical mutation.
+- Task titles, bounded notes, and active label names become a new explicitly
+  limited external-processing surface.
+- Browser/MCP parity, stable schemas, rate limiting, configuration isolation,
+  and content-free observability add implementation and release gates.
+- General chat, autonomous planning, new-label creation, background
+  classification, and provider switching remain outside the accepted scope.

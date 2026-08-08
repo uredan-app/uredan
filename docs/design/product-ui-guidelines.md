@@ -857,6 +857,26 @@ is online-only and appears only when the same rollout gate enables `/mcp`.
 The complete entry, state, focus, responsive, and account-lifecycle contract is
 recorded in `docs/research/mcp-ai-access-ux.md`.
 
+## AI task suggestions
+
+The bounded suggestions accepted by
+[ADR 0023](../adr/0023-ai-assisted-task-suggestions.md) live at the exact
+property being decided. Planned time may offer **Suggest time** inside its
+existing popover and fill the existing Hours and Minutes draft without saving.
+Labels may offer **Suggest labels** inside its existing picker and identify only
+matching active owner labels without applying them. Group as checklist may
+prefill its existing required parent-title field, but never overwrites user
+input or submits the recoverable-destructive operation.
+
+Do not add another task-card action, planner-header AI control, chat panel,
+assistant destination, streaming prose, provider branding, glow, gradient, or
+automatic background mutation. Manual controls remain enabled during inference.
+Use one quiet inline unavailable message, keep focus in the current control,
+and let Escape retain its existing focus-return behavior. Suggestions are
+absent while offline, read-only, or disabled by rollout configuration. The
+complete context, responsive, privacy, state, and regression contract is
+recorded in `docs/research/ai-task-suggestions-ux.md`.
+
 ## Public AI access explanation
 
 The public website may explain Uredan's provider-neutral AI access at `/ai`.

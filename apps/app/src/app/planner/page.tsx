@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { PlannerClient } from "@/components/planner-client";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 import { getBillingMode } from "@/lib/runtime";
 import {
   mockWeeklyReviewCompletion,
@@ -95,6 +96,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
     <PlannerClient
       key={`${payload.user.id}:${payload.timezone}:${payload.today}:${payload.appearance.colorMode}:${payload.appearance.visualTheme}`}
       initialTasks={payload.tasks}
+      aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       initialNextCursor={payload.nextCursor}
       initialStartDate={payload.startDate}
       initialToday={payload.today}

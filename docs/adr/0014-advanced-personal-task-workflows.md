@@ -5,7 +5,8 @@
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
-  [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md)
+  [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md) and
+  [ADR 0023](./0023-ai-assisted-task-suggestions.md)
 
 ## Context
 
@@ -48,7 +49,8 @@ two-action standard flow. No recurring standard-flow confirmation or modal is
 introduced; the infrequent Import workflow uses a dedicated in-app route.
 
 This ADR does not accept calendar integrations, nested subtasks or projects,
-teams, collaboration, AI, voice capture, a native application, an
+teams, collaboration, AI beyond the later bounded suggestions accepted by
+[ADR 0023](./0023-ai-assisted-task-suggestions.md), voice capture, a native application, an
 operating-system global shortcut, location reminders, file attachments,
 arbitrary automation, or general offline task editing.
 
@@ -318,7 +320,8 @@ the compatibility column from a shared environment.
   checklist items, recurring task series, time-based reminders, file import,
   and browser/PWA offline Quick Add as defined here.
 - ADR 0013 still excludes calendar integrations, nested subtasks or projects,
-  teams, AI, voice, native applications, and operating-system global capture.
+  teams, AI beyond ADR 0023's bounded task suggestions, voice, native
+  applications, and operating-system global capture.
 - Planner remains day-first and visually quiet. These features add metadata
   and secondary task-library controls, not destinations or dashboard chrome.
 - Reminder correctness depends on server scheduling and Web Push delivery;

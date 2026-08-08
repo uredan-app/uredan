@@ -60,6 +60,8 @@ import {
   setTaskDueOutputSchema,
   setTaskTimelineInputSchema,
   setTaskTimelineOutputSchema,
+  taskSuggestionInputSchema,
+  taskSuggestionOutputSchema,
   updateWorkingHoursInputSchema,
   updateWorkingHoursOutputSchema,
   updatePlanningIncrementInputSchema,
@@ -106,6 +108,7 @@ type ArchiveTaskListInput = z.output<typeof archiveTaskListInputSchema>;
 type RestoreTaskListInput = z.output<typeof restoreTaskListInputSchema>;
 type ReorderTaskListsInput = z.output<typeof reorderTaskListsInputSchema>;
 type RemoveTaskListInput = z.output<typeof removeTaskListInputSchema>;
+type TaskSuggestionOutput = z.output<typeof taskSuggestionOutputSchema>;
 
 type WithoutMutationId<T extends { mutationId: string }> = Omit<T, "mutationId">;
 type CreateTaskListPortInput = WithoutMutationId<CreateTaskListInput> & {
@@ -224,6 +227,31 @@ export type AdvancedTaskIdempotencyPort = {
   ): Promise<TResult>;
 };
 
+export type TaskSuggestionContext =
+  | {
+      kind: "duration";
+      task: { title: string; notes: string | null };
+    }
+  | {
+      kind: "labels";
+      task: { title: string; notes: string | null };
+      labels: readonly { ref: string; name: string }[];
+    }
+  | {
+      kind: "grouping_title";
+      taskTitles: readonly string[];
+    };
+
+export type TaskSuggestionDraft =
+  | { kind: "duration"; minutes: number }
+  | { kind: "labels"; labelRefs: readonly string[] }
+  | { kind: "grouping_title"; title: string };
+
+export type TaskSuggestionPort = {
+  listActiveLabels(ownerId: string): Promise<readonly { id: string; name: string }[]>;
+  generate(ownerId: string, context: TaskSuggestionContext): Promise<TaskSuggestionDraft>;
+};
+
 export type TaskApplicationPorts = {
   profiles: TaskProfilePort;
   entitlements: TaskEntitlementPort;
@@ -233,6 +261,7 @@ export type TaskApplicationPorts = {
   lists: TaskListRepositoryPort;
   advanced?: AdvancedTaskApplicationPort;
   advancedIdempotency?: AdvancedTaskIdempotencyPort;
+  suggestions?: TaskSuggestionPort;
   clock?: () => Date;
 };
 
@@ -276,6 +305,19 @@ function requireListV2(list: TaskListV2 | null): TaskListV2 {
 function toTaskListV1(list: TaskListV2): TaskList {
   const { icon: _icon, ...legacyList } = list;
   return legacyList;
+}
+
+function requireExpectedTaskVersion(task: Task, expectedVersion: number): void {
+  if (task.version !== expectedVersion) {
+    throw new ApplicationError("CONFLICT", "The task changed before a suggestion was generated.");
+  }
+}
+
+function suggestionTaskContext(task: Task): { title: string; notes: string | null } {
+  return {
+    title: task.title.slice(0, 240),
+    notes: task.notes?.slice(0, 2_000) ?? null
+  };
 }
 
 export function createTaskApplication(ports: TaskApplicationPorts) {
@@ -402,6 +444,92 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       await prepare(principal, "tasks:read");
       return parseOutput(getTaskOutputSchema, {
         task: requireTask(await ports.tasks.get(principal.ownerId, parsedInput.taskId))
+      });
+    },
+
+    async suggest(principal: ApplicationPrincipal, input: unknown): Promise<TaskSuggestionOutput> {
+      const parsedInput = parseInput(taskSuggestionInputSchema, input);
+      await prepare(principal, "tasks:read");
+      const suggestionPort = ports.suggestions;
+      if (!suggestionPort) {
+        throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
+      }
+
+      if (parsedInput.kind === "grouping_title") {
+        const tasks = await Promise.all(
+          parsedInput.sourceTaskIds.map(async (taskId) =>
+            requireTask(await ports.tasks.get(principal.ownerId, taskId))
+          )
+        );
+        for (const task of tasks) {
+          requireExpectedTaskVersion(task, parsedInput.expectedVersions[task.id]!);
+        }
+        const draft = await suggestionPort.generate(principal.ownerId, {
+          kind: "grouping_title",
+          taskTitles: tasks.map((task) => task.title.slice(0, 240))
+        });
+        if (draft.kind !== "grouping_title") {
+          throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
+        }
+        return parseOutput(taskSuggestionOutputSchema, {
+          suggestion: {
+            kind: "grouping_title",
+            sourceTaskIds: parsedInput.sourceTaskIds,
+            title: draft.title
+          }
+        });
+      }
+
+      const task = requireTask(await ports.tasks.get(principal.ownerId, parsedInput.taskId));
+      requireExpectedTaskVersion(task, parsedInput.expectedVersion);
+
+      if (parsedInput.kind === "duration") {
+        const draft = await suggestionPort.generate(principal.ownerId, {
+          kind: "duration",
+          task: suggestionTaskContext(task)
+        });
+        if (draft.kind !== "duration") {
+          throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
+        }
+        return parseOutput(taskSuggestionOutputSchema, {
+          suggestion: {
+            kind: "duration",
+            taskId: task.id,
+            taskVersion: task.version,
+            minutes: draft.minutes
+          }
+        });
+      }
+
+      const labels = (await suggestionPort.listActiveLabels(principal.ownerId)).slice(0, 100);
+      if (labels.length === 0) {
+        return {
+          suggestion: { kind: "labels", taskId: task.id, taskVersion: task.version, labels: [] }
+        };
+      }
+      const labelsByRef = new Map<string, { id: string; name: string }>(
+        labels.map((label, index) => [`label_${index + 1}`, label] as const)
+      );
+      const draft = await suggestionPort.generate(principal.ownerId, {
+        kind: "labels",
+        task: suggestionTaskContext(task),
+        labels: Array.from(labelsByRef, ([ref, label]) => ({ ref, name: label.name }))
+      });
+      if (draft.kind !== "labels") {
+        throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");
+      }
+      const uniqueRefs = [...new Set(draft.labelRefs)].slice(0, 3);
+      const suggestedLabels = uniqueRefs.flatMap((ref) => {
+        const label = labelsByRef.get(ref);
+        return label ? [label] : [];
+      });
+      return parseOutput(taskSuggestionOutputSchema, {
+        suggestion: {
+          kind: "labels",
+          taskId: task.id,
+          taskVersion: task.version,
+          labels: suggestedLabels
+        }
       });
     },
 

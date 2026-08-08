@@ -15,6 +15,7 @@ import {
 } from "@/lib/task-library-views";
 import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 
 import TasksLoading from "../loading";
 
@@ -206,6 +207,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
         initialPageCount
       ].join(":")}
       initialTasks={payload.tasks}
+      aiTaskSuggestionsEnabled={payload.mode === "live" && isAiTaskSuggestionsEnabled()}
       initialView={view}
       initialQuery={query}
       initialPriorities={priorities}

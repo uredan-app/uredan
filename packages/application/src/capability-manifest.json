@@ -902,6 +902,26 @@
       "exemption": null
     },
     {
+      "id": "tasks.suggest",
+      "description": "Generate a bounded duration, existing-label, or grouping-title suggestion without mutating task data.",
+      "application": "tasks.suggest",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "tasks.suggest.input.v1",
+      "outputSchema": "tasks.suggest.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/suggestions/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_suggest",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.list",
       "description": "List active, archived, or all owner labels.",
       "application": "labels.list",

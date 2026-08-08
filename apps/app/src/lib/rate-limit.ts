@@ -23,6 +23,11 @@ export const rateLimitPolicies = {
     limit: 120,
     windowMs: 60_000
   },
+  taskAiSuggestion: {
+    scope: "task-ai-suggestion",
+    limit: 20,
+    windowMs: 60_000
+  },
   billingCheckout: {
     scope: "billing-checkout",
     limit: 10,

@@ -1,0 +1,85 @@
+import type * as AiModule from "ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const aiMocks = vi.hoisted(() => ({
+  createGateway: vi.fn(),
+  generateText: vi.fn()
+}));
+
+vi.mock("@ai-sdk/gateway", () => ({ createGateway: aiMocks.createGateway }));
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof AiModule>()),
+  generateText: aiMocks.generateText
+}));
+
+import { createAiTaskSuggestionPort } from "./task-ai-suggestions";
+
+describe("task AI suggestions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "true");
+    vi.stubEnv("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", "task-suggestion-secret");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    aiMocks.createGateway.mockReturnValue((model: string) => ({ model }));
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("uses Luna through the separate Gateway key with privacy and budget controls", async () => {
+    aiMocks.generateText.mockResolvedValue({ output: { minutes: 45 } });
+    const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
+
+    await expect(
+      port?.generate("owner-private-id", {
+        kind: "duration",
+        task: { title: "Prepare weekly review", notes: "Collect the open decisions" }
+      })
+    ).resolves.toEqual({ kind: "duration", minutes: 45 });
+
+    expect(aiMocks.createGateway).toHaveBeenCalledWith({ apiKey: "task-suggestion-secret" });
+    expect(aiMocks.generateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: { model: "openai/gpt-5.6-luna" },
+        maxOutputTokens: 128,
+        maxRetries: 1,
+        reasoning: "minimal",
+        timeout: 8_000,
+        telemetry: { isEnabled: false },
+        providerOptions: {
+          gateway: expect.objectContaining({
+            only: ["openai"],
+            zeroDataRetention: true,
+            disallowPromptTraining: true,
+            tags: expect.arrayContaining(["feature:task-suggestions", "kind:duration"]),
+            user: expect.not.stringContaining("owner-private-id")
+          })
+        }
+      })
+    );
+    const call = aiMocks.generateText.mock.calls[0]?.[0] as { prompt: string };
+    expect(call.prompt).not.toContain("owner-private-id");
+  });
+
+  it("stays absent unless both the rollout flag and dedicated key are configured", () => {
+    vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "false");
+    expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();
+    vi.stubEnv("UREDAN_AI_TASK_SUGGESTIONS_ENABLED", "true");
+    vi.stubEnv("UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY", "");
+    expect(createAiTaskSuggestionPort({ listActiveLabels: vi.fn() })).toBeUndefined();
+  });
+
+  it("normalizes provider failures to a content-free unavailable error", async () => {
+    aiMocks.generateText.mockRejectedValue(new Error("provider prompt details"));
+    const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
+
+    await expect(
+      port?.generate("owner-private-id", {
+        kind: "grouping_title",
+        taskTitles: ["Draft", "Review"]
+      })
+    ).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      message: "AI suggestions are currently unavailable."
+    });
+  });
+});

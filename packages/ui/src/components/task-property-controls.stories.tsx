@@ -76,6 +76,42 @@ export const Duration: Story = {
   }
 };
 
+const suggestDuration = fn(async () => 90);
+const saveSuggestedDuration = fn();
+
+export const DurationSuggestion: Story = {
+  render: () => (
+    <TaskDurationPicker
+      value={45}
+      taskTitle="Prepare weekly review"
+      onSuggest={suggestDuration}
+      onSelect={saveSuggestedDuration}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    suggestDuration.mockClear();
+    saveSuggestedDuration.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Planned time for Prepare weekly review: 45 minutes"
+      })
+    );
+    await userEvent.click(body.getByRole("button", { name: "Suggest time" }));
+    await waitFor(async () => {
+      await expect(body.getByLabelText("Hours")).toHaveValue(1);
+      await expect(body.getByLabelText("Minutes")).toHaveValue(30);
+    });
+    await expect(saveSuggestedDuration).not.toHaveBeenCalled();
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+    await expect(saveSuggestedDuration).toHaveBeenCalledWith(90);
+    await waitFor(async () => {
+      await expect(body.queryByRole("dialog", { name: "Planned time" })).not.toBeInTheDocument();
+    });
+  }
+};
+
 const updateLongDuration = fn();
 
 export const LongDuration: Story = {

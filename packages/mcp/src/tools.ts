@@ -110,6 +110,7 @@ const taskApplicationDispatch: Record<
   "tasks.list_v2": (application, principal, input) => application.list(principal, input),
   "tasks.query": (application, principal, input) => application.query(principal, input),
   "tasks.get_v2": (application, principal, input) => application.get(principal, input),
+  "tasks.suggest": (application, principal, input) => application.suggest(principal, input),
   "tasks.create_v2": (application, principal, input) => application.create(principal, input),
   "tasks.update_v2": (application, principal, input) => application.update(principal, input),
   "tasks.set_completion_v2": (application, principal, input) =>
@@ -194,6 +195,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.list_v2": "List tasks",
   "tasks.query": "Query tasks",
   "tasks.get_v2": "Get task",
+  "tasks.suggest": "Suggest task details",
   "tasks.create_v2": "Create task",
   "tasks.update_v2": "Update task",
   "tasks.set_completion_v2": "Set task completion",

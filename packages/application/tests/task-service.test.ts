@@ -13,6 +13,7 @@ import {
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
+const secondTaskId = "22222222-2222-4222-8222-222222222223";
 const listId = "33333333-3333-4333-8333-333333333333";
 const mutationId = "44444444-4444-4444-8444-444444444444";
 const now = new Date("2026-07-28T22:30:00.000Z");
@@ -238,6 +239,110 @@ describe("task application service", () => {
       expect.objectContaining({ localToday: "2026-07-29", days: 7, limit: 100 })
     );
     expect(ports.entitlements.evaluate).not.toHaveBeenCalled();
+  });
+
+  it("generates bounded suggestions without exposing label IDs or mutating task data", async () => {
+    const generate = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: "duration", minutes: 35 })
+      .mockResolvedValueOnce({
+        kind: "labels",
+        labelRefs: ["label_2", "unknown", "label_2", "label_1"]
+      })
+      .mockResolvedValueOnce({ kind: "grouping_title", title: "Review and publish the plan" });
+    const ports = createPorts({
+      tasks: {
+        ...createPorts().tasks,
+        get: vi.fn(async (_ownerId, requestedTaskId) =>
+          requestedTaskId === secondTaskId
+            ? { ...task, id: secondTaskId, title: "Publish the plan", version: 4 }
+            : task
+        )
+      },
+      suggestions: {
+        listActiveLabels: vi.fn().mockResolvedValue([
+          { id: "55555555-5555-4555-8555-555555555551", name: "Planning" },
+          { id: "55555555-5555-4555-8555-555555555552", name: "Work" }
+        ]),
+        generate
+      }
+    });
+    const application = createTaskApplication(ports);
+    const principal = createMcpPrincipal(ownerId, ["tasks:read"], "test-client");
+
+    await expect(
+      application.suggest(principal, { kind: "duration", taskId, expectedVersion: 3 })
+    ).resolves.toEqual({
+      suggestion: { kind: "duration", taskId, taskVersion: 3, minutes: 35 }
+    });
+    await expect(
+      application.suggest(principal, { kind: "labels", taskId, expectedVersion: 3 })
+    ).resolves.toEqual({
+      suggestion: {
+        kind: "labels",
+        taskId,
+        taskVersion: 3,
+        labels: [
+          { id: "55555555-5555-4555-8555-555555555552", name: "Work" },
+          { id: "55555555-5555-4555-8555-555555555551", name: "Planning" }
+        ]
+      }
+    });
+    await expect(
+      application.suggest(principal, {
+        kind: "grouping_title",
+        sourceTaskIds: [secondTaskId, taskId],
+        expectedVersions: { [secondTaskId]: 4, [taskId]: 3 }
+      })
+    ).resolves.toEqual({
+      suggestion: {
+        kind: "grouping_title",
+        sourceTaskIds: [secondTaskId, taskId],
+        title: "Review and publish the plan"
+      }
+    });
+
+    expect(generate.mock.calls[1]?.[1]).toEqual({
+      kind: "labels",
+      task: { title: "Review the day", notes: null },
+      labels: [
+        { ref: "label_1", name: "Planning" },
+        { ref: "label_2", name: "Work" }
+      ]
+    });
+    expect(generate.mock.calls[1]?.[1]).not.toEqual(
+      expect.objectContaining({ labelIds: expect.anything() })
+    );
+    expect(generate.mock.calls[2]?.[1]).toEqual({
+      kind: "grouping_title",
+      taskTitles: ["Publish the plan", "Review the day"]
+    });
+    expect(ports.entitlements.evaluate).not.toHaveBeenCalled();
+    expect(ports.idempotency.execute).not.toHaveBeenCalled();
+  });
+
+  it("fails suggestions closed before generation when the feature or task version is unavailable", async () => {
+    const principal = createBrowserPrincipal(ownerId);
+    await expect(
+      createTaskApplication(createPorts()).suggest(principal, {
+        kind: "duration",
+        taskId,
+        expectedVersion: 3
+      })
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+
+    const generate = vi.fn();
+    await expect(
+      createTaskApplication(
+        createPorts({
+          suggestions: {
+            listActiveLabels: vi.fn().mockResolvedValue([]),
+            generate
+          }
+        })
+      ).suggest(principal, { kind: "duration", taskId, expectedVersion: 2 })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("passes smart-view query defaults and the local day through the shared repository port", async () => {
