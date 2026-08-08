@@ -1,18 +1,23 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
-import { DayTimeline } from "./day-timeline";
+import { DayTimeline, type DayTimelineTask } from "./day-timeline";
 import { TaskCard } from "./task-card";
 
 const onChangeStart = fn();
 const onChangeDuration = fn();
-const tasks = [
+const tasks: DayTimelineTask[] = [
   {
     id: "brief",
     title: "Prepare the launch brief",
     plannedMinutes: 60,
     plannedStartMinutes: 540,
-    dueTime: "12:00"
+    dueTime: "12:00",
+    priority: "high",
+    listName: "Launch",
+    listIcon: "briefcase",
+    labels: ["Focus", "Waiting", "Customer"],
+    labelColorTokens: ["blue", "amber", "violet"]
   },
   {
     id: "review",
@@ -48,6 +53,15 @@ export const Default: Story = {
     });
     await expect(block).toHaveAttribute("data-timeline-fixed", "true");
     await expect(block).toHaveAttribute("data-timeline-tone", "theme");
+    await expect(block).toHaveAccessibleName(
+      /High priority, List Launch, Labels Focus, Waiting, Customer/
+    );
+    const metadata = block.querySelector<HTMLElement>("[data-timeline-task-metadata]")!;
+    await expect(metadata).toHaveTextContent("High");
+    await expect(metadata).toHaveTextContent("Launch");
+    await expect(metadata).toHaveTextContent("Focus");
+    await expect(metadata).toHaveTextContent("Waiting");
+    await expect(metadata).toHaveTextContent("+1");
     await expect(canvas.getByText("60 min · Scheduled").closest("li")).toHaveAttribute(
       "data-timeline-fixed",
       "true"

@@ -226,7 +226,9 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-composer="2026-07-28"');
     expect(html).toContain("Add task to Tuesday");
-    expect(html).toContain('data-slot="input"');
+    expect(html).toContain('data-slot="textarea"');
+    expect(html).toContain("data-task-composer-title");
+    expect(html).toContain('rows="1"');
     expect(html).not.toContain('data-slot="task-composer-actions"');
     expect(html).not.toContain("data-actions-visible");
     expect(html).not.toContain("<button");

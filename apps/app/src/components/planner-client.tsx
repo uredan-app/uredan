@@ -174,6 +174,8 @@ import {
   type TaskLabelOption,
   type TaskCardTask,
   type TaskCompletionOrigin,
+  type TaskComposerOperationKeys,
+  type TaskComposerSubmitOptions,
   type TaskDayOption
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
@@ -606,7 +608,9 @@ function restorePlannerBackgroundFocus(snapshot: PlannerBackgroundFocusSnapshot)
               composer.getClientRects().length > 0
           )
         : null;
-      const composerInput = groupComposer?.querySelector<HTMLElement>("input:not([disabled])");
+      const composerInput = groupComposer?.querySelector<HTMLElement>(
+        "[data-task-composer-title]:not([disabled])"
+      );
       if (composerInput?.getClientRects().length) {
         composerInput.focus();
         return;
@@ -3376,8 +3380,8 @@ export function PlannerClient({
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         document
-          .querySelector<HTMLInputElement>(
-            `[data-task-composer="${destinationGroup}"] input:not([disabled])`
+          .querySelector<HTMLTextAreaElement>(
+            `[data-task-composer="${destinationGroup}"] [data-task-composer-title]:not([disabled])`
           )
           ?.focus();
       });
@@ -3615,10 +3619,10 @@ export function PlannerClient({
       requestAnimationFrame(() => {
         const candidates = [
           document.querySelector<HTMLElement>(
-            `[data-task-group="${group}"] input:not([disabled]), [data-task-group="${group}"] button:not([disabled])`
+            `[data-task-group="${group}"] [data-task-composer-title]:not([disabled]), [data-task-group="${group}"] input:not([disabled]), [data-task-group="${group}"] button:not([disabled])`
           ),
           document.querySelector<HTMLElement>(
-            `[data-task-composer="${selectedDateRef.current}"] input:not([disabled])`
+            `[data-task-composer="${selectedDateRef.current}"] [data-task-composer-title]:not([disabled])`
           ),
           document.querySelector<HTMLElement>("[data-planner-range-control]")
         ];
@@ -3870,7 +3874,8 @@ export function PlannerClient({
 
   async function createQuickTask(
     value: QuickAddValue,
-    operationKeys: QuickAddOperationKeys
+    operationKeys: QuickAddOperationKeys,
+    options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {}
   ): Promise<QuickAddSubmitResult> {
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
     if (quickAddOffline) {
@@ -4007,10 +4012,50 @@ export function PlannerClient({
     setNotice(null);
     setActionAnnouncement(
       submitResult?.followUp
-        ? `Created ${savedTask.title} with Quick Add. Its labels still need to be applied.`
-        : `Created ${savedTask.title} with Quick Add.`
+        ? `Created ${savedTask.title}${options.source === "contextual" ? ` in ${taskGroupLabel(taskGroup(savedTask))}` : " with Quick Add"}. Its labels still need to be applied.`
+        : `Created ${savedTask.title}${options.source === "contextual" ? ` in ${taskGroupLabel(taskGroup(savedTask))}` : " with Quick Add"}.`
     );
+    if (options.openDetails) openInspectTask(savedTask, taskGroup(savedTask));
     return submitResult;
+  }
+
+  async function createContextualTask(
+    destination: string,
+    title: string,
+    options: TaskComposerSubmitOptions,
+    operationKeys: TaskComposerOperationKeys
+  ): Promise<QuickAddSubmitResult> {
+    if (quickAddOffline || (options.listId === null && options.labelIds.length === 0)) {
+      const placement = placementForGroup(destination);
+      await createTask(
+        {
+          title,
+          plannedMinutes: options.plannedMinutes ?? undefined,
+          priority: options.priority,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          dueDate: options.dueDate,
+          dueTime: null
+        },
+        { openDetails: options.openDetails }
+      );
+      return;
+    }
+
+    return createQuickTask(
+      {
+        title,
+        listId: options.listId,
+        plannedDestination: destination === BRAINDUMP_GROUP ? null : destination,
+        dueDate: options.dueDate,
+        dueTime: null,
+        priority: options.priority,
+        plannedMinutes: options.plannedMinutes,
+        labelIds: options.labelIds
+      },
+      operationKeys,
+      { openDetails: options.openDetails, source: "contextual" }
+    );
   }
 
   async function duplicateTask(task: PlannerTask): Promise<void> {
@@ -5659,18 +5704,28 @@ export function PlannerClient({
   const backlogTasks = groups[backlogGroup] ?? [];
   const selectedTimelineTasks = useMemo(
     () =>
-      (groups[selectedDate] ?? []).map((task) => ({
-        id: task.id,
-        title: task.title,
-        plannedMinutes: task.plannedMinutes ?? null,
-        plannedStartMinutes: task.plannedStartMinutes ?? null,
-        dueTime: task.dueDate === selectedDate ? task.dueTime : null,
-        completed: task.completed,
-        completedAtMinutes: task.completedAt
-          ? minutesInTimeZone(user.timeZone, new Date(task.completedAt))
-          : null
-      })),
-    [groups, selectedDate, user.timeZone]
+      (groups[selectedDate] ?? []).map((task) => {
+        const list = listsById.get(task.listId ?? "");
+        return {
+          id: task.id,
+          title: task.title,
+          plannedMinutes: task.plannedMinutes ?? null,
+          plannedStartMinutes: task.plannedStartMinutes ?? null,
+          dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+          completed: task.completed,
+          completedAtMinutes: task.completedAt
+            ? minutesInTimeZone(user.timeZone, new Date(task.completedAt))
+            : null,
+          priority: task.priority,
+          listName: list?.name ?? null,
+          listIcon: list?.icon ?? null,
+          labels: task.labels,
+          labelColorTokens: task.labelIds?.map(
+            (labelId) => quickAddLabelsById.get(labelId)?.colorToken ?? "stone"
+          )
+        };
+      }),
+    [groups, listsById, quickAddLabelsById, selectedDate, user.timeZone]
   );
   const selectedPlanDayTasks = groups[selectedDate] ?? [];
   const selectedPlanTaskEntries = selectedPlanDayTasks
@@ -6057,22 +6112,15 @@ export function PlannerClient({
             emptyDescription="Keep flexible work here until it belongs on a day."
             onAddTask={
               loaded
-                ? (title, options) =>
-                    createTask(
-                      {
-                        title,
-                        plannedMinutes: options.plannedMinutes ?? undefined,
-                        priority: options.priority,
-                        plannedDate: null,
-                        backlogWeekStart: weekStart,
-                        dueDate: options.dueDate,
-                        dueTime: null
-                      },
-                      options
-                    )
+                ? (title, options, operationKeys) =>
+                    createContextualTask(group, title, options, operationKeys)
                 : undefined
             }
             composerDueOptions={quickAddDueOptions}
+            composerListOptions={quickAddLists}
+            composerLabelOptions={quickAddLabels}
+            composerLabelsLoading={quickAddLabelsLoading}
+            composerMetadataOffline={quickAddOffline}
             renderTask={(task, index) => (
               <Fragment key={task.id}>
                 <PlanningInsertionSlot
@@ -6725,21 +6773,14 @@ export function PlannerClient({
                           ) : null
                         }
                         readOnly={readOnly}
-                        onAddTask={(title, options) =>
-                          createTask(
-                            {
-                              title,
-                              plannedMinutes: options.plannedMinutes ?? undefined,
-                              priority: options.priority,
-                              plannedDate: null,
-                              backlogWeekStart: null,
-                              dueDate: options.dueDate,
-                              dueTime: null
-                            },
-                            options
-                          )
+                        onAddTask={(title, options, operationKeys) =>
+                          createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
                         }
                         composerDueOptions={quickAddDueOptions}
+                        composerListOptions={quickAddLists}
+                        composerLabelOptions={quickAddLabels}
+                        composerLabelsLoading={quickAddLabelsLoading}
+                        composerMetadataOffline={quickAddOffline}
                         renderTask={renderBraindumpTask}
                         renderCompletedTask={renderBraindumpTask}
                         className="h-full md:min-h-0"
@@ -6825,22 +6866,15 @@ export function PlannerClient({
                               onSwipeNext={isNarrowViewport ? () => shiftSelectedDay(1) : undefined}
                               onAddTask={
                                 dateLoaded
-                                  ? (title, options) =>
-                                      createTask(
-                                        {
-                                          title,
-                                          plannedMinutes: options.plannedMinutes ?? undefined,
-                                          priority: options.priority,
-                                          plannedDate: date,
-                                          backlogWeekStart: null,
-                                          dueDate: options.dueDate,
-                                          dueTime: null
-                                        },
-                                        options
-                                      )
+                                  ? (title, options, operationKeys) =>
+                                      createContextualTask(date, title, options, operationKeys)
                                   : undefined
                               }
                               composerDueOptions={quickAddDueOptions}
+                              composerListOptions={quickAddLists}
+                              composerLabelOptions={quickAddLabels}
+                              composerLabelsLoading={quickAddLabelsLoading}
+                              composerMetadataOffline={quickAddOffline}
                               renderTask={(task, index) => (
                                 <Fragment key={task.id}>
                                   <PlanningInsertionSlot

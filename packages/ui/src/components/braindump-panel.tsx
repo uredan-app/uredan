@@ -8,8 +8,9 @@ import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { SidePanel } from "./side-panel";
 import { TaskCard, type TaskCardTask } from "./task-card";
-import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
+import { TaskComposer, type TaskComposerListOption, type TaskComposerProps } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
+import type { TaskLabelOption } from "./task-label-picker";
 import { TaskList } from "./task-list";
 
 export type BraindumpCompletedStatus = "idle" | "loading" | "loaded" | "error";
@@ -25,8 +26,12 @@ export type BraindumpPanelProps = {
   onLoadCompleted?: () => void | Promise<void>;
   children?: ReactNode;
   footer?: ReactNode;
-  onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
+  onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
+  composerListOptions?: TaskComposerListOption[];
+  composerLabelOptions?: TaskLabelOption[];
+  composerLabelsLoading?: boolean;
+  composerMetadataOffline?: boolean;
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
@@ -49,6 +54,10 @@ function BraindumpPanel({
   footer,
   onAddTask,
   composerDueOptions,
+  composerListOptions,
+  composerLabelOptions,
+  composerLabelsLoading,
+  composerMetadataOffline,
   onClose,
   readOnly = false,
   className
@@ -96,6 +105,10 @@ function BraindumpPanel({
           destinationLabel="Braindump"
           onSubmit={onAddTask}
           dueOptions={composerDueOptions}
+          listOptions={composerListOptions}
+          labelOptions={composerLabelOptions}
+          labelsLoading={composerLabelsLoading}
+          metadataOffline={composerMetadataOffline}
           placeholder="Add a thought"
           readOnly={readOnly}
         />

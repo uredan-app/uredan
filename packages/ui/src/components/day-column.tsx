@@ -7,8 +7,9 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { TaskCard, type TaskCardTask } from "./task-card";
-import { TaskComposer, type TaskComposerSubmitOptions } from "./task-composer";
+import { TaskComposer, type TaskComposerListOption, type TaskComposerProps } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
+import type { TaskLabelOption } from "./task-label-picker";
 import { TaskList } from "./task-list";
 import { formatPlannedDuration } from "./task-property-controls";
 
@@ -22,8 +23,12 @@ export type DayColumnProps = {
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   children?: ReactNode;
-  onAddTask?: (title: string, options: TaskComposerSubmitOptions) => void | Promise<void>;
+  onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
+  composerListOptions?: TaskComposerListOption[];
+  composerLabelOptions?: TaskLabelOption[];
+  composerLabelsLoading?: boolean;
+  composerMetadataOffline?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
   readOnly?: boolean;
@@ -63,6 +68,10 @@ function DayColumn({
   children,
   onAddTask,
   composerDueOptions,
+  composerListOptions,
+  composerLabelOptions,
+  composerLabelsLoading,
+  composerMetadataOffline,
   emptyTitle,
   emptyDescription,
   readOnly = false,
@@ -221,6 +230,10 @@ function DayColumn({
             destinationLabel={dateAccessibleLabel}
             onSubmit={onAddTask}
             dueOptions={composerDueOptions}
+            listOptions={composerListOptions}
+            labelOptions={composerLabelOptions}
+            labelsLoading={composerLabelsLoading}
+            metadataOffline={composerMetadataOffline}
             placeholder="Add a task"
             readOnly={readOnly}
             className={cn(

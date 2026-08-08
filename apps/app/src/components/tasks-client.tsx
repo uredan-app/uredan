@@ -111,6 +111,7 @@ import {
   type QuickAddValue,
   type BraindumpCompletedStatus,
   type TaskCardTask,
+  type TaskComposerOperationKeys,
   type TaskComposerSubmitOptions,
   type TaskDayOption,
   type TaskLabelColorToken,
@@ -4576,23 +4577,21 @@ export function TasksClient({
 
   async function createDesktopBraindumpTask(
     title: string,
-    options: TaskComposerSubmitOptions
-  ): Promise<void> {
-    await createQuickTask(
+    options: TaskComposerSubmitOptions,
+    operationKeys: TaskComposerOperationKeys
+  ): Promise<QuickAddSubmitResult> {
+    return createQuickTask(
       {
         title,
-        listId: null,
+        listId: options.listId,
         plannedDestination: null,
         dueDate: options.dueDate,
         dueTime: null,
         priority: options.priority,
         plannedMinutes: options.plannedMinutes,
-        labelIds: []
+        labelIds: options.labelIds
       },
-      {
-        createMutationId: createMutationId(),
-        labelAssignmentIdempotencyKey: createMutationId()
-      }
+      operationKeys
     );
   }
 
@@ -4621,6 +4620,7 @@ export function TasksClient({
             reminderTimeZone: plannerTask.reminder?.timezone ?? null
           }}
           selected={activeInspectedTask?.id === plannerTask.id}
+          showPlannedStart
           readOnly={taskCardReadOnly}
           durationControl={
             taskCardReadOnly ? undefined : (
@@ -5975,6 +5975,10 @@ export function TasksClient({
               onLoadCompleted={loadCompletedDesktopBraindump}
               onAddTask={createDesktopBraindumpTask}
               composerDueOptions={dueOptions}
+              composerListOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
+              composerLabelOptions={activeLabels}
+              composerLabelsLoading={metadataLoading}
+              composerMetadataOffline={mode === "live" && !offlineQuickAdd.online}
               renderTask={renderDesktopBraindumpTask}
               renderCompletedTask={renderDesktopBraindumpTask}
               onClose={collapseDesktopBraindump}
@@ -6717,6 +6721,7 @@ export function TasksClient({
                                       reminderTimeZone: task.reminder?.timezone ?? null
                                     }}
                                     selected={selected || activeInspectedTask?.id === task.id}
+                                    showPlannedStart
                                     readOnly={taskCardReadOnly}
                                     keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
                                     durationControl={

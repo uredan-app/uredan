@@ -102,7 +102,10 @@ Desktop planner:
   Scheduled blocks use the selected visual theme's flat planning-accent tint
   plus the visible word **Scheduled**, while automatic blocks remain neutral.
   Put time metadata above
-  the block title instead of compressing it beside the title. Bottom-edge resize changes the existing planned
+  the block title instead of compressing it beside the title. Show assigned
+  priority, List, and at most two Labels in one quiet wrapping metadata row
+  below the title; retain names and compact recognition icons rather than
+  relying on color alone. Bottom-edge resize changes the existing planned
   duration. Placement and resize use the saved 5/10/15/30-minute increment,
   default 5.
 - Keep the client DOM and range query bounded to 28 days. Extend and recycle
@@ -525,8 +528,10 @@ A title-first quick-add composer is the first raised surface in the task list
 and uses the same primary and secondary row rhythm as a task card. Its
 secondary row is absent from the focus and accessibility order until a
 non-whitespace draft exists. The revealed row offers priority, planned time,
-due date, and submit without requiring those optional values. When idle, the
-absent action row must not reserve height. The composer input has no independent
+List, due date, existing Labels, and submit without requiring those optional
+values. When idle, the absent action row must not reserve height. The composer
+title is a one-row textarea that grows and wraps as the user types, up to a
+bounded height, without changing Enter submission. It has no independent
 visible border; focus is shown on the outer composer surface with the shared
 focus treatment. Planning columns use the placeholder **Add a task** and Braindump
 uses **Add a thought**. Braindump uses the same task and composer anatomy and

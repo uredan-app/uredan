@@ -838,3 +838,121 @@ and mock-mode determinism.
 - Re-run offline local edits, property-scoped rollback, duplicate projections,
   keyboard/focus, narrow viewport, formatting, architecture, MCP parity, lint,
   typecheck, focused unit and end-to-end tests, Storybook, and app build checks.
+
+## Narrow follow-up: wrapped capture and complete card metadata
+
+Reviewed: 2026-08-08
+
+### User outcome and frequency
+
+A user can read a long title while composing it, set every routine property
+that applies before submitting a contextual task, and scan scheduled time,
+priority, List, and Labels wherever that task is represented as a card or
+Timeline block. Capture and task scanning are frequent. Success adds no
+required decision, destination, modal, or standard-flow step: title-only Enter
+submission remains unchanged and every added property stays optional.
+
+### Existing journey and regression surface
+
+The shared contextual `TaskComposer`, Braindump and day compositions, global
+Quick Add safe-create path, `TaskCard`, `DayTimeline`, Planner/Tasks clients,
+stories, and focused browser journeys were rechecked. The composer currently
+uses a fixed one-line input and reveals only Priority, Planned time, and Due.
+List and Labels are already loaded and editable immediately after creation,
+but cannot be chosen in this pre-submit row. Planner task cards opt into the
+persisted start-time line while Tasks-library cards do not. Timeline receives
+only title, duration, start, and due time, so it cannot render existing
+priority, List, or Labels.
+
+Adjacent regressions are Enter and Command/Control+Enter submission, Escape,
+focus restoration, long-title height, 375 px wrapping, portalled picker focus,
+read-only/offline capture, idempotent retry after a committed create, partial
+label-assignment failure, Planner/List placement independence, task-card
+density, short and overlapping Timeline blocks, completed history, theme
+contrast, and screen-reader metadata.
+
+### Current pattern evidence
+
+The accepted compact-card decision in this document, the global Quick Add
+brief, ADR 0019, and the contextual Timeline extension in
+`day-timeline-ux.md` were revalidated. They already require title-first capture,
+progressively disclosed routine properties, stable compact property order,
+independent List/placement semantics, persisted time above the title, and
+complete canonical cards inside Plan. This change fills missing data and
+presentation inside those exact patterns, so another external-product
+comparison would not alter the integration.
+
+### Options and rejected alternatives
+
+1. Keep the one-line input and rely on horizontal scrolling. Rejected because
+   the draft becomes unreadable before submission.
+2. Open task details after every contextual create to set List or Labels.
+   Rejected because it adds a recurring step and makes optional classification
+   interrupt capture.
+3. Put every advanced property in the composer. Rejected because recurrence,
+   reminders, and checklists require a canonical task and are already
+   progressively disclosed in details.
+4. Grow a one-row textarea as text wraps, add compact List and existing-Labels
+   controls beside the accepted routine actions, and use the existing
+   idempotent create plus retryable label follow-up. Chosen.
+5. Show metadata only in a Timeline tooltip or accessible name. Rejected
+   because assigned properties would remain invisible to scanning users.
+6. Render a quiet wrapping metadata row in Timeline blocks and enable the
+   existing scheduled-time line in every task-card projection. Chosen.
+
+### Recommended integration and before/after steps
+
+- Long title: type while the text scrolls horizontally becomes type while the
+  title wraps and the composer grows; step delta zero.
+- Contextual List or Labels: create -> open details/card control -> assign
+  becomes choose optional List/Labels -> create, removing one later edit while
+  preserving title-only Enter.
+- Scheduled time in Tasks: open details to find the saved start becomes scan
+  `HH:mm` above the card title; step delta zero.
+- Timeline metadata: open another projection/details to identify priority,
+  List, or Labels becomes scan the same block; step delta zero.
+- Plain Enter submits, Command/Control+Enter submits and opens details, Escape
+  clears and blurs, and successful pointer submission returns focus to the
+  wrapping title control exactly as before.
+
+### State, responsive, accessibility, and data contract
+
+- The title textarea starts at one 44 px row, wraps naturally, grows to a
+  bounded height, then scrolls vertically. It has the same label, shortcuts,
+  disabled/read-only state, draft retention, and outer-surface focus ring.
+- Desktop and touch layouts expose List and Labels in stable order with the
+  existing compact controls. Assigned names remain visible; unset controls use
+  icons with complete accessible names. At 375 px the action group wraps from
+  its leading edge and every control keeps an effective 44 px target.
+- Label/List catalog loading and offline state disable only those unavailable
+  choices. Title, Priority, Planned time, and Due retain their current offline
+  behavior. No labels or Lists is a valid empty state.
+- A successful task create clears the draft. If the separate label assignment
+  fails after creation, the composer reports that partial outcome and offers a
+  retry bound to the original task and idempotency key; it never repeats task
+  creation. A failed create retains the complete draft and operation keys.
+- Read-only prevents submission and property changes. Pending prevents Escape
+  from discarding the active draft. Reduced motion and destructive behavior do
+  not change.
+- Timeline metadata uses visible text plus priority/List/label icons, wraps or
+  truncates within a dense block, remains included in the accessible task
+  description, and uses the existing muted treatment for completed work.
+- Existing owner-scoped task create, List assignment, label assignment,
+  priority, planned-start, and offline contracts remain authoritative. No
+  schema, ownership, entitlement, browser capability, or MCP semantic changes.
+
+### Verification plan
+
+- Storybook-test long-title wrapping and bounded growth, Enter and modified
+  Enter, Escape, focus return, List and multi-label selection, loading,
+  read-only, offline, pending, partial-label retry, and 375 px action wrapping.
+- Component-test scheduled time plus Timeline priority/List/label rendering,
+  accessible descriptions, long names, more-label count, short blocks,
+  completed state, and absent metadata.
+- End-to-end test a Braindump draft with List and Labels through creation,
+  ordinary title-only capture, scheduled time in Planner and Tasks cards, and
+  visible priority/List/Labels in full and docked Timeline.
+- Re-run task details, immediate property edits, placement/List independence,
+  offline capture, rollback, accessibility, layout, formatting, architecture,
+  MCP parity, lint, typecheck, unit tests, Storybook tests/build, application
+  build, and focused desktop/mobile Planner and Tasks suites.
