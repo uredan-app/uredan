@@ -1327,7 +1327,7 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
     await expect.poll(currentInset).toBeLessThanOrEqual(14);
 
-    await page.getByRole("button", { name: "Uredan Hide Braindump" }).click();
+    await page.getByRole("button", { name: "Hide Braindump" }).click();
     const scroller = page.locator("[data-planner-scroll-container]");
     await scroller.evaluate((element) => {
       element.scrollLeft += 480;
@@ -1426,7 +1426,7 @@ test("keeps earlier desktop days outside the Today recovery inset", async ({
   await page.getByRole("button", { name: "This week" }).click();
   await assertRecoveredToday();
 
-  await page.getByRole("button", { name: "Uredan Hide Braindump" }).click();
+  await page.getByRole("button", { name: "Hide Braindump" }).click();
   await scroller.evaluate((element) => {
     element.scrollLeft += 480;
   });
@@ -1707,7 +1707,7 @@ test("collapses and restores the desktop Braindump without changing the planner 
   const scroller = page.locator("[data-planner-scroll-container]");
   const planner = page.getByRole("region", { name: "Weekly planner" });
   const braindump = page.getByRole("complementary", { name: "Braindump" });
-  const toggle = page.getByRole("button", { name: "Uredan Hide Braindump" });
+  const toggle = page.getByRole("button", { name: "Hide Braindump" });
   await expect(toggle.locator("[data-braindump-toggle-icon]")).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(braindump).toHaveAttribute("data-slot", "side-panel");
@@ -1722,7 +1722,7 @@ test("collapses and restores the desktop Braindump without changing the planner 
   expect(plannerBefore).not.toBeNull();
 
   await page.getByRole("button", { name: "Collapse Braindump" }).click();
-  const restore = page.getByRole("button", { name: "Uredan Show Braindump" });
+  const restore = page.getByRole("button", { name: "Show Braindump" });
   await expect(restore).toBeFocused();
   await expect(restore).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("complementary", { name: "Braindump" })).toHaveCount(0);
@@ -1737,7 +1737,7 @@ test("collapses and restores the desktop Braindump without changing the planner 
 
   await restore.click();
   await expect(page.getByRole("complementary", { name: "Braindump" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Uredan Hide Braindump" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Hide Braindump" })).toBeFocused();
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 });
 
@@ -1813,8 +1813,23 @@ test("opens global Quick Add with Q without stealing editable keystrokes", async
   await expect(quickAdd).toBeVisible();
   const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
   await expect(quickTitle).toBeFocused();
+  await quickTitle.fill("Retain this capture");
+  const accountMenuTrigger = page.getByRole("button", { name: /Open account menu/ });
+  const accountMenuTriggerBox = await accountMenuTrigger.boundingBox();
+  expect(accountMenuTriggerBox).not.toBeNull();
+  await page.mouse.click(
+    accountMenuTriggerBox!.x + accountMenuTriggerBox!.width / 2,
+    accountMenuTriggerBox!.y + accountMenuTriggerBox!.height / 2
+  );
+  await expect(quickAdd).toHaveCount(0);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  await page.keyboard.press("q");
+  await expect(quickAdd).toBeVisible();
+  await expect(quickTitle).toHaveValue("Retain this capture");
+  await quickTitle.fill("");
   await quickTitle.fill("Captured from anywhere");
-  await quickAdd.getByRole("button", { name: "Add task" }).click();
+  await quickTitle.press("Enter");
   await expect(quickTitle).toHaveValue("");
   await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
 

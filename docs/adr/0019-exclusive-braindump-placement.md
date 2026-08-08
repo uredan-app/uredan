@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-01
-- Amended: 2026-08-06 (nullable List terminology and icons)
+- Amended: 2026-08-09 (separate desktop identity and Braindump control)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0016](./0016-continuous-desktop-planner.md)
@@ -65,13 +65,14 @@ other administration-only routes do not add the work rail. Mobile keeps the
 dedicated Braindump destination because a simultaneous rail would compress the
 selected Planner or Tasks view.
 
-The authenticated header identity is the persistent desktop visibility control
-for that rail on Planner and Tasks. It keeps the Uredan mark unchanged and adds
-an adjacent Inbox glyph plus an explicit accessible expanded state. Collapsing
-removes the complete rail column and preserves that presentation preference
-between the two work destinations; the panel's own Close action returns focus
-to the header control. This presentation state does not change task data,
-mobile navigation, or administration-only routes.
+The authenticated desktop header keeps the Uredan mark and the persistent
+Braindump visibility control as separate adjacent controls on Planner and Tasks.
+The mark remains an independent link to Planner with the Alpha flag attached to
+the identity only. The icon-only Inbox control exposes an explicit accessible
+expanded state. Collapsing removes the complete rail column and preserves that
+presentation preference between the two work destinations; the panel's own
+Close action returns focus to the Inbox control. This presentation state does
+not change task data, mobile navigation, or administration-only routes.
 
 Pointer, touch-hold, and keyboard dragging use the same server-authoritative
 planning reorder for Braindump, weekly Backlog, and day destinations. Hover

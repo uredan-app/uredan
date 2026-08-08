@@ -86,6 +86,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   QuickAddPanel,
+  QuickAddPopup,
   Select,
   SelectContent,
   SelectItem,
@@ -150,8 +151,7 @@ import {
   PlusIcon,
   TagIcon,
   Trash2Icon,
-  UploadIcon,
-  XIcon
+  UploadIcon
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -5415,31 +5415,22 @@ export function TasksClient({
             tabIndex={-1}
             className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            <AlphaIdentity flagClassName="md:right-auto md:left-9 md:-translate-x-1/2">
+            <AlphaIdentity>
               <Link
                 href="/planner"
                 data-alpha-identity-anchor
-                className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
               </Link>
-              <BraindumpToggle
-                ref={braindumpToggleRef}
-                expanded={!braindumpCollapsed}
-                panelId="tasks-desktop-braindump"
-                className="hidden md:inline-flex"
-                identity={
-                  <Logo
-                    appearance="auto"
-                    timeZone={timeZone}
-                    size={30}
-                    title="Uredan"
-                    className="!size-[30px]"
-                  />
-                }
-                onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
-              />
             </AlphaIdentity>
+            <BraindumpToggle
+              ref={braindumpToggleRef}
+              expanded={!braindumpCollapsed}
+              panelId="tasks-desktop-braindump"
+              className="hidden md:inline-flex"
+              onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
+            />
           </span>
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
             <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
@@ -5498,30 +5489,7 @@ export function TasksClient({
       <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
 
       {quickAddOpen ? (
-        <div
-          role="dialog"
-          aria-label="Quick Add"
-          className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setQuickAddOpen(false);
-            requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
-          }}
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Close Quick Add"
-            className="absolute right-2 top-2 z-10"
-            onClick={() => {
-              setQuickAddOpen(false);
-              requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
-            }}
-          >
-            <XIcon />
-          </Button>
+        <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
           <QuickAddPanel
             initialDraft={quickAddDraft}
             onDraftChange={setQuickAddDraft}
@@ -5540,7 +5508,7 @@ export function TasksClient({
             offline={quickAddOffline}
             onSubmit={createQuickTask}
           />
-        </div>
+        </QuickAddPopup>
       ) : null}
 
       {offlineDeleteUndo ? (

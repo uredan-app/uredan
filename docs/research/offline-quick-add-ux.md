@@ -182,3 +182,71 @@ behavior; no MCP client is promised an offline transport.
 - Re-run online Quick Add, all inline composers, optional details, PWA offline
   page, auth, Account, read-only entitlement, Planner/Tasks navigation, and
   task projection updates.
+
+## Narrow follow-up: outside-pointer dismissal
+
+Reviewed: 2026-08-09
+
+### User outcome and frequency
+
+A user can leave the frequent global Quick Add surface with one pointer press
+outside it, just as they can with other anchored controls. A partially entered
+draft remains available when Quick Add is opened again.
+
+### Existing journey and regression surface
+
+Planner, Tasks, Account, Import, the `Q` shortcut, the mobile add action, close
+button, Escape path, retained drafts, offline queue, and nested portalled List,
+date, label, duration, and attachment controls were inspected. Today an outside
+press has no effect. A document-level click listener would misclassify those
+portalled controls as outside. The adjacent regression surface is exact
+invoker focus, nested Escape order, underlying task/navigation activation,
+online and offline drafts, submit pending state, errors, narrow layout, touch,
+and keyboard use.
+
+### Current pattern evidence
+
+The accepted Uredan interaction rule already makes the first outside press
+dismiss an anchored surface without also activating the control underneath.
+The existing Base UI popup stack already coordinates nested portalled layers.
+This is a narrow extension of that exact pattern, so further competitor
+research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Add a document click listener in each application route. Rejected because it
+   duplicates behavior and closes Quick Add when a portalled child is used.
+2. Convert Quick Add to a blocking modal. Rejected because capture is reversible
+   and the accepted shell is non-modal.
+3. Reuse one shared non-modal Base UI dialog shell with a transparent dismissal
+   backdrop. Chosen because it understands nested layers and consumes only the
+   first true outside press.
+
+### Recommended integration and before/after steps
+
+Before, cancellation requires Close or Escape. After, one true outside press
+also dismisses the shell, preserves the draft, and does not activate the
+underlying control. Close and Escape still return focus to the exact invoker;
+an outside pointer dismissal does not redirect pointer focus. Nested pickers
+close before Quick Add. Standard creation remains open -> enter -> submit, with
+zero step delta.
+
+### State, responsive, accessibility, and data contract
+
+Desktop, 375 px, touch, keyboard, reduced motion, loading metadata, empty
+metadata, error, disabled/read-only, submit pending, offline, retained-draft,
+rollback, and device-local destructive recovery keep their current behavior.
+The popup remains labelled `Quick Add`, is not a focus-trapping modal, and
+retains the complete draft on dismissal. No task, ownership, entitlement,
+server, persistence, capability, or MCP contract changes.
+
+### Verification plan
+
+- Add a shared Storybook interaction covering outside dismissal, no underlying
+  activation, retained children, Close/Escape focus return, and a nested
+  portalled control.
+- End-to-end test Planner and route-owned Quick Add dismissal, retained drafts,
+  nested controls, no underlying activation, exact focus return, desktop and
+  compact layouts.
+- Re-run online/offline capture, errors, read-only, keyboard shortcut, imports,
+  formatting, architecture, MCP parity, lint, typecheck, and builds.

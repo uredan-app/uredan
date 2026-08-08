@@ -165,6 +165,12 @@ export const DarkTheme: Story = {
     await waitFor(() =>
       expect(documentBody.getByText("Your previous task details were restored.")).toBeVisible()
     );
+    const backgroundColor = getComputedStyle(title.closest("[data-sonner-toast]")!).backgroundColor;
+    const alpha =
+      backgroundColor.match(/\/\s*([\d.]+)\s*\)?$/)?.[1] ??
+      backgroundColor.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/)?.[1] ??
+      "1";
+    await expect(Number(alpha)).toBe(1);
   }
 };
 

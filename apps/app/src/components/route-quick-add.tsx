@@ -12,6 +12,7 @@ import {
   Button,
   OfflineCaptureStatus,
   QuickAddPanel,
+  QuickAddPopup,
   cn,
   type QuickAddDraftOperation,
   type QuickAddFollowUp,
@@ -24,7 +25,7 @@ import {
   type TaskAttachmentDraft
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type RouteQuickAddProps = {
@@ -449,30 +450,11 @@ export function RouteQuickAdd({
       </Button>
 
       {open ? (
-        <div
-          role="dialog"
-          aria-label="Quick Add"
-          className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:inset-x-auto md:bottom-auto md:right-5 md:top-20 md:w-[28rem]"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setOpen(false);
-            requestAnimationFrame(() => triggerRef.current?.focus());
-          }}
+        <QuickAddPopup
+          onOpenChange={setOpen}
+          returnFocusRef={triggerRef}
+          className="bottom-[calc(1rem+env(safe-area-inset-bottom))] md:top-20"
         >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Close Quick Add"
-            className="absolute right-2 top-2 z-10"
-            onClick={() => {
-              setOpen(false);
-              requestAnimationFrame(() => triggerRef.current?.focus());
-            }}
-          >
-            <XIcon aria-hidden="true" />
-          </Button>
           <QuickAddPanel
             listOptions={lists}
             labelOptions={labels}
@@ -489,7 +471,7 @@ export function RouteQuickAdd({
             offline={offline}
             onSubmit={createQuickTask}
           />
-        </div>
+        </QuickAddPopup>
       ) : null}
 
       {offlineDeleteUndo ? (
