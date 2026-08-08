@@ -141,6 +141,34 @@ export const ListOrderAroundLateScheduledStart: Story = {
   }
 };
 
+export const CompletedHistory: Story = {
+  args: {
+    currentMinutes: 720,
+    tasks: [
+      ...tasks,
+      {
+        id: "completed",
+        title: "Send the signed agreement",
+        plannedMinutes: 30,
+        completed: true,
+        completedAtMinutes: 690
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const completed = canvas.getByRole("group", {
+      name: /Send the signed agreement, completed at 11:30, estimated duration 30 minutes/
+    });
+    await expect(completed).toHaveAttribute("data-timeline-completed", "true");
+    await expect(completed).toHaveAttribute("data-timeline-tone", "muted");
+    await expect(completed).not.toHaveAttribute("aria-keyshortcuts");
+    await expect(
+      canvas.queryByRole("button", { name: /Resize Send the signed agreement/ })
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const Panel: Story = {
   decorators: [
     (Story) => (

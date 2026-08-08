@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { addCalendarDays, calendarDayDistance, shouldRolloverTask } from "../src/date";
+import {
+  addCalendarDays,
+  calendarDayDistance,
+  calendarWeekStart,
+  shouldRolloverTask
+} from "../src/date";
 
 describe("date-only helpers", () => {
   it("adds days across month and year boundaries without a timezone", () => {
@@ -10,6 +15,11 @@ describe("date-only helpers", () => {
 
   it("measures elapsed local calendar days", () => {
     expect(calendarDayDistance("2026-03-28", "2026-03-30")).toBe(2);
+  });
+
+  it("resolves the Monday that owns a local date", () => {
+    expect(calendarWeekStart("2026-08-03")).toBe("2026-08-03");
+    expect(calendarWeekStart("2026-08-09")).toBe("2026-08-03");
   });
 
   it("rolls only overdue incomplete tasks", () => {

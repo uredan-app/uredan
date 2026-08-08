@@ -169,6 +169,8 @@ const taskApplicationDispatch: Record<
   "checklists.get": (application, principal, input) => application.getChecklist(principal, input),
   "checklists.apply": (application, principal, input) =>
     application.applyChecklist(principal, input),
+  "tasks.group_as_checklist": (application, principal, input) =>
+    application.groupTasksAsChecklist(principal, input),
   "labels.list": (application, principal, input) => application.listLabels(principal, input),
   "labels.get_for_task": (application, principal, input) =>
     application.getTaskLabels(principal, input),
@@ -233,6 +235,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "reminders.dismiss": "Dismiss delivered reminder",
   "checklists.get": "Get task checklist",
   "checklists.apply": "Apply checklist command",
+  "tasks.group_as_checklist": "Group tasks as checklist",
   "labels.list": "List labels",
   "labels.get_for_task": "Get task labels",
   "labels.apply": "Apply label command",

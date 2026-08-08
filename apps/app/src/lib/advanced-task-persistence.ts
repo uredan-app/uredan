@@ -1354,6 +1354,86 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async groupTasksAsChecklist(ownerId, input) {
+      const sourceTasks = await Promise.all(
+        input.sourceTaskIds.map((taskId) => repositories().tasks.getById(ownerId, taskId))
+      );
+      if (sourceTasks.some((task) => task === null)) {
+        throw new ApplicationError("NOT_FOUND", "A selected task was not found.");
+      }
+      const tasksToGroup = sourceTasks as TaskView[];
+      for (const task of tasksToGroup) {
+        if (task.version !== input.expectedVersions[task.id]) {
+          throw new ApplicationError(
+            "CONFLICT",
+            "A selected task changed before the group was created."
+          );
+        }
+        if (await repositories().recurrence.getByTask(ownerId, task.id)) {
+          throw new ApplicationError(
+            "CONFLICT",
+            "Recurring tasks cannot be converted into checklist items."
+          );
+        }
+      }
+
+      const first = tasksToGroup[0]!;
+      const sharesPlacement = tasksToGroup.every(
+        (task) =>
+          task.plannedDate === first.plannedDate && task.backlogWeekStart === first.backlogWeekStart
+      );
+      const sharesOrganization = tasksToGroup.every((task) => task.listId === first.listId);
+      const parent = await repositories().tasks.createWithTaskSystemMetadata(ownerId, {
+        id: input.parentTaskId,
+        title: input.title,
+        notes: null,
+        plannedMinutes: null,
+        plannedStartMinutes: null,
+        priority: "none",
+        plannedDate: sharesPlacement ? first.plannedDate : null,
+        backlogWeekStart: sharesPlacement ? first.backlogWeekStart : null,
+        ...(sharesPlacement ? { sortKey: first.sortKey } : {}),
+        listId: sharesOrganization ? first.listId : null,
+        ...(sharesOrganization ? { organizationSortKey: first.organizationSortKey } : {}),
+        dueDate: null,
+        dueTime: null
+      });
+      const checklistItems = tasksToGroup.map((task) => ({
+        id: randomUUID(),
+        title: task.title,
+        completed: task.completedAt !== null,
+        version: 1
+      }));
+      const checklist = await repositories().checklists.replace(ownerId, parent.id, {
+        expectedTaskVersion: parent.version,
+        expectedItemVersions: {},
+        items: checklistItems
+      });
+
+      for (const task of tasksToGroup) {
+        await repositories().tasks.trash(
+          ownerId,
+          task.id,
+          { expectedVersion: input.expectedVersions[task.id] },
+          async (database) => {
+            await cancelTaskLifecycleReminder(
+              repositoriesFor(database).reminders,
+              ownerId,
+              task.id,
+              "task_trashed"
+            );
+          }
+        );
+      }
+
+      return {
+        parentTaskId: parent.id,
+        parentTaskVersion: checklist.taskVersion,
+        items: taskAdvancedChecklists.checklistSchema.parse(checklist.items),
+        trashedTaskIds: [...input.sourceTaskIds]
+      };
+    },
+
     async listLabels(ownerId, input) {
       return (await repositories().labels.list(ownerId, input)).map(canonicalLabel);
     },
@@ -1997,6 +2077,15 @@ export function advancedMutationResources(
       }
     ];
   }
+  if ("parentTaskId" in output && "parentTaskVersion" in output) {
+    return [
+      {
+        kind: "task_checklist",
+        id: String(output.parentTaskId),
+        version: Number(output.parentTaskVersion)
+      }
+    ];
+  }
   if (output.removed === true && "labelId" in output && "version" in output) {
     return [
       {
@@ -2088,6 +2177,18 @@ export async function replayAdvancedTaskMutation(input: {
       return {
         ...(await input.port.getChecklist(input.ownerId, String(payload.taskId))),
         undo: null
+      };
+    }
+    case "tasks.group_as_checklist": {
+      const parentTaskId = String(payload.parentTaskId);
+      const checklist = await input.port.getChecklist(input.ownerId, parentTaskId);
+      return {
+        parentTaskId,
+        parentTaskVersion: checklist.taskVersion,
+        items: checklist.items,
+        trashedTaskIds: Array.isArray(payload.sourceTaskIds)
+          ? payload.sourceTaskIds.map(String)
+          : []
       };
     }
     case "labels.apply": {

@@ -298,6 +298,19 @@ test("uses native desktop selection and copies the task context as Markdown", as
     "- [ ] Shape the day before it shapes you\n- [ ] Review launch notes"
   );
 
+  await secondDetails.click({ button: "right" });
+  await page
+    .getByRole("menu", { name: "Actions for 2 selected tasks" })
+    .getByRole("menuitem", { name: "Group as checklist" })
+    .click();
+  const groupingDialog = page.getByRole("dialog", {
+    name: "Group 2 tasks into a checklist"
+  });
+  await expect(groupingDialog).toBeVisible();
+  await expect(groupingDialog.getByRole("textbox", { name: "Parent task title" })).toBeFocused();
+  await groupingDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(groupingDialog).toBeHidden();
+
   await page.keyboard.press("Escape");
   await expect(firstArticle).not.toHaveAttribute("data-selected");
   await expect(secondTask.getByRole("article")).not.toHaveAttribute("data-selected");
@@ -539,6 +552,11 @@ test("exposes next week's Backlog in the menu and moves a focused task with B", 
   await expect(movedTask).toBeVisible();
   await plannerTaskDetails(page, "demo-focus", title, "backlog:2026-08-03").focus();
   await page.keyboard.press("Shift+F10");
+  await expect(
+    page
+      .getByRole("menu", { name: `Actions for ${title}` })
+      .getByRole("menuitem", { name: /This week’s backlog/ })
+  ).toBeVisible();
   await expect(
     page
       .getByRole("menu", { name: `Actions for ${title}` })

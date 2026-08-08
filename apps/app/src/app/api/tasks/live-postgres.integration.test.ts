@@ -626,6 +626,28 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
       title: "Other owner's overdue task",
       plannedDate: "2026-08-01"
     });
+    const backlog = await repository.create(ownerA, {
+      title: "Expired weekly backlog task",
+      backlogWeekStart: "2026-07-20"
+    });
+    const completedBacklog = await repository.create(ownerA, {
+      title: "Completed expired weekly backlog task",
+      backlogWeekStart: "2026-07-27"
+    });
+    const completedBacklogVersion = await repository.setCompletion(
+      ownerA,
+      completedBacklog.id,
+      true,
+      rolloverStart,
+      { expectedVersion: completedBacklog.version }
+    );
+    const hiddenBacklog = await repository.create(ownerA, {
+      title: "Expired weekly backlog task in Trash",
+      backlogWeekStart: "2026-07-27"
+    });
+    const hiddenBacklogVersion = await repository.trash(ownerA, hiddenBacklog.id, {
+      expectedVersion: hiddenBacklog.version
+    });
 
     const concurrentReads = await Promise.all(
       Array.from({ length: 8 }, () =>
@@ -666,6 +688,26 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
       version: foreign.version,
       trashed: false
     });
+    expect(rows.find(({ id }) => id === backlog.id)).toMatchObject({
+      plannedDate: null,
+      backlogWeekStart: "2026-08-03",
+      rolloverCount: 2,
+      version: backlog.version + 1,
+      trashed: false
+    });
+    expect(rows.find(({ id }) => id === completedBacklog.id)).toMatchObject({
+      backlogWeekStart: "2026-07-27",
+      rolloverCount: 0,
+      version: completedBacklogVersion.version,
+      completedAt: expect.any(Date),
+      trashed: false
+    });
+    expect(rows.find(({ id }) => id === hiddenBacklog.id)).toMatchObject({
+      backlogWeekStart: "2026-07-27",
+      rolloverCount: 0,
+      version: hiddenBacklogVersion.version,
+      trashed: true
+    });
 
     const repeatedReads = await Promise.all(
       Array.from({ length: 4 }, () =>
@@ -683,6 +725,11 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
       plannedDate: "2026-08-06",
       rolloverCount: 5,
       version: active.version + 1
+    });
+    expect(rows.find(({ id }) => id === backlog.id)).toMatchObject({
+      backlogWeekStart: "2026-08-03",
+      rolloverCount: 2,
+      version: backlog.version + 1
     });
 
     const travelNow = new Date("2026-08-06T12:30:00.000Z");

@@ -381,6 +381,10 @@ before dismissal.
   not use negative bottom spacing that pulls the Completed disclosure over the
   card. Active tasks, the Completed disclosure, and expanded completed tasks
   remain in normal document order inside that scroller.
+- Completed planned-day tasks remain on that day's Timeline as static muted
+  blocks labelled **Completed**. End the block at the saved completion time and
+  derive its start from the task estimate. Do not expose scheduling, reset, or
+  resize actions on completion-history blocks.
 - Keep the Completed disclosure on the flat day surface without a separator
   border. Completed Planner cards use reduced opacity rather than a different
   card background; restore full opacity on hover and `focus-within`. Apply the
@@ -605,6 +609,8 @@ list; on every viewport the labelled task-details field remains available:
 - Move to Today or Tomorrow.
 - Move to the visible week's Backlog.
 - Move to next week's Backlog.
+- Move to the current week's Backlog whenever it differs from the visible
+  week; keep `B` assigned to next week.
 - Remove from plan.
 - Choose any valid calendar date.
 
@@ -1061,6 +1067,10 @@ The complete interaction and recovery contract is recorded in
 - Labels must remain available to assistive technology when visually hidden.
 - Dialogs and sheets trap focus, return focus to their trigger, close with
   Escape, and expose a labelled title.
+- A context-menu selection of two or more tasks may open one compact dialog to
+  name a parent task and atomically convert the selected rows into its ordered
+  checklist. State that sources move to recoverable Trash; never perform the
+  parent, checklist, and Trash changes as separate browser mutations.
 - Popovers return focus to their trigger. Task details trap focus, expose a
   labelled dialog title, and provide an explicit Close action.
 - Movement and destructive actions restore a predictable focus target after

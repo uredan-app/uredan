@@ -36,6 +36,12 @@ export function calendarDayDistance(from: string, to: string): number {
   return Math.floor((parseDateOnly(to).getTime() - parseDateOnly(from).getTime()) / DAY_IN_MS);
 }
 
+export function calendarWeekStart(value: string): string {
+  const date = parseDateOnly(value);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return addCalendarDays(value, -daysSinceMonday);
+}
+
 export function shouldRolloverTask(
   plannedDate: string | null,
   today: string,

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-07 (shared side-panel shell and overlay geometry)
+- Amended: 2026-08-08 (derived completed-task history blocks)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -30,7 +30,10 @@ Accept one in-context **Plan** mode for a selected planned day.
   task a fixed block. A null value keeps it flexible: Plan derives a display
   start from working-hours start, list order, and duration, flowing around fixed
   blocks without persisting the derived start. Timeline placement is planning
-  metadata, not a deadline, reminder, event, timer, or completion record.
+  metadata, not a deadline, reminder, event, or timer. A completed task may be
+  projected as a static history block ending at its recorded completion time,
+  but that block is derived from the existing duration estimate and is not an
+  actual-time record.
 - The existing `planned_minutes` estimate determines the timeline block length.
   An unset estimate uses a 30-minute visual planning block without persisting a
   fabricated estimate. Direct resize updates the same duration value.
@@ -89,6 +92,13 @@ Accept one in-context **Plan** mode for a selected planned day.
 - A task block's bottom resize handle changes `planned_minutes` in the saved
   increment. Resizing a flexible task reflows following flexible tasks; fixed
   blocks remain anchored and flexible blocks flow around them.
+- A completed task remains on its canonical planned day and may remain visible
+  on that day's Timeline. Its static block ends at `completed_at` in the
+  owner's saved timezone and begins one planned duration earlier, using the
+  existing 30-minute display fallback and clipping at local midnight. Completed
+  blocks do not influence active automatic placement and cannot be moved,
+  resized, reset, or scheduled with the keyboard. Reopening removes the history
+  block and restores normal planning behavior.
 
 Timeline placement, planning increment, and working-hours preferences are
 owner-scoped and server-authoritative. They ship through browser and MCP
@@ -98,7 +108,8 @@ contract.
 
 Calendar integrations, external availability calculation, optimization beyond
 deterministic list order, multiple blocks per task, actual-time tracking,
-timers, and per-weekday work schedules remain out of scope.
+timers, and per-weekday work schedules remain out of scope. Completion history
+does not claim when work actually started or how long it took.
 
 ## Consequences
 

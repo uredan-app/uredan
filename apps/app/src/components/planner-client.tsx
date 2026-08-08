@@ -151,6 +151,7 @@ import {
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
+  TaskGroupingDialog,
   TaskLabelPickerPopover,
   TaskList,
   TaskListIcon,
@@ -187,6 +188,7 @@ import {
   EllipsisIcon,
   FileTextIcon,
   InboxIcon,
+  ListChecksIcon,
   ListTodoIcon,
   LogOutIcon,
   PanelRightIcon,
@@ -254,13 +256,13 @@ type PlannerBackgroundFocusSnapshot = {
   groupElement: HTMLElement | null;
 };
 
-function minutesInTimeZone(timeZone: string): number {
+function minutesInTimeZone(timeZone: string, instant = new Date()): number {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone,
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23"
-  }).formatToParts(new Date());
+  }).formatToParts(instant);
   const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
   const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
   return hour * 60 + minute;
@@ -712,12 +714,19 @@ function createTaskDayOptions(dates: string[], today: string): TaskDayOption[] {
     value: weeklyBacklogGroup(nextWeekStart),
     label: "Next week’s backlog"
   };
+  const currentWeekBacklog: TaskDayOption = {
+    value: weeklyBacklogGroup(currentWeekStart),
+    label: "This week’s backlog"
+  };
+  const backlogOptions = [currentWeekBacklog, visibleBacklog, nextWeekBacklog].filter(
+    (option, index, options) =>
+      options.findIndex((candidate) => candidate.value === option.value) === index
+  );
 
   return [
     { value: today, label: "Today" },
     { value: tomorrow, label: "Tomorrow" },
-    visibleBacklog,
-    ...(visibleBacklog.value === nextWeekBacklog.value ? [] : [nextWeekBacklog]),
+    ...backlogOptions,
     {
       value: null,
       label: "Remove from plan"
@@ -1129,6 +1138,30 @@ async function postTask(input: CreateTaskInput): Promise<PlannerTask> {
   return taskSystemTaskToPlannerTask(body.task);
 }
 
+async function groupTasksAsChecklist(
+  title: string,
+  sourceTasks: PlannerTask[]
+): Promise<PlannerTask> {
+  const response = await fetch("/api/task-system/tasks/group-as-checklist", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      idempotencyKey: createTaskId(),
+      parentTaskId: createTaskId(),
+      title,
+      sourceTaskIds: sourceTasks.map(({ id }) => id),
+      expectedVersions: Object.fromEntries(sourceTasks.map(({ id, version }) => [id, version ?? 0]))
+    })
+  });
+  const result = await readJson<{ parentTaskId: string }>(response);
+  const parent = await readJson<{ task: TaskSystemTaskPayload }>(
+    await fetch(`/api/task-system/tasks/${encodeURIComponent(result.parentTaskId)}`, {
+      cache: "no-store"
+    })
+  );
+  return taskSystemTaskToPlannerTask(parent.task);
+}
+
 async function patchTask(
   task: PlannerTask,
   command: Record<string, unknown>
@@ -1473,6 +1506,8 @@ type SortableTaskProps = {
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
   onDuplicate: (task: PlannerTask) => void | Promise<void>;
   duplicateDisabled: boolean;
+  onGroupSelection: () => void;
+  groupingDisabled: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
@@ -1521,6 +1556,8 @@ function SortableTask({
   onCopySelection,
   onDuplicate,
   duplicateDisabled,
+  onGroupSelection,
+  groupingDisabled,
   onToggleSelectionCompletion,
   onMoveSelection,
   onUpdate,
@@ -1782,6 +1819,15 @@ function SortableTask({
               </ContextMenuItem>
             </>
           ) : null}
+          {multipleTasksSelected ? (
+            <ContextMenuItem
+              icon={<ListChecksIcon />}
+              disabled={groupingDisabled}
+              onClick={onGroupSelection}
+            >
+              Group as checklist
+            </ContextMenuItem>
+          ) : null}
           <ContextMenuItem
             icon={<CheckIcon />}
             disabled={readOnly}
@@ -1959,6 +2005,10 @@ export function PlannerClient({
   const plannerSelectionScopeRef = useRef<HTMLDivElement>(null);
   const selectionAnchorRef = useRef<string | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [groupingTasks, setGroupingTasks] = useState<PlannerTask[]>([]);
+  const [groupingDialogOpen, setGroupingDialogOpen] = useState(false);
+  const [groupingSaving, setGroupingSaving] = useState(false);
+  const [groupingError, setGroupingError] = useState<string | null>(null);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
   const placementPendingRef = useRef(false);
@@ -3425,6 +3475,49 @@ export function PlannerClient({
       );
     } catch {
       setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  function openGroupingDialog() {
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length < 2) return;
+    setGroupingTasks(selectedTasks);
+    setGroupingError(null);
+    setGroupingDialogOpen(true);
+  }
+
+  async function submitTaskGrouping(title: string) {
+    if (groupingTasks.length < 2 || groupingSaving) return;
+    if (quickAddOffline) {
+      setGroupingError("Grouping tasks is unavailable while offline.");
+      return;
+    }
+    setGroupingSaving(true);
+    setGroupingError(null);
+    try {
+      const parent = await groupTasksAsChecklist(title, groupingTasks);
+      setMutationState((current) => {
+        let authoritative = current.authoritative;
+        for (const source of groupingTasks) {
+          authoritative = applyPlannerChange(authoritative, {
+            kind: "delete",
+            taskId: source.id
+          });
+        }
+        authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
+        return { ...current, authoritative };
+      });
+      clearTaskSelection();
+      setGroupingDialogOpen(false);
+      setGroupingTasks([]);
+      setActionAnnouncement(
+        `Created ${parent.title} with ${groupingTasks.length} checklist items.`
+      );
+      openInspectTask(parent, taskGroup(parent));
+    } catch {
+      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } finally {
+      setGroupingSaving(false);
     }
   }
 
@@ -5496,17 +5589,18 @@ export function PlannerClient({
   const backlogTasks = groups[backlogGroup] ?? [];
   const selectedTimelineTasks = useMemo(
     () =>
-      (groups[selectedDate] ?? [])
-        .filter((task) => !task.completed)
-        .map((task) => ({
-          id: task.id,
-          title: task.title,
-          plannedMinutes: task.plannedMinutes ?? null,
-          plannedStartMinutes: task.plannedStartMinutes ?? null,
-          dueTime: task.dueDate === selectedDate ? task.dueTime : null,
-          completed: task.completed
-        })),
-    [groups, selectedDate]
+      (groups[selectedDate] ?? []).map((task) => ({
+        id: task.id,
+        title: task.title,
+        plannedMinutes: task.plannedMinutes ?? null,
+        plannedStartMinutes: task.plannedStartMinutes ?? null,
+        dueTime: task.dueDate === selectedDate ? task.dueTime : null,
+        completed: task.completed,
+        completedAtMinutes: task.completedAt
+          ? minutesInTimeZone(user.timeZone, new Date(task.completedAt))
+          : null
+      })),
+    [groups, selectedDate, user.timeZone]
   );
   const selectedPlanDayTasks = groups[selectedDate] ?? [];
   const selectedPlanTaskEntries = selectedPlanDayTasks
@@ -5567,6 +5661,8 @@ export function PlannerClient({
                 onCopySelection={copySelectedTasks}
                 onDuplicate={duplicateTask}
                 duplicateDisabled={readOnly || quickAddOffline || placementControlsDisabled}
+                onGroupSelection={openGroupingDialog}
+                groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
                 onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                 onMoveSelection={moveSelectedTasks}
                 onMove={moveTaskToGroup}
@@ -5759,6 +5855,8 @@ export function PlannerClient({
           onCopySelection={copySelectedTasks}
           onDuplicate={duplicateTask}
           duplicateDisabled={readOnly || quickAddOffline || placementControlsDisabled}
+          onGroupSelection={openGroupingDialog}
+          groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
           onToggleSelectionCompletion={toggleSelectedTasksCompletion}
           onMoveSelection={moveSelectedTasks}
           onMove={moveTaskToGroup}
@@ -5945,6 +6043,8 @@ export function PlannerClient({
                   onCopySelection={copySelectedTasks}
                   onDuplicate={duplicateTask}
                   duplicateDisabled={readOnly || quickAddOffline || placementControlsDisabled}
+                  onGroupSelection={openGroupingDialog}
+                  groupingDisabled={readOnly || quickAddOffline || placementControlsDisabled}
                   onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                   onMoveSelection={moveSelectedTasks}
                   onMove={(selectedTask, destination) =>
@@ -6716,6 +6816,10 @@ export function PlannerClient({
                                     duplicateDisabled={
                                       readOnly || quickAddOffline || placementControlsDisabled
                                     }
+                                    onGroupSelection={openGroupingDialog}
+                                    groupingDisabled={
+                                      readOnly || quickAddOffline || placementControlsDisabled
+                                    }
                                     onToggleSelectionCompletion={toggleSelectedTasksCompletion}
                                     onMoveSelection={moveSelectedTasks}
                                     onMove={(selectedTask, destination) =>
@@ -6975,6 +7079,22 @@ export function PlannerClient({
             Restore access
           </button>
         ) : null}
+
+        <TaskGroupingDialog
+          open={groupingDialogOpen}
+          count={groupingTasks.length}
+          saving={groupingSaving}
+          error={groupingError}
+          onOpenChange={(open) => {
+            if (groupingSaving) return;
+            setGroupingDialogOpen(open);
+            if (!open) {
+              setGroupingTasks([]);
+              setGroupingError(null);
+            }
+          }}
+          onSubmit={submitTaskGrouping}
+        />
 
         <PlannerSyncConflictDialog
           open={syncReviewOpen}
