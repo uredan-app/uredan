@@ -29,7 +29,13 @@ export const WithIcon: Story = {
   }
 };
 export const IconOnly: Story = {
-  args: { children: <PlusIcon />, size: "icon", "aria-label": "Add task" }
+  args: { children: <PlusIcon />, size: "icon", "aria-label": "Add task" },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("button", { name: "Add task" })).toHaveAttribute(
+      "title",
+      "Add task"
+    );
+  }
 };
 
 export const MobileIconTouchTarget: Story = {

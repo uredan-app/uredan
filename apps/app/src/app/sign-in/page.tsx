@@ -58,6 +58,7 @@ async function SignInContent({
         <Link
           href="/"
           aria-label="Uredan home"
+          title="Uredan home"
           className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo appearance="day" size={36} variant="mark" title="Uredan" />

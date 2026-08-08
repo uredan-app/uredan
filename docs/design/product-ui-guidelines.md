@@ -600,6 +600,11 @@ independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks use reduced emphasis and a
 struck title without reducing contrast below WCAG AA.
 
+Every icon-only button exposes a concise accessible name and the same action
+as a hover title or tooltip. Keep the label available when the action is
+disabled, and describe the action rather than the icon. A visible text label
+already supplies the hover explanation and does not need a duplicate tooltip.
+
 On desktop with a fine pointer, right-clicking a task opens a Base UI context
 menu at the pointer while every listed action remains available through visible
 or keyboard-accessible controls. Command-click on macOS and Ctrl-click on other
@@ -808,7 +813,9 @@ checklist items as independent field changes. It also groups private task
 attachments after Notes: image attachments use a compact preview grid and
 other files use filename, type, and size rows with labelled open/download and
 remove actions. Title saves on Enter or blur and
-reverts on Escape. Notes and minutes save on blur; discrete choices save
+reverts on Escape. The title editor wraps long text onto as many lines as it
+needs, matching the task-card title rather than clipping or horizontally
+scrolling it. Notes and minutes save on blur; discrete choices save
 immediately. Due uses a labelled anchored picker with short relative choices
 and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The

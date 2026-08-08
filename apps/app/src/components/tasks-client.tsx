@@ -3174,7 +3174,9 @@ export function TasksClient({
   }
 
   function selectedTasksInVisibleOrder(): PlannerTask[] {
-    const tasksById = new Map(tasksRef.current.map((task) => [task.id, task]));
+    const tasksById = new Map(
+      [...tasksRef.current, ...braindumpTasksRef.current].map((task) => [task.id, task])
+    );
     return visibleTaskIds(taskSelectionScopeRef.current).flatMap((taskId) => {
       if (!selectedTaskIds.has(taskId)) return [];
       const task = tasksById.get(taskId);
@@ -3341,7 +3343,7 @@ export function TasksClient({
 
   async function assignSelectedTasks(listId: string | null) {
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
-    const selectedTasks = tasks.filter((task) => selectedTaskIds.has(task.id));
+    const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length === 0) return;
     const targetList = listId ? activeLists.find((list) => list.id === listId) : null;
     if (listId && !targetList) {
@@ -3381,7 +3383,7 @@ export function TasksClient({
         );
         assignedTasks = payload.tasks.map(taskSystemTaskToPlannerTask);
       }
-      setTasks((current) => mergeUniqueTasks(current, assignedTasks, "append"));
+      for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
       setSelectedTaskIds(new Set());
       setSelectionMode(false);
       setError(null);
@@ -3410,8 +3412,8 @@ export function TasksClient({
   async function addLabelToSelectedTasks(labelId: string) {
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
     const label = activeLabels.find((candidate) => candidate.id === labelId);
-    const selectedTasks = tasks.filter(
-      (task) => selectedTaskIds.has(task.id) && !task.labelIds?.includes(labelId)
+    const selectedTasks = selectedTasksInVisibleOrder().filter(
+      (task) => !task.labelIds?.includes(labelId)
     );
     if (!label) {
       setError("That label is no longer available. Refresh and try again.");
@@ -3484,7 +3486,7 @@ export function TasksClient({
           (result) => (result as PromiseFulfilledResult<PlannerTask>).value
         );
       }
-      setTasks((current) => mergeUniqueTasks(current, labeledTasks, "append"));
+      for (const labeledTask of labeledTasks) mergeTaskLocally(labeledTask);
       setSelectedTaskIds(new Set());
       setSelectionMode(false);
       setError(null);
@@ -4648,6 +4650,7 @@ export function TasksClient({
               })
             );
             setRefreshRevision((current) => current + 1);
+            if (action === "complete") clearTaskSelection();
             return true;
           }
         }
@@ -4680,6 +4683,7 @@ export function TasksClient({
             ? `Moved ${task.title} to Trash.`
             : `Restored ${task.title}.`
       );
+      if (action === "complete") clearTaskSelection();
       return true;
     } catch (mutationError) {
       if (!reconcileTaskSystemConflict(mutationError)) {
@@ -4811,9 +4815,14 @@ export function TasksClient({
     const due = taskDueLabel(plannerTask, today);
     const list = lists.find((candidate) => candidate.id === plannerTask.listId);
     const taskPending = pendingTaskId === plannerTask.id;
-    const taskCardReadOnly = readOnly || taskPending;
+    const selected = selectedTaskIds.has(plannerTask.id);
+    const taskCardReadOnly = readOnly || taskSelectionMode || taskPending;
     return (
-      <div key={plannerTask.id} data-desktop-braindump-task={plannerTask.id}>
+      <div
+        key={plannerTask.id}
+        data-desktop-braindump-task={plannerTask.id}
+        data-task-selection-id={plannerTask.id}
+      >
         <TaskCard
           task={{
             ...plannerTask,
@@ -4830,7 +4839,7 @@ export function TasksClient({
             reminderStatus: plannerTask.reminder?.status ?? null,
             reminderTimeZone: plannerTask.reminder?.timezone ?? null
           }}
-          selected={activeInspectedTask?.id === plannerTask.id}
+          selected={selected || activeInspectedTask?.id === plannerTask.id}
           showPlannedStart
           readOnly={taskCardReadOnly}
           durationControl={
@@ -4929,7 +4938,7 @@ export function TasksClient({
               />
             )
           }
-          onEdit={() => openTaskInspector(plannerTask)}
+          onEdit={(_, event) => handleTaskActivation(plannerTask, event)}
           onToggle={(selectedTask) => {
             void mutateTask(plannerTask, "complete", { completed: !selectedTask.completed }, false);
           }}
@@ -5301,7 +5310,11 @@ export function TasksClient({
       ]
     }
   ];
-  const selectedVisibleTasks = tasks.filter((task) => selectedTaskIds.has(task.id));
+  const selectedVisibleTasks = [
+    ...new Map(
+      [...tasks, ...braindumpTasks, ...completedBraindumpTasks].map((task) => [task.id, task])
+    ).values()
+  ].filter((task) => selectedTaskIds.has(task.id));
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const taskLibraryActions = (
@@ -5444,6 +5457,7 @@ export function TasksClient({
           >
             <Link
               href="/planner"
+              title="Planner"
               className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
@@ -5502,6 +5516,7 @@ export function TasksClient({
           <Link
             href="/settings"
             aria-label="Open account settings"
+            title="Open account settings"
             className={buttonVariants({ variant: "ghost", size: "icon" })}
           >
             <CircleUserRoundIcon />

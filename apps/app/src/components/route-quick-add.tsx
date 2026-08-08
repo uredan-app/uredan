@@ -438,6 +438,7 @@ export function RouteQuickAdd({
         type="button"
         size="icon-lg"
         aria-label="Create a task"
+        title="Create a task"
         aria-expanded={open}
         disabled={readOnly}
         className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 size-12 rounded-full shadow-lg sm:hidden"

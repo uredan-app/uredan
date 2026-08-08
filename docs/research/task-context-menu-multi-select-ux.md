@@ -291,3 +291,107 @@ surface. Single-task menus and visible Tasks batch controls remain unchanged.
   is introduced on touch layouts.
 - Run format, architecture, MCP, lint, typecheck, focused unit/component tests,
   Storybook accessibility/interactions, the app build, and affected E2E.
+
+## 2026-08-09 selection lifecycle, Braindump parity, and icon-label follow-up
+
+### User outcome and frequency
+
+A user can complete selected work without leaving an invisible prior selection,
+use modifier multi-selection on the desktop Braindump inside Tasks exactly as
+they can in Planner, and understand every icon-only action by hovering it. Task
+completion and icon scanning happen throughout the day; modifier selection is
+an occasional desktop shortcut. Success means a confirmed completion clears
+the active selection, a failed completion preserves recoverable context,
+Braindump rows participate in the Tasks selection scope, and icon-only controls
+pair their accessible name with a matching hover label.
+
+This is a narrow correction of the accepted selection and task-card patterns.
+It adds no destination, persistent toolbar, modal, command, data mutation,
+schema, or capability. The current Planner, Tasks, desktop Braindump, shared
+button and picker primitives, mock Playwright journeys, and existing accepted
+research above were revalidated on 2026-08-09. The exact pattern is already
+covered, so another external product comparison would not change the decision.
+
+### Existing journey and regression surface
+
+Single-task completion currently updates the task but leaves its canonical ID
+inside `selectedTaskIds`. If the completed row leaves the active group, the
+selection becomes invisible; the next modifier click adds a new task to that
+stale set. Batch completion already clears selection after its operation.
+
+Tasks renders the same `TaskCard` in its desktop Braindump, but that projection
+discards the activation event, omits the selection marker, and is absent from
+the visible-selection task lookup. Modifier clicks therefore open details
+instead of selecting, and batch actions cannot resolve the Braindump task.
+Shared icon controls generally have complete accessible names, while many do
+not expose those names to pointer hover. Adjacent regressions are completion
+rollback, completed-group reopening, selection counts and anchors, Tasks batch
+List/label actions, ordinary task-detail opening, card property controls,
+disabled icon actions, 375 px touch behavior, focus return, and reduced motion.
+
+### Options and rejected alternatives
+
+1. Prune only task IDs that leave the current view. Rejected because completed
+   rows can remain visibly selected in expanded completion groups.
+2. Clear selection before sending completion. Rejected because a failed save
+   would discard the user's action context before rollback completes.
+3. Clear selection after confirmed single or batch completion and retain it on
+   failure. Chosen because success ends the scoped action while failure remains
+   recoverable.
+4. Add a second Braindump-only selection state. Rejected because canonical task
+   projections would drift and batch actions could disagree.
+5. Put the Tasks Braindump rows into the existing selection scope and reuse the
+   same activation, ordering, selected-state, and batch-resolution helpers.
+   Chosen because Planner and Tasks retain one selection mental model.
+6. Wrap every icon control in a new portalled tooltip. Rejected because the app
+   already owns complete accessible labels, and adding many overlay roots would
+   alter focus and dismissal surfaces for no workflow benefit. Use the existing
+   label as the native hover title at shared button/trigger boundaries, with
+   explicit titles for non-shared raw controls.
+
+### Recommended integration and before/after steps
+
+- Completion remains **activate Complete -> task completes**. Step delta: zero.
+  Confirmed completion also clears selection; failure retains selection and the
+  existing error or rollback path.
+- Tasks Braindump becomes **modifier-click task -> task selected**, matching
+  Planner. Ordinary click still clears selection and opens details in one step.
+- Hovering an icon-only control now exposes the same concise action already
+  announced to assistive technology. Keyboard and touch paths gain no step.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop/pointer:** Command/Ctrl and Shift selection use the complete visible
+  Tasks shell, including the Braindump rail. Canonical duplicate projections
+  select together and count once. Hover titles do not affect geometry.
+- **Mobile/touch:** modifier selection remains absent. Existing visible labels,
+  44 px targets, ellipsis actions, and bottom navigation do not change; native
+  hover titles are supplemental only.
+- **Keyboard/focus:** Escape and ordinary task activation clear selection as
+  before. Icon controls retain their existing accessible names and focus order;
+  title text is not the accessible-name authority.
+- **Loading/empty/disabled/read-only:** no task trigger exists while empty or
+  loading. Disabled icon actions keep a hover explanation. Read-only selection
+  and mutation suppression remain unchanged.
+- **Error/rollback:** only confirmed completion clears selection. Failed
+  completion preserves the selected state while the existing optimistic or
+  server-authoritative rollback restores the task.
+- **Reduced motion/destructive:** no motion or destructive behavior changes.
+- **Data/MCP:** selection and hover labels are presentation-only. Completion,
+  List, label, priority, planning, and due mutations reuse their existing
+  owner-scoped browser/application capabilities and MCP contracts.
+
+### Whole-journey verification
+
+- Browser-test Planner and Tasks single-task completion followed by a new
+  modifier selection, proving the count starts at one and failed completion
+  does not clear early.
+- Browser-test modifier and range selection across the Tasks desktop
+  Braindump, selected styling, visible-order resolution, ordinary-click detail
+  opening, Escape, and existing batch actions.
+- Unit/Storybook-test that shared icon buttons derive hover titles from string
+  accessible names; browser-check representative Planner, Tasks, task-card,
+  details, disabled, and raw timeline icon controls.
+- Re-run 375 px task journeys, selection/context menus, completion rollback,
+  details/focus, accessibility, format, architecture, MCP, lint, typecheck,
+  unit, Storybook, app build, and focused Playwright coverage.

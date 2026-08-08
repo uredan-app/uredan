@@ -9,8 +9,15 @@ function Popover(props: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }
 
-function PopoverTrigger(props: PopoverPrimitive.Trigger.Props) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
+function PopoverTrigger({ title, ...props }: PopoverPrimitive.Trigger.Props) {
+  const ariaLabel = props["aria-label"];
+  return (
+    <PopoverPrimitive.Trigger
+      data-slot="popover-trigger"
+      title={title ?? (typeof ariaLabel === "string" ? ariaLabel : undefined)}
+      {...props}
+    />
+  );
 }
 
 type PopoverContentProps = PopoverPrimitive.Popup.Props &

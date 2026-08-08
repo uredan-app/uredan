@@ -37,10 +37,10 @@ const task: PlannerTask = {
   labels: []
 };
 
-function renderInspector(suggestions: boolean): string {
+function renderInspector(suggestions: boolean, inspectedTask = task): string {
   return renderToStaticMarkup(
     <TaskInspector
-      task={task}
+      task={inspectedTask}
       today="2026-08-08"
       timeZone="Europe/Zagreb"
       mode="mock"
@@ -71,5 +71,16 @@ describe("TaskInspector AI suggestions", () => {
     const unavailable = renderInspector(false);
     expect(unavailable).toContain('data-test-duration-suggestion="unavailable"');
     expect(unavailable).toContain('data-test-label-suggestion="unavailable"');
+  });
+
+  it("wraps long task titles in both the header and editable Task field", () => {
+    const longTitle =
+      "Prepare the unusually detailed weekly review with every open question and decision";
+    const html = renderInspector(false, { ...task, title: longTitle });
+
+    expect(html).toContain(longTitle);
+    expect(html).toContain("whitespace-pre-wrap break-words");
+    expect(html).toContain(`<textarea data-slot="textarea"`);
+    expect(html).toContain(`rows="2"`);
   });
 });

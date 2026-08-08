@@ -332,6 +332,47 @@ test("uses native desktop selection and copies the task context as Markdown", as
   ).toBeVisible();
 });
 
+test("clears a confirmed completion from desktop task selection", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Fine-pointer selection needs one desktop reference."
+  );
+  await gotoPlanner(page);
+
+  const firstTask = plannerTask(page, "demo-focus", "2026-07-27");
+  const secondTask = plannerTask(page, "demo-review", "2026-07-27");
+  await expect(page.getByRole("button", { name: "Go to previous week" })).toHaveAttribute(
+    "title",
+    "Go to previous week"
+  );
+  await expect(
+    firstTask.getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+  ).toHaveAttribute("title", "Complete: Shape the day before it shapes you");
+  await expect(
+    firstTask.getByRole("button", {
+      name: "Priority for Shape the day before it shapes you: High priority"
+    })
+  ).toHaveAttribute("title", "Priority for Shape the day before it shapes you: High priority");
+  await plannerTaskDetails(
+    page,
+    "demo-focus",
+    "Shape the day before it shapes you",
+    "2026-07-27"
+  ).click({ modifiers: ["Meta"] });
+  await expect(firstTask.getByRole("article")).toHaveAttribute("data-selected");
+
+  await firstTask
+    .getByRole("button", { name: "Complete: Shape the day before it shapes you" })
+    .click();
+  await expect(firstTask.getByRole("article")).not.toHaveAttribute("data-selected");
+
+  await plannerTaskDetails(page, "demo-review", "Review launch notes", "2026-07-27").click({
+    modifiers: ["Meta"]
+  });
+  await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected");
+  await expect(page.locator('[data-slot="task-card"][data-selected]')).toHaveCount(1);
+});
+
 test("opens task details from non-interactive task-card space", async ({ page }, testInfo) => {
   test.skip(
     !testInfo.project.name.endsWith("desktop-1280"),

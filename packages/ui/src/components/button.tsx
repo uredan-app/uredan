@@ -38,11 +38,22 @@ const buttonVariants = cva(
 
 export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
 
-function Button({ className, variant = "default", size = "default", ...props }: ButtonProps) {
+function Button({
+  className,
+  variant = "default",
+  size = "default",
+  title,
+  "aria-label": ariaLabel,
+  ...props
+}: ButtonProps) {
+  const hoverLabel = title ?? (typeof ariaLabel === "string" ? ariaLabel : undefined);
+
   return (
     <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      aria-label={ariaLabel}
+      title={hoverLabel}
       {...props}
     />
   );

@@ -382,15 +382,25 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await expect(page.getByRole("option", { name: "No list" })).toBeVisible();
   await page.keyboard.press("Escape");
   const title = inspector.getByRole("textbox", { name: "Task", exact: true });
-  await title.fill("Review launch plan");
+  const longTitle =
+    "Review the launch plan with every open question, decision, owner, and next step kept visible";
+  await expect(title).toHaveAttribute("rows", "2");
+  await title.fill(longTitle);
+  await expect
+    .poll(() =>
+      title.evaluate((element) => ({
+        wraps: getComputedStyle(element).whiteSpace === "pre-wrap",
+        noHorizontalOverflow: element.scrollWidth <= element.clientWidth + 1
+      }))
+    )
+    .toEqual({ wraps: true, noHorizontalOverflow: true });
   await title.blur();
-  await expect(title).toHaveValue("Review launch plan");
+  await expect(title).toHaveValue(longTitle);
+  await expect(inspector.locator("header").getByText(longTitle)).toBeVisible();
 
   await inspector.locator("[data-task-inspector-close]").click();
   await expect(inspector).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "View details for Review launch plan" })
-  ).toBeFocused();
+  await expect(page.getByRole("button", { name: `View details for ${longTitle}` })).toBeFocused();
 });
 
 test("keeps library filters URL-addressable across views and clears them together", async ({
@@ -529,6 +539,26 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   );
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await gotoTasks(page);
+
+  const firstBraindumpTask = page.getByRole("button", {
+    name: "View details for Book the dentist appointment"
+  });
+  const secondBraindumpTask = page.getByRole("button", {
+    name: "View details for Capture ideas for the quarterly reset"
+  });
+  await firstBraindumpTask.click({ modifiers: ["Meta"] });
+  await secondBraindumpTask.click({ modifiers: ["Meta"] });
+  await expect(page.getByText("2 selected")).toBeVisible();
+  await expect(
+    page.locator('[data-desktop-braindump-task="demo-book"]').getByRole("article")
+  ).toHaveAttribute("data-selected");
+  await expect(
+    page.locator('[data-desktop-braindump-task="demo-idea"]').getByRole("article")
+  ).toHaveAttribute("data-selected");
+  await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
+  await page.getByRole("option", { name: "No list" }).click();
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+
   await selectTaskView(page, "All");
 
   const first = page.getByRole("button", { name: "View details for Review launch notes" });
@@ -538,7 +568,16 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   await first.click({ modifiers: ["Meta"] });
   await page.keyboard.press("Meta+A");
   const selectableTasks = page.locator("[data-task-selection-id]");
-  await expect(page.getByText(`${await selectableTasks.count()} selected`)).toBeVisible();
+  const visibleSelectableTaskCount = await selectableTasks.evaluateAll(
+    (elements) =>
+      new Set(
+        elements.flatMap((element) => {
+          const taskId = (element as HTMLElement).dataset.taskSelectionId;
+          return element.getClientRects().length > 0 && taskId ? [taskId] : [];
+        })
+      ).size
+  );
+  await expect(page.getByText(`${visibleSelectableTaskCount} selected`)).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(page.getByText(/selected$/)).toHaveCount(0);
@@ -578,9 +617,22 @@ test("activates Tasks batch selection from native modifiers and right-click", as
       name: "Priority for Shape the day before it shapes you: High priority"
     })
   ).toBeVisible();
-  await first.click();
+
+  await first.click({ modifiers: ["Meta"] });
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await first.click({ button: "right" });
+  await page
+    .getByRole("menu", { name: "Actions for Review launch notes" })
+    .getByRole("menuitem", { name: /Mark complete/ })
+    .click();
+  await expect(page.getByText(/selected$/)).toHaveCount(0);
+  await second.click({ modifiers: ["Meta"] });
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await second.click();
   await expect(
-    page.getByRole("dialog", { name: "Task details for Review launch notes" })
+    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
   ).toBeVisible();
 });
 

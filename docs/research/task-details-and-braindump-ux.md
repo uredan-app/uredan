@@ -242,3 +242,37 @@ scrolling, and accessibility names.
 - Re-run task-details close/Back/history/focus, autosave, read-only, rollback,
   desktop/mobile screenshots, accessibility, formatting, architecture, MCP
   parity, typecheck, unit tests, Storybook, and app build.
+
+## 2026-08-09 multiline task-title follow-up
+
+### Outcome and current-pattern evidence
+
+A user can read and edit a long task title in details without horizontal
+clipping, matching the wrapping title already visible on its task card. Long
+titles are occasional, while opening details and editing a title are frequent.
+The current `TaskCard`, `TaskInspector`, accepted details dialog, desktop
+bounded layout, and 375 px full-screen layout were revalidated. This is the
+exact accepted task-details pattern, so new competitor research would not
+change the insertion point.
+
+The details header currently truncates the title to one line and the Task field
+uses a single-line input. Updating only the header was rejected because the
+editable field would still hide overflow. A contenteditable replacement was
+rejected because it changes form, paste, selection, and accessibility
+semantics. The chosen option uses the existing shared textarea as a wrapping
+title field, preserves the 240-character limit, and keeps the current Enter or
+blur save plus Escape revert contract.
+
+Before and after remain **open details -> edit Task -> Enter or blur**. Step
+delta: zero. The header and field wrap naturally on desktop, 375 px mobile, at
+200% zoom, and in read-only state. The field remains labelled **Task**, keeps
+its focus ring and pasted-attachment behavior, and may be vertically resized
+without horizontal overflow. Saving, inline errors, disabled state, modal
+focus, Back/Close return, loading, rollback, destructive behavior, reduced
+motion, ownership, schemas, browser capabilities, and MCP semantics do not
+change.
+
+Verification covers static/component rendering of the textarea and wrapped
+header, desktop and 375 px browser measurements for a long title, Enter/blur
+save, Escape revert, read-only display, focus return, accessibility, and the
+existing task-details regression suite.

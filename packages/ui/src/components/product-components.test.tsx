@@ -9,6 +9,7 @@ import {
   AlphaNoticeBootScript
 } from "./alpha-banner";
 import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
+import { Button } from "./button";
 import { calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
@@ -28,6 +29,19 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
+  it("uses an icon button accessible name as its hover title", () => {
+    const derived = renderToStaticMarkup(<Button aria-label="Add task">+</Button>);
+    const explicit = renderToStaticMarkup(
+      <Button aria-label="Add task" title="Create a task">
+        +
+      </Button>
+    );
+
+    expect(derived).toContain('aria-label="Add task"');
+    expect(derived).toContain('title="Add task"');
+    expect(explicit).toContain('title="Create a task"');
+  });
+
   it("renders the alpha disclaimer as a passive named landmark", () => {
     const html = renderToStaticMarkup(<AlphaBanner />);
 
