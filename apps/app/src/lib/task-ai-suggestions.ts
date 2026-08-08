@@ -51,7 +51,6 @@ function systemPrompt(kind: TaskSuggestionContext["kind"]): string {
 function gatewayOptions(ownerId: string, apiKey: string, kind: string) {
   return {
     only: ["openai"],
-    disallowPromptTraining: true,
     tags: [
       "feature:task-suggestions",
       `kind:${kind}`,

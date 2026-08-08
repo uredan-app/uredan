@@ -98,26 +98,32 @@ label saves, and the final recoverable-destructive confirmation.
 The interaction, responsive, focus, manual-fallback, and mutation journeys
 above remain unchanged. Production did reveal one narrower external-processing
 choice: enforcing request-level Zero Data Retention left Luna with no eligible
-provider route, so every suggestion returned unavailable.
+provider route, and a follow-up canary with only the Gateway
+`disallowPromptTraining` filter still returned two 503
+`GatewayInternalServerError` responses. Both releases were rolled back before
+normal availability.
 
 Three integration options were reconsidered:
 
-1. Keep ZDR and leave suggestions disabled. Rejected because it withholds the
-   accepted user outcome even though a separate no-training control exists.
-2. Keep ZDR and change model families. Rejected because the accepted feature
-   specifically selected Luna and a model change would require a new quality,
-   latency, cost, and output-contract review.
-3. Keep Luna, require no prompt training, retain no-content logging and bounded
-   context, and stop requiring ZDR. Chosen by the product owner as the least
-   disruptive option.
+1. Keep either Gateway privacy filter and leave suggestions disabled. Rejected
+   because both filters make the accepted Luna feature unavailable.
+2. Keep the filters and change model families. Rejected because the accepted
+   feature specifically selected Luna and a model change would require a new
+   quality, latency, cost, and output-contract review.
+3. Keep Luna and OpenAI-only routing, rely on the OpenAI API Platform default
+   that inputs and outputs are not used for training unless explicitly opted
+   in, retain no-content logging and bounded context, and omit both Gateway
+   privacy filters. Chosen by the product owner as the least disruptive option.
 
 The before/after step count remains zero for users who ignore suggestions and
 unchanged for grouping. No visual, keyboard, touch, loading, empty, error,
 read-only, destructive, or focus state changes. The data contract now states
-explicitly that bounded task context may follow the provider's standard
-retention terms, but may not be used for training. Gateway and application
-prompt-content logging remain disabled, telemetry remains content-free, and
-the rollout flag remains the immediate rollback.
+explicitly that bounded task context may follow the provider's standard abuse-
+monitoring retention terms, currently up to 30 days unless legally required
+longer, but is not used for training by default. The relevant provider account
+must not opt in to data sharing. Gateway and application prompt-content logging
+remain disabled, telemetry remains content-free, and the rollout flag remains
+the immediate rollback.
 
 ## Recommended integration and before/after steps
 
@@ -216,11 +222,11 @@ user-entered title intact and does not add an error that blocks grouping.
   768, 1280, and 1440 px.
 - Verify the current Gateway model list still contains
   `openai/gpt-5.6-luna`, the dedicated key and budgets are isolated, prompt
-  content logging is disabled, `disallowPromptTraining` is sent without a ZDR
-  requirement, and deployment scopes do not cross Production, Preview, and
-  Development. Before enabling Production, run a structured-output smoke with
-  synthetic task text only; if the no-training route is unavailable, leave the
-  flag off.
+  content logging is disabled, the provider remains under its default API
+  no-training policy without a data-sharing opt-in, and deployment scopes do
+  not cross Production, Preview, and Development. Before enabling Production,
+  run a structured-output smoke with synthetic task text only; if the OpenAI-
+  only Luna route is unavailable, leave the flag off.
 - Re-run existing duration, label, grouping, selection, task-details,
   drag/swipe, Trash, offline, Tasks, Planner, MCP parity, accessibility,
   architecture, format, lint, typecheck, unit, Storybook, build, and critical

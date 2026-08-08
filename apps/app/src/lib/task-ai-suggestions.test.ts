@@ -28,7 +28,7 @@ describe("task AI suggestions", () => {
     vi.restoreAllMocks();
   });
 
-  it("uses Luna through the separate Gateway key with no-training and budget controls", async () => {
+  it("uses Luna through the separate Gateway key with provider-default privacy controls", async () => {
     aiMocks.generateText.mockResolvedValue({ output: { minutes: 45 } });
     const port = createAiTaskSuggestionPort({ listActiveLabels: vi.fn() });
 
@@ -51,7 +51,6 @@ describe("task AI suggestions", () => {
         providerOptions: {
           gateway: expect.objectContaining({
             only: ["openai"],
-            disallowPromptTraining: true,
             tags: expect.arrayContaining(["feature:task-suggestions", "kind:duration"]),
             user: expect.not.stringContaining("owner-private-id")
           })
@@ -64,6 +63,7 @@ describe("task AI suggestions", () => {
     };
     expect(call.prompt).not.toContain("owner-private-id");
     expect(call.providerOptions.gateway).not.toHaveProperty("zeroDataRetention");
+    expect(call.providerOptions.gateway).not.toHaveProperty("disallowPromptTraining");
   });
 
   it("stays absent unless both the rollout flag and dedicated key are configured", () => {
