@@ -9,17 +9,17 @@
     "./server": "./src/server.ts"
   },
   "scripts": {
-    "lint": "eslint src tests",
+    "lint": "biome lint src tests",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "stripe": "^20.0.0",
-    "zod": "^4.0.17"
+    "stripe": "^22.4.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@types/node": "^24.1.0",
-    "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "^4.1.10"
   }
 }

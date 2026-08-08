@@ -7,7 +7,7 @@
   "include": [
     ".storybook/**/*.ts",
     ".storybook/**/*.tsx",
-    "vitest.config.ts",
+    "vitest.config.mts",
     "../../packages/brand/src/**/*.ts",
     "../../packages/brand/src/**/*.tsx",
     "../../packages/ui/src/**/*.ts",

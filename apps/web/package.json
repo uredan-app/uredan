@@ -6,16 +6,16 @@
     "build": "next build",
     "clean": "rm -rf .next",
     "dev": "next dev --port 3001",
-    "lint": "eslint src",
+    "lint": "biome lint src",
     "start": "next start --port 3001",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/figtree": "^5.2.8",
+    "@fontsource-variable/figtree": "^5.3.0",
     "@uredan/brand": "workspace:*",
     "@uredan/ui": "workspace:*",
-    "lucide-react": "^1.27.0",
+    "lucide-react": "^1.30.0",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
@@ -25,7 +25,6 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "eslint-config-next": "^16.3.0",
     "tailwindcss": "^4.3.3",
     "typescript": "catalog:",
     "vitest": "^4.1.10"

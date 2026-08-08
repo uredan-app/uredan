@@ -3,7 +3,7 @@ import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
 import { Button } from "./button";
-import { type TaskCompletionOrigin } from "./task-card";
+import type { TaskCompletionOrigin } from "./task-card";
 import { TaskCompletionCelebration } from "./task-completion-celebration";
 
 const meta = {

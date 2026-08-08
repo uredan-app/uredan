@@ -13,28 +13,28 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "lint": "eslint src",
+    "lint": "biome lint src",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@base-ui/react": "^1.6.0",
+    "@base-ui/react": "1.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "lucide-react": "^1.27.0",
+    "lucide-react": "^1.30.0",
     "react-confetti-boom": "2.0.1",
     "react-day-picker": "^10.0.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
-    "@storybook/react-vite": "^10.5.5",
+    "@storybook/react-vite": "^10.5.7",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "storybook": "^10.5.5",
+    "storybook": "^10.5.7",
     "typescript": "catalog:",
     "vitest": "^4.1.10"
   },

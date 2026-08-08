@@ -20,7 +20,7 @@
     }
   },
   "scripts": {
-    "lint": "eslint src tests",
+    "lint": "biome lint src tests",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

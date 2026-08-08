@@ -9,6 +9,8 @@ import {
 } from "./plans";
 import { getStripe } from "./stripe-client";
 
+export type StripeSubscription = Stripe.Subscription;
+
 const checkoutInputSchema = z.object({
   ownerId: z.string().min(1),
   email: z.email().optional(),

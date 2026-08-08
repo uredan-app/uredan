@@ -1,10 +1,10 @@
 import {
   migrateSubscriptionMetadata,
   retrieveSubscription,
+  type StripeSubscription,
   subscriptionPlanFromMetadata
 } from "@uredan/billing";
 import { createSubscriptionRepository } from "@uredan/db";
-import type Stripe from "stripe";
 
 import { routeError } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
@@ -72,7 +72,7 @@ function isAuthorizedCron(request: Request): boolean {
   return request.headers.get("authorization") === `Bearer ${secret}`;
 }
 
-function subscriptionPeriodEnd(subscription: Stripe.Subscription): Date | null {
+function subscriptionPeriodEnd(subscription: StripeSubscription): Date | null {
   const periodEnd = subscription.items.data
     .map((item) => item.current_period_end)
     .filter((value): value is number => typeof value === "number")
