@@ -10,14 +10,14 @@
     "./server": "./src/server.ts"
   },
   "scripts": {
-    "lint": "eslint src tests",
+    "lint": "biome lint src tests",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@uredan/application": "workspace:*",
-    "jose": "6.2.4",
+    "jose": "6.2.8",
     "mcp-handler": "1.1.0",
     "zod": "catalog:"
   },

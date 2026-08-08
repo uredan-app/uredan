@@ -8,22 +8,51 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
 
+overrides:
+  "@hono/node-server": 2.0.10
+
 catalog:
-  "@types/node": ^24.10.1
-  "@types/react": ^19.2.7
-  "@types/react-dom": ^19.2.3
+  "@types/node": ^22.20.1
+  "@types/react": ^19.2.18
+  "@types/react-dom": ^19.2.4
   "next": ^16.3.0
   "react": ^19.2.8
   "react-dom": ^19.2.8
-  "typescript": ^5.9.3
+  "typescript": ^7.0.2
   "zod": ^4.4.3
 
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+
 minimumReleaseAgeExclude:
-  - "@storybook/addon-a11y@10.5.5"
-  - "@storybook/addon-vitest@10.5.5"
-  - "@storybook/builder-vite@10.5.5"
-  - "@storybook/csf-plugin@10.5.5"
-  - "@storybook/react-dom-shim@10.5.5"
-  - "@storybook/react-vite@10.5.5"
-  - "@storybook/react@10.5.5"
-  - storybook@10.5.5
+  - "@ai-sdk/gateway@4.0.46"
+  - "@ai-sdk/provider-utils@5.0.25"
+  - "@ai-sdk/provider@4.0.7"
+  - "@turbo/darwin-64@2.10.9"
+  - "@turbo/darwin-arm64@2.10.9"
+  - "@turbo/linux-64@2.10.9"
+  - "@turbo/linux-arm64@2.10.9"
+  - "@turbo/windows-64@2.10.9"
+  - "@turbo/windows-arm64@2.10.9"
+  - "@vercel/backends@0.8.34"
+  - "@vercel/build-utils@14.0.3"
+  - "@vercel/cervel@0.1.42"
+  - "@vercel/elysia@0.1.111"
+  - "@vercel/express@0.1.125"
+  - "@vercel/fastify@0.1.114"
+  - "@vercel/gatsby-plugin-vercel-builder@2.2.37"
+  - "@vercel/h3@0.1.120"
+  - "@vercel/hono@0.2.114"
+  - "@vercel/koa@0.1.94"
+  - "@vercel/nestjs@0.2.115"
+  - "@vercel/next@4.21.2"
+  - "@vercel/node@5.9.7"
+  - "@vercel/python@6.56.0"
+  - "@vercel/static-build@2.12.3"
+  - "@vercel/vc-native-darwin-arm64@58.9.0"
+  - "@vercel/vc-native-darwin-x64@58.9.0"
+  - "@vercel/vc-native-linux-arm64@58.9.0"
+  - "@vercel/vc-native-linux-x64@58.9.0"
+  - ai@7.0.58
+  - turbo@2.10.9
+  - vercel@58.9.0

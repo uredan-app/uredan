@@ -16,20 +16,20 @@
     "db:generate": "drizzle-kit generate && node scripts/migrations.mjs --write-ledger",
     "db:migrate": "node scripts/migrations.mjs",
     "db:verify-auth": "node scripts/verify-neon-auth.mjs",
-    "lint": "eslint src tests scripts drizzle.config.ts",
+    "lint": "biome lint src tests scripts drizzle.config.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.2",
-    "drizzle-orm": "^0.44.5",
-    "zod": "^4.0.17"
+    "@neondatabase/serverless": "^1.1.0",
+    "drizzle-orm": "^0.45.2",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@types/node": "^24.1.0",
-    "drizzle-kit": "^0.31.4",
-    "pg": "^8.16.3",
-    "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "@types/node": "catalog:",
+    "drizzle-kit": "^0.31.10",
+    "pg": "^8.22.0",
+    "typescript": "catalog:",
+    "vitest": "^4.1.10"
   }
 }

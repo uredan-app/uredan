@@ -1,4 +1,4 @@
-import { type ElementType, type HTMLAttributes, type ReactNode } from "react";
+import type { ElementType, HTMLAttributes, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 
