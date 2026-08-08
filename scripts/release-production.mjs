@@ -19,7 +19,7 @@ const GITHUB_API_VERSION = "2022-11-28";
 const PRODUCTION_DEPLOYMENT_CONTROLLER = "uredan-production-v1";
 const PRODUCTION_DEPLOYMENT_ENVIRONMENT = "uredan-production";
 const PRODUCTION_DEPLOYMENT_TASK = "uredan-production";
-const PRODUCTION_FUNCTION_REGIONS = Object.freeze(["iad1", "fra1"]);
+const PRODUCTION_FUNCTION_REGIONS = Object.freeze(["iad1"]);
 const GITHUB_PAGE_SIZE = 100;
 
 export class ReleaseError extends Error {

@@ -30,7 +30,7 @@ async function walk(directory) {
 }
 
 const files = await walk(root);
-const reviewedVercelRegions = ["fra1", "iad1"];
+const reviewedVercelRegions = ["iad1"];
 
 for (const path of files) {
   const name = relative(root, path);
@@ -59,7 +59,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       configuredRegions.some((region, index) => region !== reviewedVercelRegions[index])
     ) {
       violations.push(
-        `${name}: regions must remain iad1 and fra1 so staged releases provide the reviewed US/EU Function topology.`
+        `${name}: regions must remain iad1 so staged releases keep Functions beside the US-East database.`
       );
     }
     if (config.git?.deploymentEnabled?.main !== false) {
