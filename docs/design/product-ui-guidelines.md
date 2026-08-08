@@ -59,11 +59,13 @@ Desktop planner:
   follows the leading visible Planner day, using a small inward offset so a
   user does not need pixel-perfect day alignment. Its date header, collapse
   action, zoom controls, and timeline share one rounded semantic card surface
-  that floats above the full-width day rail. Day columns continue behind the
-  translucent panel instead of being clipped at a separate flex boundary or
-  replaced by another ambient-gradient region. It uses the same task blocks
-  and mutations as Plan. Keep this inspector absent below 768 px; mobile
-  continues to use Plan/Done for the selected day.
+  that floats above the full-width day rail. Its header may expand the current
+  day directly into Plan with one labelled icon action immediately before
+  Collapse. Day columns continue behind the translucent panel instead of being
+  clipped at a separate flex boundary or replaced by another ambient-gradient
+  region. It uses the same task blocks and mutations as Plan. Keep this
+  inspector absent below 768 px; mobile continues to use Plan/Done for the
+  selected day.
 - Desktop non-modal side panels use the shared side-panel shell. Use one
   near-translucent semantic background, restrained backdrop blur, border, and
   overlay shadow; never repaint the ambient gradient inside or around a panel.
@@ -71,11 +73,13 @@ Desktop planner:
   and portalled menus/popovers. Every panel header starts with its Lucide
   feature icon, visible title, and optional quiet description, and ends with a
   labelled collapse control using `PanelLeftClose` for a left panel or the
-  mirrored `PanelRightClose` for a right panel. On desktop, opening a panel
-  slides it a short distance inward from its owning edge over 200 ms using
-  transform and opacity only; reduced motion makes the change immediate.
-  Dedicated mobile destinations remain flat and transparent where their
-  existing responsive contract requires it.
+  mirrored `PanelRightClose` for a right panel. When a panel has one direct
+  transition into a fuller contextual view, place that labelled icon action
+  immediately before Collapse instead of making its title or feature icon
+  interactive. On desktop, opening a panel slides it a short distance inward
+  from its owning edge over 200 ms using transform and opacity only; reduced
+  motion makes the change immediate. Dedicated mobile destinations remain flat
+  and transparent where their existing responsive contract requires it.
 - Every timeline exposes compact minus and plus controls with a visible scale
   value. Keep the control borderless and transparent so it reads as part of the
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the

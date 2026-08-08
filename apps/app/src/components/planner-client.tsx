@@ -193,7 +193,7 @@ import {
   ListChecksIcon,
   ListTodoIcon,
   LogOutIcon,
-  PanelRightIcon,
+  Maximize2Icon,
   PlusIcon,
   SettingsIcon,
   SparklesIcon,
@@ -6350,7 +6350,7 @@ export function PlannerClient({
                     });
                   }}
                 >
-                  <PanelRightIcon />
+                  <CalendarClockIcon aria-hidden="true" />
                   Timeline
                 </Button>
               ) : null}
@@ -6961,6 +6961,19 @@ export function PlannerClient({
                 heading={`${getPlannerDayLabel(selectedDate, today)} timeline`}
                 description={format(parseISO(selectedDate), "MMMM d")}
                 icon={<CalendarClockIcon data-timeline-panel-icon />}
+                headerAction={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Expand ${dateLabels[selectedDate] ?? selectedDate} to Plan view`}
+                    title={`Expand ${dateLabels[selectedDate] ?? selectedDate} to Plan view`}
+                    disabled={!selectedDateLoaded}
+                    onClick={() => openDayPlan(selectedDate)}
+                  >
+                    <Maximize2Icon data-timeline-panel-expand-icon aria-hidden="true" />
+                  </Button>
+                }
                 closeLabel="Collapse Timeline"
                 onClose={() => {
                   setTimelinePanelOpen(false);

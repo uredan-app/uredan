@@ -825,3 +825,84 @@ rule immediately; no task write occurs merely from opening Plan.
   and scale reflect the same corrected arrangement.
 - Re-run focused Planner Plan/Done and inspector journeys plus format,
   architecture, MCP, lint, typecheck, unit tests, and the application build.
+
+## Timeline entry icon and inspector expansion refinement
+
+Reviewed: 2026-08-08
+
+### User outcome and frequency
+
+A desktop user can recognize the Timeline navbar toggle by the same
+Calendar/Clock glyph used throughout planning, then expand the inspector's
+current day directly into the full Plan view. Timeline inspection remains
+optional and repeatable; success means the transition takes one labelled action
+without losing the day being inspected.
+
+### Existing journey and regression surface
+
+The navbar Timeline toggle currently uses a generic right-panel glyph even
+though the day-header Plan action, focused timeline, task start metadata, and
+inspector header already use Calendar/Clock. The inspector header offers only
+Collapse, so moving from inspection to the full task-list-and-scale Plan view
+requires collapsing, finding that day's contextual Plan action, and opening it.
+The panel already follows the leading visible day, and `openDayPlan` already
+selects a day, closes the panel, opens Plan, and focuses Done.
+
+ADR 0022, the shared side-panel research, and the Plan integration research
+above cover this exact journey. This narrow control refinement adds no workflow,
+destination, or data behavior, so another product comparison would not change
+the accepted pattern. Adjacent regressions are navbar recognition and width,
+side-panel header spacing and action order, the scroll-following selected date,
+Plan/Done focus return, loading state, 375 px mobile exclusion, read-only
+inspection, reduced motion, and panel collapse focus return.
+
+### Options and rejected alternatives
+
+1. Keep the generic panel glyph in the navbar. Rejected because it describes
+   panel placement rather than the Timeline feature and conflicts with the
+   established Calendar/Clock icon.
+2. Make the inspector title or feature icon activate Plan. Rejected because a
+   heading should not hide an unlabeled navigation action.
+3. Replace Collapse with Expand. Rejected because collapsing the optional panel
+   remains a distinct, frequent recovery path.
+4. Add a labelled icon-only Expand action immediately before Collapse. Chosen
+   because it preserves both paths, follows header action order, and reuses the
+   existing Plan transition.
+
+### Recommended integration and before/after steps
+
+- Default Planner and Timeline toggle flows keep the same step count.
+- Inspector-to-Plan changes from Collapse -> find the day's Plan action -> Plan
+  to one Expand action, a reduction of two actions.
+- Expand uses the inspector's current selected date, closes the inspector via
+  the existing Plan transition, and focuses Done. Done returns to that day's
+  contextual Plan trigger in the task rail. Collapse still returns focus to the
+  navbar Timeline toggle.
+
+### State, responsive, accessibility, and data contract
+
+- **Responsive and input:** the new action is part of the desktop-only inspector
+  at 768 px and wider and works with keyboard, pointer, and coarse-pointer input.
+  Mobile continues to use its existing contextual Plan action. No touch gesture
+  or motion is added.
+- **Semantics and focus:** Expand is a native button with a date-specific
+  accessible name and title. It precedes Collapse in DOM and visual order.
+  Existing focus transfer to Done and back to the contextual Plan trigger stays
+  authoritative.
+- **Loading, empty, disabled, read-only, error, and rollback:** Expand is disabled
+  until the selected day is loaded, matching the existing Plan trigger. Empty
+  and read-only days remain inspectable in Plan. The transition is local
+  presentation state with no error, rollback, or destructive behavior.
+- **Data authority:** no task, preference, schema, capability, MCP, ownership,
+  entitlement, or persistence contract changes.
+
+### Verification plan
+
+- Storybook verifies the shared side-panel header action appears immediately
+  before its mirrored Collapse action and both remain keyboard-operable.
+- Desktop Planner end-to-end coverage verifies the Calendar/Clock navbar icon,
+  the date-specific Expand label, header action order, selected-day Plan entry,
+  focus on Done, panel removal, and Done return to the same day's Plan trigger.
+- Preserve the existing collapse/focus, scroll-following, reduced-motion,
+  desktop-only, zoom, accessibility, and no-overflow assertions; re-run format,
+  architecture, MCP, lint, typecheck, focused tests, Storybook, and app build.
