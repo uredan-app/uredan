@@ -10,6 +10,7 @@ import { Suspense, type ReactNode } from "react";
 
 import { AppNotificationToaster } from "@/components/app-notification-toaster";
 import { AppScrollbarActivity } from "@/components/app-scrollbar-activity";
+import { AuthenticatedProductShell } from "@/components/authenticated-product-shell";
 import { PwaRegistration } from "@/components/pwa-registration";
 import { ThemePreferenceSync, ThemeRuntime } from "@/components/theme-runtime";
 import { readPreferenceCookieStore } from "@/lib/preference-cookies";
@@ -121,7 +122,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             <PersonalizedThemeSync />
           </Suspense>
           <PwaRegistration />
-          {children}
+          <AuthenticatedProductShell>{children}</AuthenticatedProductShell>
           <AppNotificationToaster />
         </ThemeRuntime>
       </body>

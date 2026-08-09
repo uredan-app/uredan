@@ -109,6 +109,13 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
       if (result.ok) {
         setRetainedDraft(null);
         setLastError(null);
+        if (store.getSnapshot().online) {
+          void store
+            .drain()
+            .catch((error: OfflineQuickAddStorageError | OfflineQuickAddDomainError) => {
+              setLastError(error);
+            });
+        }
       } else {
         setRetainedDraft(result.draft);
         setLastError(result.error);

@@ -13,7 +13,7 @@ import {
   type TaskLibraryPriorityFilter,
   type TaskLibrarySort
 } from "@/lib/task-library-views";
-import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
+import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 
@@ -178,7 +178,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
     savedViewCandidate && UUID_PATTERN.test(savedViewCandidate) ? savedViewCandidate : undefined;
   const initialPageCount = taskLibraryPageCount(firstValue(resolvedSearchParams.pages));
   await connection();
-  const payload = await loadPlanner(new Headers(await headers())).catch((error) => {
+  const payload = await loadPlannerShell(new Headers(await headers())).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {
       redirect(`/sign-in?returnTo=${encodeURIComponent(`/tasks/${view}`)}`);
     }

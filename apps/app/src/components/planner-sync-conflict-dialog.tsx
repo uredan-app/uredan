@@ -50,6 +50,10 @@ function attemptedChange(conflict: PlannerReplicaConflict): string {
       return mutation.completed ? "Mark complete" : "Mark incomplete";
     case "place":
       return mutation.plannedDate ? `Move to ${mutation.plannedDate}` : "Move to Braindump";
+    case "assign-list":
+      return mutation.listId ? "Assign to List" : "Move to Braindump";
+    case "set-labels":
+      return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":
       return "Delete task";
   }

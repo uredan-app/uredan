@@ -1,7 +1,12 @@
 "use client";
 
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
-import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
+import {
+  AUTHENTICATED_PRODUCT_IDENTITY_ID,
+  ProductShellActions,
+  ProductShellCenter,
+  useAuthenticatedProductShell
+} from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
   flattenTaskGroups,
@@ -112,10 +117,8 @@ import {
 import { useSortable } from "@dnd-kit/react/sortable";
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
-import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
 import {
   BraindumpPanel,
-  BraindumpToggle,
   Button,
   calculateRemainingMinutes,
   ContextMenu,
@@ -202,7 +205,6 @@ import {
   FolderInputIcon,
   InboxIcon,
   ListChecksIcon,
-  ListTodoIcon,
   LogOutIcon,
   Maximize2Icon,
   PlusIcon,
@@ -211,7 +213,6 @@ import {
   TagIcon
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   Fragment,
   type ReactNode,
@@ -220,7 +221,6 @@ import {
   type UIEvent,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -238,7 +238,6 @@ import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
 import { WeeklyReviewStep } from "./weekly-review-step";
 
 type TaskGroups = PlannerTaskGroups;
-type MobileView = "planner" | "braindump";
 type PlannerMode = "tasks" | "timeline";
 type TaskDragDimension = "organization" | "planning";
 type DroppableCollisionDetector = NonNullable<
@@ -2070,8 +2069,19 @@ export function PlannerClient({
   persistenceKey
 }: PlannerClientProps) {
   const router = useRouter();
-  const alphaNoticeFocusTargetId = useId();
-  const alphaNoticeFocusTargetRef = useRef<HTMLSpanElement>(null);
+  const productShell = useAuthenticatedProductShell();
+  const {
+    braindumpCollapsed,
+    focusBraindumpToggle,
+    initializeMobilePlannerView,
+    mobilePlannerView: mobileView,
+    setBraindumpCollapsed,
+    setBraindumpCount,
+    setMobileNavigationHidden,
+    setMobilePlannerView: setMobileView
+  } = productShell;
+  const initialMobileViewRef = useRef(initialMobileView);
+  const mobileViewInitializedRef = useRef(false);
   const { appearance: runtimeAppearance, phase: appearancePhase } = useThemeRuntime();
   const [currentLocalMinutes, setCurrentLocalMinutes] = useState(() =>
     minutesInTimeZone(user.timeZone)
@@ -2088,7 +2098,6 @@ export function PlannerClient({
     origin?: TaskCompletionOrigin;
   }>({ burst: 0 });
   const plannerAppearance = runtimeAppearance;
-  const logoAppearance = resolveThemeLogoAppearance(plannerAppearance.visualTheme, appearancePhase);
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
@@ -2165,7 +2174,6 @@ export function PlannerClient({
   );
   const enqueueMutationRef = useRef(createPlannerMutationQueue());
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
-  const [mobileView, setMobileView] = useState<MobileView>(initialMobileView);
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(initialWeeklyReview !== null);
   const [weeklyReviewSaving, setWeeklyReviewSaving] = useState(false);
   const [weeklyReviewCompletionError, setWeeklyReviewCompletionError] = useState<string | null>(
@@ -2237,10 +2245,8 @@ export function PlannerClient({
   const plannerPanOriginRef = useRef<PlannerPanOrigin | null>(null);
   const [plannerPanning, setPlannerPanning] = useState(false);
   const mobileDayStripRef = useRef<HTMLDivElement>(null);
-  const braindumpToggleRef = useRef<HTMLButtonElement>(null);
   const timelinePanelToggleRef = useRef<HTMLButtonElement>(null);
   const planDoneButtonRef = useRef<HTMLButtonElement>(null);
-  const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
   const [completedBraindumpStatus, setCompletedBraindumpStatus] =
     useState<BraindumpCompletedStatus>(() =>
       mode === "mock" || offlineRestore ? "loaded" : "idle"
@@ -3970,6 +3976,7 @@ export function PlannerClient({
     } = {}
   ): Promise<void> {
     if (!ensureWritable()) return;
+    let createdInReplica = false;
 
     const group =
       input.plannedDate ??
@@ -4005,12 +4012,28 @@ export function PlannerClient({
 
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
-        if (usesReplica && options.attachments?.length && mode === "live") {
-          return postTask(input);
-        }
         if (usesReplica) {
-          await currentReplica().create({ ...input, id: optimisticTask.id });
-          return undefined;
+          createdInReplica = true;
+          let localTask = await currentReplica().create({ ...input, id: optimisticTask.id });
+          if (options.projection?.listId) {
+            const targetList = quickAddLists.find(({ id }) => id === options.projection?.listId);
+            if (!targetList) throw new Error("The selected List is no longer available.");
+            localTask = await currentReplica().assignList(
+              localTask.id,
+              options.projection.listId,
+              targetList.version
+            );
+          }
+          if (options.projection?.labelIds?.length) {
+            localTask = await currentReplica().setLabels(
+              localTask.id,
+              options.projection.labelIds.flatMap((labelId) => {
+                const label = quickAddLabelsById.get(labelId);
+                return label ? [{ id: label.id, name: label.name }] : [];
+              })
+            );
+          }
+          return localTask;
         }
         return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
@@ -4025,7 +4048,43 @@ export function PlannerClient({
       let authoritativeTask = saved ?? optimisticTask;
       let attachmentUploadFailed = false;
       if (options.attachments?.length) {
-        if (mode === "live" && user.id && saved) {
+        if (mode === "live" && user.id && saved && createdInReplica) {
+          const attachmentDrafts = [...options.attachments];
+          const attachmentOwnerId = user.id;
+          const attachmentTaskId = saved.id;
+          void currentReplica()
+            .sync()
+            .then((snapshot) => {
+              if (snapshot.pendingCreates.some(({ taskId }) => taskId === attachmentTaskId)) {
+                throw new Error("The task is still waiting to sync.");
+              }
+              return attachDraftsToTask(attachmentOwnerId, attachmentTaskId, attachmentDrafts);
+            })
+            .then((result) => {
+              const preview = result.attachments.find(({ contentType }) =>
+                contentType.startsWith("image/")
+              );
+              if (preview) {
+                updateAdvancedTaskMetadata(attachmentTaskId, {
+                  attachmentPreview: {
+                    id: preview.id,
+                    filename: preview.filename,
+                    contentType: preview.contentType
+                  }
+                });
+              }
+              if (result.failures.length > 0) {
+                setNotice(
+                  "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details."
+                );
+              }
+            })
+            .catch(() => {
+              setNotice(
+                "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details."
+              );
+            });
+        } else if (mode === "live" && user.id && saved) {
           try {
             const result = await attachDraftsToTask(user.id, saved.id, options.attachments);
             const preview = result.attachments.find(({ contentType }) =>
@@ -4050,7 +4109,7 @@ export function PlannerClient({
         }
       }
       confirmMutation(mutationId, [authoritativeTask]);
-      if (usesReplica) void syncReplica();
+      if (usesReplica && !(createdInReplica && options.attachments?.length)) void syncReplica();
       setActionAnnouncement(
         attachmentUploadFailed
           ? `Created ${input.title} in ${taskGroupLabel(group)}, but its attachments still need to be added.`
@@ -4098,7 +4157,7 @@ export function PlannerClient({
 
   function collapseBraindump() {
     setBraindumpCollapsed(true);
-    requestAnimationFrame(() => braindumpToggleRef.current?.focus());
+    focusBraindumpToggle();
   }
 
   async function createQuickTask(
@@ -4108,6 +4167,34 @@ export function PlannerClient({
     options: { openDetails?: boolean; source?: "quick-add" | "contextual" } = {}
   ): Promise<QuickAddSubmitResult> {
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
+    if (usesReplica) {
+      const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+      await createTask(
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes ?? undefined,
+          priority: value.priority,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime
+        },
+        {
+          openDetails: options.openDetails,
+          attachments,
+          projection: {
+            listId: value.listId,
+            labelIds: value.labelIds,
+            labels: value.labelIds.flatMap((labelId) => {
+              const label = quickAddLabelsById.get(labelId);
+              return label ? [label.name] : [];
+            })
+          }
+        }
+      );
+      setNotice(null);
+      return;
+    }
     if (quickAddOffline) {
       if (!offlineCaptureEnabled) {
         setNotice("Offline capture requires the current authenticated account.");
@@ -4300,7 +4387,11 @@ export function PlannerClient({
     options: TaskComposerSubmitOptions,
     operationKeys: TaskComposerOperationKeys
   ): Promise<QuickAddSubmitResult> {
-    if (quickAddOffline || (options.listId === null && options.labelIds.length === 0)) {
+    if (
+      usesReplica ||
+      quickAddOffline ||
+      (options.listId === null && options.labelIds.length === 0)
+    ) {
       const placement = placementForGroup(destination);
       await createTask(
         {
@@ -4312,7 +4403,18 @@ export function PlannerClient({
           dueDate: options.dueDate,
           dueTime: null
         },
-        { openDetails: options.openDetails, attachments: options.attachments }
+        {
+          openDetails: options.openDetails,
+          attachments: options.attachments,
+          projection: {
+            listId: options.listId,
+            labelIds: options.labelIds,
+            labels: options.labelIds.flatMap((labelId) => {
+              const label = quickAddLabelsById.get(labelId);
+              return label ? [label.name] : [];
+            })
+          }
+        }
       );
       return;
     }
@@ -4586,6 +4688,7 @@ export function PlannerClient({
           | "recurrenceStatus"
           | "recurrenceFutureDates"
           | "reminder"
+          | "attachmentPreview"
         >
       >
     ) => {
@@ -4720,6 +4823,12 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (usesReplica) {
+          return currentReplica().patch(persistedTaskId, {
+            dueDate,
+            dueTime: normalizedDueTime
+          });
+        }
         const persistedTask = await synchronizeCanonicalTask({
           ...selectedTask,
           id: persistedTaskId
@@ -4759,10 +4868,6 @@ export function PlannerClient({
     selected: boolean
   ): Promise<void> {
     if (!ensureWritable()) return;
-    if (quickAddOffline) {
-      throw new Error("Labels are unavailable while the planner is offline.");
-    }
-
     const selectedTask = currentTask(task);
     const currentLabelIds = selectedTask.labelIds ?? [];
     const alreadySelected = currentLabelIds.includes(label.id);
@@ -4797,6 +4902,15 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (usesReplica) {
+          return currentReplica().setLabels(
+            persistedTaskId,
+            nextLabelIds.flatMap((labelId) => {
+              const name = quickAddLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
+              return name ? [{ id: labelId, name }] : [];
+            })
+          );
+        }
         const persistedTask = await synchronizeCanonicalTask({
           ...selectedTask,
           id: persistedTaskId
@@ -4832,6 +4946,7 @@ export function PlannerClient({
         };
       });
       confirmMutation(mutationId, [saved]);
+      if (usesReplica) void syncReplica();
       setActionAnnouncement(
         `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${selectedTask.title}.`
       );
@@ -4840,6 +4955,30 @@ export function PlannerClient({
       reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
       throw error instanceof Error ? error : new Error("Labels could not be changed.");
     }
+  }
+
+  async function setInspectorTaskLabels(
+    task: PlannerTask,
+    nextLabels: readonly TaskLabelOption[]
+  ): Promise<PlannerTask> {
+    if (!ensureWritable())
+      throw new Error("Labels are unavailable while the planner is read-only.");
+    const selectedTask = currentTask(task);
+    if (!usesReplica) {
+      return {
+        ...selectedTask,
+        version: (selectedTask.version ?? 0) + 1,
+        labelIds: nextLabels.map(({ id }) => id),
+        labels: nextLabels.map(({ name }) => name)
+      };
+    }
+
+    const saved = await currentReplica().setLabels(
+      resolveTaskId(selectedTask.id),
+      nextLabels.map(({ id, name }) => ({ id, name }))
+    );
+    void syncReplica();
+    return saved;
   }
 
   async function assignTaskOrganization(task: PlannerTask, listId: string | null): Promise<void> {
@@ -4860,6 +4999,9 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (usesReplica) {
+          return currentReplica().assignList(persistedTaskId, listId, targetList?.version);
+        }
         const persistedTask = await synchronizeCanonicalTask({
           ...selectedTask,
           id: persistedTaskId
@@ -4891,6 +5033,7 @@ export function PlannerClient({
         return taskSystemTaskToPlannerTask(nextTask);
       });
       confirmMutation(mutationId, [saved]);
+      if (usesReplica) void syncReplica();
       setNotice(null);
       setActionAnnouncement(
         listId
@@ -5893,7 +6036,9 @@ export function PlannerClient({
   }
 
   function focusPlannerAfterWeeklyReview() {
-    requestAnimationFrame(() => alphaNoticeFocusTargetRef.current?.focus());
+    requestAnimationFrame(() =>
+      document.getElementById(AUTHENTICATED_PRODUCT_IDENTITY_ID)?.focus()
+    );
   }
 
   function skipWeeklyReview() {
@@ -5928,16 +6073,6 @@ export function PlannerClient({
     } finally {
       setWeeklyReviewSaving(false);
     }
-  }
-
-  function showPlannerMobileView() {
-    setInspectedTask(null);
-    setMobileView("planner");
-  }
-
-  function showBraindumpMobileView() {
-    setInspectedTask(null);
-    setMobileView("braindump");
   }
 
   function selectPlannerDate(date: string) {
@@ -5979,6 +6114,19 @@ export function PlannerClient({
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const completedBraindumpTasks =
     completedBraindumpStatus === "loaded" ? braindumpTasks.filter((task) => task.completed) : [];
+  useLayoutEffect(() => {
+    if (mobileViewInitializedRef.current) return;
+    mobileViewInitializedRef.current = true;
+    initializeMobilePlannerView(initialMobileViewRef.current);
+  }, [initializeMobilePlannerView]);
+  useEffect(() => {
+    setBraindumpCount(activeBraindumpTasks.length);
+    return () => setBraindumpCount(0);
+  }, [activeBraindumpTasks.length, setBraindumpCount]);
+  useEffect(() => {
+    setMobileNavigationHidden(Boolean(activeInspectedTask));
+    return () => setMobileNavigationHidden(false);
+  }, [activeInspectedTask, setMobileNavigationHidden]);
   const selectedVisibleTasks = flattenTaskGroups(groups).filter((task) =>
     selectedTaskIds.has(task.id)
   );
@@ -6071,7 +6219,7 @@ export function PlannerClient({
                 listOptions={quickAddLists}
                 labelsById={quickAddLabelsById}
                 labelsLoading={quickAddLabelsLoading}
-                labelsOffline={quickAddOffline}
+                labelsOffline={quickAddOffline && !usesReplica}
                 instructionsId={instructionsId}
                 onToggle={(selectedTask, origin) =>
                   void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -6270,7 +6418,7 @@ export function PlannerClient({
           listOptions={quickAddLists}
           labelsById={quickAddLabelsById}
           labelsLoading={quickAddLabelsLoading}
-          labelsOffline={quickAddOffline}
+          labelsOffline={quickAddOffline && !usesReplica}
           instructionsId={instructionsId}
           onToggle={(selectedTask, origin) =>
             void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -6424,7 +6572,8 @@ export function PlannerClient({
             composerListOptions={quickAddLists}
             composerLabelOptions={quickAddLabels}
             composerLabelsLoading={quickAddLabelsLoading}
-            composerMetadataOffline={quickAddOffline}
+            composerMetadataOffline={quickAddOffline && !usesReplica}
+            composerAttachmentsOffline={quickAddOffline}
             renderTask={(task, index) => (
               <Fragment key={task.id}>
                 <PlanningInsertionSlot
@@ -6454,7 +6603,7 @@ export function PlannerClient({
                   listOptions={quickAddLists}
                   labelsById={quickAddLabelsById}
                   labelsLoading={quickAddLabelsLoading}
-                  labelsOffline={quickAddOffline}
+                  labelsOffline={quickAddOffline && !usesReplica}
                   instructionsId={instructionsId}
                   onToggle={(selectedTask, origin) =>
                     void toggleTask(selectedTask as PlannerTask, {
@@ -6559,7 +6708,7 @@ export function PlannerClient({
     >
       <div
         ref={plannerSelectionScopeRef}
-        className="uredan-app-canvas flex min-h-dvh flex-col text-foreground md:h-dvh md:min-h-0 md:overflow-hidden"
+        className="uredan-app-canvas flex min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] flex-col text-foreground md:h-[calc(100dvh-4rem-env(safe-area-inset-top))] md:min-h-0 md:overflow-hidden"
         data-task-selection-scope="planner"
         data-uredan-theme-scope
         data-color-mode={plannerAppearance.colorMode}
@@ -6587,176 +6736,130 @@ export function PlannerClient({
           {actionAnnouncement}
         </p>
 
-        <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-          <div className="relative flex h-16 items-center gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))]">
-            <span
-              ref={alphaNoticeFocusTargetRef}
-              id={alphaNoticeFocusTargetId}
-              data-alpha-notice-focus-target
-              tabIndex={-1}
-              className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        <ProductShellCenter>
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Go to previous week"
+              onClick={() => shiftWeek(-1)}
             >
-              <span className="md:hidden">
-                <Logo appearance={logoAppearance} size={30} title="Uredan" />
-              </span>
-              <Link
-                href="/planner"
-                title="Planner"
-                className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
-              >
-                <Logo appearance={logoAppearance} size={30} title="Uredan" />
-              </Link>
-            </span>
+              <ChevronLeftIcon />
+            </Button>
+            <button
+              data-planner-range-control
+              type="button"
+              onClick={returnToToday}
+              title="Return to this week and Today"
+              className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
+            >
+              <span className="block truncate text-sm font-semibold">{weekLabel}</span>
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Go to next week"
+              onClick={() => shiftWeek(1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </>
+        </ProductShellCenter>
 
-            <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
-              <BraindumpToggle
-                ref={braindumpToggleRef}
-                expanded={!desktopBraindumpCollapsed}
-                panelId="planner-desktop-braindump"
-                onClick={() => setBraindumpCollapsed(!desktopBraindumpCollapsed)}
+        <ProductShellActions>
+          <>
+            {offlineCaptureEnabled ? (
+              <OfflineCaptureStatus
+                items={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
+                  id,
+                  title,
+                  createdAt,
+                  status
+                }))}
+                online={offlineQuickAdd.online}
+                onRetry={(itemId) => void retryOfflineCapture(itemId)}
+                onCopy={(title) => void copyOfflineCapture(title)}
+                onDelete={(itemId) => void deleteOfflineCapture(itemId)}
+                className="max-w-32 shrink-0 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
               />
-              <Link
-                href="/planner"
-                aria-current="page"
-                className={cn(
-                  buttonVariants({ variant: "secondary", size: "sm" }),
-                  "hidden lg:inline-flex"
-                )}
-              >
-                <CalendarDaysIcon aria-hidden="true" />
-                Planner
-              </Link>
-              <Link
-                href="/tasks/today"
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "hidden lg:inline-flex"
-                )}
-              >
-                <ListTodoIcon aria-hidden="true" />
-                Tasks
-              </Link>
-            </nav>
+            ) : null}
 
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-1 lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2">
+            {plannerMode === "tasks" ? (
               <Button
+                ref={timelinePanelToggleRef}
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Go to previous week"
-                onClick={() => shiftWeek(-1)}
+                aria-label="Timeline"
+                aria-expanded={timelinePanelOpen}
+                aria-controls="planner-timeline-panel"
+                title="Timeline"
+                className="hidden md:inline-flex"
+                onClick={() => {
+                  setShowWeeklyBacklog(false);
+                  setTimelinePanelOpen((current) => {
+                    const next = !current;
+                    if (next) requestAnimationFrame(() => syncTimelinePanelDateToScroll());
+                    return next;
+                  });
+                }}
               >
-                <ChevronLeftIcon />
+                <CalendarClockIcon aria-hidden="true" />
               </Button>
-              <button
-                data-planner-range-control
-                type="button"
-                onClick={returnToToday}
-                title="Return to this week and Today"
-                className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
+            ) : null}
+
+            <Button
+              data-quick-add-trigger
+              type="button"
+              size="sm"
+              onClick={openSelectedTaskComposer}
+              disabled={readOnly || !selectedPlannerGroupLoaded}
+              className="hidden sm:inline-flex"
+            >
+              <PlusIcon />
+              New task
+              <span className="text-[0.625rem] opacity-70">Q</span>
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="grid size-9 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={`Open account menu for ${user.email}`}
               >
-                <span className="block truncate text-sm font-semibold">{weekLabel}</span>
-              </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Go to next week"
-                onClick={() => shiftWeek(1)}
-              >
-                <ChevronRightIcon />
-              </Button>
-            </div>
+                {userInitials}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>
+                  <span className="block max-w-52 truncate text-foreground">
+                    {user.name || "Your account"}
+                  </span>
+                  <span className="block max-w-52 truncate font-normal">{user.email}</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={openPricing}>
+                  <CreditCardIcon />
+                  Plans and billing
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={openSettings}>
+                  <SettingsIcon />
+                  Settings
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void signOut()}>
+                  <LogOutIcon />
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        </ProductShellActions>
 
-            <div className="ml-auto flex shrink-0 items-center gap-3">
-              {offlineCaptureEnabled ? (
-                <OfflineCaptureStatus
-                  items={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
-                    id,
-                    title,
-                    createdAt,
-                    status
-                  }))}
-                  online={offlineQuickAdd.online}
-                  onRetry={(itemId) => void retryOfflineCapture(itemId)}
-                  onCopy={(title) => void copyOfflineCapture(title)}
-                  onDelete={(itemId) => void deleteOfflineCapture(itemId)}
-                  className="max-w-32 shrink-0 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
-                />
-              ) : null}
-
-              {plannerMode === "tasks" ? (
-                <Button
-                  ref={timelinePanelToggleRef}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Timeline"
-                  aria-expanded={timelinePanelOpen}
-                  aria-controls="planner-timeline-panel"
-                  title="Timeline"
-                  className="hidden md:inline-flex"
-                  onClick={() => {
-                    setShowWeeklyBacklog(false);
-                    setTimelinePanelOpen((current) => {
-                      const next = !current;
-                      if (next) requestAnimationFrame(() => syncTimelinePanelDateToScroll());
-                      return next;
-                    });
-                  }}
-                >
-                  <CalendarClockIcon aria-hidden="true" />
-                </Button>
-              ) : null}
-
-              <Button
-                data-quick-add-trigger
-                type="button"
-                size="sm"
-                onClick={openSelectedTaskComposer}
-                disabled={readOnly || !selectedPlannerGroupLoaded}
-                className="hidden sm:inline-flex"
-              >
-                <PlusIcon />
-                New task
-                <span className="text-[0.625rem] opacity-70">Q</span>
-              </Button>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  className="grid size-9 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Open account menu for ${user.email}`}
-                >
-                  {userInitials}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>
-                    <span className="block max-w-52 truncate text-foreground">
-                      {user.name || "Your account"}
-                    </span>
-                    <span className="block max-w-52 truncate font-normal">{user.email}</span>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={openPricing}>
-                    <CreditCardIcon />
-                    Plans and billing
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={openSettings}>
-                    <SettingsIcon />
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => void signOut()}>
-                    <LogOutIcon />
-                    Sign out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        </header>
-
-        <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
+        <DismissibleAlphaBanner
+          className="border-t-0"
+          focusTargetId={AUTHENTICATED_PRODUCT_IDENTITY_ID}
+        />
 
         {quickAddOpen ? (
           <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
@@ -6941,17 +7044,12 @@ export function PlannerClient({
                   date={selectedDate}
                   incrementMinutes={planningIncrementMinutes}
                   hourHeight={hourHeight}
-                  disabled={
-                    readOnly ||
-                    quickAddOffline ||
-                    placementControlsDisabled ||
-                    !selectedPlannerGroupLoaded
-                  }
+                  disabled={readOnly || placementControlsDisabled || !selectedPlannerGroupLoaded}
                 />
               )}
               planningIncrementMinutes={planningIncrementMinutes}
               currentMinutes={selectedDate === today ? currentLocalMinutes : null}
-              readOnly={readOnly || quickAddOffline}
+              readOnly={readOnly}
               pendingTaskIds={timelinePendingTaskIds}
               onChangeStart={setTimelineStart}
               onChangeDuration={setTimelineDuration}
@@ -7063,7 +7161,8 @@ export function PlannerClient({
                         composerListOptions={quickAddLists}
                         composerLabelOptions={quickAddLabels}
                         composerLabelsLoading={quickAddLabelsLoading}
-                        composerMetadataOffline={quickAddOffline}
+                        composerMetadataOffline={quickAddOffline && !usesReplica}
+                        composerAttachmentsOffline={quickAddOffline}
                         renderTask={renderBraindumpTask}
                         renderCompletedTask={renderBraindumpTask}
                         className="h-full md:min-h-0"
@@ -7160,7 +7259,8 @@ export function PlannerClient({
                               composerListOptions={quickAddLists}
                               composerLabelOptions={quickAddLabels}
                               composerLabelsLoading={quickAddLabelsLoading}
-                              composerMetadataOffline={quickAddOffline}
+                              composerMetadataOffline={quickAddOffline && !usesReplica}
+                              composerAttachmentsOffline={quickAddOffline}
                               renderTask={(task, index) => (
                                 <Fragment key={task.id}>
                                   <PlanningInsertionSlot
@@ -7196,7 +7296,7 @@ export function PlannerClient({
                                     listOptions={quickAddLists}
                                     labelsById={quickAddLabelsById}
                                     labelsLoading={quickAddLabelsLoading}
-                                    labelsOffline={quickAddOffline}
+                                    labelsOffline={quickAddOffline && !usesReplica}
                                     instructionsId={instructionsId}
                                     onToggle={(selectedTask, origin) =>
                                       void toggleTask(selectedTask as PlannerTask, {
@@ -7313,7 +7413,7 @@ export function PlannerClient({
                   workingHours={workingHours}
                   planningIncrementMinutes={planningIncrementMinutes}
                   currentMinutes={selectedDate === today ? currentLocalMinutes : null}
-                  readOnly={readOnly || quickAddOffline}
+                  readOnly={readOnly}
                   pendingTaskIds={timelinePendingTaskIds}
                   onChangeStart={(taskId, startMinutes) =>
                     setTimelineStart(taskId, startMinutes, selectedDate)
@@ -7425,60 +7525,14 @@ export function PlannerClient({
                 onMove={moveTaskToGroup}
                 onSetDue={setTaskDue}
                 onAssignList={assignTaskOrganization}
+                labelOptions={quickAddLabels}
+                onSetLabels={usesReplica ? setInspectorTaskLabels : undefined}
                 onAdvancedMetadataChange={updateAdvancedTaskMetadata}
                 onDelete={requestDeleteTask}
               />
             </DialogContent>
           ) : null}
         </Dialog>
-
-        {!activeInspectedTask ? (
-          <nav
-            aria-label="Mobile navigation"
-            className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-xl md:hidden"
-          >
-            <button
-              type="button"
-              aria-current={mobileView === "braindump" ? "page" : undefined}
-              onClick={showBraindumpMobileView}
-              className={cn(
-                "relative mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "braindump"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-              )}
-            >
-              <InboxIcon className="size-5" aria-hidden="true" />
-              Braindump
-              {braindumpTasks.length > 0 ? (
-                <span className="absolute left-1/2 top-1 ml-2 grid min-w-4 place-content-center rounded-full bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
-                  {braindumpTasks.length}
-                </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              aria-current={mobileView === "planner" ? "page" : undefined}
-              onClick={showPlannerMobileView}
-              className={cn(
-                "mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                mobileView === "planner"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-              )}
-            >
-              <CalendarDaysIcon className="size-5" aria-hidden="true" />
-              Planner
-            </button>
-            <Link
-              href="/tasks/today"
-              className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ListTodoIcon className="size-5" aria-hidden="true" />
-              Tasks
-            </Link>
-          </nav>
-        ) : null}
 
         {!activeInspectedTask ? (
           <div

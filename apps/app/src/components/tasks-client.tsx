@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  AUTHENTICATED_PRODUCT_IDENTITY_ID,
+  ProductShellActions,
+  useAuthenticatedProductShell
+} from "@/components/authenticated-product-shell";
+import {
   BRAINDUMP_GROUP,
   getPlannerWeekStart,
   placementForGroup,
@@ -43,7 +48,6 @@ import {
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createPlannerReplica } from "@/lib/planner-replica";
 import { createPlannerMutationQueue } from "@/lib/planner-mutations";
-import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import {
   taskLibraryPageCount,
   TASK_LIBRARY_VIEWS,
@@ -53,10 +57,8 @@ import {
   type TaskLibrarySort,
   type TaskLibraryView
 } from "@/lib/task-library-views";
-import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
 import {
   BraindumpPanel,
-  BraindumpToggle,
   Button,
   Checkbox,
   ContextMenu,
@@ -119,6 +121,7 @@ import {
   type TaskComposerSubmitOptions,
   type TaskDayOption,
   type TaskLabelColorToken,
+  type TaskLabelOption,
   type TaskLibraryActionSurface,
   type TaskLibraryNavigationSection,
   type TaskListIconName,
@@ -144,7 +147,6 @@ import {
   PencilIcon,
   ListPlusIcon,
   ListChecksIcon,
-  ListTodoIcon,
   ImagesIcon,
   PaperclipIcon,
   PlusIcon,
@@ -160,16 +162,15 @@ import {
   type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
-  useState
+  useState,
+  useSyncExternalStore
 } from "react";
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
-import { useThemeRuntime } from "./theme-runtime";
 import { TaskInspector } from "./task-inspector";
 
 type TaskLibraryUrlState = {
@@ -333,6 +334,7 @@ type TasksClientProps = {
   entitlement: EntitlementView;
   offlineReplicaOwnerId?: string | null;
   offlineReplicaSessionBinding?: string | null;
+  offlineRestore?: boolean;
 };
 
 type TaskPagePayload = {
@@ -1125,14 +1127,18 @@ export function TasksClient({
   mode,
   entitlement,
   offlineReplicaOwnerId,
-  offlineReplicaSessionBinding
+  offlineReplicaSessionBinding,
+  offlineRestore = false
 }: TasksClientProps) {
   const router = useRouter();
-  const { appearance, phase } = useThemeRuntime();
-  const logoAppearance = resolveThemeLogoAppearance(appearance.visualTheme, phase);
-  const alphaNoticeFocusTargetId = useId();
-  const braindumpToggleRef = useRef<HTMLButtonElement>(null);
-  const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
+  const productShell = useAuthenticatedProductShell();
+  const {
+    braindumpCollapsed,
+    focusBraindumpToggle,
+    setBraindumpCollapsed,
+    setBraindumpCount,
+    setMobileNavigationHidden
+  } = productShell;
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const managementTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
@@ -1327,7 +1333,7 @@ export function TasksClient({
 
   function collapseDesktopBraindump() {
     setBraindumpCollapsed(true);
-    requestAnimationFrame(() => braindumpToggleRef.current?.focus());
+    focusBraindumpToggle();
   }
 
   function openManagementEditor(trigger: HTMLButtonElement, openEditor: () => void) {
@@ -1438,6 +1444,14 @@ export function TasksClient({
     const refreshed = tasks.find((task) => task.id === inspectedTask.id);
     return refreshed ? mergeUniqueTasks([inspectedTask], [refreshed], "append")[0]! : inspectedTask;
   }, [inspectedTask, tasks]);
+  useEffect(() => {
+    setBraindumpCount(braindumpTasks.length);
+    return () => setBraindumpCount(0);
+  }, [braindumpTasks.length, setBraindumpCount]);
+  useEffect(() => {
+    setMobileNavigationHidden(Boolean(activeInspectedTask));
+    return () => setMobileNavigationHidden(false);
+  }, [activeInspectedTask, setMobileNavigationHidden]);
   const archivedLists = useMemo(
     () =>
       lists
@@ -1526,7 +1540,9 @@ export function TasksClient({
   );
   const dueOptions = useMemo<TaskDayOption[]>(() => createDueDateOptions(today), [today]);
   const offlineCaptureEnabled =
-    mode === "live" && Boolean(offlineReplicaOwnerId) && Boolean(offlineReplicaSessionBinding);
+    mode === "live" &&
+    Boolean(offlineReplicaOwnerId) &&
+    (Boolean(offlineReplicaSessionBinding) || offlineRestore);
   const quickAddReplica = useMemo(
     () =>
       createPlannerReplica({
@@ -1543,6 +1559,11 @@ export function TasksClient({
       offlineReplicaOwnerId,
       offlineReplicaSessionBinding
     ]
+  );
+  const localReplicaSnapshot = useSyncExternalStore(
+    quickAddReplica.subscribe,
+    quickAddReplica.getSnapshot,
+    quickAddReplica.getSnapshot
   );
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
@@ -1566,8 +1587,29 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
-  const destructiveChangesDisabled =
-    taskViewReadOnly || batchSaving || listSaving || (mode === "live" && !offlineQuickAdd.online);
+  const destructiveChangesDisabled = taskViewReadOnly || batchSaving || listSaving;
+  const serverOnlyTaskChangesDisabled =
+    destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
+
+  useEffect(() => {
+    if (mode !== "live" || !localReplicaSnapshot.initialized) return;
+    const localTasks = localReplicaSnapshot.tasks;
+    const activeBraindump = sortBraindumpProjection(
+      localTasks.filter((task) => !task.completed && isBraindumpProjection(task))
+    );
+    const completedBraindump = sortBraindumpProjection(
+      localTasks.filter((task) => task.completed && isBraindumpProjection(task))
+    );
+    setBraindumpTasks(activeBraindump);
+    setCompletedBraindumpTasks(completedBraindump);
+    setBraindumpLoading(false);
+    if (selectedView === "trash" || selectedView === "files") return;
+    const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
+    setTasks(localView);
+    setTotal(localView.length);
+    setLoading(false);
+    setClientReady(true);
+  }, [filters, localReplicaSnapshot, mode, query, selectedView, today]);
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
 
@@ -1680,6 +1722,7 @@ export function TasksClient({
         | "recurrenceStatus"
         | "recurrenceFutureDates"
         | "reminder"
+        | "attachmentPreview"
       >
     >
   ) {
@@ -1826,7 +1869,9 @@ export function TasksClient({
       const queryKey = parameters.toString();
       if (options.cursor) parameters.set("cursor", options.cursor);
       const requestKey = parameters.toString();
-      const background = options.background === true && successfulTaskQueryRef.current === queryKey;
+      const background =
+        (options.background === true && successfulTaskQueryRef.current === queryKey) ||
+        (!options.append && localReplicaSnapshot.initialized && selectedView !== "trash");
       const existingRequest = taskLoadRef.current;
       if (existingRequest?.key === requestKey) return existingRequest.promise;
       existingRequest?.controller.abort();
@@ -1944,6 +1989,7 @@ export function TasksClient({
       labelIds,
       labelMatch,
       listFilterIds,
+      localReplicaSnapshot.initialized,
       mode,
       placementFilter,
       plannedDateFilter,
@@ -2048,7 +2094,7 @@ export function TasksClient({
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      setBraindumpLoading(true);
+      if (!localReplicaSnapshot.initialized) setBraindumpLoading(true);
       void loadEveryTaskPage(
         new URLSearchParams({ view: "all", placement: "unscheduled", completion: "active" }),
         (input, init) => fetch(input, { ...init, signal: controller.signal })
@@ -2073,7 +2119,7 @@ export function TasksClient({
       cancelled = true;
       controller.abort();
     };
-  }, [braindumpRefreshRevision, mode, refreshRevision]);
+  }, [braindumpRefreshRevision, localReplicaSnapshot.initialized, mode, refreshRevision]);
 
   useEffect(() => {
     const taskId = restoredTaskFocusRef.current;
@@ -4100,6 +4146,69 @@ export function TasksClient({
     operationKeys: QuickAddOperationKeys,
     attachments: TaskAttachmentDraft[]
   ): Promise<QuickAddSubmitResult> {
+    const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
+    if (mode === "live" && offlineCaptureEnabled) {
+      await quickAddReplica.initialize();
+      let created = await quickAddReplica.create({
+        title: value.title,
+        plannedMinutes: value.plannedMinutes,
+        priority: value.priority,
+        plannedDate: placement.plannedDate,
+        backlogWeekStart: placement.backlogWeekStart,
+        dueDate: value.dueDate,
+        dueTime: value.dueTime
+      });
+      if (value.listId) {
+        const targetList = activeLists.find(({ id }) => id === value.listId);
+        if (!targetList) throw new Error("The selected List is no longer available.");
+        created = await quickAddReplica.assignList(created.id, value.listId, targetList.version);
+      }
+      if (value.labelIds.length > 0) {
+        created = await quickAddReplica.setLabels(
+          created.id,
+          value.labelIds.flatMap((labelId) => {
+            const label = labelsById.get(labelId);
+            return label ? [{ id: label.id, name: label.name }] : [];
+          })
+        );
+      }
+      mergeBraindumpTaskLocally(created);
+      mergeTaskLocally(created);
+      setError(null);
+      const drain = offlineQuickAdd.drain();
+      if (attachments.length > 0 && offlineReplicaOwnerId) {
+        const attachmentDrafts = [...attachments];
+        void drain
+          .then(() => attachDraftsToTask(offlineReplicaOwnerId, created.id, attachmentDrafts))
+          .then((result) => {
+            const preview = result.attachments.find(({ contentType }) =>
+              contentType.startsWith("image/")
+            );
+            if (preview) {
+              updateTaskMetadata(created.id, {
+                attachmentPreview: {
+                  id: preview.id,
+                  filename: preview.filename,
+                  contentType: preview.contentType
+                }
+              });
+            }
+            if (result.failures.length > 0) {
+              setError(
+                "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details."
+              );
+            }
+          })
+          .catch(() => {
+            setError(
+              "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details."
+            );
+          });
+      } else {
+        void drain;
+      }
+      return;
+    }
     if (quickAddOffline) {
       if (!offlineCaptureEnabled) {
         setError("Offline capture requires the current authenticated account.");
@@ -4114,7 +4223,6 @@ export function TasksClient({
       return;
     }
 
-    const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     if (mode === "mock") {
       const task: PlannerTask = {
         id: createMutationId(),
@@ -4300,14 +4408,11 @@ export function TasksClient({
     values: UpdateTaskInput,
     viewScoped = true
   ): Promise<void> {
-    if (
-      (viewScoped ? taskViewReadOnly : readOnly) ||
-      (mode === "live" && !offlineQuickAdd.online)
-    ) {
-      throw new Error("Task changes are unavailable while Tasks is read-only or offline.");
+    if (viewScoped ? taskViewReadOnly : readOnly) {
+      throw new Error("Task changes are unavailable while Tasks is read-only.");
     }
     try {
-      const updated =
+      let updated =
         mode === "mock"
           ? {
               ...task,
@@ -4325,25 +4430,23 @@ export function TasksClient({
               ...(values.completed === undefined ? {} : { completed: values.completed }),
               version: (task.version ?? 0) + 1
             }
-          : taskSystemTaskToPlannerTask(
-              (
-                await readJson<{ task: TaskSystemTaskPayload }>(
-                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
-                    method: "PATCH",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      mutationId: createMutationId(),
-                      expectedVersion: task.version ?? 0,
-                      action: "update",
-                      values
-                    })
-                  })
-                )
-              ).task
-            );
+          : task;
+      if (mode === "live") {
+        await quickAddReplica.initialize();
+        const patch = {
+          ...(values.title !== undefined ? { title: values.title } : {}),
+          ...(values.notes !== undefined ? { notes: values.notes } : {}),
+          ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
+          ...(values.priority !== undefined ? { priority: values.priority } : {})
+        };
+        if (Object.keys(patch).length > 0) updated = await quickAddReplica.patch(task.id, patch);
+        if (values.completed !== undefined) {
+          updated = await quickAddReplica.setCompletion(task.id, values.completed);
+        }
+      }
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") setRefreshRevision((current) => current + 1);
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4356,11 +4459,8 @@ export function TasksClient({
     selected: boolean,
     viewScoped = true
   ): Promise<void> {
-    if (
-      (viewScoped ? taskViewReadOnly : readOnly) ||
-      (mode === "live" && !offlineQuickAdd.online)
-    ) {
-      throw new Error("Labels are unavailable while Tasks is read-only or offline.");
+    if (viewScoped ? taskViewReadOnly : readOnly) {
+      throw new Error("Labels are unavailable while Tasks is read-only.");
     }
     const currentTask =
       tasksRef.current.find((candidate) => candidate.id === task.id) ??
@@ -4418,21 +4518,23 @@ export function TasksClient({
               })
             };
           }
-          return readJson<{
-            taskId: string;
-            taskVersion: number;
-            labels: TaskLibraryLabel[];
-          }>(
-            await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
-              method: "PUT",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                idempotencyKey: createMutationId(),
-                expectedTaskVersion: authoritative.version,
-                labelIds: nextLabelIds
-              })
+          await quickAddReplica.initialize();
+          const saved = await quickAddReplica.setLabels(
+            currentTask.id,
+            nextLabelIds.flatMap((labelId) => {
+              const option = labelsById.get(labelId);
+              return option ? [{ id: option.id, name: option.name }] : [];
             })
           );
+          void offlineQuickAdd.drain();
+          return {
+            taskId: currentTask.id,
+            taskVersion: saved.version ?? authoritative.version,
+            labels: nextLabelIds.flatMap((labelId) => {
+              const option = labelsById.get(labelId);
+              return option ? [option] : [];
+            })
+          };
         }
       );
       const authoritative = {
@@ -4448,7 +4550,6 @@ export function TasksClient({
         setStatusMessage(
           `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${currentTask.title}.`
         );
-        if (mode === "live") setRefreshRevision((current) => current + 1);
       } else {
         updateTaskMetadata(currentTask.id, { version: result.taskVersion });
       }
@@ -4469,13 +4570,11 @@ export function TasksClient({
     destination: string | null,
     viewScoped = true
   ): Promise<void> {
-    if (
-      (viewScoped ? taskViewReadOnly : readOnly) ||
-      (mode === "live" && !offlineQuickAdd.online)
-    ) {
-      throw new Error("Task planning is unavailable while Tasks is read-only or offline.");
+    if (viewScoped ? taskViewReadOnly : readOnly) {
+      throw new Error("Task planning is unavailable while Tasks is read-only.");
     }
     try {
+      if (mode === "live") await quickAddReplica.initialize();
       const placement = placementForGroup(destination ?? BRAINDUMP_GROUP);
       const updated =
         mode === "mock"
@@ -4484,25 +4583,10 @@ export function TasksClient({
               ...placement,
               version: (task.version ?? 0) + 1
             }
-          : taskSystemTaskToPlannerTask(
-              (
-                await readJson<{ task: TaskSystemTaskPayload }>(
-                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
-                    method: "PATCH",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      mutationId: createMutationId(),
-                      expectedVersion: task.version ?? 0,
-                      action: "move",
-                      values: placement
-                    })
-                  })
-                )
-              ).task
-            );
+          : await quickAddReplica.place(task.id, { ...placement, index: 0 });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") setRefreshRevision((current) => current + 1);
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4515,13 +4599,11 @@ export function TasksClient({
     dueTime: string | null,
     viewScoped = true
   ): Promise<void> {
-    if (
-      (viewScoped ? taskViewReadOnly : readOnly) ||
-      (mode === "live" && !offlineQuickAdd.online)
-    ) {
-      throw new Error("Due dates are unavailable while Tasks is read-only or offline.");
+    if (viewScoped ? taskViewReadOnly : readOnly) {
+      throw new Error("Due dates are unavailable while Tasks is read-only.");
     }
     try {
+      if (mode === "live") await quickAddReplica.initialize();
       const normalizedDueTime = dueDate ? dueTime : null;
       const updated =
         mode === "mock"
@@ -4531,25 +4613,13 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : taskSystemTaskToPlannerTask(
-              (
-                await readJson<{ task: TaskSystemTaskPayload }>(
-                  await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
-                    method: "PATCH",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      mutationId: createMutationId(),
-                      expectedVersion: task.version ?? 0,
-                      action: dueDate ? "set_due" : "clear_due",
-                      ...(dueDate ? { dueDate, dueTime: normalizedDueTime } : {})
-                    })
-                  })
-                )
-              ).task
-            );
+          : await quickAddReplica.patch(task.id, {
+              dueDate,
+              dueTime: normalizedDueTime
+            });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") setRefreshRevision((current) => current + 1);
+      if (mode === "live") void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4557,13 +4627,14 @@ export function TasksClient({
   }
 
   async function assignInspectedTaskList(task: PlannerTask, listId: string | null): Promise<void> {
-    if (taskViewReadOnly || (mode === "live" && !offlineQuickAdd.online)) {
-      throw new Error("List assignment is unavailable while Tasks is read-only or offline.");
+    if (taskViewReadOnly) {
+      throw new Error("List assignment is unavailable while Tasks is read-only.");
     }
     try {
       if ((task.listId ?? null) === listId) return;
       const targetList = listId ? activeLists.find((list) => list.id === listId) : null;
       if (listId && !targetList) throw new Error("That List is no longer available.");
+      if (mode === "live") await quickAddReplica.initialize();
       const updated =
         mode === "mock"
           ? {
@@ -4571,29 +4642,46 @@ export function TasksClient({
               listId,
               version: (task.version ?? 0) + 1
             }
-          : taskSystemTaskToPlannerTask(
-              (
-                await readJson<{ tasks: TaskSystemTaskPayload[] }>(
-                  await fetch("/api/task-system/organization/assign", {
-                    method: "PUT",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      mutationId: createMutationId(),
-                      taskIds: [task.id],
-                      listId,
-                      expectedVersions: { [task.id]: task.version ?? 0 },
-                      ...(targetList ? { expectedListVersion: targetList.version } : {})
-                    })
-                  })
-                )
-              ).tasks[0] ??
-                (() => {
-                  throw new Error("The task organization response was incomplete.");
-                })()
-            );
+          : await quickAddReplica.assignList(task.id, listId, targetList?.version);
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") setRefreshRevision((current) => current + 1);
+      if (mode === "live") void offlineQuickAdd.drain();
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
+  async function setInspectedTaskLabels(
+    task: PlannerTask,
+    nextLabels: readonly TaskLabelOption[]
+  ): Promise<PlannerTask> {
+    if (taskViewReadOnly || selectedView === "trash") {
+      throw new Error("Labels are unavailable while Tasks is read-only.");
+    }
+    const currentTask =
+      tasksRef.current.find((candidate) => candidate.id === task.id) ??
+      braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
+      task;
+    try {
+      const saved =
+        mode === "mock"
+          ? {
+              ...currentTask,
+              version: (currentTask.version ?? 0) + 1,
+              labelIds: nextLabels.map(({ id }) => id),
+              labels: nextLabels.map(({ name }) => name)
+            }
+          : await quickAddReplica.initialize().then(() =>
+              quickAddReplica.setLabels(
+                currentTask.id,
+                nextLabels.map(({ id, name }) => ({ id, name }))
+              )
+            );
+      mergeTaskLocally(saved);
+      setError(null);
+      if (mode === "live") void offlineQuickAdd.drain();
+      return saved;
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4608,9 +4696,16 @@ export function TasksClient({
   ): Promise<boolean> {
     const mutationDisabled = viewScoped
       ? destructiveChangesDisabled
-      : readOnly || batchSaving || listSaving || (mode === "live" && !offlineQuickAdd.online);
-    if (mutationDisabled || pendingTaskId === task.id) return false;
-    setPendingTaskId(task.id);
+      : readOnly || batchSaving || listSaving;
+    if (
+      mutationDisabled ||
+      pendingTaskId === task.id ||
+      (action === "restore" && mode === "live" && !offlineQuickAdd.online)
+    ) {
+      return false;
+    }
+    const showAuthoritativeProgress = action === "restore" || Boolean(task.recurrenceStatus);
+    if (showAuthoritativeProgress) setPendingTaskId(task.id);
     try {
       let savedTask: PlannerTask | null = null;
       if (mode === "mock") {
@@ -4637,10 +4732,14 @@ export function TasksClient({
           )
         );
       } else {
+        await quickAddReplica.initialize();
         if (
           task.recurrenceStatus &&
           ((action === "complete" && values.completed === true) || action === "trash")
         ) {
+          if (!offlineQuickAdd.online) {
+            throw new Error("Recurring task transitions require a connection.");
+          }
           const recurring = await transitionRecurringTask(
             task,
             action === "complete" ? "complete" : "trash"
@@ -4663,20 +4762,29 @@ export function TasksClient({
             return true;
           }
         }
-        const payload = await readJson<{ task: TaskSystemTaskPayload }>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
-            method: "PATCH",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              mutationId: createMutationId(),
-              expectedVersion: task.version ?? 0,
-              action,
-              ...values
+        if (action === "complete") {
+          savedTask = await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
+          void offlineQuickAdd.drain();
+        } else if (action === "trash") {
+          await quickAddReplica.delete(task.id);
+          savedTask = task;
+          void offlineQuickAdd.drain();
+        } else {
+          const payload = await readJson<{ task: TaskSystemTaskPayload }>(
+            await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                mutationId: createMutationId(),
+                expectedVersion: task.version ?? 0,
+                action,
+                ...values
+              })
             })
-          })
-        );
-        savedTask = taskSystemTaskToPlannerTask(payload.task);
-        setRefreshRevision((current) => current + 1);
+          );
+          savedTask = taskSystemTaskToPlannerTask(payload.task);
+          setRefreshRevision((current) => current + 1);
+        }
       }
       if (savedTask) {
         if (action === "trash") removeBraindumpTaskLocally(savedTask.id);
@@ -4703,7 +4811,7 @@ export function TasksClient({
       }
       return false;
     } finally {
-      setPendingTaskId(null);
+      if (showAuthoritativeProgress) setPendingTaskId(null);
     }
   }
 
@@ -4728,7 +4836,7 @@ export function TasksClient({
     if (
       !task ||
       permanentDeleteConfirmation !== task.title ||
-      destructiveChangesDisabled ||
+      serverOnlyTaskChangesDisabled ||
       pendingTaskId === task.id
     ) {
       return;
@@ -4823,9 +4931,8 @@ export function TasksClient({
     const plannerTask = task as PlannerTask;
     const due = taskDueLabel(plannerTask, today);
     const list = lists.find((candidate) => candidate.id === plannerTask.listId);
-    const taskPending = pendingTaskId === plannerTask.id;
     const selected = selectedTaskIds.has(plannerTask.id);
-    const taskCardReadOnly = readOnly || taskSelectionMode || taskPending;
+    const taskCardReadOnly = readOnly || taskSelectionMode;
     return (
       <div
         key={plannerTask.id}
@@ -4912,7 +5019,7 @@ export function TasksClient({
                 labels={labels}
                 selectedIds={plannerTask.labelIds ?? []}
                 loading={metadataLoading}
-                offline={mode === "live" && !offlineQuickAdd.online}
+                offline={mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled}
                 allowCreate={false}
                 onSuggest={
                   aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
@@ -5454,45 +5561,10 @@ export function TasksClient({
       data-task-selection-scope="tasks"
       data-tasks-ready={clientReady ? "true" : "false"}
       data-uredan-theme-scope
-      className="uredan-app-canvas min-h-dvh w-full max-w-full overflow-x-clip text-foreground"
+      className="uredan-app-canvas min-h-[calc(100dvh-4rem-env(safe-area-inset-top))] w-full max-w-full overflow-x-clip text-foreground"
     >
-      <header className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className="flex h-16 items-center gap-3 px-[max(0.75rem,env(safe-area-inset-left))] sm:px-[max(1.25rem,env(safe-area-inset-left))]">
-          <span
-            id={alphaNoticeFocusTargetId}
-            data-alpha-notice-focus-target
-            tabIndex={-1}
-            className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <Link
-              href="/planner"
-              title="Planner"
-              className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Logo appearance={logoAppearance} size={30} title="Uredan" />
-            </Link>
-          </span>
-          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
-            <BraindumpToggle
-              ref={braindumpToggleRef}
-              expanded={!braindumpCollapsed}
-              panelId="tasks-desktop-braindump"
-              onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
-            />
-            <Link href="/planner" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              <CalendarDaysIcon aria-hidden="true" />
-              Planner
-            </Link>
-            <Link
-              href="/tasks/today"
-              aria-current="page"
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              <ListTodoIcon aria-hidden="true" />
-              Tasks
-            </Link>
-          </nav>
-          <span className="flex-1" />
+      <ProductShellActions>
+        <>
           {offlineCaptureEnabled ? (
             <OfflineCaptureStatus
               items={offlineQuickAdd.items.map(({ id, title, createdAt, status }) => ({
@@ -5530,10 +5602,13 @@ export function TasksClient({
           >
             <CircleUserRoundIcon />
           </Link>
-        </div>
-      </header>
+        </>
+      </ProductShellActions>
 
-      <DismissibleAlphaBanner className="border-t-0" focusTargetId={alphaNoticeFocusTargetId} />
+      <DismissibleAlphaBanner
+        className="border-t-0"
+        focusTargetId={AUTHENTICATED_PRODUCT_IDENTITY_ID}
+      />
 
       {quickAddOpen ? (
         <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
@@ -5582,7 +5657,7 @@ export function TasksClient({
             type="button"
             variant="outline"
             size="sm"
-            disabled={destructiveChangesDisabled || pendingTaskId === trashUndo.id}
+            disabled={serverOnlyTaskChangesDisabled || pendingTaskId === trashUndo.id}
             onClick={() => void undoTaskTrash()}
           >
             Undo
@@ -6039,7 +6114,7 @@ export function TasksClient({
                 disabled={
                   !permanentDeleteTask ||
                   permanentDeleteConfirmation !== permanentDeleteTask.title ||
-                  destructiveChangesDisabled ||
+                  serverOnlyTaskChangesDisabled ||
                   pendingTaskId === permanentDeleteTask.id
                 }
               >
@@ -6187,7 +6262,10 @@ export function TasksClient({
               composerListOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
               composerLabelOptions={activeLabels}
               composerLabelsLoading={metadataLoading}
-              composerMetadataOffline={mode === "live" && !offlineQuickAdd.online}
+              composerMetadataOffline={
+                mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
+              }
+              composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
               renderTask={renderDesktopBraindumpTask}
               renderCompletedTask={renderDesktopBraindumpTask}
               onClose={collapseDesktopBraindump}
@@ -7140,7 +7218,11 @@ export function TasksClient({
                                           labels={labels}
                                           selectedIds={task.labelIds ?? []}
                                           loading={metadataLoading}
-                                          offline={mode === "live" && !offlineQuickAdd.online}
+                                          offline={
+                                            mode === "live" &&
+                                            !offlineQuickAdd.online &&
+                                            !offlineCaptureEnabled
+                                          }
                                           allowCreate={false}
                                           onSuggest={
                                             aiTaskSuggestionsEnabled &&
@@ -7428,7 +7510,7 @@ export function TasksClient({
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    disabled={destructiveChangesDisabled || taskPending}
+                                    disabled={serverOnlyTaskChangesDisabled || taskPending}
                                     onClick={() => void mutateTask(task, "restore")}
                                   >
                                     Restore
@@ -7437,7 +7519,7 @@ export function TasksClient({
                                     type="button"
                                     variant="destructive"
                                     size="sm"
-                                    disabled={destructiveChangesDisabled || taskPending}
+                                    disabled={serverOnlyTaskChangesDisabled || taskPending}
                                     onClick={() => {
                                       setPermanentDeleteTask(task);
                                       setPermanentDeleteConfirmation("");
@@ -7542,6 +7624,8 @@ export function TasksClient({
                 onMove={moveInspectedTask}
                 onSetDue={setInspectedTaskDue}
                 onAssignList={assignInspectedTaskList}
+                labelOptions={activeLabels}
+                onSetLabels={setInspectedTaskLabels}
                 onAdvancedMetadataChange={updateTaskMetadata}
                 onDelete={trashInspectedTask}
               />
@@ -7549,34 +7633,6 @@ export function TasksClient({
           ) : null}
         </Dialog>
       </div>
-
-      <nav
-        aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
-      >
-        <Link
-          href="/planner?view=braindump"
-          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <InboxIcon className="size-5" aria-hidden="true" />
-          Braindump
-        </Link>
-        <Link
-          href="/planner"
-          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <CalendarDaysIcon className="size-5" aria-hidden="true" />
-          Planner
-        </Link>
-        <Link
-          href="/tasks/today"
-          aria-current="page"
-          className="mx-1 my-1 flex flex-col items-center justify-center gap-1 rounded-lg bg-accent text-[0.6875rem] font-medium text-accent-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ListTodoIcon className="size-5" aria-hidden="true" />
-          Tasks
-        </Link>
-      </nav>
     </div>
   );
 }

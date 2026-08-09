@@ -79,7 +79,7 @@ type LabelPayload = TaskLabelOption & {
 type TaskLabelsPayload = {
   taskId: string;
   taskVersion: number;
-  labels: LabelPayload[];
+  labels: TaskLabelOption[];
 };
 
 type AdvancedSection = "checklist" | "reminder" | "recurrence" | "labels";
@@ -109,6 +109,8 @@ type TaskAdvancedPropertiesProps = {
   display?: "all" | "recurrence";
   recurrenceInitiallyEditing?: boolean;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  labelOptions?: readonly TaskLabelOption[];
+  onSetLabels?: (task: PlannerTask, labels: readonly TaskLabelOption[]) => Promise<PlannerTask>;
   onSuggestLabels?: () => Promise<readonly string[]>;
   onTaskMetadataChange: (
     taskId: string,
@@ -356,16 +358,24 @@ function TaskAdvancedProperties({
   display = "all",
   recurrenceInitiallyEditing = false,
   prepareTask,
+  labelOptions,
+  onSetLabels,
   onSuggestLabels,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
+  const initialLabelOptionsById = new Map(labelOptions?.map((label) => [label.id, label]));
+  const initialTaskLabels = (task.labelIds ?? []).flatMap((labelId, index) => {
+    const option = initialLabelOptionsById.get(labelId);
+    const name = task.labels?.[index];
+    return option ?? (name ? [{ id: labelId, name, version: 1 }] : []);
+  });
   const taskRef = useRef(task);
   const prepareTaskRef = useRef(prepareTask);
   const preparationRef = useRef<Promise<PlannerTask> | null>(null);
   const taskVersionRef = useRef(task.version ?? 1);
   const checklistRef = useRef<TaskChecklistItem[]>([]);
-  const taskLabelsRef = useRef<LabelPayload[]>([]);
-  const savedTaskLabelsRef = useRef<LabelPayload[]>([]);
+  const taskLabelsRef = useRef<TaskLabelOption[]>(initialTaskLabels);
+  const savedTaskLabelsRef = useRef<TaskLabelOption[]>(initialTaskLabels);
   const labelMutationRevisionRef = useRef(0);
   const enqueueLabelMutationRef = useRef(createPlannerMutationQueue());
   const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
@@ -374,16 +384,15 @@ function TaskAdvancedProperties({
   const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceSeries | null>(null);
   const [recurrenceUndo, setRecurrenceUndo] = useState<RecurrenceUndo | null>(null);
-  const [labels, setLabels] = useState<LabelPayload[]>([]);
-  const [taskLabels, setTaskLabels] = useState<LabelPayload[]>([]);
+  const [labels, setLabels] = useState<TaskLabelOption[]>(() => [...(labelOptions ?? [])]);
+  const [taskLabels, setTaskLabels] = useState<TaskLabelOption[]>(initialTaskLabels);
   const [loading, setLoading] = useState<Record<AdvancedSection, boolean>>({
     checklist: mode === "live",
     reminder: mode === "live",
     recurrence: mode === "live",
-    labels: mode === "live"
+    labels: mode === "live" && labelOptions === undefined
   });
   const [pending, setPending] = useState<AdvancedSection | null>(null);
-  const [labelAssignmentPendingCount, setLabelAssignmentPendingCount] = useState(0);
   const pendingRef = useRef(false);
   const [errors, setErrors] = useState<Partial<Record<AdvancedSection, string>>>({});
   const [reminderDelivery, setReminderDelivery] = useState({
@@ -396,13 +405,13 @@ function TaskAdvancedProperties({
     prepareTaskRef.current = prepareTask;
   }, [prepareTask, task]);
 
-  function setSectionLoading(section: AdvancedSection, value: boolean) {
+  const setSectionLoading = useCallback((section: AdvancedSection, value: boolean) => {
     setLoading((current) => ({ ...current, [section]: value }));
-  }
+  }, []);
 
-  function setSectionError(section: AdvancedSection, value?: string) {
+  const setSectionError = useCallback((section: AdvancedSection, value?: string) => {
     setErrors((current) => ({ ...current, [section]: value }));
-  }
+  }, []);
 
   function beginSectionMutation(section: AdvancedSection): boolean {
     if (pendingRef.current) return false;
@@ -417,9 +426,9 @@ function TaskAdvancedProperties({
     setPending(null);
   }
 
-  function updateTaskVersion(version: number) {
+  const updateTaskVersion = useCallback((version: number) => {
     taskVersionRef.current = version;
-  }
+  }, []);
 
   const commitReminder = useCallback(
     (nextReminder: ReminderPayload | null) => {
@@ -459,11 +468,11 @@ function TaskAdvancedProperties({
             : null
       });
     },
-    [onTaskMetadataChange, task.id]
+    [onTaskMetadataChange, task.id, updateTaskVersion]
   );
 
   const commitTaskLabels = useCallback(
-    (nextLabels: LabelPayload[], version?: number) => {
+    (nextLabels: TaskLabelOption[], version?: number) => {
       taskLabelsRef.current = nextLabels;
       setTaskLabels(nextLabels);
       if (version !== undefined) updateTaskVersion(version);
@@ -473,8 +482,32 @@ function TaskAdvancedProperties({
         labelIds: nextLabels.map((label) => label.id)
       });
     },
-    [onTaskMetadataChange, task.id]
+    [onTaskMetadataChange, task.id, updateTaskVersion]
   );
+
+  useEffect(() => {
+    if (labelOptions === undefined) return;
+    setLabels([...labelOptions]);
+    setSectionLoading("labels", false);
+
+    const optionsById = new Map(labelOptions.map((label) => [label.id, label]));
+    const nextTaskLabels = (task.labelIds ?? []).flatMap((labelId, index) => {
+      const option = optionsById.get(labelId);
+      const name = task.labels?.[index];
+      return option ?? (name ? [{ id: labelId, name, version: 1 }] : []);
+    });
+    savedTaskLabelsRef.current = nextTaskLabels;
+    taskLabelsRef.current = nextTaskLabels;
+    setTaskLabels(nextTaskLabels);
+    if (task.version !== undefined) updateTaskVersion(task.version);
+  }, [
+    labelOptions,
+    setSectionLoading,
+    task.labelIds,
+    task.labels,
+    task.version,
+    updateTaskVersion
+  ]);
 
   function expectedTaskVersion(): number {
     return Math.max(taskVersionRef.current, task.version ?? 1);
@@ -612,17 +645,23 @@ function TaskAdvancedProperties({
             `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
             ({ series, futureDates }) => commitRecurrence(series, futureDates)
           ),
-          request<{ labels: LabelPayload[] }>("labels", "/api/task-system/labels", (payload) =>
-            setLabels(payload.labels)
-          ),
-          request<TaskLabelsPayload>(
-            "labels",
-            `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
-            (payload) => {
-              savedTaskLabelsRef.current = payload.labels;
-              commitTaskLabels(payload.labels, payload.taskVersion);
-            }
-          )
+          ...(labelOptions === undefined
+            ? [
+                request<{ labels: LabelPayload[] }>(
+                  "labels",
+                  "/api/task-system/labels",
+                  (payload) => setLabels(payload.labels)
+                ),
+                request<TaskLabelsPayload>(
+                  "labels",
+                  `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
+                  (payload) => {
+                    savedTaskLabelsRef.current = payload.labels;
+                    commitTaskLabels(payload.labels, payload.taskVersion);
+                  }
+                )
+              ]
+            : [])
         ])
       )
       .catch((error: unknown) => {
@@ -644,7 +683,10 @@ function TaskAdvancedProperties({
     commitReminder,
     commitTaskLabels,
     ensureTaskPrepared,
+    labelOptions,
     mode,
+    setSectionError,
+    setSectionLoading,
     task.id
   ]);
 
@@ -1330,7 +1372,6 @@ function TaskAdvancedProperties({
       return label ? [label] : [];
     });
     setSectionError("labels");
-    setLabelAssignmentPendingCount((count) => count + 1);
     commitTaskLabels(optimisticLabels);
     try {
       const payload = await enqueueLabelMutationRef.current([`task:${task.id}`], async () => {
@@ -1339,6 +1380,14 @@ function TaskAdvancedProperties({
           return {
             taskId: task.id,
             taskVersion: version + 1,
+            labels: optimisticLabels
+          };
+        }
+        if (onSetLabels) {
+          const saved = await onSetLabels(taskRef.current, optimisticLabels);
+          return {
+            taskId: saved.id,
+            taskVersion: saved.version ?? version,
             labels: optimisticLabels
           };
         }
@@ -1368,8 +1417,6 @@ function TaskAdvancedProperties({
         await handleAdvancedFailure("labels", error, "Labels could not be applied. Try again.");
         throw error;
       }
-    } finally {
-      setLabelAssignmentPendingCount((count) => Math.max(0, count - 1));
     }
   }
 
@@ -1525,11 +1572,11 @@ function TaskAdvancedProperties({
           labels={labels}
           selectedIds={taskLabels.map((label) => label.id)}
           loading={loading.labels}
-          pending={pending === "labels" || labelAssignmentPendingCount > 0}
+          pending={false}
           readOnly={readOnly}
-          offline={!online}
+          offline={!online && !onSetLabels}
           error={errors.labels}
-          allowCreate
+          allowCreate={online}
           onSuggest={onSuggestLabels}
           onToggle={toggleTaskLabel}
           onCreate={createAndApplyLabel}

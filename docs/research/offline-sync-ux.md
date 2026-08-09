@@ -159,17 +159,17 @@ degraded recovery.
 
 ### Visibility and copy
 
-| State                            | Treatment                                               |
-| -------------------------------- | ------------------------------------------------------- |
-| Synced                           | No persistent UI or announcement                        |
-| Saving locally                   | Existing inline saving treatment                        |
-| Offline without pending work     | Quiet “Offline” notice                                  |
-| Offline with pending work        | “Offline · N changes saved on this device”              |
-| Reconnected and syncing          | No notification; synchronize in the background          |
-| Recovered                        | No notification                                         |
-| Retryable server/network failure | Persistent amber notice with Retry                      |
-| Permanent rejection or conflict  | Persistent “N changes need attention” with Review       |
-| Browser storage failure          | Immediate alert; do not claim that work is safely saved |
+| State                            | Treatment                                                 |
+| -------------------------------- | --------------------------------------------------------- |
+| Synced                           | No persistent UI or announcement                          |
+| Saving locally                   | No routine progress; retain input only if storage is slow |
+| Offline without pending work     | Quiet “Offline” notice                                    |
+| Offline with pending work        | “Offline · N changes saved on this device”                |
+| Reconnected and syncing          | No notification; synchronize in the background            |
+| Recovered                        | No notification                                           |
+| Retryable server/network failure | Persistent amber notice with Retry                        |
+| Permanent rejection or conflict  | Persistent “N changes need attention” with Review         |
+| Browser storage failure          | Immediate alert; do not claim that work is safely saved   |
 
 “Saved” means durable on this device. “Synced” means acknowledged by the
 server. Rejected work is “Not synced,” never “Unsaved.”

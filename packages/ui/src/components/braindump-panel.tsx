@@ -32,6 +32,7 @@ export type BraindumpPanelProps = {
   composerLabelOptions?: TaskLabelOption[];
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
+  composerAttachmentsOffline?: boolean;
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
@@ -58,6 +59,7 @@ function BraindumpPanel({
   composerLabelOptions,
   composerLabelsLoading,
   composerMetadataOffline,
+  composerAttachmentsOffline,
   onClose,
   readOnly = false,
   className
@@ -109,6 +111,7 @@ function BraindumpPanel({
           labelOptions={composerLabelOptions}
           labelsLoading={composerLabelsLoading}
           metadataOffline={composerMetadataOffline}
+          attachmentsOffline={composerAttachmentsOffline}
           placeholder="Add a thought"
           readOnly={readOnly}
         />

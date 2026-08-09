@@ -185,7 +185,7 @@ export const RetainedDraft: Story = {
   }
 };
 
-export const PendingSubmit: Story = {
+export const LocalCommitDoesNotBlockQuickAdd: Story = {
   args: {
     onSubmit: fn(() => new Promise<void>(() => undefined))
   },
@@ -194,28 +194,44 @@ export const PendingSubmit: Story = {
     await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Saving task");
     await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
 
-    await expect(canvas.getByRole("button", { name: "Adding…" })).toBeDisabled();
-    await expect(canvas.getByRole("textbox", { name: "Task title" })).toHaveAttribute("readonly");
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await expect(title).toHaveValue("");
+    await expect(title).not.toHaveAttribute("readonly");
+    await expect(title.closest("form")).not.toHaveAttribute("aria-busy");
+    await userEvent.type(title, "Another task");
+    await expect(canvas.getByRole("button", { name: "Add task" })).toBeEnabled();
   }
 };
 
 export const OfflineQueue: Story = {
-  args: { offline: true },
+  args: {
+    offline: true,
+    initialDraft: {
+      title: "",
+      listId: "work",
+      plannedDestination: "2026-07-30",
+      dueDate: "2026-08-02",
+      dueTime: "09:30",
+      priority: "high",
+      plannedMinutes: 30,
+      labelIds: ["label-focus"]
+    }
+  },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Details available online" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Add details" })).toBeEnabled();
     await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Capture offline");
     await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
     await expect(args.onSubmit).toHaveBeenCalledWith(
       {
         title: "Capture offline",
-        listId: null,
-        plannedDestination: null,
-        dueDate: null,
-        dueTime: null,
-        priority: "none",
-        plannedMinutes: null,
-        labelIds: []
+        listId: "work",
+        plannedDestination: "2026-07-30",
+        dueDate: "2026-08-02",
+        dueTime: "09:30",
+        priority: "high",
+        plannedMinutes: 30,
+        labelIds: ["label-focus"]
       },
       {
         createMutationId: expect.any(String),

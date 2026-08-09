@@ -178,10 +178,27 @@ const taskPatchSchema = z
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
     plannedStartMinutes: plannedStartMinutesSchema.nullable().optional(),
-    priority: taskPrioritySchema.optional()
+    priority: taskPrioritySchema.optional(),
+    dueDate: dateOnlySchema.nullable().optional(),
+    dueTime: dueTimeSchema.nullable().optional()
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, "At least one task field is required.")
+  .refine(
+    (value) =>
+      value.dueDate === undefined && value.dueTime === undefined
+        ? true
+        : value.dueDate !== undefined &&
+          value.dueTime !== undefined &&
+          (value.dueDate !== null || value.dueTime === null),
+    "A due-date patch requires a valid date and time pair."
+  )
+  .refine(
+    (value) =>
+      value.dueDate === undefined ||
+      Object.keys(value).every((field) => field === "dueDate" || field === "dueTime"),
+    "A due date must be synchronized independently."
+  )
   .refine(
     (value) => value.plannedStartMinutes === undefined || Object.keys(value).length === 1,
     "A timeline placement must be synchronized independently."
@@ -193,7 +210,9 @@ const taskPatchBaseSchema = z
     notes: nullableNotesSchema.optional(),
     plannedMinutes: nullableMinutesSchema.optional(),
     plannedStartMinutes: plannedStartMinutesSchema.nullable().optional(),
-    priority: taskPrioritySchema.optional()
+    priority: taskPrioritySchema.optional(),
+    dueDate: dateOnlySchema.nullable().optional(),
+    dueTime: dueTimeSchema.nullable().optional()
   })
   .strict();
 
@@ -263,6 +282,36 @@ const strictSyncMutationSchema = z.discriminatedUnion("kind", [
         message: "A task cannot previously have both a planned day and a weekly backlog.",
         path: ["previousBacklogWeekStart"]
       }
+    ),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("assign-list"),
+      listId: z.uuid().nullable(),
+      previousListId: z.uuid().nullable(),
+      expectedListVersion: z.number().int().nonnegative().optional()
+    })
+    .strict()
+    .refine(
+      ({ listId, expectedListVersion }) =>
+        listId === null ? expectedListVersion === undefined : expectedListVersion !== undefined,
+      "A target List version is required only for List assignment."
+    ),
+  z
+    .object({
+      ...mutationBase,
+      kind: z.literal("set-labels"),
+      labels: z.array(syncTaskLabelSchema).max(100),
+      previousLabelIds: z.array(z.uuid()).max(100)
+    })
+    .strict()
+    .refine(
+      ({ labels }) => new Set(labels.map(({ id }) => id)).size === labels.length,
+      "Label IDs must be unique."
+    )
+    .refine(
+      ({ previousLabelIds }) => new Set(previousLabelIds).size === previousLabelIds.length,
+      "Previous label IDs must be unique."
     ),
   z
     .object({

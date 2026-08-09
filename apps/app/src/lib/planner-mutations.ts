@@ -405,6 +405,7 @@ export function mergePlannerTaskMetadata(
       | "recurrenceStatus"
       | "recurrenceFutureDates"
       | "reminder"
+      | "attachmentPreview"
     >
   >
 ): PlannerMutationState {
