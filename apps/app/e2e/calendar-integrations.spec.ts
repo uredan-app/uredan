@@ -180,7 +180,7 @@ test("loads calendar events only for Plan or Timeline and renders both variants"
     });
   });
 
-  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await gotoPlanner(page);
   expect(calendarRequestCount).toBe(0);
 
   calendarSurfaceOpened = true;
@@ -309,7 +309,7 @@ test("does not render a held pre-deselect calendar response after the projection
     });
   });
 
-  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await gotoPlanner(page);
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await requestStarted;
 
@@ -606,7 +606,7 @@ test("keeps Settings and mobile Plan usable at 375 px", async ({ page }, testInf
   expect(addContainerBox).not.toBeNull();
   expect(Math.abs(addBox!.width - addContainerBox!.width)).toBeLessThanOrEqual(1);
 
-  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await gotoPlanner(page);
   const staleSessionNotification = page
     .locator("[data-sonner-toast]")
     .filter({ hasText: "This offline capture session is no longer active." });
@@ -666,7 +666,7 @@ test("keeps dense short-event links fully hit-testable at minimum Timeline zoom"
     });
   });
 
-  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await gotoPlanner(page);
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   const panel = page.getByRole("complementary", { name: /Timeline for/ });
   await panel.getByRole("button", { name: "Zoom out timeline" }).click();
