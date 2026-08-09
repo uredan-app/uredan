@@ -219,7 +219,7 @@ export const OfflineQueue: Story = {
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Add details" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Fewer details" })).toBeEnabled();
     await userEvent.type(canvas.getByRole("textbox", { name: "Task title" }), "Capture offline");
     await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
     await expect(args.onSubmit).toHaveBeenCalledWith(

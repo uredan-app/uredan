@@ -38,6 +38,17 @@ export type QuickAddValue = {
   labelIds: string[];
 };
 
+export const EMPTY_QUICK_ADD_VALUE: QuickAddValue = {
+  title: "",
+  listId: null,
+  plannedDestination: null,
+  dueDate: null,
+  dueTime: null,
+  priority: "none",
+  plannedMinutes: null,
+  labelIds: []
+};
+
 export type QuickAddOperationKeys = {
   createMutationId: string;
   labelAssignmentIdempotencyKey: string;
@@ -69,26 +80,18 @@ export type QuickAddPanelProps = {
     operationKeys: QuickAddOperationKeys,
     attachments: TaskAttachmentDraft[]
   ) => QuickAddSubmitResult | Promise<QuickAddSubmitResult>;
+  value?: QuickAddValue;
   initialDraft?: QuickAddValue;
   onDraftChange?: (value: QuickAddValue) => void;
+  operation?: QuickAddDraftOperation | null;
   initialOperation?: QuickAddDraftOperation | null;
   onOperationChange?: (operation: QuickAddDraftOperation | null) => void;
   initialFollowUps?: QuickAddFollowUp[];
   onFollowUpsChange?: (followUps: QuickAddFollowUp[]) => void;
   readOnly?: boolean;
   offline?: boolean;
+  draftStorageError?: string | null;
   className?: string;
-};
-
-const emptyValue: QuickAddValue = {
-  title: "",
-  listId: null,
-  plannedDestination: null,
-  dueDate: null,
-  dueTime: null,
-  priority: "none",
-  plannedMinutes: null,
-  labelIds: []
 };
 
 function quickAddFingerprint(value: QuickAddValue): string {
@@ -110,14 +113,17 @@ function QuickAddPanel({
   planningOptions,
   dueOptions,
   onSubmit,
+  value: controlledValue,
   initialDraft,
   onDraftChange,
+  operation: controlledOperation,
   initialOperation,
   onOperationChange,
   initialFollowUps = [],
   onFollowUpsChange,
   readOnly = false,
   offline = false,
+  draftStorageError,
   className
 }: QuickAddPanelProps) {
   const titleId = useId();
@@ -125,13 +131,16 @@ function QuickAddPanel({
   const titleRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
+  const draftChangedDuringSubmitRef = useRef(false);
   const operationRef = useRef<QuickAddDraftOperation | null>(initialOperation ?? null);
   const followUpsRef = useRef<QuickAddFollowUp[]>(initialFollowUps);
-  const [value, setValue] = useState<QuickAddValue>(() => ({
-    ...emptyValue,
+  const [internalValue, setInternalValue] = useState<QuickAddValue>(() => ({
+    ...EMPTY_QUICK_ADD_VALUE,
     ...initialDraft,
-    labelIds: initialDraft?.labelIds ?? []
+    ...controlledValue,
+    labelIds: controlledValue?.labelIds ?? initialDraft?.labelIds ?? []
   }));
+  const value = internalValue;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -142,7 +151,7 @@ function QuickAddPanel({
   attachmentsRef.current = attachments;
   const selectedList = listOptions.find(({ id }) => id === value.listId);
   const hasDraft =
-    value.title.length > 0 ||
+    value.title.trim().length > 0 ||
     value.listId !== null ||
     value.plannedDestination !== null ||
     value.dueDate !== null ||
@@ -152,6 +161,22 @@ function QuickAddPanel({
     value.labelIds.length > 0 ||
     attachments.length > 0;
 
+  function setValue(update: QuickAddValue | ((current: QuickAddValue) => QuickAddValue)) {
+    const next = typeof update === "function" ? update(value) : update;
+    if (submittingRef.current) draftChangedDuringSubmitRef.current = true;
+    setInternalValue(next);
+    onDraftChange?.(next);
+  }
+
+  function setDisplayedValue(value: QuickAddValue) {
+    setInternalValue(value);
+  }
+
+  function setOperation(operation: QuickAddDraftOperation | null) {
+    operationRef.current = operation;
+    onOperationChange?.(operation);
+  }
+
   useEffect(
     () => () => {
       for (const draft of attachmentsRef.current) releaseAttachmentDraft(draft);
@@ -160,8 +185,23 @@ function QuickAddPanel({
   );
 
   useEffect(() => {
-    onDraftChange?.(value);
-  }, [onDraftChange, value]);
+    if (controlledValue === undefined || submittingRef.current) return;
+    setInternalValue(controlledValue);
+  }, [controlledValue]);
+
+  useEffect(() => {
+    if (
+      value.listId !== null ||
+      value.plannedDestination !== null ||
+      value.dueDate !== null ||
+      value.dueTime !== null ||
+      value.priority !== "none" ||
+      value.plannedMinutes !== null ||
+      value.labelIds.length > 0
+    ) {
+      setDetailsOpen(true);
+    }
+  }, [value]);
 
   function updateFollowUps(update: (current: QuickAddFollowUp[]) => QuickAddFollowUp[]): void {
     const next = update(followUpsRef.current);
@@ -172,14 +212,12 @@ function QuickAddPanel({
 
   function clearDraft() {
     if (submittingRef.current) return;
-    operationRef.current = null;
-    onOperationChange?.(null);
-    setValue(emptyValue);
+    setOperation(null);
+    setValue({ ...EMPTY_QUICK_ADD_VALUE, labelIds: [] });
     setAttachments((current) => {
       for (const draft of current) releaseAttachmentDraft(draft);
       return [];
     });
-    onDraftChange?.(emptyValue);
     setDetailsOpen(false);
     setError(null);
     setAnnouncement("Quick Add draft cleared.");
@@ -188,6 +226,7 @@ function QuickAddPanel({
 
   function addAttachments(next: TaskAttachmentDraft[]) {
     if (next.length === 0) return;
+    if (submittingRef.current) draftChangedDuringSubmitRef.current = true;
     setAttachments((current) => appendAttachmentDrafts(current, next));
     setError(null);
   }
@@ -224,38 +263,38 @@ function QuickAddPanel({
     }
 
     submittingRef.current = true;
+    draftChangedDuringSubmitRef.current = false;
     setError(null);
+    const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
+    const fingerprint = quickAddFingerprint(submittedValue);
+    let activeOperation =
+      controlledOperation === undefined ? operationRef.current : controlledOperation;
+    if (activeOperation?.fingerprint !== fingerprint) {
+      activeOperation = {
+        fingerprint,
+        keys: {
+          createMutationId: createOperationId(),
+          labelAssignmentIdempotencyKey: createOperationId()
+        }
+      };
+      setOperation(activeOperation);
+    }
+    const submittedAttachments = [...attachments];
+    setDisplayedValue({ ...EMPTY_QUICK_ADD_VALUE, labelIds: [] });
+    setAttachments([]);
+    setDetailsOpen(false);
     try {
-      const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
-      const fingerprint = quickAddFingerprint(submittedValue);
-      if (operationRef.current?.fingerprint !== fingerprint) {
-        operationRef.current = {
-          fingerprint,
-          keys: {
-            createMutationId: createOperationId(),
-            labelAssignmentIdempotencyKey: createOperationId()
-          }
-        };
-        onOperationChange?.(operationRef.current);
-      }
-      const submittedAttachments = [...attachments];
-      setValue(emptyValue);
-      setAttachments([]);
-      onDraftChange?.(emptyValue);
-      setDetailsOpen(false);
-      const result = await onSubmit(
-        submittedValue,
-        operationRef.current.keys,
-        submittedAttachments
-      );
+      const result = await onSubmit(submittedValue, activeOperation.keys, submittedAttachments);
       if (result?.followUp) {
         updateFollowUps((current) => [
           ...current.filter(({ id }) => id !== result.followUp.id),
           result.followUp
         ]);
       }
-      operationRef.current = null;
-      onOperationChange?.(null);
+      setOperation(null);
+      if (!draftChangedDuringSubmitRef.current) {
+        onDraftChange?.({ ...EMPTY_QUICK_ADD_VALUE, labelIds: [] });
+      }
       for (const draft of submittedAttachments) releaseAttachmentDraft(draft);
       setAnnouncement(
         result?.followUp
@@ -266,10 +305,10 @@ function QuickAddPanel({
       );
       requestAnimationFrame(() => titleRef.current?.focus());
     } catch {
-      if (!titleRef.current?.value.trim() && attachmentsRef.current.length === 0) {
-        setValue(value);
-        setAttachments(attachments);
-        onDraftChange?.(value);
+      if (!draftChangedDuringSubmitRef.current) {
+        setDisplayedValue(submittedValue);
+        setAttachments(submittedAttachments);
+        onDraftChange?.(submittedValue);
         setDetailsOpen(hasDraft);
       }
       setError(
@@ -516,9 +555,9 @@ function QuickAddPanel({
           </div>
         ))}
 
-        {error ? (
+        {error || (draftStorageError && hasDraft) ? (
           <InlineError id={errorId} className="text-xs">
-            {error}
+            {error ?? draftStorageError}
           </InlineError>
         ) : null}
 

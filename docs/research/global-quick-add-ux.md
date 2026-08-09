@@ -110,9 +110,12 @@ creates the task and resets Title for another capture. Command/Ctrl + Enter
 creates and opens the new task's inspector while preserving a return path to
 the originating route. Escape closes the innermost picker first, then closes
 Quick Add and returns focus to the invoking control. A non-empty unsaved draft
-is retained in memory while the authenticated shell remains mounted when the
-panel closes; reload and sign-out clear it. **Clear draft** explicitly discards
-it without a confirmation dialog.
+is retained when the panel closes, while navigating among authenticated routes,
+and across a same-session reload. The owner-and-session-bound recovery contract
+is defined in
+[Task draft and startup continuity UX](./task-draft-and-startup-continuity-ux.md).
+Successful creation, **Clear draft**, sign-out, and account deletion discard it
+without adding a confirmation dialog.
 
 Quick Add always starts with:
 
@@ -161,7 +164,7 @@ keyboard hint.
 | Read-only          | New task and `Q` are disabled with one entitlement explanation. Existing tasks and navigation remain readable.                                                            |
 | Offline            | After prior online authentication, title-only capture enters the active planner replica and semantic outbox defined by ADRs 0010 and 0014. Optional fields stay disabled. |
 | Success            | Announce the saved task and Braindump or chosen List. Reset the form; update every qualifying visible projection from the authoritative response.                         |
-| Cancellation       | Escape returns focus to the exact invoker. Closing retains an in-memory draft until reload/sign-out; Clear draft requires no confirmation.                                |
+| Cancellation       | Escape returns focus to the exact invoker. Closing and same-session reload retain the draft; Clear draft requires no confirmation.                                        |
 | Destructive        | Quick Add has no destructive action and no confirmation modal.                                                                                                            |
 | Desktop            | Anchor to New task, constrain height, keep the background operable, and avoid covering the active task or inspector when space allows.                                    |
 | Mobile and touch   | Keep 44 px targets, the software keyboard, bottom navigation, and safe-area inset from overlapping Title or Submit.                                                       |

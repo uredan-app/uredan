@@ -85,7 +85,7 @@ export const DismissalAndNestedContent: Story = {
     await expect(body.getByRole("textbox", { name: "Task title" })).toHaveValue(
       "Retain this draft"
     );
-    await userEvent.click(body.getByRole("button", { name: "Add details" }));
+    await expect(body.getByRole("button", { name: "Fewer details" })).toBeVisible();
     await expect(body.getByRole("combobox", { name: "List" })).toHaveTextContent("Work");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());

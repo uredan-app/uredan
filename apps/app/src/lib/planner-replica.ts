@@ -103,6 +103,14 @@ type ReplicaMetaRecord = {
   activationSessionBinding?: string;
   activationState?: "pending" | "failed" | "cancelled";
   namespaceMigrationCompleted?: boolean;
+  taskCreationDrafts?: Record<string, PlannerReplicaTaskCreationDraftRecord>;
+};
+
+export type PlannerReplicaTaskCreationDraftRecord = {
+  kind: "contextual" | "quick_add";
+  value: unknown;
+  operation: unknown;
+  updatedAt: string;
 };
 
 export type PlannerReplicaConflict = {
@@ -1958,6 +1966,82 @@ export async function getPlannerReplicaStatus(
       database.conflicts.where("ownerId").equals(ownerId).count()
     ]);
     return { pendingCount, conflictCount };
+  } finally {
+    database.close();
+  }
+}
+
+function activeDraftSession(
+  ownerId: string,
+  sessionBinding: string | null,
+  meta: ReplicaMetaRecord | undefined,
+  active: ReplicaMetaRecord | undefined
+): meta is ReplicaMetaRecord {
+  if (!meta || meta.sessionEnding || active?.activeOwnerId !== ownerId) return false;
+  if (sessionBinding !== null) {
+    return meta.sessionBinding === sessionBinding && active.activeSessionBinding === sessionBinding;
+  }
+  return (
+    active.activeSessionBinding === undefined || meta.sessionBinding === active.activeSessionBinding
+  );
+}
+
+function assertTaskCreationDraftKey(key: string): void {
+  if (!key || key.length > 200) throw new Error("The task draft key was not valid.");
+}
+
+export async function loadPlannerReplicaTaskCreationDrafts(
+  ownerId: string,
+  sessionBinding: string | null,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<Record<string, PlannerReplicaTaskCreationDraftRecord>> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    const [meta, active] = await Promise.all([
+      database.meta.get(ownerId),
+      database.meta.get(ACTIVE_REPLICA_META_KEY)
+    ]);
+    if (!activeDraftSession(ownerId, sessionBinding, meta, active)) return {};
+    return { ...(meta.taskCreationDrafts ?? {}) };
+  } finally {
+    database.close();
+  }
+}
+
+export async function savePlannerReplicaTaskCreationDraft(
+  ownerId: string,
+  sessionBinding: string | null,
+  key: string,
+  draft: PlannerReplicaTaskCreationDraftRecord | null,
+  options: PlannerReplicaBootstrapOptions = {}
+): Promise<void> {
+  assertTaskCreationDraftKey(key);
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  try {
+    await database.open();
+    await database.transaction("rw", database.meta, async () => {
+      const [meta, active] = await Promise.all([
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (!activeDraftSession(ownerId, sessionBinding, meta, active)) {
+        throw new Error("The active planner session changed before the task draft was saved.");
+      }
+      const taskCreationDrafts = { ...(meta.taskCreationDrafts ?? {}) };
+      if (draft === null) delete taskCreationDrafts[key];
+      else taskCreationDrafts[key] = draft;
+      await database.meta.put({
+        ...meta,
+        ...(Object.keys(taskCreationDrafts).length > 0
+          ? { taskCreationDrafts }
+          : { taskCreationDrafts: undefined })
+      });
+    });
   } finally {
     database.close();
   }

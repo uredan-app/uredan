@@ -62,6 +62,22 @@ export type TaskComposerSubmitOptions = {
   attachments: TaskAttachmentDraft[];
 };
 
+export type TaskComposerDraftValue = Omit<
+  TaskComposerSubmitOptions,
+  "openDetails" | "attachments"
+> & {
+  title: string;
+};
+
+export const EMPTY_TASK_COMPOSER_DRAFT: TaskComposerDraftValue = {
+  title: "",
+  priority: "none",
+  plannedMinutes: null,
+  listId: null,
+  dueDate: null,
+  labelIds: []
+};
+
 export type { TaskAttachmentDraft } from "./task-attachment-drafts";
 
 export type TaskComposerProps = {
@@ -81,11 +97,16 @@ export type TaskComposerProps = {
   metadataOffline?: boolean;
   attachmentsOffline?: boolean;
   readOnly?: boolean;
+  value?: TaskComposerDraftValue;
+  onDraftChange?: (value: TaskComposerDraftValue) => void;
+  operation?: TaskComposerDraftOperation | null;
+  onOperationChange?: (operation: TaskComposerDraftOperation | null) => void;
+  draftStorageError?: string | null;
   className?: string;
   inputClassName?: string;
 };
 
-type TaskComposerDraftOperation = {
+export type TaskComposerDraftOperation = {
   fingerprint: string;
   keys: TaskComposerOperationKeys;
 };
@@ -119,6 +140,11 @@ function TaskComposer({
   metadataOffline = false,
   attachmentsOffline = false,
   readOnly = false,
+  value: controlledValue,
+  onDraftChange,
+  operation: controlledOperation,
+  onOperationChange,
+  draftStorageError,
   className,
   inputClassName
 }: TaskComposerProps) {
@@ -128,13 +154,15 @@ function TaskComposer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
+  const draftChangedDuringSubmitRef = useRef(false);
   const operationRef = useRef<TaskComposerDraftOperation | null>(null);
-  const [title, setTitle] = useState("");
-  const [priority, setPriority] = useState<TaskPriority>("none");
-  const [plannedMinutes, setPlannedMinutes] = useState<number | null>(null);
-  const [listId, setListId] = useState<string | null>(null);
-  const [dueDate, setDueDate] = useState<string | null>(null);
-  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const [internalValue, setInternalValue] = useState<TaskComposerDraftValue>(() => ({
+    ...EMPTY_TASK_COMPOSER_DRAFT,
+    ...controlledValue,
+    labelIds: controlledValue?.labelIds ?? []
+  }));
+  const value = internalValue;
+  const { title, priority, plannedMinutes, listId, dueDate, labelIds } = value;
   const [error, setError] = useState<string | null>(null);
   const [followUps, setFollowUps] = useState<TaskComposerFollowUp[]>([]);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
@@ -143,7 +171,33 @@ function TaskComposer({
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
-  const showActions = title.trim().length > 0 || attachments.length > 0 || error !== null;
+  const hasSerializableDraft =
+    title.trim().length > 0 ||
+    priority !== "none" ||
+    plannedMinutes !== null ||
+    listId !== null ||
+    dueDate !== null ||
+    labelIds.length > 0;
+  const showActions =
+    hasSerializableDraft || attachments.length > 0 || error !== null || Boolean(draftStorageError);
+
+  function updateDraft(
+    update: TaskComposerDraftValue | ((current: TaskComposerDraftValue) => TaskComposerDraftValue)
+  ) {
+    const next = typeof update === "function" ? update(value) : update;
+    if (submittingRef.current) draftChangedDuringSubmitRef.current = true;
+    setInternalValue(next);
+    onDraftChange?.(next);
+  }
+
+  function updateDisplayedDraft(value: TaskComposerDraftValue) {
+    setInternalValue(value);
+  }
+
+  function updateOperation(operation: TaskComposerDraftOperation | null) {
+    operationRef.current = operation;
+    onOperationChange?.(operation);
+  }
 
   useEffect(
     () => () => {
@@ -152,8 +206,14 @@ function TaskComposer({
     []
   );
 
+  useEffect(() => {
+    if (controlledValue === undefined || submittingRef.current) return;
+    setInternalValue(controlledValue);
+  }, [controlledValue]);
+
   function addAttachments(next: TaskAttachmentDraft[]) {
     if (next.length === 0) return;
+    if (submittingRef.current) draftChangedDuringSubmitRef.current = true;
     setAttachments((current) => appendAttachmentDrafts(current, next));
     setError(null);
   }
@@ -203,13 +263,8 @@ function TaskComposer({
   }, [title]);
 
   function resetDraft() {
-    operationRef.current = null;
-    setTitle("");
-    setPriority("none");
-    setPlannedMinutes(null);
-    setListId(null);
-    setDueDate(null);
-    setLabelIds([]);
+    updateOperation(null);
+    updateDraft({ ...EMPTY_TASK_COMPOSER_DRAFT, labelIds: [] });
     clearAttachments();
     setError(null);
   }
@@ -231,14 +286,17 @@ function TaskComposer({
       attachments: [...attachments]
     };
     const fingerprint = operationFingerprint(trimmedTitle, options);
-    if (operationRef.current?.fingerprint !== fingerprint) {
-      operationRef.current = {
+    let activeOperation =
+      controlledOperation === undefined ? operationRef.current : controlledOperation;
+    if (activeOperation?.fingerprint !== fingerprint) {
+      activeOperation = {
         fingerprint,
         keys: {
           createMutationId: createOperationId(),
           labelAssignmentIdempotencyKey: createOperationId()
         }
       };
+      updateOperation(activeOperation);
     }
 
     const form = formRef.current;
@@ -256,24 +314,31 @@ function TaskComposer({
     }
 
     submittingRef.current = true;
+    draftChangedDuringSubmitRef.current = false;
     setError(null);
-    setTitle("");
-    setPriority("none");
-    setPlannedMinutes(null);
-    setListId(null);
-    setDueDate(null);
-    setLabelIds([]);
+    const submittedDraft: TaskComposerDraftValue = {
+      title: trimmedTitle,
+      priority: options.priority,
+      plannedMinutes: options.plannedMinutes,
+      listId: options.listId,
+      dueDate: options.dueDate,
+      labelIds: options.labelIds
+    };
+    updateDisplayedDraft({ ...EMPTY_TASK_COMPOSER_DRAFT, labelIds: [] });
     setAttachments([]);
 
     try {
-      const result = await onSubmit(trimmedTitle, options, operationRef.current.keys);
+      const result = await onSubmit(trimmedTitle, options, activeOperation.keys);
       if (result?.followUp) {
         setFollowUps((current) => [
           ...current.filter(({ id }) => id !== result.followUp.id),
           result.followUp
         ]);
       }
-      operationRef.current = null;
+      updateOperation(null);
+      if (!draftChangedDuringSubmitRef.current) {
+        onDraftChange?.({ ...EMPTY_TASK_COMPOSER_DRAFT, labelIds: [] });
+      }
       for (const draft of options.attachments) releaseAttachmentDraft(draft);
       if (restoreFocusAfterSubmit && !focusMovedOutside) {
         requestAnimationFrame(() => {
@@ -287,14 +352,10 @@ function TaskComposer({
         });
       }
     } catch {
-      if (!inputRef.current?.value.trim() && attachmentsRef.current.length === 0) {
-        setTitle(trimmedTitle);
-        setPriority(options.priority);
-        setPlannedMinutes(options.plannedMinutes);
-        setListId(options.listId);
-        setDueDate(options.dueDate);
-        setLabelIds(options.labelIds);
+      if (!draftChangedDuringSubmitRef.current) {
+        updateDisplayedDraft(submittedDraft);
         setAttachments(options.attachments);
+        onDraftChange?.(submittedDraft);
       }
       setError(submitErrorMessage);
     } finally {
@@ -365,11 +426,11 @@ function TaskComposer({
           maxLength={240}
           placeholder={placeholder}
           disabled={readOnly}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={error || draftStorageError ? errorId : undefined}
           aria-keyshortcuts="Enter Control+Enter Meta+Enter Escape"
           autoComplete="off"
           onChange={(event) => {
-            setTitle(event.currentTarget.value);
+            updateDraft((current) => ({ ...current, title: event.currentTarget.value }));
             setError(null);
           }}
           onKeyDown={handleKeyDown}
@@ -394,18 +455,25 @@ function TaskComposer({
             <TaskPriorityPicker
               value={priority}
               disabled={readOnly}
-              onSelect={(value) => setPriority(value)}
+              onSelect={(priority) => updateDraft((current) => ({ ...current, priority }))}
             />
             <TaskDurationPicker
               value={plannedMinutes}
               disabled={readOnly}
-              onSelect={(value) => setPlannedMinutes(value)}
+              onSelect={(plannedMinutes) =>
+                updateDraft((current) => ({ ...current, plannedMinutes }))
+              }
             />
             <Select
               value={listId ?? "none"}
               disabled={readOnly || metadataOffline}
               onValueChange={(value) => {
-                if (value) setListId(value === "none" ? null : value);
+                if (value) {
+                  updateDraft((current) => ({
+                    ...current,
+                    listId: value === "none" ? null : value
+                  }));
+                }
               }}
             >
               <SelectTrigger
@@ -450,7 +518,7 @@ function TaskComposer({
               title="Due date"
               customDateLabel="Choose a due date"
               disabled={readOnly}
-              onSelect={(value) => setDueDate(value)}
+              onSelect={(dueDate) => updateDraft((current) => ({ ...current, dueDate }))}
               className="text-muted-foreground"
             />
             <TaskLabelPickerPopover
@@ -463,11 +531,12 @@ function TaskComposer({
               offline={metadataOffline}
               allowCreate={false}
               onToggle={(label, selected) => {
-                setLabelIds((current) =>
-                  selected
-                    ? [...new Set([...current, label.id])]
-                    : current.filter((labelId) => labelId !== label.id)
-                );
+                updateDraft((current) => ({
+                  ...current,
+                  labelIds: selected
+                    ? [...new Set([...current.labelIds, label.id])]
+                    : current.labelIds.filter((labelId) => labelId !== label.id)
+                }));
               }}
             />
             <input
@@ -506,9 +575,9 @@ function TaskComposer({
           </div>
         ) : null}
       </form>
-      {error ? (
+      {error || (draftStorageError && hasSerializableDraft) ? (
         <InlineError id={errorId} className="mt-2 px-2.5 py-1.5 text-xs">
-          {error}
+          {error ?? draftStorageError}
         </InlineError>
       ) : null}
       {followUps.map((followUp) => (

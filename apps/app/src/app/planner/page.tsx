@@ -6,7 +6,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { PlannerClient } from "@/components/planner-client";
-import { loadPlannerShell, PlannerAuthenticationError } from "@/lib/planner-server";
+import { loadPlanner, PlannerAuthenticationError } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { isAiTaskSuggestionsEnabled } from "@/lib/task-ai-suggestions";
 import { getBillingMode } from "@/lib/runtime";
@@ -51,7 +51,7 @@ async function PlannerPageContent({ searchParams }: PlannerPageProps) {
 
   await connection();
   const requestHeaders = new Headers(await headers());
-  const payload = await loadPlannerShell(requestHeaders, startDate).catch((error) => {
+  const payload = await loadPlanner(requestHeaders, startDate).catch((error) => {
     if (error instanceof PlannerAuthenticationError) {
       redirect("/sign-in?returnTo=/planner");
     }

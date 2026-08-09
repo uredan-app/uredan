@@ -16,6 +16,7 @@ import {
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import { PlannerClient } from "./planner-client";
+import { PlannerLoadingSkeleton } from "./planner-loading-skeleton";
 import { useThemeRuntime } from "./theme-runtime";
 
 type OfflinePlannerState =
@@ -236,13 +237,7 @@ export function OfflinePlanner() {
   }, []);
 
   if (state.phase === "loading") {
-    return (
-      <OfflinePlannerStatus
-        title="Opening your saved planner…"
-        description="Uredan is loading the planner stored on this device."
-        logoAppearance={logoAppearance}
-      />
-    );
+    return <PlannerLoadingSkeleton />;
   }
 
   if (state.phase === "unavailable") {

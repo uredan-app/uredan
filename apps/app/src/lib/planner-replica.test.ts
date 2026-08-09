@@ -6,9 +6,11 @@ import { formatPositionKey, positionKeyFromLegacySortKey } from "./planner-posit
 import {
   activatePlannerReplicaSession,
   createPlannerReplica,
+  loadPlannerReplicaTaskCreationDrafts,
   loadLatestPlannerReplicaBootstrap,
   purgePlannerReplica,
   recoverPlannerReplicaSession,
+  savePlannerReplicaTaskCreationDraft,
   type PlannerReplicaBootstrap,
   type PlannerReplicaOptions
 } from "./planner-replica";
@@ -140,6 +142,47 @@ function jsonResponse(value: unknown): Response {
 }
 
 describe("planner browser replica", () => {
+  it("persists unfinished task creation values only for the active owner and session", async () => {
+    const databaseName = `replica-task-draft-${crypto.randomUUID()}`;
+    const sessionBinding = "a".repeat(64);
+    const replica = createPlannerReplica(options(databaseName, { syncScopeToken: sessionBinding }));
+    await replica.initialize();
+    const draft = {
+      kind: "quick_add" as const,
+      value: {
+        title: "Book the venue",
+        priority: "high",
+        plannedMinutes: 45,
+        listId: "planning",
+        plannedDestination: "2026-07-29",
+        dueDate: "2026-07-30",
+        dueTime: "14:30",
+        labelIds: ["events"]
+      },
+      operation: null,
+      updatedAt: instant
+    };
+    const storage = { databaseName, indexedDB, IDBKeyRange };
+
+    await savePlannerReplicaTaskCreationDraft(ownerId, sessionBinding, "quick-add", draft, storage);
+
+    await expect(
+      loadPlannerReplicaTaskCreationDrafts(ownerId, sessionBinding, storage)
+    ).resolves.toEqual({ "quick-add": draft });
+    await expect(
+      loadPlannerReplicaTaskCreationDrafts(ownerId, "b".repeat(64), storage)
+    ).resolves.toEqual({});
+    await expect(
+      savePlannerReplicaTaskCreationDraft(ownerId, "b".repeat(64), "quick-add", draft, storage)
+    ).rejects.toThrow("active planner session changed");
+
+    await replica.prepareForSessionEnd({ discardPending: true });
+    await expect(
+      loadPlannerReplicaTaskCreationDrafts(ownerId, sessionBinding, storage)
+    ).resolves.toEqual({});
+    replica.close();
+  });
+
   it("retains only task-free launch metadata needed by the offline planner shell", async () => {
     const databaseName = `replica-bootstrap-${crypto.randomUUID()}`;
     const launchMetadata = bootstrap(ownerId, {
