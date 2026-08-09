@@ -111,6 +111,23 @@ notice and its dismissal behavior remain unchanged.
   tests and stories, accessibility checks, and the repository's required
   formatting, architecture, MCP, lint, type, and relevant build gates.
 
+## Settings route hierarchy and shared shell
+
+Settings uses the same authenticated navigation shell as Planner and Tasks;
+never copy the product header or mobile navigation into a Settings page. The
+shared identity omits the Alpha flag, and the desktop header retains a
+Braindump action. Because Settings mounts no Braindump panel, that action opens
+the Planner Braindump destination instead of claiming disclosure state.
+
+Use canonical routes for Profile, Planning, Appearance, Notifications,
+Subscription, optional AI access, and Account. `/settings` redirects to
+Profile. At wide widths, the shadcn/Base UI Settings sidebar links between
+those routes and marks the current page. At narrower widths, use the compact
+labelled Settings selector for the same route navigation. Render only the
+selected page's content so each settings area has room to expand. Keep Settings
+out of the three-item Braindump, Planner, Tasks mobile navigation; Account
+remains the Settings entry in authenticated header actions.
+
 ## Layout and spacing
 
 Use a 4 px base unit and prefer the 8 px rhythm for visible layout:

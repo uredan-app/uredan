@@ -6118,7 +6118,7 @@ export function PlannerClient({
     if (mutations?.onOpenSettings) {
       mutations.onOpenSettings();
     } else {
-      window.location.assign("/settings");
+      window.location.assign("/settings/profile");
     }
   }
 

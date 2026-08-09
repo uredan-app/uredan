@@ -29,6 +29,14 @@ browser database and synchronization protocol. Planner-only week and timeline
 controls are rendered in a route-owned shell slot; they may change without
 remounting the shared navigation.
 
+An amendment accepted on 2026-08-09 extends the same persistent navigation
+shell to every `/settings` route. Settings does not join the Planner/Tasks
+replica projection: its pages keep their existing server-authoritative
+preference, billing, notification, MCP, and account boundaries. On Settings,
+the Braindump control navigates to the Braindump destination because no
+Braindump panel is mounted. Authenticated shell identities never render the
+Alpha flag; the separate Alpha notice retains its existing behavior.
+
 After the first online bootstrap, IndexedDB is the immediate read model for
 both Planner and Tasks. Navigation never waits for a complete backend task
 query. Server context that is unsafe or impossible to cache, including session

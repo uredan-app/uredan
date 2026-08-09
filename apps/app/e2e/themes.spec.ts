@@ -7,13 +7,14 @@ import {
   expectNoAxeViolations,
   expectNoDocumentOverflow,
   expectReducedTransition,
-  gotoPlanner
+  gotoPlanner,
+  runsInteractionChecks
 } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
 async function gotoAppearanceSettings(page: Page) {
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/appearance`);
   await expect(page.getByRole("heading", { level: 2, name: "Appearance" })).toBeVisible();
 }
 
@@ -65,8 +66,12 @@ test("appearance settings remain usable at every supported viewport", async ({ p
     "aria-current",
     "page"
   );
+  const authenticatedShell = page.locator("[data-authenticated-product-shell]");
+  await expect(authenticatedShell).toBeVisible();
+  await expect(authenticatedShell.locator('[data-slot="alpha-flag"]')).toHaveCount(0);
   if (viewportWidth >= 768) {
     await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open Braindump" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeHidden();
   } else {
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
@@ -84,12 +89,14 @@ test("appearance settings remain usable at every supported viewport", async ({ p
   if (viewportWidth >= 1024) {
     const sections = page.getByLabel("Settings sections");
     await expect(sections).toBeVisible();
-    await expect(sections.getByRole("link", { name: "Profile" })).toHaveAttribute(
+    await expect(sections.getByRole("link", { name: "Appearance" })).toHaveAttribute(
       "aria-current",
-      "location"
+      "page"
     );
   } else {
-    await expect(page.getByRole("combobox", { name: "Settings section" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Settings section" })).toContainText(
+      "Appearance"
+    );
   }
 
   await expect(page.getByRole("radio", { name: /^System/ })).toBeChecked();
@@ -100,6 +107,45 @@ test("appearance settings remain usable at every supported viewport", async ({ p
   await expect(page.getByRole("radio", { name: /^Ember/ })).toBeVisible();
   await expect(page.getByRole("radio", { name: /^Time of day/ })).toBeVisible();
   await expectNoDocumentOverflow(page);
+});
+
+test("settings navigation opens one canonical section page at a time", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+
+  await page.goto(`${APP_URL}/settings`);
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(page.locator("main:visible")).toHaveAttribute("data-settings-section", "profile");
+  await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Planning" })).toHaveCount(0);
+
+  if (page.viewportSize()!.width >= 1024) {
+    const sections = page.getByRole("complementary", { name: "Settings sections" });
+    await expect(sections.getByRole("link", { name: "Planning" })).toHaveAttribute(
+      "href",
+      "/settings/planning"
+    );
+    await sections.getByRole("link", { name: "Planning" }).click();
+  } else {
+    await page.getByRole("combobox", { name: "Settings section" }).click();
+    await page.getByRole("option", { name: "Planning" }).click();
+  }
+
+  await expect(page).toHaveURL(/\/settings\/planning$/);
+  await expect(page.locator("main:visible")).toHaveAttribute("data-settings-section", "planning");
+  await expect(page.getByRole("heading", { level: 2, name: "Planning" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toHaveCount(0);
+  await expect(page.locator("[data-quick-add-trigger]:visible")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Account settings" })).toHaveCount(1);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toBeVisible();
+
+  await page.goto(`${APP_URL}/settings/account`);
+  await expect(page.getByRole("heading", { level: 2, name: "Account" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Appearance" })).toHaveCount(0);
 });
 
 test("website appearance follows the device and persists every curated theme", async ({
@@ -534,7 +580,8 @@ test("reports a failed checkout as a notification without shifting settings", as
       body: JSON.stringify({ error: "Billing service unavailable. Try again." })
     });
   });
-  await gotoAppearanceSettings(page);
+  await page.goto(`${APP_URL}/settings/subscription`);
+  await expect(page.getByRole("heading", { level: 2, name: "Subscription" })).toBeVisible();
 
   const weeklyPlan = page.getByRole("article").filter({
     has: page.getByRole("heading", { name: "Weekly", exact: true })

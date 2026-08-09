@@ -216,9 +216,12 @@ test("dismisses alpha notices per origin without an app logo flag", async ({ pag
   await expect(page.getByRole("banner").getByRole("img", { name: "Uredan" })).toBeVisible();
   await expect(page.locator('[data-tasks-shell] [data-slot="alpha-flag"]')).toHaveCount(0);
 
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/profile`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toHaveCount(0);
+  await expect(
+    page.locator('[data-authenticated-product-shell] [data-slot="alpha-flag"]')
+  ).toHaveCount(0);
 
   await page.goto(`${APP_URL}/sign-in?returnTo=%2Fplanner`);
   await expect(page.getByRole("heading", { name: "Make space for now." })).toBeVisible();
