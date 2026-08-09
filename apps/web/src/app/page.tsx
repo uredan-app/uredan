@@ -1,15 +1,21 @@
 import {
   ArrowRight,
   Brain,
+  CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
-  Circle,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
-  GripVertical,
   Inbox,
+  ListTodo,
+  MoreHorizontal,
   MoveRight,
-  Plus
+  PanelLeftClose,
+  Plus,
+  RotateCcw,
+  Tag
 } from "lucide-react";
 
 import { WebsiteLogo } from "@/components/website-theme";
@@ -19,102 +25,251 @@ const appUrl = getAppUrl();
 
 type DemoTaskProps = {
   complete?: boolean;
+  due?: string;
   duration?: string;
+  label?: string;
+  list?: string;
+  note?: string;
+  priority?: "high" | "medium";
+  rollover?: number;
+  scheduled?: string;
   title: string;
 };
 
-function DemoTask({ complete = false, duration, title }: DemoTaskProps) {
+function DemoTask({
+  complete = false,
+  due,
+  duration,
+  label,
+  list,
+  note,
+  priority,
+  rollover,
+  scheduled,
+  title
+}: DemoTaskProps) {
   return (
     <div className={`demo-task${complete ? " demo-task--complete" : ""}`}>
-      <GripVertical aria-hidden="true" size={14} />
-      {complete ? (
-        <CheckCircle2 aria-hidden="true" size={17} />
-      ) : (
-        <Circle aria-hidden="true" size={17} />
-      )}
-      <span>{title}</span>
-      {duration ? <small>{duration}</small> : null}
+      {scheduled ? <span className="demo-task__start">{scheduled}</span> : null}
+      <div className="demo-task__main">
+        <strong>{title}</strong>
+        {duration ? (
+          <span className="demo-task__duration">
+            <Clock3 aria-hidden="true" size={12} />
+            {duration}
+          </span>
+        ) : null}
+      </div>
+      {note ? <p>{note}</p> : null}
+      <div className="demo-task__actions">
+        <span className="demo-task__complete">
+          <Check aria-hidden="true" size={13} />
+        </span>
+        {priority ? (
+          <span className={`demo-task__priority demo-task__priority--${priority}`} />
+        ) : null}
+        {list ? (
+          <span>
+            <ListTodo aria-hidden="true" size={12} />
+            {list}
+          </span>
+        ) : null}
+        {label ? (
+          <span>
+            <Tag aria-hidden="true" size={12} />
+            {label}
+          </span>
+        ) : null}
+        {due ? (
+          <span>
+            <CalendarDays aria-hidden="true" size={12} />
+            {due}
+          </span>
+        ) : null}
+        {rollover ? (
+          <span className="demo-task__rollover">
+            <RotateCcw aria-hidden="true" size={14} />
+            <small>{rollover}</small>
+          </span>
+        ) : null}
+        <MoreHorizontal aria-hidden="true" className="demo-task__more" size={14} />
+      </div>
     </div>
   );
+}
+
+function DemoComposer({ children }: { children: string }) {
+  return <div className="demo-composer">{children}</div>;
 }
 
 function PlannerPreview() {
   return (
     <div className="planner-frame" aria-hidden="true">
       <div className="planner-toolbar">
-        <div className="planner-toolbar__brand">
+        <div className="planner-toolbar__start">
           <WebsiteLogo size={22} variant="mark" />
-          <span>My week</span>
+          <span className="planner-toolbar__icon">
+            <Inbox aria-hidden="true" size={14} />
+          </span>
+          <span className="planner-toolbar__nav planner-toolbar__nav--active">
+            <CalendarDays aria-hidden="true" size={14} />
+            Planner
+          </span>
+          <span className="planner-toolbar__nav">
+            <ListTodo aria-hidden="true" size={14} />
+            Tasks
+          </span>
+        </div>
+        <div className="planner-toolbar__range">
+          <ChevronLeft aria-hidden="true" size={14} />
+          <strong>This week</strong>
+          <ChevronRight aria-hidden="true" size={14} />
         </div>
         <div className="planner-toolbar__controls">
-          <span>Today</span>
-          <span className="planner-avatar">A</span>
+          <span className="planner-toolbar__icon planner-toolbar__timeline">
+            <CalendarClock aria-hidden="true" size={14} />
+          </span>
+          <span className="planner-toolbar__new-task">
+            <Plus aria-hidden="true" size={13} />
+            New task
+            <small>Q</small>
+          </span>
+          <span className="planner-avatar">UE</span>
         </div>
       </div>
 
+      <div className="planner-mobile-strip">
+        <span>
+          Backlog<small>20m</small>
+        </span>
+        <span className="planner-mobile-strip__active">
+          Today<small>1h 10m</small>
+        </span>
+        <span>
+          Tomorrow<small>30m</small>
+        </span>
+        <span>
+          Tuesday<small>0m</small>
+        </span>
+      </div>
+
       <div className="planner-grid">
-        <section className="day-column day-column--past">
+        <aside className="braindump-preview">
+          <div className="braindump-header">
+            <div>
+              <Inbox aria-hidden="true" size={15} />
+              <strong>Braindump</strong>
+            </div>
+            <PanelLeftClose aria-hidden="true" size={15} />
+          </div>
+          <p>2 tasks · plan them when ready</p>
+          <div className="task-stack">
+            <DemoComposer>Add a thought</DemoComposer>
+            <DemoTask due="Aug 4" title="Book the dentist appointment" />
+            <DemoTask
+              label="Ideas"
+              note="Keep this loose until there is a day for it."
+              title="Capture ideas for the quarterly reset"
+            />
+          </div>
+        </aside>
+
+        <section className="day-column day-column--backlog">
           <div className="day-header">
             <div>
-              <small>Yesterday</small>
-              <strong>Mon 27</strong>
+              <strong>Backlog</strong>
+              <small>This week</small>
             </div>
-            <span>35m</span>
+            <span>45m</span>
           </div>
           <div className="task-stack">
-            <DemoTask complete title="Send project notes" />
-            <DemoTask complete title="Book dentist" />
+            <DemoComposer>Add a task</DemoComposer>
+            <DemoTask
+              duration="45m"
+              label="Launch"
+              list="Work"
+              title="Prepare the launch checklist"
+            />
           </div>
         </section>
 
         <section className="day-column day-column--today">
           <div className="day-header">
             <div>
-              <small>Today</small>
-              <strong>Tue 28</strong>
+              <strong>Today</strong>
+              <small>August 9</small>
             </div>
-            <span>2h 25m</span>
+            <div className="day-header__planning">
+              <span className="day-header__plan">
+                <CalendarClock aria-hidden="true" size={12} />
+                Plan
+              </span>
+              <span className="day-header__total">1h 10m</span>
+            </div>
           </div>
           <div className="task-stack">
-            <DemoTask duration="45m" title="Shape the launch brief" />
-            <DemoTask duration="25m" title="Review homepage copy" />
-            <DemoTask duration="1h" title="Deep work session" />
-            <button className="demo-add" tabIndex={-1} type="button">
-              <Plus aria-hidden="true" size={15} />
-              Add task
-            </button>
+            <DemoComposer>Add a task</DemoComposer>
+            <DemoTask
+              duration="45m"
+              note="Choose the one outcome that would make today feel complete."
+              priority="high"
+              scheduled="09:30"
+              title="Shape the day before it shapes you"
+            />
+            <DemoTask
+              duration="25m"
+              label="Launch"
+              priority="medium"
+              rollover={1}
+              title="Review launch notes"
+            />
           </div>
         </section>
 
-        <section className="day-column">
+        <section className="day-column day-column--tomorrow">
           <div className="day-header">
             <div>
-              <small>Tomorrow</small>
-              <strong>Wed 29</strong>
+              <strong>Tomorrow</strong>
+              <small>August 10</small>
             </div>
-            <span>1h 15m</span>
+            <div className="day-header__planning">
+              <span className="day-header__plan">
+                <CalendarClock aria-hidden="true" size={12} />
+                Plan
+              </span>
+              <span className="day-header__total">30m</span>
+            </div>
           </div>
           <div className="task-stack">
-            <DemoTask duration="30m" title="Weekly review" />
-            <DemoTask duration="45m" title="Prepare client call" />
+            <DemoComposer>Add a task</DemoComposer>
+            <DemoTask duration="30m" label="Personal" title="Take a screen-free walk" />
+            <DemoTask complete list="Work" title="Send the project notes" />
           </div>
         </section>
+      </div>
 
-        <aside className="braindump-preview">
-          <div className="braindump-header">
-            <div>
-              <Brain aria-hidden="true" size={16} />
-              <strong>Braindump</strong>
-            </div>
-            <Plus aria-hidden="true" size={16} />
-          </div>
-          <p>Safe for later, close when needed.</p>
-          <div className="task-stack">
-            <DemoTask title="Renew passport" />
-            <DemoTask title="Research standing desk" />
-            <DemoTask title="Call Maya" />
-          </div>
-        </aside>
+      <div className="planner-mobile-actions">
+        <span>
+          <CalendarClock aria-hidden="true" size={15} />
+        </span>
+        <span>
+          <Plus aria-hidden="true" size={17} />
+        </span>
+      </div>
+
+      <div className="planner-mobile-nav">
+        <span>
+          <Inbox aria-hidden="true" size={16} />
+          Braindump
+        </span>
+        <span className="planner-mobile-nav__active">
+          <CalendarDays aria-hidden="true" size={16} />
+          Planner
+        </span>
+        <span>
+          <ListTodo aria-hidden="true" size={16} />
+          Tasks
+        </span>
       </div>
     </div>
   );
@@ -208,8 +363,9 @@ export default function HomePage() {
           <div className="hero__preview">
             <PlannerPreview />
             <p className="sr-only">
-              A preview of the Uredan planner showing daily task columns beside an unscheduled
-              Braindump list.
+              A preview of the current Uredan planner with a left Braindump, Weekly Backlog, rolling
+              day columns, task properties, optional Timeline planning, and the compact mobile
+              Planner navigation.
             </p>
           </div>
         </div>

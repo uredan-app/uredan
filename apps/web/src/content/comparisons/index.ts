@@ -10,6 +10,14 @@ import type {
 } from "@/content/comparisons/model";
 
 export { COMPARISON_REVIEWED_AT, COMPARISON_REVIEWED_LABEL } from "@/content/comparisons/model";
+export {
+  UREDAN_CURRENT_DESCRIPTION,
+  UREDAN_CURRENT_LIMITS,
+  UREDAN_CURRENT_SUMMARY,
+  UREDAN_PRODUCT_UPDATED_AT,
+  UREDAN_PRODUCT_UPDATED_LABEL,
+  uredanCurrentCapabilities
+} from "@/content/comparisons/uredan";
 export type {
   ComparisonFaq,
   ComparisonGroup,
@@ -78,7 +86,7 @@ export function getCompetitorFaq(competitor: CompetitorComparison) {
     },
     {
       question: `What is the biggest difference between Uredan and ${competitor.name}?`,
-      answer: `${competitor.name} focuses on ${competitor.productFocus.toLowerCase()} Uredan focuses on a calm, manually arranged daily plan with rolling day columns, planned-minute estimates, Braindump, and unfinished-task rollover.`
+      answer: `${competitor.name} focuses on ${competitor.productFocus.toLowerCase()} Uredan keeps a day-first Planner at the center, with rolling day columns, Weekly Backlogs, an optional manual Timeline, Braindump, and a separate personal task library.`
     },
     {
       question: `Who should choose ${competitor.name} instead of Uredan?`,

@@ -25,7 +25,7 @@ export const workspaceCompetitors = [
     ],
     uredanStrengths: [
       "The planner is useful immediately without choosing a template or schema.",
-      "Day capacity, ordering, movement, and rollover are product behavior rather than database configuration.",
+      "Day capacity, timeline planning, recurrence, reminders, and rollover are product behavior rather than database configuration.",
       "The narrow surface makes it harder for reference material to crowd out today’s work."
     ],
     differences: [
@@ -36,7 +36,7 @@ export const workspaceCompetitors = [
       },
       {
         topic: "Content",
-        uredan: "Tasks with concise notes and planning fields.",
+        uredan: "Tasks with notes, checklists, private attachments, and planning fields.",
         competitor: "Pages, databases, media, projects, tasks, knowledge, and AI outputs."
       },
       {
@@ -70,7 +70,7 @@ export const workspaceCompetitors = [
     seoDescription:
       "Compare Uredan and Trello for personal daily planning versus visual boards, cards, Inbox, Planner, calendar sync, automation, project workflows, and team collaboration.",
     summary:
-      "Trello organizes work on visual boards with lists and cards, and now also offers Inbox and Planner surfaces. Uredan’s columns are fixed to real dates and personal capacity rather than configurable project stages.",
+      "Trello organizes work on visual boards with lists and cards, and now also offers Inbox and Planner surfaces. Uredan’s columns represent real dates or fixed weekly Backlogs rather than configurable project stages.",
     productFocus: "Visual work management with boards, cards, project workflows, and teams.",
     bestFor:
       "Individuals or teams who think spatially and need customizable Kanban stages, shared ownership, and project automation.",
@@ -82,14 +82,14 @@ export const workspaceCompetitors = [
       "Inbox and Planner capabilities can bring incoming work and focused time into the wider board system."
     ],
     uredanStrengths: [
-      "Every column has a stable date, so the daily meaning never depends on board conventions.",
-      "Planned-minute totals make personal capacity more visible than card counts.",
+      "Every column has a product-defined day or weekly Backlog meaning, not a board convention.",
+      "Duration totals and the optional day timeline make personal capacity visible.",
       "Braindump and rollover are built into the workflow instead of modeled with custom lists or rules."
     ],
     differences: [
       {
         topic: "Column meaning",
-        uredan: "Each column is a calendar day.",
+        uredan: "Each Planner column is a date or a fixed weekly Backlog.",
         competitor: "Each list is a configurable workflow stage, category, or date convention."
       },
       {
@@ -104,7 +104,8 @@ export const workspaceCompetitors = [
       },
       {
         topic: "Automation",
-        uredan: "Only deterministic unfinished-task rollover.",
+        uredan:
+          "No general automation; bounded recurrence and rollover rules serve personal planning.",
         competitor:
           "Rules, buttons, integrations, and project automations can move or update cards."
       }
@@ -115,7 +116,7 @@ export const workspaceCompetitors = [
       "Place unscheduled actions in Braindump and date only the work you genuinely plan to do."
     ],
     bottomLine:
-      "Choose Trello when visual project flow and collaboration matter. Choose Uredan when you do not need to design a board and want columns to mean today, tomorrow, and the days after that.",
+      "Choose Trello when visual project flow and collaboration matter. Choose Uredan when you do not need to design a board and want columns to mean specific days or weekly Backlogs.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -143,7 +144,7 @@ export const workspaceCompetitors = [
     uredanStrengths: [
       "The plan contains only one person’s actionable daily commitments.",
       "Braindump safely holds unplanned work without adding it to a team project.",
-      "Changing today’s order does not alter shared project status or require coordination."
+      "Lists, labels, smart views, and reminders organize personal work without shared project state."
     ],
     differences: [
       {
@@ -153,7 +154,8 @@ export const workspaceCompetitors = [
       },
       {
         topic: "Work model",
-        uredan: "Tasks, dates, estimates, priority, order, and completion.",
+        uredan:
+          "Tasks, Lists, labels, dates, duration, recurrence, reminders, checklists, and Files.",
         competitor: "Projects, owners, dependencies, milestones, goals, workflows, and reporting."
       },
       {

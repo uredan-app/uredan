@@ -6,6 +6,11 @@ import { ArrowRight, Check, ExternalLink } from "lucide-react";
 
 import {
   COMPARISON_REVIEWED_LABEL,
+  UREDAN_CURRENT_DESCRIPTION,
+  UREDAN_CURRENT_LIMITS,
+  UREDAN_CURRENT_SUMMARY,
+  UREDAN_PRODUCT_UPDATED_AT,
+  UREDAN_PRODUCT_UPDATED_LABEL,
   comparisonGroups,
   comparisonSlugs,
   getComparisonGroup,
@@ -96,7 +101,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
         name: `${group.name}: Uredan alternatives`,
         description: group.description,
         url: `${siteUrl}/compare/${group.slug}`,
-        dateModified: group.reviewedAt,
+        dateModified: UREDAN_PRODUCT_UPDATED_AT,
         mainEntity: {
           "@type": "ItemList",
           numberOfItems: groupCompetitors.length,
@@ -138,7 +143,8 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <div className="comparison-meta">
             <span>{group.relationship}</span>
             <span>{groupCompetitors.length} products</span>
-            <span>Reviewed {COMPARISON_REVIEWED_LABEL}</span>
+            <span>Sources reviewed {COMPARISON_REVIEWED_LABEL}</span>
+            <span>Uredan updated {UREDAN_PRODUCT_UPDATED_LABEL}</span>
           </div>
         </div>
       </section>
@@ -148,6 +154,11 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <div className="comparison-section-heading">
             <p className="section-kicker">Choose the planning model first</p>
             <h2>Three questions worth answering.</h2>
+          </div>
+          <div className="comparison-current-note">
+            <p className="comparison-label">Uredan today</p>
+            <h3>{UREDAN_CURRENT_SUMMARY}</h3>
+            <p>{UREDAN_CURRENT_DESCRIPTION}</p>
           </div>
           <div className="decision-grid">
             {group.decisionCriteria.map((criterion) => (
@@ -238,7 +249,7 @@ function GroupComparisonPage({ group }: { group: ComparisonGroup }) {
           <div className="comparison-inline-cta">
             <div>
               <h2>Ready for the smaller system?</h2>
-              <p>Try Uredan for three days. No card is required.</p>
+              <p>Start free during alpha. No card or time limit is required.</p>
             </div>
             <a className="button button--primary" href={appUrl}>
               Start planning
@@ -296,7 +307,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
         name: `Uredan vs ${competitor.name}: daily planner comparison`,
         description: competitor.seoDescription,
         url: `${siteUrl}/compare/${competitor.slug}`,
-        dateModified: competitor.reviewedAt,
+        dateModified: UREDAN_PRODUCT_UPDATED_AT,
         citation: competitor.sourceUrl,
         about: [
           {
@@ -345,7 +356,8 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <p className="comparison-detail-hero__lede">{competitor.seoDescription}</p>
           <div className="comparison-meta">
             <span>{group.name}</span>
-            <span>Reviewed {COMPARISON_REVIEWED_LABEL}</span>
+            <span>Source reviewed {COMPARISON_REVIEWED_LABEL}</span>
+            <span>Uredan updated {UREDAN_PRODUCT_UPDATED_LABEL}</span>
             <span>Independent comparison</span>
           </div>
           <div className="comparison-actions">
@@ -371,11 +383,8 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div className="comparison-snapshot-grid">
             <article>
               <p className="comparison-label">Uredan</p>
-              <h2>A quiet manual daily plan.</h2>
-              <p>
-                Rolling day columns, planned-minute estimates, Braindump, and unfinished-task
-                rollover in a single-user web planner.
-              </p>
+              <h2>{UREDAN_CURRENT_SUMMARY}</h2>
+              <p>{UREDAN_CURRENT_DESCRIPTION}</p>
             </article>
             <article>
               <p className="comparison-label">{competitor.name}</p>
@@ -462,8 +471,7 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
                 ))}
               </ul>
               <p className="comparison-watch">
-                <strong>Consider:</strong> Uredan has no recurrence, projects, teams, calendar
-                integrations, native apps, or AI in the MVP.
+                <strong>Consider:</strong> {UREDAN_CURRENT_LIMITS}
               </p>
             </article>
           </div>
@@ -517,8 +525,8 @@ function CompetitorComparisonPage({ competitor }: { competitor: CompetitorCompar
           <div>
             <p>
               We reviewed <strong>{competitor.sourceLabel}</strong> on {COMPARISON_REVIEWED_LABEL},
-              then compared its documented planning model with Uredan’s current shipped MVP. Pricing
-              and features can change.
+              then refreshed Uredan’s shipped product details on {UREDAN_PRODUCT_UPDATED_LABEL}.
+              Pricing and features can change.
             </p>
             <a href={competitor.sourceUrl}>
               Open the official source

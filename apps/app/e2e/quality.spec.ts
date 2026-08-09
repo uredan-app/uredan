@@ -158,4 +158,10 @@ test("matches the approved planner, date picker, task details, and website visua
     // Large display glyphs differ slightly between macOS and Linux rasterizers.
     maxDiffPixelRatio: 0.012
   });
+
+  const plannerPreview = page.locator(".planner-frame");
+  await plannerPreview.scrollIntoViewIfNeeded();
+  await expect(plannerPreview).toHaveScreenshot("planner-preview.png", {
+    maxDiffPixelRatio: 0.012
+  });
 });

@@ -5,9 +5,12 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 
 import {
   COMPARISON_REVIEWED_LABEL,
+  UREDAN_PRODUCT_UPDATED_AT,
+  UREDAN_PRODUCT_UPDATED_LABEL,
   comparisonGroups,
   competitors,
-  getCompetitorsForGroup
+  getCompetitorsForGroup,
+  uredanCurrentCapabilities
 } from "@/content/comparisons";
 import { buildSeoMetadata, serializeJsonLd } from "@/lib/seo";
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
@@ -40,7 +43,7 @@ export default function ComparePage() {
     name: "Uredan daily planner app comparisons",
     description,
     url: `${siteUrl}/compare`,
-    dateModified: "2026-07-28",
+    dateModified: UREDAN_PRODUCT_UPDATED_AT,
     mainEntity: {
       "@type": "ItemList",
       numberOfItems: competitors.length,
@@ -84,8 +87,8 @@ export default function ComparePage() {
               <dd>{comparisonGroups.length}</dd>
             </div>
             <div>
-              <dt>Last reviewed</dt>
-              <dd>{COMPARISON_REVIEWED_LABEL}</dd>
+              <dt>Uredan updated</dt>
+              <dd>{UREDAN_PRODUCT_UPDATED_LABEL}</dd>
             </div>
           </dl>
         </div>
@@ -111,6 +114,32 @@ export default function ComparePage() {
               <span>Verify important details at the official source linked on every page.</span>
             </li>
           </ol>
+        </div>
+      </section>
+
+      <section className="comparison-product-section">
+        <div className="site-shell comparison-product-profile">
+          <div className="comparison-section-heading">
+            <p className="section-kicker">Uredan today</p>
+            <h2>Day-first planning, with a complete personal task system behind it.</h2>
+            <p>
+              Uredan has grown since these guides launched. The Planner remains the center, while
+              the task library now carries the organization, recovery, and deeper task details that
+              should stay out of the daily canvas.
+            </p>
+          </div>
+          <div className="comparison-product-grid">
+            {uredanCurrentCapabilities.map((capability) => (
+              <article key={capability.title}>
+                <h3>{capability.title}</h3>
+                <p>{capability.description}</p>
+              </article>
+            ))}
+          </div>
+          <p className="comparison-product-profile__date">
+            Uredan product details updated {UREDAN_PRODUCT_UPDATED_LABEL}. Competitor sources last
+            reviewed {COMPARISON_REVIEWED_LABEL}.
+          </p>
         </div>
       </section>
 
@@ -169,8 +198,8 @@ export default function ComparePage() {
           <div>
             <p>
               We classify products by the planning job they perform, review their official product
-              or help pages, and compare the resulting workflow with Uredan’s current MVP. We do not
-              use affiliate rankings, scraped star ratings, or pretend that more features always
+              or help pages, and compare the resulting workflow with Uredan’s current product. We do
+              not use affiliate rankings, scraped star ratings, or pretend that more features always
               means a better fit.
             </p>
             <p>
@@ -184,7 +213,7 @@ export default function ComparePage() {
       <section className="final-cta comparison-final-cta">
         <div className="site-shell final-cta__inner">
           <h2>Prefer the quieter planning model?</h2>
-          <p>Try Uredan for three days without a card. Your tasks stay visible if you stop.</p>
+          <p>Start free during alpha with no card and no time limit until subscriptions launch.</p>
           <a className="button button--primary" href={appUrl}>
             Start planning
             <ArrowRight aria-hidden="true" size={17} />

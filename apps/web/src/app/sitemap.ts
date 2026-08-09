@@ -1,12 +1,13 @@
 import type { MetadataRoute } from "next";
 
-import { COMPARISON_REVIEWED_AT, comparisonGroups, competitors } from "@/content/comparisons";
+import { UREDAN_PRODUCT_UPDATED_AT, comparisonGroups, competitors } from "@/content/comparisons";
 import { getSiteUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = getSiteUrl();
-  const productLastModified = new Date("2026-07-31T00:00:00.000Z");
-  const comparisonLastModified = new Date(`${COMPARISON_REVIEWED_AT}T00:00:00.000Z`);
+  const productLastModified = new Date(`${UREDAN_PRODUCT_UPDATED_AT}T00:00:00.000Z`);
+  const comparisonLastModified = new Date(`${UREDAN_PRODUCT_UPDATED_AT}T00:00:00.000Z`);
+  const aiLastModified = new Date("2026-07-31T00:00:00.000Z");
 
   return [
     {
@@ -23,19 +24,19 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${siteUrl}/ai`,
-      lastModified: productLastModified,
+      lastModified: aiLastModified,
       changeFrequency: "monthly",
       priority: 0.8
     },
     ...comparisonGroups.map((group) => ({
       url: `${siteUrl}/compare/${group.slug}`,
-      lastModified: new Date(`${group.reviewedAt}T00:00:00.000Z`),
+      lastModified: comparisonLastModified,
       changeFrequency: "monthly" as const,
       priority: 0.7
     })),
     ...competitors.map((competitor) => ({
       url: `${siteUrl}/compare/${competitor.slug}`,
-      lastModified: new Date(`${competitor.reviewedAt}T00:00:00.000Z`),
+      lastModified: comparisonLastModified,
       changeFrequency: "monthly" as const,
       priority: 0.6
     })),

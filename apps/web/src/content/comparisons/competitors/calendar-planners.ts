@@ -12,7 +12,7 @@ export const calendarPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Akiflow for daily planning, universal task capture, calendar time blocking, integrations, AI assistance, rituals, and manual control.",
     summary:
-      "Akiflow gathers tasks from other tools into one inbox and turns them into calendar time blocks with planning rituals and AI assistance. Uredan asks for less setup and keeps planned work on dates rather than the clock.",
+      "Akiflow gathers tasks from other tools into one inbox and turns them into calendar time blocks with planning rituals and AI assistance. Uredan asks for less setup and offers manual day planning with an optional internal timeline rather than a connected calendar hub.",
     productFocus: "An integration-heavy task and calendar command center for time blocking.",
     bestFor:
       "People whose work arrives from many tools and who want to consolidate it before protecting calendar time.",
@@ -25,7 +25,7 @@ export const calendarPlannerCompetitors = [
     ],
     uredanStrengths: [
       "No external tool or calendar connection is required before the planner is useful.",
-      "Date assignment and ordering remain flexible when exact time blocks would move repeatedly.",
+      "Tasks can stay flexibly ordered or receive a fixed start in the selected-day timeline.",
       "Braindump is a simple unscheduled list rather than an integration inbox."
     ],
     differences: [
@@ -36,12 +36,12 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Schedule",
-        uredan: "Tasks belong to a day and have an optional estimate.",
+        uredan: "Tasks can remain flexible within a day or use a manually chosen timeline start.",
         competitor: "Tasks can be placed into specific calendar time blocks."
       },
       {
         topic: "Automation",
-        uredan: "Manual planning only in the MVP.",
+        uredan: "Timeline placement and replanning stay manual.",
         competitor: "AI and planning assistance can help shape the schedule."
       },
       {
@@ -54,7 +54,7 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "List the integrations that currently feed Akiflow and choose one authoritative source for each.",
       "Move only personal executable tasks into Braindump or a Uredan day.",
-      "Convert time blocks to planned-minute estimates unless the exact appointment still belongs on a calendar."
+      "Recreate deliberate task blocks in Uredan’s timeline and keep appointments on the calendar."
     ],
     bottomLine:
       "Choose Akiflow when consolidating incoming work and blocking it on the calendar saves real coordination time. Choose Uredan when you want to plan manually without building an integration hub.",
@@ -71,7 +71,7 @@ export const calendarPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Routine for daily planning, calendars, tasks, notes, time blocking, projects, recurring work, meeting capture, and a simpler personal workflow.",
     summary:
-      "Routine combines calendar, tasks, notes, projects, and meeting workflows in one work environment. Uredan is not an all-in-one workspace; it is a focused personal layer for choosing and moving daily tasks.",
+      "Routine combines calendar, tasks, notes, projects, and meeting workflows in one work environment. Uredan is not an all-in-one workspace; it pairs a focused personal task library with manual daily and timeline planning.",
     productFocus: "An integrated work planner for tasks, calendars, notes, and meetings.",
     bestFor:
       "Professionals who want planning, calendar operations, notes, projects, and meeting context in one application.",
@@ -90,17 +90,17 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Scope",
-        uredan: "Personal tasks and daily planning.",
+        uredan: "A personal task library with daily and optional timeline planning.",
         competitor: "Tasks, calendars, notes, projects, and meeting workflows."
       },
       {
         topic: "Calendar",
-        uredan: "No calendar operations in the MVP.",
+        uredan: "No external calendar connection or event management.",
         competitor: "Multiple calendars and bidirectional event management are central."
       },
       {
         topic: "Organization",
-        uredan: "Braindump and days.",
+        uredan: "Braindump, Lists, labels, smart or saved views, and planned days.",
         competitor: "Projects, labels, priorities, notes, and recurring tasks."
       },
       {
@@ -143,7 +143,7 @@ export const calendarPlannerCompetitors = [
     uredanStrengths: [
       "A calendar-independent plan can be useful for personal work outside meeting-heavy days.",
       "Manual order makes the reasoning behind the plan immediately visible.",
-      "There is no AI recommendation layer between capture and commitment."
+      "Optional rollout-gated AI can suggest task properties, but never creates or changes the schedule."
     ],
     differences: [
       {
@@ -153,7 +153,7 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "Calendar integrations are outside the MVP.",
+        uredan: "External calendar integrations are not offered.",
         competitor: "Multiple calendars are consolidated and managed together."
       },
       {
@@ -170,7 +170,7 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "Identify which connected tool remains the source of truth for project work.",
       "Bring only the personal tasks you actively plan to execute into Uredan.",
-      "Translate accepted time blocks into day assignments and planned-minute estimates."
+      "Recreate deliberate work blocks as fixed starts and keep appointments on the calendar."
     ],
     bottomLine:
       "Choose Morgen when calendars and external tasks need one AI-assisted scheduling layer. Choose Uredan when manual day selection is enough and keeping the calendar separate feels calmer.",
@@ -187,7 +187,7 @@ export const calendarPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Motion for manual daily planning versus AI task prioritization, automatic calendar scheduling, dynamic replanning, projects, meetings, and teams.",
     summary:
-      "Motion automatically prioritizes and time-blocks tasks, then rebuilds the calendar as work changes. It also extends into projects, meetings, documents, and team workflows. Uredan is deliberately manual, personal, and date-based.",
+      "Motion automatically prioritizes and time-blocks tasks, then rebuilds the calendar as work changes. It also extends into projects, meetings, documents, and team workflows. Uredan is deliberately manual, personal, and calendar-independent, with an optional in-app timeline.",
     productFocus: "An AI work platform centered on automatic task scheduling and replanning.",
     bestFor:
       "Busy professionals or teams who want deadlines, priorities, availability, and projects turned into an active calendar schedule.",
@@ -201,7 +201,7 @@ export const calendarPlannerCompetitors = [
     uredanStrengths: [
       "The plan stays legible because every task position is directly chosen.",
       "A task can belong today without consuming a precise calendar block.",
-      "The single-user MVP avoids organizational workflows, AI agents, and project administration."
+      "The single-user product avoids organizational workflows, AI agents, and project administration."
     ],
     differences: [
       {
@@ -211,12 +211,12 @@ export const calendarPlannerCompetitors = [
       },
       {
         topic: "Time model",
-        uredan: "Date-only tasks with planned-minute estimates.",
+        uredan: "Duration estimates plus optional fixed starts in a manual day timeline.",
         competitor: "Tasks occupy calendar blocks around fixed events and constraints."
       },
       {
         topic: "Scope",
-        uredan: "Personal daily planner.",
+        uredan: "Personal Planner and searchable Tasks library.",
         competitor: "AI work platform spanning tasks, projects, meetings, documents, and teams."
       },
       {
@@ -228,7 +228,7 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "Export or review assigned personal tasks separately from project and team records.",
       "Move active unscheduled work to Braindump and near-term work to Uredan days.",
-      "Replace automatic calendar blocks with estimates, then manually choose the sequence."
+      "Replace automatic blocks with manual order or fixed starts in Uredan’s day timeline."
     ],
     bottomLine:
       "Choose Motion when automatic rescheduling across a busy calendar and project system is the main value. Choose Uredan when you prefer to make the tradeoffs yourself on a much smaller surface.",
@@ -245,7 +245,7 @@ export const calendarPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Reclaim for manual day planning versus AI calendar optimization for tasks, habits, focus time, meetings, buffers, and schedule changes.",
     summary:
-      "Reclaim uses AI to fit tasks, habits, focus time, buffers, and meetings around existing calendars. Uredan does not optimize calendar availability; it helps one person form and revise an ordered daily task list.",
+      "Reclaim uses AI to fit tasks, habits, focus time, buffers, and meetings around existing calendars. Uredan does not optimize calendar availability; it helps one person form an ordered day and optionally place tasks on a manual timeline.",
     productFocus: "AI calendar optimization for flexible work, habits, focus time, and meetings.",
     bestFor:
       "People and organizations that want flexible commitments automatically defended and moved around Google or Outlook calendars.",
@@ -258,23 +258,23 @@ export const calendarPlannerCompetitors = [
     ],
     uredanStrengths: [
       "No calendar permission or scheduling policy is required.",
-      "The user sees a finite ordered day rather than a calendar managed in the background.",
+      "The user sees a finite ordered day and an optional timeline, never a calendar managed in the background.",
       "Unscheduled obligations remain visible in Braindump without competing for a time slot."
     ],
     differences: [
       {
         topic: "Primary object",
-        uredan: "A task assigned to a date or left in Braindump.",
+        uredan: "A task placed on a date, in a Weekly Backlog, or left in Braindump.",
         competitor: "A flexible calendar commitment governed by availability and rules."
       },
       {
         topic: "Automation",
-        uredan: "Manual planning and rollover.",
+        uredan: "Manual day or timeline placement plus deterministic rollover.",
         competitor: "AI finds and defends time, then moves flexible blocks as needed."
       },
       {
         topic: "Calendar access",
-        uredan: "Not used in the MVP.",
+        uredan: "No external calendar is connected.",
         competitor: "Google or Outlook calendar data is fundamental to scheduling."
       },
       {
@@ -287,7 +287,7 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "Keep fixed events and shared scheduling policies on the calendar.",
       "Extract the personal actions behind Reclaim task or focus blocks.",
-      "Put flexible actions into Braindump or a Uredan day and order them manually."
+      "Put flexible actions in Braindump or a day, then order or time-block them manually."
     ],
     bottomLine:
       "Choose Reclaim when your calendar is the source of truth and flexible time must be protected automatically. Choose Uredan when a date and an ordered list are enough structure.",
@@ -304,7 +304,7 @@ export const calendarPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and SkedPal for manual rolling-day planning versus adaptive AI time blocking based on priorities, durations, deadlines, availability, and calendars.",
     summary:
-      "SkedPal turns a to-do list, durations, deadlines, and availability rules into an adaptive time-blocked schedule. Uredan replaces that constraint model with direct movement across day columns.",
+      "SkedPal turns a to-do list, durations, deadlines, and availability rules into an adaptive time-blocked schedule. Uredan replaces that constraint model with direct movement across day columns and an optional manually arranged timeline.",
     productFocus: "Adaptive AI scheduling that turns tasks and preferences into calendar blocks.",
     bestFor:
       "People with many deadline-driven tasks who are willing to define durations and scheduling boundaries so a system can find the time.",
@@ -323,13 +323,14 @@ export const calendarPlannerCompetitors = [
     differences: [
       {
         topic: "Planning input",
-        uredan: "Title, optional note, date, estimate, and priority.",
+        uredan:
+          "Title first, with optional notes, List, labels, dates, duration, reminders, and recurrence.",
         competitor:
           "Tasks plus durations, deadlines, priorities, calendars, and scheduling constraints."
       },
       {
         topic: "Output",
-        uredan: "An ordered list for each day.",
+        uredan: "An ordered day plan with an optional manually arranged timeline.",
         competitor: "An adaptive calendar schedule with specific time blocks."
       },
       {
@@ -346,7 +347,7 @@ export const calendarPlannerCompetitors = [
     switchSteps: [
       "Preserve fixed appointments on the calendar and list only movable personal tasks.",
       "Use SkedPal durations as Uredan planned-minute estimates where they remain credible.",
-      "Assign a day manually and let order—not a time block—express the intended sequence."
+      "Assign a day manually, then use order or a fixed timeline start to express intent."
     ],
     bottomLine:
       "Choose SkedPal when constraints and deadlines are complex enough to justify adaptive scheduling. Choose Uredan when entering those rules would cost more attention than moving the task yourself.",

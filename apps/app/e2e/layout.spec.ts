@@ -430,6 +430,28 @@ test("website contains page-level overflow at every supported viewport", async (
   });
 });
 
+test("website planner preview follows the app compact-layout breakpoint", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-tablet-768",
+    "One browser is enough to lock the shared CSS breakpoint."
+  );
+
+  await gotoWebsite(page);
+  const mobileNavigation = page.locator(".planner-mobile-nav");
+  const braindump = page.locator(".braindump-preview");
+
+  await expect(mobileNavigation).toBeHidden();
+  await expect(braindump).toBeVisible();
+
+  await page.setViewportSize({ width: 767, height: 1024 });
+  await expect(mobileNavigation).toBeVisible();
+  await expect(braindump).toBeHidden();
+  await expect(page.locator(".planner-mobile-strip")).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
 test("mobile planner opts into and clears the device safe area", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-mobile-375",

@@ -7,14 +7,14 @@ export const comparisonGroups = [
     relationship: "Direct competitors",
     eyebrow: "Direct alternatives",
     description:
-      "Compare Uredan with daily planner apps built around choosing, sequencing, and completing the work that belongs today.",
+      "Compare Uredan with daily planner apps built around choosing, sequencing, timing, and completing the work that belongs today.",
     introduction:
       "Daily planners turn a backlog into a believable day. The closest Uredan alternatives differ less on whether they can store a task and more on how much ritual, calendar structure, automation, and setup they place around that daily decision.",
     decisionCriteria: [
       {
         title: "How you want to see the day",
         description:
-          "Choose between quiet day columns, a calendar timeline, a guided ritual, or a single-task focus queue."
+          "Choose between Uredan’s day-first rail with an optional manual Timeline, a calendar-connected timeline, a guided ritual, or a single-task focus queue."
       },
       {
         title: "How much setup feels useful",
@@ -36,7 +36,7 @@ export const comparisonGroups = [
       {
         question: "Should a daily planner include a calendar?",
         answer:
-          "Only if calendar timeboxing is how you plan. Uredan keeps the MVP centered on day columns and estimates; several alternatives place tasks directly beside or inside calendar events."
+          "Only if meetings and task blocks need to share one calendar. Uredan keeps a day-first rail and offers an optional manual Timeline for exact starts, but it does not connect or import external calendars."
       },
       {
         question: "Which daily planner is the simplest?",
@@ -52,41 +52,41 @@ export const comparisonGroups = [
     relationship: "Adjacent alternatives",
     eyebrow: "Task-list alternatives",
     description:
-      "Compare Uredan with flexible to-do list and task management apps for personal organization across lists, projects, and devices.",
+      "Compare Uredan’s day-first planner and personal Tasks library with broader task management apps built around projects, collaboration, integrations, and native clients.",
     introduction:
-      "Task managers are strong systems of record. They usually give each task more ways to be filed, filtered, repeated, shared, or integrated. Uredan narrows that model to one question: what belongs in a realistic day, and what should stay safely unscheduled?",
+      "Task managers are strong systems of record. Uredan now includes Lists, labels, smart and saved views, search and filters, due dates, recurrence, reminders, checklists, imports, and private attachments, while keeping those tools subordinate to one question: what belongs in a realistic day, and what should stay safely unscheduled?",
     decisionCriteria: [
       {
         title: "Breadth or daily focus",
         description:
-          "Decide whether you need a flexible task database or a smaller planning surface that makes the current week easy to read."
+          "Decide whether you need team projects, broad integrations, and many configurable work models or a personal task library anchored by a readable daily plan."
       },
       {
         title: "Personal or shared work",
         description:
-          "Several task managers support shared lists and team assignment. Uredan is intentionally single-user in its MVP."
+          "Several task managers support shared projects, assignment, and comments. Uredan remains intentionally single-user and does not add team or project workflows."
       },
       {
         title: "Platform and ecosystem",
         description:
-          "Native apps, wearables, email capture, browser extensions, and operating-system integrations can matter more than the planning method."
+          "Native apps, wearables, email capture, browser extensions, and operating-system integrations can matter more than the planning method; Uredan remains an installable web app rather than a native platform client."
       }
     ],
     faq: [
       {
         question: "Is Uredan a to-do list app?",
         answer:
-          "Uredan includes task capture and completion, but it is designed as a daily planner. Its rolling day columns, planned-time estimates, Braindump, and rollover are the core workflow."
+          "Yes, but it is designed around daily planning. Its Tasks library adds Lists, labels, saved views, due dates, recurrence, reminders, checklists, imports, private attachments, and Trash without replacing the rolling Planner, weekly Backlog, or Braindump."
       },
       {
         question: "When is a general task manager a better fit?",
         answer:
-          "Choose one when you need projects, recurring tasks, rich filtering, collaboration, or a broad integration ecosystem more than a dedicated daily planning surface."
+          "Choose one when you need projects, teams, collaboration, broad integrations, or native platform apps more than a dedicated personal daily-planning surface."
       },
       {
         question: "Can a task manager and Uredan be used together?",
         answer:
-          "They can, but the Uredan MVP has no calendar or task-manager integration. Using both currently means choosing which one is authoritative and moving selected work manually."
+          "They can, but Uredan has no external calendar or task-manager integration. Using both currently means choosing which one is authoritative and moving selected work manually."
       }
     ],
     reviewedAt: COMPARISON_REVIEWED_AT
@@ -97,14 +97,14 @@ export const comparisonGroups = [
     relationship: "Adjacent alternatives",
     eyebrow: "Calendar-first alternatives",
     description:
-      "Compare Uredan with calendar-first planners that time-block tasks or automatically rebuild a schedule around availability and priorities.",
+      "Compare Uredan’s optional manual task Timeline with calendar-first planners that connect events, time-block work, or automatically rebuild a schedule around availability and priorities.",
     introduction:
-      "Calendar and auto-scheduling tools treat open time as the planning canvas. They can protect focus blocks and recalculate a schedule when meetings move. Uredan keeps tasks date-based and manually arranged so the plan stays lighter and directly controlled.",
+      "Calendar and auto-scheduling tools treat open calendar time as the planning canvas. They can protect focus blocks and recalculate a schedule when meetings move. Uredan remains day-first: a user may manually place tasks at exact times in its internal Timeline, but there is no external calendar connection or automatic schedule rebuilding.",
     decisionCriteria: [
       {
         title: "Manual or automatic control",
         description:
-          "Decide whether you want to place work yourself or give rules, deadlines, and availability to an auto-scheduler."
+          "Decide whether you want to choose each day, order, and optional Timeline start yourself or give rules, deadlines, calendar access, and availability to an auto-scheduler."
       },
       {
         title: "Calendar access",
@@ -114,14 +114,14 @@ export const comparisonGroups = [
       {
         title: "Precision of the plan",
         description:
-          "Time blocks answer when work should happen; day columns answer what belongs today without promising an exact hour."
+          "Uredan lets an estimate and order remain enough, then adds a manual Timeline start when an exact hour helps. Calendar-first products make timed placement the primary plan."
       }
     ],
     faq: [
       {
         question: "Does Uredan automatically schedule tasks?",
         answer:
-          "No. Uredan lets you choose a day, estimate the task, and order it yourself. Automatic or AI scheduling is outside the MVP."
+          "No. You choose the day, order, estimate, and any exact Timeline start. Optional AI suggestions can draft a duration or match existing labels, but they never connect a calendar, place a task, or rebuild the schedule."
       },
       {
         question: "Who benefits most from auto-scheduling?",
@@ -131,7 +131,7 @@ export const comparisonGroups = [
       {
         question: "Why choose day planning instead of time blocking?",
         answer:
-          "Day planning creates a lighter commitment. It is useful when sequence and capacity matter but exact start times would add maintenance or false precision."
+          "Day planning keeps exact times optional. Uredan can show sequence and capacity in the day rail, then use its manual Timeline only for tasks whose start time is worth maintaining."
       }
     ],
     reviewedAt: COMPARISON_REVIEWED_AT
@@ -154,12 +154,12 @@ export const comparisonGroups = [
       {
         title: "Ready-made or configurable",
         description:
-          "Uredan provides one workflow. Workspace tools trade immediate focus for templates, fields, views, permissions, and automation."
+          "Uredan provides one opinionated planner and personal task library. Workspace tools trade immediate focus for project schemas, templates, permissions, views, and general automation."
       },
       {
         title: "Where context belongs",
         description:
-          "Documents and project artifacts fit naturally in a workspace; short task notes and a date are enough for the current Uredan workflow."
+          "Uredan can keep notes, checklists, labels, and private task attachments with an action. Documents, databases, project artifacts, and shared knowledge still fit naturally in a workspace."
       }
     ],
     faq: [
@@ -171,7 +171,7 @@ export const comparisonGroups = [
       {
         question: "Can Uredan replace a team workspace?",
         answer:
-          "No. The Uredan MVP is single-user and has no team projects, permissions, documents, or collaboration workflow."
+          "No. Uredan is single-user and has no team projects, shared ownership, workspace permissions, documents, or collaboration workflow. Private task attachments do not turn it into a shared file or knowledge system."
       },
       {
         question: "When is Uredan the better companion?",
