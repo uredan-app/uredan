@@ -1,8 +1,144 @@
-# Comparison pages UX impact
+# Public product visuals and comparison pages UX impact
 
 Status: accepted
 
-Last reviewed: 2026-07-28
+Last reviewed: 2026-08-09
+
+## 2026-08-09 landing visual and current-product refresh
+
+### User outcome and frequency
+
+Prospective users should see a truthful, recognizable picture of the current
+Uredan app on the landing page and compare against the product that is shipped
+now, not the narrower July 28 launch snapshot. This remains an occasional
+marketing and evaluation journey. Success means the landing preview reflects
+the current Planner hierarchy and each comparison explains Uredan's current
+capabilities and remaining limits without implying calendar automation, team
+work, or rollout-gated services are universally available.
+
+The entry points, trial actions, and completion paths do not change. The
+homepage-to-alpha path remains one activation, and comparison discovery retains
+the accepted hub, type, and competitor routes.
+
+### Existing journey and regression surface
+
+The landing hero currently contains a static, decorative app mock. It places
+Braindump after three fixed days, shows a retired `My week` toolbar and
+persistent drag grips, and omits Weekly Backlog, Tasks navigation, the current
+composer/card anatomy, Timeline, and the mobile planning strip and bottom
+navigation. The comparison templates and several records still describe
+Uredan as having no recurrence, task library, Timeline, import, attachments, or
+bounded AI help; two calls to action still promise a three-day trial despite
+the accepted unlimited alpha policy.
+
+The adjacent regression surface is the landing hero's height and overflow,
+desktop and mobile visual hierarchy, website themes, comparison source-date
+honesty, static metadata and sitemap freshness, table keyboard scrolling,
+existing calls to action, and the 25-route comparison catalog. The
+authenticated product, its navigation, and every task mutation remain
+unchanged.
+
+### Current pattern evidence
+
+The deterministic local website and mock app were opened on August 9, 2026 at
+1280 x 800 and 375 x 812. The Monday mock fixture first presented the accepted
+weekly-review summary, which was useful evidence of the current product but
+limited a clean direct Planner capture. The `agent-browser` CLI was unavailable,
+so current Planner structure was additionally revalidated against the latest
+`planner-client.tsx`, shared task-card and panel components, capability
+manifest, accepted ADRs, and repository Playwright journeys. The current
+desktop pattern is a compact authenticated header, collapsible left
+Braindump, Weekly Backlog, continuous day rail, and optional Timeline; mobile
+uses a planning strip, one selected day, contextual Plan/Add actions, and
+Braindump/Planner/Tasks bottom navigation.
+
+The July 28 comparison research from Sunsama, Reclaim, and Akiflow still covers
+the exact static decision-guide pattern. This refresh adds no route, comparison
+builder, workflow, or competitor claim, so repeating external pattern research
+would not change the integration choice. Competitor first-party sources were
+not re-reviewed and retain their July 28 source-review date. Uredan product
+facts receive a separate August 9 update date.
+
+### Options and rejected alternatives
+
+1. **Use a screenshot from the authenticated app.** Rejected because a fixed
+   image would age quickly, make mobile reflow weak, and require duplicated
+   light/dark assets.
+2. **Embed or import authenticated product components.** Rejected because it
+   would cross application boundaries, add client behavior to a decorative
+   surface, and risk hidden focusable controls and private-data assumptions.
+3. **Keep each comparison's generic Uredan copy independent.** Rejected because
+   the July snapshot already drifted across 20 records and shared templates.
+4. **Rebuild the existing static mock and add one shared current-Uredan
+   profile.** Chosen. It preserves the route and conversion structure, adapts
+   to desktop and mobile, stays data-free, and gives generic comparison copy
+   one maintained source of truth.
+
+### Recommended integration and before/after steps
+
+Recompose the existing hero preview as a non-interactive representation of the
+current shell. Desktop shows the compact header, left Braindump, Weekly
+Backlog, Today and Tomorrow with raised title-first composers and representative
+task metadata, plus a quiet Timeline affordance. Mobile shows the week strip,
+one Today list, Plan/Add actions, and the three accepted bottom-navigation
+items. Remove grip glyphs and avoid implying an external calendar or automatic
+scheduler.
+
+Add a shared current-Uredan product profile for generic comparison snapshots,
+FAQs, current feature summaries, product-update metadata, and remaining
+limits. Update only Uredan-facing competitor statements that became false,
+including recurrence, Timeline, task-library depth, AI boundaries, and Todoist
+import guidance. Preserve competitor descriptions, source links, source-review
+dates, route taxonomy, and balanced fit-first verdicts.
+
+- Homepage to alpha: one activation before and after.
+- Homepage preview: zero interactions before and after.
+- Comparison discovery and guide selection: unchanged step count.
+- Comparison source verification: unchanged one external-link activation.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop, tablet, and mobile:** the mock uses the existing preview frame and
+  reflows at the website breakpoints. Desktop preserves a left-to-right work
+  hierarchy; mobile renders one day and fixed bottom navigation. No document
+  horizontal overflow is allowed at 375, 768, 1280, or 1440 px.
+- **Keyboard, touch, and focus:** the complete preview remains `aria-hidden`
+  with no focusable descendants; it demonstrates controls but implements no
+  pointer, keyboard, drag, or touch behavior. Comparison links, disclosures,
+  and the focusable scrollable table keep their existing native behavior and
+  focus order.
+- **Reduced motion:** no essential motion is added. Existing website
+  reduced-motion and theme behavior remains authoritative.
+- **Loading and empty:** the preview and comparison catalog are static. Typed
+  data and tests prevent an empty current-product profile or catalog.
+- **Error:** unknown comparison slugs keep the standard 404. An unavailable
+  external source never prevents reading local content.
+- **Disabled and read-only:** not applicable because the changed surfaces are
+  public and non-mutating. Rollout-gated AI, MCP, and background reminder
+  delivery are described as optional or configuration-dependent; browser
+  notifications retain the explicit Account opt-in and are not implied by
+  merely saving a reminder.
+- **Rollback and destructive behavior:** there is no persisted or destructive
+  action. Rollback restores the previous static markup and content registry.
+- **Ownership and authority:** no owner, session, task content, file, token, or
+  billing data enters `apps/web`. Shipped code and accepted product contracts
+  are authoritative for Uredan facts; dated first-party sources remain
+  authoritative for competitor facts.
+
+### Verification plan
+
+- Unit-test the shared Uredan profile, product-update date, current capability
+  phrases, stable remaining limits, source-review separation, and existing
+  catalog invariants.
+- Extend browser assertions across the hub, one type route, and representative
+  daily-planner, task-manager, calendar, and workspace guides.
+- Add focused visual coverage for the landing preview itself at 1280 x 800 and
+  375 x 812 instead of relying only on the top-of-page website screenshot.
+- Inspect landing, hub, type, and representative competitor pages at 375, 768,
+  1280, and 1440 px in light and dark-compatible semantic tokens; verify no
+  overflow, source dates, table access, calls to action, and axe results.
+- Run the website unit, lint, typecheck, build, architecture, formatting, MCP,
+  and relevant product browser gates.
 
 ## User outcome and frequency
 

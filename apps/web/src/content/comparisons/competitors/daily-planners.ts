@@ -25,8 +25,8 @@ export const dailyPlannerCompetitors = [
     ],
     uredanStrengths: [
       "Rolling day columns and Braindump are ready without connecting another service.",
-      "Manual estimates and ordering keep the plan visible without assigning every task a time.",
-      "A deliberately smaller feature set reduces the number of planning decisions to maintain."
+      "Tasks can stay loosely ordered or use a fixed start in the optional day timeline.",
+      "Lists, labels, recurrence, reminders, and saved views add structure without calendar setup."
     ],
     differences: [
       {
@@ -36,7 +36,7 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "No calendar connection or time-blocking in the MVP.",
+        uredan: "An optional in-app timeline supports manual time blocking without calendar sync.",
         competitor: "Calendar events and task timeboxes are central to the daily view."
       },
       {
@@ -46,7 +46,7 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Product scope",
-        uredan: "Single-user day planning, movement, estimates, and rollover.",
+        uredan: "Single-user day planning plus a searchable personal task library.",
         competitor:
           "A broader workday system with rituals, objectives, analytics, and integrations."
       }
@@ -54,10 +54,10 @@ export const dailyPlannerCompetitors = [
     switchSteps: [
       "Choose only active personal tasks; leave project history in its existing source.",
       "Put unscheduled commitments in Braindump and assign dates only to work you intend to do.",
-      "Replace calendar timeboxes with planned-minute estimates where an exact hour is unnecessary."
+      "Recreate deliberate work blocks in Uredan’s timeline and keep appointments on the calendar."
     ],
     bottomLine:
-      "Choose Sunsama when guided reflection, calendar timeboxing, and imported work are essential. Choose Uredan when you want the daily-planning core in a quieter surface with less setup.",
+      "Choose Sunsama when guided reflection, connected calendars, and live task integrations are essential. Choose Uredan when you want the daily-planning core in a quieter surface with less setup.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -71,10 +71,10 @@ export const dailyPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Ellie for daily Kanban planning, Braindump capture, task rollover, timeboxing, calendar connections, mobile apps, and simplicity.",
     summary:
-      "Ellie is the closest workflow match: both products center a Braindump and scrollable day columns with rollover. Ellie extends that model with calendar timeboxing, recurrence, integrations, analytics, and native apps; Uredan keeps it intentionally spare.",
+      "Ellie is the closest workflow match: both products center a Braindump and scrollable day columns with rollover, recurrence, and optional time planning. Ellie extends that model with calendar integrations, analytics, and native apps; Uredan keeps it intentionally focused.",
     productFocus: "A Braindump plus daily Kanban planner with optional calendar timeboxing.",
     bestFor:
-      "People who like day columns but also want timeboxing, recurring tasks, integrations, or native Apple experiences.",
+      "People who like day columns but also want calendar integrations, analytics, or native Apple experiences.",
     watchFor:
       "The shared planning model makes the decision depend on whether the extra power features are useful or distracting.",
     strengths: [
@@ -83,7 +83,7 @@ export const dailyPlannerCompetitors = [
       "Optional timeboxing, calendar integrations, recurring tasks, and native iOS support."
     ],
     uredanStrengths: [
-      "A narrower workflow with fewer modes, filters, integrations, and power features.",
+      "An opinionated Planner and Tasks library without calendar setup or native-app-specific modes.",
       "Desktop rolling columns and the mobile selected-day view share one restrained system.",
       "Every move has explicit keyboard and menu alternatives alongside touch and pointer controls."
     ],
@@ -95,12 +95,12 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Time planning",
-        uredan: "Estimate minutes at the day level without a calendar grid.",
+        uredan: "Plan with duration estimates and optional fixed starts in an in-app timeline.",
         competitor: "Drag tasks into a Timebox and optionally connect external calendars."
       },
       {
         topic: "Repeat work",
-        uredan: "Recurrence is outside the current MVP.",
+        uredan: "Recurring rules can follow planned or due dates, with future-series controls.",
         competitor: "Supports recurring tasks and daily planning or shutdown rituals."
       },
       {
@@ -112,10 +112,10 @@ export const dailyPlannerCompetitors = [
     switchSteps: [
       "Move the Brain dump first because it maps directly to Uredan Braindump.",
       "Convert the next several Calendar Kanban days into Uredan dates and preserve their order.",
-      "Keep recurring or calendar-dependent work elsewhere until Uredan supports that workflow."
+      "Recreate recurring rules in Uredan and keep calendar-dependent events on the calendar."
     ],
     bottomLine:
-      "Choose Ellie if Uredan’s Braindump-and-days model appeals to you but you also need timeboxing, recurrence, integrations, or native iOS depth. Choose Uredan for the leaner version of that planning loop.",
+      "Choose Ellie if Uredan’s Braindump-and-days model appeals to you but you also need calendar integrations, analytics, or native iOS depth. Choose Uredan for a focused web-based planning loop with recurrence and optional time planning built in.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -127,9 +127,9 @@ export const dailyPlannerCompetitors = [
     sourceUrl: "https://structured.app/",
     sourceLabel: "Structured product overview",
     seoDescription:
-      "Compare Uredan and Structured for daily planning with rolling task columns versus a visual timeline, calendar import, cross-device access, and AI planning.",
+      "Compare Uredan and Structured for rolling day planning, optional task timelines, calendar import, cross-device access, and AI planning.",
     summary:
-      "Structured turns tasks and appointments into a single visual timeline. Uredan uses ordered day columns instead, which shows what fits in the day without assigning a start and end time to every item.",
+      "Structured turns tasks and appointments into a single visual timeline. Uredan starts with ordered day columns and offers a timeline when useful, so fixed starts remain optional and separate from external calendars.",
     productFocus: "A visual daily timeline that combines tasks, to-dos, and calendar events.",
     bestFor:
       "Visual schedulers who want to see the day unfold chronologically across phone, computer, and watch.",
@@ -148,17 +148,17 @@ export const dailyPlannerCompetitors = [
     differences: [
       {
         topic: "Planning canvas",
-        uredan: "Ordered lists inside rolling day columns.",
+        uredan: "Rolling day columns with an optional timeline for the selected day.",
         competitor: "One visual timeline combining tasks and appointments."
       },
       {
         topic: "Precision",
-        uredan: "Planned minutes express load without a promised start time.",
+        uredan: "Durations can stay flexible or receive a manually chosen start time.",
         competitor: "Tasks occupy chronological space in the daily schedule."
       },
       {
         topic: "Calendar data",
-        uredan: "No calendar import in the MVP.",
+        uredan: "No external calendar import or sync.",
         competitor: "Can import existing calendars into the timeline."
       },
       {
@@ -169,11 +169,11 @@ export const dailyPlannerCompetitors = [
     ],
     switchSteps: [
       "Copy only the tasks you still intend to complete, not past timeline history.",
-      "Use the same durations as Uredan planned-minute estimates where they remain meaningful.",
+      "Carry useful durations and deliberate task start times into Uredan’s day timeline.",
       "Send work with no real date to Braindump instead of forcing it into a placeholder day."
     ],
     bottomLine:
-      "Choose Structured when a chronological picture of the day helps you act. Choose Uredan when dates, order, and capacity are useful but an exact timeline would create false precision.",
+      "Choose Structured when tasks and imported appointments should share one chronological canvas. Choose Uredan when you want rolling-day planning first and a manual, calendar-independent timeline only when it helps.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -187,7 +187,7 @@ export const dailyPlannerCompetitors = [
     seoDescription:
       "Compare Uredan and Amazing Marvin for simple daily planning versus a highly customizable ADHD-friendly task system with focus modes, timers, and strategies.",
     summary:
-      "Amazing Marvin is a configurable personal productivity system with day planning, capacity feedback, timers, habits, goals, and many optional strategies. Uredan takes the opposite path: one opinionated workflow with almost nothing to configure.",
+      "Amazing Marvin is a configurable personal productivity system with day planning, capacity feedback, timers, habits, goals, and many optional strategies. Uredan takes the opposite path: an opinionated workflow with fewer configuration layers.",
     productFocus:
       "A deeply customizable task manager and day planner built around focus challenges.",
     bestFor:
@@ -202,7 +202,7 @@ export const dailyPlannerCompetitors = [
     uredanStrengths: [
       "One fixed planning model removes the need to design a productivity system first.",
       "The interface stays neutral and quiet rather than using motivation or gamification layers.",
-      "Braindump, dates, estimates, movement, and rollover cover the complete intended loop."
+      "The Tasks library adds Lists, labels, recurrence, reminders, checklists, and saved views."
     ],
     differences: [
       {
@@ -222,14 +222,14 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Scope",
-        uredan: "Tasks, daily assignment, estimates, completion, movement, and rollover.",
+        uredan: "Daily planning plus Lists, labels, recurrence, reminders, and checklists.",
         competitor: "Also covers habits, goals, time tracking, gamification, projects, and more."
       }
     ],
     switchSteps: [
       "Decide which Marvin strategies are truly essential before moving any data.",
       "Transfer the active Today and near-term planned lists into equivalent Uredan days.",
-      "Keep habits, goals, recurrence, and strategy-specific metadata in Marvin or another system."
+      "Recreate useful recurrence in Uredan; keep habits, goals, and strategy-specific metadata elsewhere."
     ],
     bottomLine:
       "Choose Amazing Marvin when customization and purpose-built focus supports help you follow through. Choose Uredan when configuring the system would become another task and a calm default is enough.",
@@ -270,7 +270,7 @@ export const dailyPlannerCompetitors = [
       },
       {
         topic: "Time",
-        uredan: "Optional planned-minute estimates summarize daily load.",
+        uredan: "Durations and an optional timeline plan the day without running a timer.",
         competitor: "Live task timers and a projected finishing time guide execution."
       },
       {
@@ -286,7 +286,7 @@ export const dailyPlannerCompetitors = [
     ],
     switchSteps: [
       "Move the full unscheduled backlog into Braindump before rebuilding today.",
-      "Convert useful Llama Life task durations into Uredan planned-minute estimates.",
+      "Carry useful durations into estimates or blocks in Uredan’s optional day timeline.",
       "Order today’s Uredan tasks in the sequence you intend to work, then adjust rather than time each one."
     ],
     bottomLine:

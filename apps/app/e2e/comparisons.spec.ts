@@ -8,7 +8,7 @@ import {
   runsQualityReferenceChecks
 } from "./helpers";
 
-test("comparison hub and a representative guide are accessible and internally linked", async ({
+test("comparison hub, group, and representative guides reflect the current product", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -25,6 +25,35 @@ test("comparison hub and a representative guide are accessible and internally li
     })
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Read the comparison" })).toHaveCount(20);
+  await expect(
+    page.getByRole("heading", {
+      level: 2,
+      name: "Day-first planning, with a complete personal task system behind it."
+    })
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Plan the day" })).toBeVisible();
+  await expect(page.getByText(/Uredan product details updated August 9, 2026/)).toBeVisible();
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page);
+
+  await page.goto(`${WEB_URL}/compare/task-management-apps`, {
+    waitUntil: "domcontentloaded"
+  });
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Task management apps to compare with Uredan."
+    })
+  ).toBeVisible();
+  const currentUredanNote = page.locator(".comparison-current-note");
+  await expect(currentUredanNote.getByText("Uredan today")).toBeVisible();
+  await expect(
+    currentUredanNote.getByText(
+      /recurrence, timezone-aware reminders with opt-in background browser notifications, checklists/
+    )
+  ).toBeVisible();
+  await expect(page.getByText("Uredan updated August 9, 2026")).toBeVisible();
+  await expect(page.getByText(/No card or time limit/i)).toBeVisible();
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
 
@@ -51,6 +80,63 @@ test("comparison hub and a representative guide are accessible and internally li
   expect(() => JSON.parse(jsonLd ?? "")).not.toThrow();
   await expectNoDocumentOverflow(page);
   await expectNoAxeViolations(page);
+
+  await page.goto(`${WEB_URL}/compare/todoist`, { waitUntil: "domcontentloaded" });
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Uredan vs Todoist: which planner fits your day?"
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Export active Todoist tasks as CSV and preview them/i)
+  ).toBeVisible();
+  await expect(page.getByText(/Lists, labels, due dates and times, recurrence/)).toBeVisible();
+
+  const table = page.getByRole("table", { name: "Uredan and Todoist workflow comparison" });
+  await expect(table).toBeVisible();
+  const tableWrap = table.locator("..");
+  const tableWidth = await tableWrap.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth
+  }));
+  if ((page.viewportSize()?.width ?? 0) <= 375) {
+    expect(tableWidth.scrollWidth).toBeGreaterThan(tableWidth.clientWidth);
+  } else {
+    expect(tableWidth.scrollWidth).toBeLessThanOrEqual(tableWidth.clientWidth);
+  }
+  await expectNoDocumentOverflow(page);
+  await expectNoAxeViolations(page);
+
+  for (const representative of [
+    {
+      name: "Motion",
+      slug: "motion",
+      uredanCopy: "Duration estimates plus optional fixed starts in a manual day timeline."
+    },
+    {
+      name: "Notion",
+      slug: "notion",
+      uredanCopy: "Tasks with notes, checklists, private attachments, and planning fields."
+    }
+  ]) {
+    await page.goto(`${WEB_URL}/compare/${representative.slug}`, {
+      waitUntil: "domcontentloaded"
+    });
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `Uredan vs ${representative.name}: which planner fits your day?`
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("table", {
+        name: `Uredan and ${representative.name} workflow comparison`
+      })
+    ).toBeVisible();
+    await expect(page.getByText(representative.uredanCopy, { exact: true })).toBeVisible();
+    await expectNoDocumentOverflow(page);
+  }
 });
 
 test("unknown comparison slugs return a real 404", async ({ page }, testInfo) => {

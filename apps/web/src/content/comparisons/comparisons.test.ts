@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   COMPARISON_REVIEWED_AT,
+  UREDAN_CURRENT_DESCRIPTION,
+  UREDAN_CURRENT_LIMITS,
+  UREDAN_CURRENT_SUMMARY,
+  UREDAN_PRODUCT_UPDATED_AT,
   comparisonGroups,
   comparisonSlugs,
   competitors,
   getComparisonRecord,
-  getCompetitorsForGroup
+  getCompetitorsForGroup,
+  uredanCurrentCapabilities
 } from "@/content/comparisons";
 
 describe("comparison catalog", () => {
@@ -73,5 +78,31 @@ describe("comparison catalog", () => {
       expect(new Set(competitor.differences.map(({ topic }) => topic)).size).toBe(4);
       expect(competitor.switchSteps).toHaveLength(3);
     }
+  });
+
+  it("keeps the current Uredan profile separate from the competitor review snapshot", () => {
+    expect(UREDAN_PRODUCT_UPDATED_AT).toBe("2026-08-09");
+    expect(UREDAN_PRODUCT_UPDATED_AT).not.toBe(COMPARISON_REVIEWED_AT);
+    expect(uredanCurrentCapabilities).toHaveLength(4);
+
+    const currentProfile = [
+      UREDAN_CURRENT_SUMMARY,
+      UREDAN_CURRENT_DESCRIPTION,
+      UREDAN_CURRENT_LIMITS,
+      ...uredanCurrentCapabilities.flatMap(({ title, description }) => [title, description])
+    ].join(" ");
+
+    expect(currentProfile).toMatch(/weekly Backlogs/i);
+    expect(currentProfile).toMatch(/manual Timeline/i);
+    expect(currentProfile).toMatch(/recurrence/i);
+    expect(currentProfile).toMatch(
+      /timezone-aware reminders with opt-in background browser notifications/i
+    );
+    expect(currentProfile).toMatch(/checklists/i);
+    expect(currentProfile).toMatch(/Todoist CSV import/i);
+    expect(currentProfile).toMatch(/private attachments/i);
+    expect(currentProfile).toMatch(/when enabled/i);
+    expect(UREDAN_CURRENT_LIMITS).toMatch(/no external calendar integration/i);
+    expect(UREDAN_CURRENT_LIMITS).toMatch(/single-user and web-first/i);
   });
 });

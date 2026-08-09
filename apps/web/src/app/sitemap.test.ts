@@ -32,8 +32,13 @@ describe("website sitemap", () => {
     );
 
     for (const entry of entries.filter(({ url }) => url.includes("/compare"))) {
-      expect(entry.lastModified).toEqual(new Date("2026-07-28T00:00:00.000Z"));
+      expect(entry.lastModified).toEqual(new Date("2026-08-09T00:00:00.000Z"));
     }
+
+    expect(entries.find(({ url }) => url === "https://uredan.example")).toMatchObject({
+      lastModified: new Date("2026-08-09T00:00:00.000Z"),
+      priority: 1
+    });
 
     expect(urls.filter((url) => url === "https://uredan.example/ai")).toHaveLength(1);
     expect(entries.find(({ url }) => url.endsWith("/ai"))).toMatchObject({

@@ -4,6 +4,13 @@ Status: reviewed for comparison-page publication
 
 Last verified: 2026-07-28
 
+## Uredan product-fact refresh
+
+On 2026-08-09, Uredan-side comparison facts were refreshed to reflect the
+shipped Timeline, Tasks library, recurrence, reminders, checklists, labels,
+imports, and private attachments. The competitor sources, classifications, and
+claims below were not re-reviewed; their verification date remains 2026-07-28.
+
 ## Scope and method
 
 This landscape covers products that compete for the same personal-planning

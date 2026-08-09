@@ -12,7 +12,7 @@ export const taskManagerCompetitors = [
     seoDescription:
       "Compare Uredan and Todoist for daily planning, fast task capture, projects, recurring work, flexible views, collaboration, integrations, and simplicity.",
     summary:
-      "Todoist is a flexible task system for personal and shared work, with fast natural-language capture, projects, filters, recurring dates, and multiple views. Uredan trades that breadth for a ready-made day-planning workflow.",
+      "Todoist is a flexible task system for personal and shared work, with fast natural-language capture, projects, filters, recurring dates, and multiple views. Uredan pairs a ready-made day plan with Lists, labels, recurrence, and a focused task library, while leaving projects and collaboration out.",
     productFocus: "Cross-platform task management for personal projects, routines, and teamwork.",
     bestFor:
       "People who need one trusted task database with fast capture, recurring work, organization, and broad integrations.",
@@ -25,13 +25,13 @@ export const taskManagerCompetitors = [
     ],
     uredanStrengths: [
       "The default view is already a daily plan rather than a configurable task database.",
-      "Planned-minute totals encourage capacity decisions without building custom filters.",
-      "Braindump and automatic unfinished-task rollover are part of one visible planning loop."
+      "Planned-minute totals and an optional timeline make capacity decisions visible.",
+      "Braindump, searchable task views, and unfinished-task rollover share one planning loop."
     ],
     differences: [
       {
         topic: "Organization",
-        uredan: "Braindump plus date-based day columns.",
+        uredan: "Braindump, Lists, labels, smart or saved views, and date-based day columns.",
         competitor: "Projects, sections, labels, priorities, filters, and custom views."
       },
       {
@@ -41,7 +41,7 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Recurring work",
-        uredan: "Recurrence is outside the MVP.",
+        uredan: "Recurring rules support planned or due anchors and future-series controls.",
         competitor: "Natural-language recurring dates are a core capture feature."
       },
       {
@@ -51,12 +51,12 @@ export const taskManagerCompetitors = [
       }
     ],
     switchSteps: [
-      "Export or review active Todoist tasks and ignore completed project history.",
-      "Move undated Inbox and Someday work into Uredan Braindump.",
-      "Assign only near-term tasks to days and recreate recurring or collaborative work elsewhere."
+      "Export active Todoist tasks as CSV and preview them with Uredan’s Todoist importer.",
+      "Map Todoist organization into Lists and labels, sending truly unscheduled work to Braindump.",
+      "Review imported dates, checklists, and recurrence; keep shared project work in Todoist."
     ],
     bottomLine:
-      "Choose Todoist when the task database, recurring work, integrations, or collaboration matter most. Choose Uredan when you want a smaller system that begins with a believable day instead of a configurable backlog.",
+      "Choose Todoist when projects, integrations, natural-language capture, or collaboration matter most. Choose Uredan when you want capable personal task organization that begins with a believable day instead of a configurable project system.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -82,8 +82,8 @@ export const taskManagerCompetitors = [
       "Built-in Pomodoro focus, habits, collaboration, and wide device support."
     ],
     uredanStrengths: [
-      "One planning surface means there is no need to choose between several views.",
-      "Braindump keeps unscheduled work close without mixing it into projects or smart lists.",
+      "Planner and Tasks views share one task system with a clear daily default.",
+      "Braindump keeps unscheduled work close while Lists and saved views remain optional.",
       "Restrained visual feedback avoids streaks, scores, and extra productivity systems."
     ],
     differences: [
@@ -94,7 +94,7 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Views",
-        uredan: "Rolling day columns on desktop and one selected day on mobile.",
+        uredan: "Rolling day columns plus searchable smart and saved task views.",
         competitor: "List, agenda, calendar, Kanban, and other planning views."
       },
       {
@@ -104,17 +104,17 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Repeating work",
-        uredan: "No recurring tasks in the MVP.",
+        uredan: "Recurring tasks support schedules, limits, skip, pause, and series edits.",
         competitor: "Recurring tasks and habit routines are supported."
       }
     ],
     switchSteps: [
       "Separate active tasks from habits, notes, and completed history.",
       "Move undated list items to Braindump and dated priorities to the matching Uredan day.",
-      "Keep recurring routines and focus tracking in TickTick until you decide they are no longer needed."
+      "Recreate task recurrence in Uredan; keep habit streaks and focus-session history in TickTick."
     ],
     bottomLine:
-      "Choose TickTick for an all-in-one productivity toolbox. Choose Uredan when the extra calendar, habit, focus, and view options would compete with the simple act of shaping today.",
+      "Choose TickTick for an all-in-one calendar, habit, and focus toolbox. Choose Uredan when a personal task library and optional timeline should stay centered on the simple act of shaping today.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -142,7 +142,7 @@ export const taskManagerCompetitors = [
     uredanStrengths: [
       "Responsive browser access makes the same planner available beyond Apple hardware.",
       "Visible nearby day columns make cross-day movement more spatial and direct.",
-      "Planned-minute totals and unfinished-task rollover are explicit daily-planning tools."
+      "Smart views, recurrence, reminders, and rollover support the wider personal task loop."
     ],
     differences: [
       {
@@ -152,12 +152,12 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Structure",
-        uredan: "Braindump and dated day columns.",
+        uredan: "Braindump, optional Lists and labels, smart views, and dated day columns.",
         competitor: "Inbox, areas, projects, tags, Today, Upcoming, Anytime, and Someday."
       },
       {
         topic: "Dates",
-        uredan: "A planned date controls the task’s day column.",
+        uredan: "Planned date, due date or time, reminders, and recurrence serve distinct roles.",
         competitor: "Start dates, deadlines, reminders, and repeating rules serve distinct roles."
       },
       {
@@ -172,7 +172,7 @@ export const taskManagerCompetitors = [
       "Flatten only the active project tasks you intend to execute; preserve project reference material elsewhere."
     ],
     bottomLine:
-      "Choose Things for an exceptional Apple-native personal task system with projects and recurrence. Choose Uredan for browser access and a more explicit multi-day planning surface with fewer organizational layers.",
+      "Choose Things for an exceptional Apple-native personal task system with areas, projects, and deep platform integration. Choose Uredan for browser and installable-web access, recurrence, and a more explicit multi-day planning surface.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -186,7 +186,7 @@ export const taskManagerCompetitors = [
     seoDescription:
       "Compare Uredan and Microsoft To Do for My Day planning, smart suggestions, shared lists, Outlook tasks, cross-platform access, rolling days, and Braindump.",
     summary:
-      "Microsoft To Do offers free cross-platform lists and a My Day view with suggestions, sharing, reminders, and Outlook task integration. Uredan adds a spatial multi-day plan, workload estimates, and a persistent Braindump.",
+      "Microsoft To Do offers free cross-platform lists and a My Day view with suggestions, sharing, reminders, and Outlook task integration. Uredan adds a spatial multi-day plan, optional timeline, searchable task library, and persistent Braindump.",
     productFocus: "Simple cross-platform to-do lists with My Day and Microsoft integration.",
     bestFor:
       "People already using Outlook or Microsoft 365 who want free lists, reminders, sharing, and a lightweight daily selection.",
@@ -199,8 +199,8 @@ export const taskManagerCompetitors = [
     ],
     uredanStrengths: [
       "Several nearby days are visible together instead of planning one reset daily list.",
-      "Planned-minute estimates show whether a selected day is overloaded.",
-      "Braindump clearly separates unscheduled work from date-based commitments."
+      "Planned-minute estimates and the optional timeline expose an overloaded day.",
+      "Braindump, Lists, labels, saved views, and due-date views organize personal work."
     ],
     differences: [
       {
@@ -269,7 +269,7 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Calendar",
-        uredan: "No calendar integration in the MVP.",
+        uredan: "No external calendar integration.",
         competitor: "Calendar context is part of the My Day planning experience."
       },
       {
@@ -279,7 +279,7 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "Navigation",
-        uredan: "Braindump and nearby days are the primary structure.",
+        uredan: "Braindump, rolling days, and the Tasks library are the primary structure.",
         competitor: "Lists, calendar, My Day, family, and workspace surfaces cover different needs."
       }
     ],
@@ -289,7 +289,7 @@ export const taskManagerCompetitors = [
       "Assign upcoming dates only when you are prepared to make a real daily commitment."
     ],
     bottomLine:
-      "Choose Any.do when calendar context, reminders, and shared family or team planning belong in the same product. Choose Uredan for a smaller personal workflow that makes several days visible together.",
+      "Choose Any.do when calendar context and shared family or team planning belong in the same product. Choose Uredan for opt-in browser reminders in a smaller personal workflow that makes several days visible together.",
     reviewedAt: COMPARISON_REVIEWED_AT
   },
   {
@@ -303,7 +303,7 @@ export const taskManagerCompetitors = [
     seoDescription:
       "Compare Uredan and Superlist for daily planning, tasks, notes, reminders, shared lists, AI-assisted capture, collaboration, Braindump, and rolling day views.",
     summary:
-      "Superlist combines tasks and notes with reminders, shared lists, daily planning, and AI-assisted capture from meetings or voice. Uredan keeps notes lightweight and removes collaboration and AI from the planning loop.",
+      "Superlist combines tasks and notes with reminders, shared lists, daily planning, and AI-assisted capture from meetings or voice. Uredan stays single-user, keeps notes and attachments task-sized, and limits optional AI to advisory property suggestions.",
     productFocus: "A modern task-and-note product for personal and collaborative work.",
     bestFor:
       "People who want tasks, rich notes, shared lists, and AI-assisted capture in one polished cross-platform space.",
@@ -317,12 +317,12 @@ export const taskManagerCompetitors = [
     uredanStrengths: [
       "Daily capacity and movement are more central than documents or shared lists.",
       "No AI processing is required to capture, plan, or complete a task.",
-      "The separate Braindump prevents rich notes from becoming another planning surface."
+      "Braindump and the Files view keep unscheduled work and private attachments easy to find."
     ],
     differences: [
       {
         topic: "Content model",
-        uredan: "Tasks with concise notes, dates, estimates, and order.",
+        uredan: "Tasks with notes, private attachments, checklists, labels, dates, and duration.",
         competitor: "Tasks and rich notes live together inside flexible lists."
       },
       {
@@ -337,7 +337,8 @@ export const taskManagerCompetitors = [
       },
       {
         topic: "AI",
-        uredan: "AI is intentionally outside the MVP.",
+        uredan:
+          "Optional rollout-gated AI suggests duration, existing labels, or a grouping title; it never applies changes automatically.",
         competitor: "AI-assisted meeting and voice capture can create summaries and actions."
       }
     ],
