@@ -873,3 +873,84 @@ least-disruptive integration.
   completed-total, accessibility, formatting, architecture, MCP parity, lint,
   typecheck, UI/app tests, Storybook, app/web builds, and focused Chromium
   Planner coverage.
+
+### Narrow extension: task counts in each segment
+
+Reviewed: 2026-08-09
+
+#### User outcome and frequency
+
+A user scanning a day can understand both scheduled effort and the number of
+remaining tasks represented by each List, Label, and Priority row. This matters
+whenever one or more tasks have no duration. Success means every segment shows
+an incomplete task count alongside its duration, including zero-minute segments
+for undurationed tasks, without changing the daily planned-time total.
+
+#### Existing journey and regression surface
+
+The current shared calculation was revalidated in `DayTimeBreakdown`, its
+Storybook stories, component tests, Planner projections, and desktop/mobile
+end-to-end coverage. It stops processing an item when planned minutes are zero
+or unset, so an incomplete undurationed task contributes to neither its List,
+Labels, nor Priority. The existing projection already carries all metadata
+needed for counts, including planned recurrence previews, and needs no request
+or persisted field.
+
+The standard flow and step count remain unchanged: open Planner -> optionally
+open a day total -> scan the same three sections -> dismiss and continue. The
+regression surface is segment ordering, multi-label overlap, completed-task
+exclusion, zero-total days, recurrence previews, accessible count wording,
+popover height at 375 px, and the existing duration bars and focus behavior.
+
+#### Current pattern evidence and options
+
+The accepted breakdown already pairs each named segment with a compact duration
+and explains overlapping Labels. Uredan task-library and completed disclosures
+use visible counts where item quantity matters, so a count in the same trailing
+metadata row extends the current pattern. External workflow research would not
+change this narrow information addition.
+
+1. Count only tasks with duration. Rejected because it preserves the exact gap
+   the follow-up identifies.
+2. Add a separate count-only section. Rejected because it duplicates the same
+   List, Label, and Priority hierarchy and makes comparison harder.
+3. Pair count and duration in every existing segment row. Include every
+   incomplete task or recurrence preview in counts, even when duration is unset,
+   while minute sums and proportional bars continue to use only positive
+   planned minutes. Chosen because it adds no surface, control, or step.
+
+#### Recommended integration and states
+
+- Each segment's trailing metadata reads `1 task · 30m`, `2 tasks · 1h`, or
+  `1 task · 0m`, with tabular numerals and correct singular/plural wording.
+- Lists and Priority remain exclusive counts of incomplete projections. Labels
+  deduplicate repeated names within one task but count that task once in every
+  distinct assigned label; `No labels` remains explicit.
+- Duration remains the primary segment sort, followed by task count and name;
+  Priority retains High, Medium, Low, then No priority order. Zero-minute rows
+  remain visible below segments with planned time.
+- A loaded zero-minute day with incomplete tasks shows the same three sections
+  and their zero-minute counts. Only a day with no incomplete task projections
+  shows the existing empty explanation. An unavailable day remains
+  non-interactive.
+- Pointer, hover, touch, Enter, Space, Escape, outside dismissal, focus return,
+  reduced motion, collision handling, read-only access, and 44 px mobile
+  targets do not change. Counts use visible text and are available to assistive
+  technology; color and bar width are never their only meaning.
+- The calculation remains derived presentation. No loading request, mutation,
+  optimistic rollback, destructive state, ownership, entitlement, schema,
+  route, application capability, or MCP contract changes.
+
+#### Verification plan
+
+- Unit-test undurationed tasks in List, Label, and Priority counts, completed
+  exclusion, label deduplication/overlap, zero-minute segments, duration-first
+  sorting, and priority order.
+- Extend Storybook interaction coverage to assert visible, accessible singular
+  and plural counts plus a zero-duration task without changing the total.
+- Extend desktop and 375 px Planner coverage with an undurationed task and exact
+  count-plus-duration assertions; retain selected-day, focus-return, touch
+  target, and no-overflow checks.
+- Re-run the shared UI and app tests, Storybook interactions/accessibility,
+  focused Chromium Planner tests, formatting, architecture, MCP parity, lint,
+  typecheck, database check, and production builds.

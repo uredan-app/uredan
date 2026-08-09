@@ -344,7 +344,12 @@ Desktop planner:
   positive past-day total visible so unfinished planned work is not hidden.
   Use the same compact hours-and-minutes formatting as the mobile planning
   strip; loading or failed lists show a quiet unavailable value instead of a
-  false zero.
+  false zero. Hovering or activating an available total opens its anchored
+  breakdown by List, Label, and Priority. Every segment pairs remaining planned
+  time with its incomplete task count; an incomplete task without a duration
+  contributes to the count and a zero-minute segment without fabricating an
+  estimate. Completed tasks are excluded, and multi-label tasks appear once in
+  each assigned label segment.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. In the authenticated desktop header, keep the Uredan mark
   as an independent Planner link and place a separate icon-only Inbox toggle
