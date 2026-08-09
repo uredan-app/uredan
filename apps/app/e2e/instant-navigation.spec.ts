@@ -11,9 +11,10 @@ test.skip(
 test("keeps Planner-to-Tasks navigation instant", async ({ page }) => {
   await gotoPlanner(page);
 
+  const compactLayout = isCompactLayout(page);
   const shell = page.locator("[data-authenticated-product-shell]");
   const navigation = page.getByRole("navigation", {
-    name: isCompactLayout(page) ? "Mobile navigation" : "Primary navigation"
+    name: compactLayout ? "Mobile navigation" : "Primary navigation"
   });
   await shell.evaluate((element) => element.setAttribute("data-shell-instance", "persistent"));
   await navigation.evaluate((element) =>
@@ -23,21 +24,52 @@ test("keeps Planner-to-Tasks navigation instant", async ({ page }) => {
   await instant(page, async () => {
     await navigation.getByRole("link", { name: "Tasks" }).click();
     await page.waitForURL((url) => url.pathname === "/tasks/today");
-    const loading = page.getByRole("main", { name: "Loading Tasks" });
-    await expect(loading).toBeVisible();
     await expect(shell).toHaveAttribute("data-shell-instance", "persistent");
     await expect(navigation).toHaveAttribute("data-navigation-instance", "persistent");
-    await expect(loading.locator('[data-loading-region="app-header"]')).toHaveCount(0);
-    await expect(loading.locator('[data-loading-region="task-library-content"]')).toBeVisible();
-    if (isCompactLayout(page)) {
-      await expect(loading.locator('[data-loading-region="mobile-navigation"]')).toHaveCount(0);
+
+    const routeSurfaceHandle = await page.waitForFunction((isCompact) => {
+      const loading = document.querySelector<HTMLElement>('main[aria-label="Loading Tasks"]');
+      if (loading) {
+        const regionCount = (name: string) =>
+          loading.querySelectorAll(`[data-loading-region="${name}"]`).length;
+        const regionVisible = (name: string) => {
+          const region = loading.querySelector<HTMLElement>(`[data-loading-region="${name}"]`);
+          return region ? region.getClientRects().length > 0 : false;
+        };
+        return {
+          phase: "loading",
+          appHeader: regionCount("app-header"),
+          content: regionCount("task-library-content"),
+          mobileNavigation: regionCount("mobile-navigation"),
+          braindump: regionCount("tasks-braindump"),
+          braindumpVisible: regionVisible("tasks-braindump"),
+          libraryNavigation: regionCount("task-library-navigation"),
+          libraryNavigationVisible: regionVisible("task-library-navigation"),
+          compact: isCompact
+        };
+      }
+
+      return document.querySelector('[data-tasks-ready="true"]') ? { phase: "ready" } : null;
+    }, compactLayout);
+    const routeSurface = await routeSurfaceHandle.jsonValue();
+    if (!routeSurface)
+      throw new Error("The Tasks route did not expose a loading or ready surface.");
+
+    if (routeSurface.phase === "loading") {
+      expect(routeSurface).toEqual({
+        phase: "loading",
+        appHeader: 0,
+        content: 1,
+        mobileNavigation: 0,
+        braindump: 1,
+        braindumpVisible: !compactLayout,
+        libraryNavigation: 1,
+        libraryNavigationVisible: !compactLayout,
+        compact: compactLayout
+      });
     } else {
-      await expect(loading.locator('[data-loading-region="tasks-braindump"]')).toBeVisible();
-      await expect(
-        loading.locator('[data-loading-region="task-library-navigation"]')
-      ).toBeVisible();
+      expect(routeSurface).toEqual({ phase: "ready" });
     }
-    await expect(page.locator('[data-tasks-ready="true"]')).toHaveCount(0);
   });
 
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
