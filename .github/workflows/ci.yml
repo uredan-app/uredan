@@ -257,6 +257,7 @@ jobs:
           pnpm --filter @uredan/db exec vitest run
           tests/task-foundation.integration.test.ts
           tests/advanced-task-foundation.integration.test.ts
+          tests/calendar-integrations.integration.test.ts
           --no-file-parallelism
 
       - name: Run migration-runner integration tests

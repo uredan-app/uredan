@@ -98,7 +98,7 @@ export function plannerDragStatus(page: Page): Locator {
 }
 
 export function plannerActionStatus(page: Page): Locator {
-  return page.locator('p[role="status"][aria-live="polite"]');
+  return page.locator("[data-planner-action-announcement]");
 }
 
 export function appNotification(page: Page, text?: string | RegExp): Locator {

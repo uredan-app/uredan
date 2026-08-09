@@ -76,6 +76,16 @@ application are composed and interoperability, rate-limit, and rollout gates
 have passed. Even when set early, the incomplete production composition
 challenges `POST /mcp` instead of inventing a principal.
 
+Read-only calendar integrations have two independent, off-by-default gates:
+`UREDAN_CALENDAR_PLATFORM_ENABLED` exposes the provider-neutral foundation and
+cleanup surface, while `UREDAN_GOOGLE_CALENDAR_ENABLED` permits new Google
+connections and synchronization. Local development may use
+`UREDAN_GOOGLE_CALENDAR_MODE=mock`; every deployed environment requires `live`,
+its own OAuth client, and separate versioned credential-encryption and
+provider-identity keyrings. Key names are deterministic SHA-256 IDs, and old
+keys remain configured until the authenticated retirement inventory is clear.
+Calendar consent never reuses or authenticates the Neon Auth session.
+
 `UREDAN_AI_TASK_SUGGESTIONS_ENABLED` also defaults to `false`. When explicitly
 enabled with a dedicated
 `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY`, the existing duration, label, and

@@ -2,6 +2,10 @@
 
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import {
+  calendarEventsForDate,
+  parseCalendarEventsListResponse
+} from "@/lib/calendar-events-client";
+import {
   AUTHENTICATED_PRODUCT_IDENTITY_ID,
   ProductShellActions,
   ProductShellCenter,
@@ -184,6 +188,7 @@ import {
   type QuickAddSubmitResult,
   type BraindumpCompletedStatus,
   type DayTimeBreakdownItem,
+  type DayTimelineEvent,
   type TaskLabelOption,
   type TaskCardTask,
   type TaskCompletionOrigin,
@@ -2088,6 +2093,7 @@ function SortableTask({
 export function PlannerClient({
   initialTasks,
   aiTaskSuggestionsEnabled = false,
+  calendarEventsEnabled = false,
   initialNextCursor = null,
   initialStartDate,
   initialToday,
@@ -2165,6 +2171,14 @@ export function PlannerClient({
   );
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
   const [timelinePendingTaskIds, setTimelinePendingTaskIds] = useState<Set<string>>(new Set());
+  const [calendarEventsByDate, setCalendarEventsByDate] = useState<
+    Record<string, DayTimelineEvent[]>
+  >({});
+  const [calendarEventsStatusByDate, setCalendarEventsStatusByDate] = useState<
+    Record<string, "idle" | "loading" | "ready" | "error">
+  >({});
+  const calendarEventsInitializedDatesRef = useRef(new Set<string>());
+  const [calendarEventsRefreshVersion, setCalendarEventsRefreshVersion] = useState(0);
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
   const mobileDates = useMemo(() => getPlannerWeekDates(selectedDate), [selectedDate]);
   const visibleRangeKey = plannerRangeKey(startDate, PLANNER_WINDOW_DAYS);
@@ -3159,6 +3173,12 @@ export function PlannerClient({
       });
     };
     const unsubscribe = replica.subscribe(applySnapshot);
+    const unsubscribeCalendarEventPurges = replica.subscribeCalendarEventPurges(() => {
+      if (cancelled) return;
+      calendarEventsInitializedDatesRef.current.clear();
+      setCalendarEventsByDate({});
+      setCalendarEventsStatusByDate({});
+    });
     const requestSync = () => void syncReplica();
     const requestVisibleSync = () => {
       if (document.visibilityState === "visible") requestSync();
@@ -3186,6 +3206,7 @@ export function PlannerClient({
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubscribeCalendarEventPurges();
       if (!offlineRestore) {
         window.removeEventListener("online", requestSync);
         window.removeEventListener("offline", requestSync);
@@ -6490,6 +6511,21 @@ export function PlannerClient({
       }),
     [allTaskLabelsById, groups, listsById, selectedDate, user.timeZone]
   );
+  const selectedCalendarEvents = calendarEventsByDate[selectedDate] ?? [];
+  const selectedCalendarEventsStatus = calendarEventsStatusByDate[selectedDate] ?? "idle";
+  const calendarSurfaceOpen = plannerMode === "timeline" || timelinePanelOpen;
+  const selectedCalendarEventStatusMessage =
+    selectedCalendarEventsStatus === "loading" && selectedCalendarEvents.length === 0
+      ? { state: "loading" as const, message: "Loading calendar events…" }
+      : selectedCalendarEventsStatus === "error"
+        ? {
+            state: "error" as const,
+            message:
+              selectedCalendarEvents.length > 0
+                ? "Calendar events could not be refreshed. Last-confirmed events remain visible."
+                : "Calendar events could not be loaded. Your tasks are unaffected."
+          }
+        : null;
   const selectedPlanDayTasks = groups[selectedDate] ?? [];
   const selectedPlanTaskEntries = selectedPlanDayTasks
     .map((task, index) => ({ task, index }))
@@ -6640,6 +6676,141 @@ export function PlannerClient({
       cancelled = true;
     };
   }, [mode, plannerMode, timelinePanelOpen, workingHoursLoaded]);
+
+  useEffect(() => {
+    if ((!calendarEventsEnabled && !offlineRestore) || !calendarSurfaceOpen) return;
+    const requestRefresh = () => {
+      if (document.visibilityState === "visible") {
+        setCalendarEventsRefreshVersion((current) => current + 1);
+      }
+    };
+    window.addEventListener("online", requestRefresh);
+    window.addEventListener("focus", requestRefresh);
+    document.addEventListener("visibilitychange", requestRefresh);
+    const intervalId = window.setInterval(requestRefresh, 30_000);
+    return () => {
+      window.removeEventListener("online", requestRefresh);
+      window.removeEventListener("focus", requestRefresh);
+      document.removeEventListener("visibilitychange", requestRefresh);
+      window.clearInterval(intervalId);
+    };
+  }, [calendarEventsEnabled, calendarSurfaceOpen, offlineRestore]);
+
+  useEffect(() => {
+    // Reading the revision makes focus/online/interval refreshes an explicit
+    // dependency while preserving the selected date's current projection.
+    void calendarEventsRefreshVersion;
+    if (
+      (!calendarEventsEnabled && !offlineRestore) ||
+      !calendarSurfaceOpen ||
+      (usesReplica && !storageReady)
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    const requestDate = selectedDate;
+    const initialLoad = !calendarEventsInitializedDatesRef.current.has(requestDate);
+    calendarEventsInitializedDatesRef.current.add(requestDate);
+    if (initialLoad) {
+      setCalendarEventsStatusByDate((current) => ({
+        ...current,
+        [requestDate]: "loading"
+      }));
+    }
+    void (async () => {
+      let cachedRangeFound = false;
+      const replica = usesReplica ? replicaRef.current : null;
+      if (replica) {
+        try {
+          const cachedRange = await replica.loadCalendarEventRange(requestDate, requestDate);
+          if (cancelled || controller.signal.aborted) return;
+          if (cachedRange) {
+            cachedRangeFound = true;
+            setCalendarEventsByDate((current) => ({
+              ...current,
+              [requestDate]: calendarEventsForDate(cachedRange.events, requestDate, user.timeZone, {
+                forceStale: true
+              })
+            }));
+          } else if (initialLoad) {
+            setCalendarEventsByDate((current) => {
+              const next = { ...current };
+              delete next[requestDate];
+              return next;
+            });
+          }
+        } catch {
+          if (initialLoad) {
+            setCalendarEventsByDate((current) => {
+              const next = { ...current };
+              delete next[requestDate];
+              return next;
+            });
+          }
+        }
+      }
+
+      const browserOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      if (!calendarEventsEnabled || offlineRestore || browserOffline) {
+        if (cancelled || controller.signal.aborted) return;
+        setCalendarEventsStatusByDate((current) => ({
+          ...current,
+          [requestDate]: cachedRangeFound ? "ready" : "error"
+        }));
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `/api/calendar/events?start=${encodeURIComponent(requestDate)}&days=1`,
+          {
+            method: "GET",
+            headers: { accept: "application/json" },
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal
+          }
+        );
+        if (!response.ok) throw new Error("Calendar events could not be loaded.");
+        const { events, projectionEpoch } = parseCalendarEventsListResponse(await response.json());
+        if (cancelled || controller.signal.aborted) return;
+        if (replica) {
+          const cached = await replica.cacheCalendarEventRange({
+            startDate: requestDate,
+            endDate: requestDate,
+            projectionEpoch,
+            events
+          });
+          if (!cached) {
+            throw new Error("An older calendar projection was ignored.");
+          }
+        }
+        if (cancelled || controller.signal.aborted) return;
+        setCalendarEventsByDate((current) => ({
+          ...current,
+          [requestDate]: calendarEventsForDate(events, requestDate, user.timeZone)
+        }));
+        setCalendarEventsStatusByDate((current) => ({ ...current, [requestDate]: "ready" }));
+      } catch {
+        if (cancelled || controller.signal.aborted) return;
+        setCalendarEventsStatusByDate((current) => ({ ...current, [requestDate]: "error" }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    calendarEventsEnabled,
+    calendarEventsRefreshVersion,
+    calendarSurfaceOpen,
+    offlineRestore,
+    selectedDate,
+    storageReady,
+    user.timeZone,
+    usesReplica
+  ]);
 
   async function setTimelineStart(
     taskId: string,
@@ -7063,7 +7234,13 @@ export function PlannerClient({
         <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
           {dragAnnouncement}
         </p>
-        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        <p
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-planner-action-announcement
+        >
           {actionAnnouncement}
         </p>
 
@@ -7390,6 +7567,8 @@ export function PlannerClient({
           {plannerMode === "timeline" && mobileView === "planner" && !activeInspectedTask ? (
             <DayTimeline
               tasks={selectedTimelineTasks}
+              events={selectedCalendarEvents}
+              eventStatus={selectedCalendarEventStatusMessage}
               workingHours={workingHours}
               heading={`${getPlannerDayLabel(selectedDate, today)} timeline`}
               description={format(parseISO(selectedDate), "MMMM d")}
@@ -7806,6 +7985,8 @@ export function PlannerClient({
                 <DayTimeline
                   variant="panel"
                   tasks={selectedTimelineTasks}
+                  events={selectedCalendarEvents}
+                  eventStatus={selectedCalendarEventStatusMessage}
                   workingHours={workingHours}
                   planningIncrementMinutes={planningIncrementMinutes}
                   currentMinutes={selectedDate === today ? currentLocalMinutes : null}

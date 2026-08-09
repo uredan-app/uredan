@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   arrangeDayTimelineTasks,
   formatTimelineTime,
+  layoutDayTimelineIntervals,
   layoutDayTimelineTasks,
+  safeExternalEventHref,
   snapTimelineMinutes
 } from "./day-timeline";
 
@@ -172,5 +174,28 @@ describe("day timeline helpers", () => {
 
     expect(layout.get("late")?.laneCount).toBe(2);
     expect(layout.get("overlap")?.laneCount).toBe(2);
+  });
+
+  it("lays task and external-event intervals into one deterministic lane group", () => {
+    const layout = layoutDayTimelineIntervals([
+      { key: "task:focus", startMinutes: 540, endMinutes: 600 },
+      { key: "event:standup", startMinutes: 570, endMinutes: 630 },
+      { key: "task:review", startMinutes: 600, endMinutes: 660 },
+      { key: "event:lunch", startMinutes: 720, endMinutes: 780 }
+    ]);
+
+    expect(layout.get("task:focus")).toEqual({ lane: 0, laneCount: 2 });
+    expect(layout.get("event:standup")).toEqual({ lane: 1, laneCount: 2 });
+    expect(layout.get("task:review")).toEqual({ lane: 0, laneCount: 2 });
+    expect(layout.get("event:lunch")).toEqual({ lane: 0, laneCount: 1 });
+  });
+
+  it("accepts only credential-free HTTPS external event links", () => {
+    expect(safeExternalEventHref("https://calendar.google.com/calendar/event?eid=safe")).toBe(
+      "https://calendar.google.com/calendar/event?eid=safe"
+    );
+    expect(safeExternalEventHref("http://calendar.google.com/calendar/event")).toBeNull();
+    expect(safeExternalEventHref("https://user:secret@calendar.google.com/event")).toBeNull();
+    expect(safeExternalEventHref("javascript:alert(1)")).toBeNull();
   });
 });

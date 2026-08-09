@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import {
   ApplicationError,
+  calendarCapabilityIds,
+  calendarCapabilityRegistry,
   createTrustedApplicationPrincipal,
   mcpCapabilityRegistrations,
   normalizeApplicationError,
@@ -9,6 +11,8 @@ import {
   taskCapabilityRegistry,
   type ApplicationPrincipal,
   type ApplicationErrorCode,
+  type CalendarApplication,
+  type CalendarCapabilityId,
   type CapabilityId,
   type UredanApplicationService,
   type TaskApplication,
@@ -50,6 +54,9 @@ export interface McpToolAuditSink {
 export interface UredanMcpToolDependencies {
   readonly application: UredanApplicationService;
   readonly audit: McpToolAuditSink;
+  readonly calendarApplicationFor?: (
+    principal: ApplicationPrincipal
+  ) => Promise<CalendarApplication>;
   readonly rateLimiter: McpToolRateLimiter;
   readonly taskApplicationFor?: (principal: ApplicationPrincipal) => Promise<TaskApplication>;
   readonly taskMutationLimiter?: (
@@ -97,6 +104,13 @@ const safeErrorMessages: Record<ApplicationErrorCode, string> = {
   RATE_LIMITED: "Too many requests. Try again later.",
   UNAVAILABLE: "The task service is temporarily unavailable.",
   INTERNAL: "The operation could not be completed."
+};
+
+const safeCalendarErrorMessages: Record<ApplicationErrorCode, string> = {
+  ...safeErrorMessages,
+  PERMISSION_DENIED: "This connection does not grant calendar read permission.",
+  INVALID_INPUT: "The calendar request was not valid.",
+  UNAVAILABLE: "Calendar events are temporarily unavailable."
 };
 
 const taskApplicationDispatch: Record<
@@ -275,6 +289,21 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "imports.rollback": "Undo task import"
 };
 
+const calendarTitles: Record<CalendarCapabilityId, string> = {
+  "calendar.events.list": "List calendar events"
+};
+
+export function annotationsForCalendarCapability(id: CalendarCapabilityId): ToolAnnotations {
+  const capability = calendarCapabilityRegistry[id];
+  return {
+    title: calendarTitles[id],
+    readOnlyHint: capability.mode === "read",
+    destructiveHint: capability.mode === "delete",
+    idempotentHint: true,
+    openWorldHint: false
+  };
+}
+
 export function annotationsForCapability(id: TaskCapabilityId): ToolAnnotations {
   const capability = taskCapabilityRegistry[id];
   return {
@@ -388,11 +417,14 @@ function auditOutcome(error: ApplicationError): McpAuditOutcome {
     : "failed";
 }
 
-function safeErrorResult(error: ApplicationError) {
+function safeErrorResult(
+  error: ApplicationError,
+  messages: Record<ApplicationErrorCode, string> = safeErrorMessages
+) {
   const payload = {
     error: {
       code: error.code,
-      message: safeErrorMessages[error.code],
+      message: messages[error.code],
       ...(error.retryAfterSeconds === undefined
         ? {}
         : { retryAfterSeconds: error.retryAfterSeconds })
@@ -504,6 +536,110 @@ export function registerUredanMcpTools(
       } as never,
       handler as never
     );
+  }
+
+  const calendarApplicationFor = dependencies.calendarApplicationFor;
+  if (calendarApplicationFor) {
+    for (const id of calendarCapabilityIds) {
+      const capability = calendarCapabilityRegistry[id];
+      const mapping = capability.mcp;
+      if (!mapping) continue;
+
+      const handler = async (input: unknown, extra: { readonly authInfo?: AuthInfo }) => {
+        const requestId = randomUUID();
+        let ownerId: string | null = null;
+        let auditStarted = false;
+        try {
+          if (!extra.authInfo) {
+            throw new ApplicationError(
+              "AUTHENTICATION_REQUIRED",
+              "A valid OAuth bearer token is required."
+            );
+          }
+          const verified = mcpPrincipalFromAuthInfo(extra.authInfo);
+          ownerId = verified.ownerId;
+          const principal = createTrustedApplicationPrincipal({
+            subject: verified.ownerId,
+            transport: "mcp",
+            clientId: extra.authInfo.clientId,
+            scopes: verified.scopes
+          });
+          const category = categoryForScope(mapping.scope);
+          await dependencies.audit.start({
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId,
+            requestId,
+            tool: mapping.tool
+          });
+          auditStarted = true;
+          await consumeRateLimit(dependencies.rateLimiter, {
+            category,
+            clientId: extra.authInfo.clientId,
+            ownerId
+          });
+          principal.requireScope(mapping.scope);
+
+          const parsedInput = capability.schemas.input.safeParse(input);
+          if (!parsedInput.success) {
+            throw new ApplicationError("INVALID_INPUT", "The calendar request was not valid.");
+          }
+          const application = await calendarApplicationFor(principal);
+          const output = await application.listEvents(principal, parsedInput.data);
+          const parsedOutput = capability.schemas.output.safeParse(output);
+          if (!parsedOutput.success) {
+            throw new ApplicationError(
+              "UNAVAILABLE",
+              "Calendar events are temporarily unavailable."
+            );
+          }
+          const result = successfulToolResult(parsedOutput.data);
+          try {
+            await dependencies.audit.finish({
+              outcome: "succeeded",
+              ownerId,
+              requestId
+            });
+          } catch {
+            // The durable start record remains available for reconciliation.
+          }
+          return result;
+        } catch (caught) {
+          const error = normalizeApplicationError(caught);
+          if (auditStarted && ownerId) {
+            try {
+              await dependencies.audit.finish({
+                outcome: auditOutcome(error),
+                ownerId,
+                reason: error.code,
+                requestId
+              });
+            } catch {
+              // Preserve the safe domain result; the durable start record remains.
+            }
+          }
+          return safeErrorResult(error, safeCalendarErrorMessages);
+        }
+      };
+
+      server.registerTool(
+        mapping.tool,
+        {
+          title: calendarTitles[id],
+          description: capability.description,
+          inputSchema: capability.schemas.input,
+          outputSchema: capability.schemas.output,
+          annotations: annotationsForCalendarCapability(id),
+          _meta: {
+            "uredan/capability": id,
+            "uredan/inputSchema": capability.inputSchema,
+            "uredan/outputSchema": capability.outputSchema,
+            "uredan/requiredScope": mapping.scope
+          }
+        } as never,
+        handler as never
+      );
+    }
   }
 
   const taskApplicationFor = dependencies.taskApplicationFor;

@@ -1320,6 +1320,26 @@
         "scope": "tasks:write"
       },
       "exemption": null
+    },
+    {
+      "id": "calendar.events.list",
+      "description": "List privacy-minimal read-only external calendar events in a bounded local-date window.",
+      "application": "calendar.events.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "calendar.events.list.input.v1",
+      "outputSchema": "calendar.events.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/calendar/events/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "calendar_events_list",
+        "scope": "calendar:read"
+      },
+      "exemption": null
     }
   ]
 }

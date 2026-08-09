@@ -1,5 +1,6 @@
 import type * as AuthServerModule from "@uredan/auth/server";
 import type * as BillingServerModule from "@uredan/billing/server";
+import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
 import type * as McpSettingsModule from "@/lib/mcp-settings-server";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as PlannerSyncScopeModule from "@/lib/planner-sync-scope";
@@ -9,7 +10,9 @@ import type * as TaskAttachmentStorageModule from "@/lib/task-attachment-storage
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const accountMocks = vi.hoisted(() => ({
+  beginCalendarConnectionsForAccountDeletion: vi.fn(),
   cancelSubscriptionImmediately: vi.fn(),
+  clearCalendarConnectionsForAccountDeletion: vi.fn(),
   deleteCurrentAuthUser: vi.fn(),
   enforceRateLimit: vi.fn(),
   finalizeTaskAttachmentAccountDeletion: vi.fn(),
@@ -18,6 +21,7 @@ const accountMocks = vi.hoisted(() => ({
   getViewerSession: vi.fn(),
   isMockAuthMode: vi.fn(),
   prepareTaskAttachmentAccountDeletion: vi.fn(),
+  revokeCalendarConnectionsForAccountDeletion: vi.fn(),
   revokeMcpAccessForAccountDeletion: vi.fn(),
   validPlannerSyncScopeToken: vi.fn()
 }));
@@ -35,6 +39,19 @@ vi.mock("@uredan/billing/server", async (importOriginal) => {
   return {
     ...original,
     cancelSubscriptionImmediately: accountMocks.cancelSubscriptionImmediately
+  };
+});
+
+vi.mock("@/lib/calendar-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof CalendarIntegrationServiceModule>();
+  return {
+    ...original,
+    beginCalendarConnectionsForAccountDeletion:
+      accountMocks.beginCalendarConnectionsForAccountDeletion,
+    clearCalendarConnectionsForAccountDeletion:
+      accountMocks.clearCalendarConnectionsForAccountDeletion,
+    revokeCalendarConnectionsForAccountDeletion:
+      accountMocks.revokeCalendarConnectionsForAccountDeletion
   };
 });
 
@@ -94,6 +111,7 @@ import { McpSettingsUnavailableError } from "@/lib/mcp-settings-server";
 import { DELETE } from "./route";
 
 const ownerId = "00000000-0000-4000-8000-000000000000";
+const deletionClaimToken = "11111111-1111-4111-8111-111111111111";
 
 function deletionRequest(): Request {
   return new Request("https://app.uredan.example/api/account", {
@@ -128,7 +146,16 @@ describe("account deletion MCP cleanup", () => {
       subscription: { stripeSubscriptionId: "sub_123" }
     });
     accountMocks.cancelSubscriptionImmediately.mockResolvedValue(undefined);
+    accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      claimToken: deletionClaimToken,
+      claimExpiresAt: new Date("2026-08-09T15:05:00.000Z"),
+      startedAt: new Date("2026-08-09T15:00:00.000Z")
+    });
+    accountMocks.clearCalendarConnectionsForAccountDeletion.mockResolvedValue(true);
     accountMocks.revokeMcpAccessForAccountDeletion.mockResolvedValue(undefined);
+    accountMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
     accountMocks.deleteCurrentAuthUser.mockResolvedValue(undefined);
   });
 
@@ -137,8 +164,20 @@ describe("account deletion MCP cleanup", () => {
     accountMocks.cancelSubscriptionImmediately.mockImplementation(async () => {
       order.push("billing");
     });
+    accountMocks.beginCalendarConnectionsForAccountDeletion.mockImplementation(async () => {
+      order.push("calendar-fence");
+      return {
+        claimToken: deletionClaimToken,
+        claimExpiresAt: new Date("2026-08-09T15:05:00.000Z"),
+        startedAt: new Date("2026-08-09T15:00:00.000Z")
+      };
+    });
     accountMocks.revokeMcpAccessForAccountDeletion.mockImplementation(async () => {
       order.push("mcp");
+    });
+    accountMocks.revokeCalendarConnectionsForAccountDeletion.mockImplementation(async () => {
+      order.push("calendar");
+      return { remoteUnconfirmed: 0 };
     });
     accountMocks.prepareTaskAttachmentAccountDeletion.mockImplementation(async () => {
       order.push("attachments-prepare");
@@ -155,12 +194,19 @@ describe("account deletion MCP cleanup", () => {
     expect(response.status).toBe(204);
     expect(order).toEqual([
       "billing",
+      "calendar-fence",
+      "calendar",
       "mcp",
       "attachments-prepare",
       "neon",
       "attachments-finalize"
     ]);
     expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledWith(ownerId);
+    expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
   });
 
   it("stops before Neon deletion when provider-backed revocation is not confirmed", async () => {
@@ -177,6 +223,10 @@ describe("account deletion MCP cleanup", () => {
     });
     expect(accountMocks.cancelSubscriptionImmediately).toHaveBeenCalledOnce();
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
   });
 
   it("stops before identity deletion when private attachment cleanup cannot be prepared", async () => {
@@ -189,6 +239,52 @@ describe("account deletion MCP cleanup", () => {
     expect(response.status).toBe(500);
     expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
     expect(accountMocks.finalizeTaskAttachmentAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
+  });
+
+  it("does not launch a second cleanup when another account deletion owns the fence", async () => {
+    accountMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue(null);
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Account deletion is already in progress."
+    });
+    expect(accountMocks.revokeCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+  });
+
+  it("continues deletion after unconfirmed remote calendar cleanup when local purge succeeded", async () => {
+    accountMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 1
+    });
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(204);
+    expect(accountMocks.revokeMcpAccessForAccountDeletion).toHaveBeenCalledOnce();
+    expect(accountMocks.deleteCurrentAuthUser).toHaveBeenCalledOnce();
+  });
+
+  it("stops before other cleanup when local calendar purge fails", async () => {
+    accountMocks.revokeCalendarConnectionsForAccountDeletion.mockRejectedValue(
+      new Error("calendar purge unavailable")
+    );
+
+    const response = await DELETE(deletionRequest());
+
+    expect(response.status).toBe(500);
+    expect(accountMocks.revokeMcpAccessForAccountDeletion).not.toHaveBeenCalled();
+    expect(accountMocks.deleteCurrentAuthUser).not.toHaveBeenCalled();
+    expect(accountMocks.clearCalendarConnectionsForAccountDeletion).toHaveBeenCalledWith(
+      ownerId,
+      deletionClaimToken
+    );
   });
 
   it("still revokes AI access when there is no renewable subscription", async () => {

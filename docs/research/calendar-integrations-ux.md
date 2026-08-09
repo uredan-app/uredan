@@ -1,0 +1,643 @@
+# Calendar integrations UX impact
+
+Status: decision brief
+
+Reviewed: 2026-08-09
+
+Decision: [ADR 0027](../adr/0027-read-only-calendar-integrations.md)
+
+Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
+[#195](https://github.com/uredan-app/uredan/issues/195),
+[#196](https://github.com/uredan-app/uredan/issues/196), and
+[#199](https://github.com/uredan-app/uredan/issues/199)
+
+## User outcome and frequency
+
+A signed-in user can connect the Google accounts they use for planning, such as
+personal and work, keep only the calendars they want visible from each, and see
+all existing commitments beside Uredan task blocks in one day view. The
+ordinary list Planner remains unchanged. Success means the user can answer
+“what is already on my day?” without copying an event into a task, granting
+write access, switching the whole product between accounts, or configuring
+synchronization rules.
+
+Connection and calendar selection are occasional Settings actions. Reading
+events in Plan or the desktop Timeline inspector may happen every planning day.
+Google Calendar is the first and only initial provider implementation. Later
+providers must satisfy the same provider-neutral contract rather than creating
+parallel Settings or Timeline flows.
+
+The public-v1 provider set is Google only. The next provider decision must
+resolve an approved iCloud path for Apple users; Microsoft 365/Outlook follows
+that feasibility decision. Generic CalDAV and private ICS remain separate later
+provider/security decisions.
+
+Every provider integration supports zero or more independently authorized
+accounts for one Uredan owner unless a later accepted provider decision records
+a necessary exception. Google v1 supports simultaneous personal, work, and
+other Google accounts, with multiple explicitly selected calendars per account.
+Credentials, permissions, state, recovery, and disconnect remain independent;
+enabled events compose into one Plan and Timeline projection without a global
+account switcher.
+
+The initial release is deliberately read-only:
+
+- Uredan does not edit, delete, accept, decline, or create Google events;
+- events never become Uredan tasks and do not expose task controls;
+- Uredan tasks are not published to Google Calendar;
+- events do not move or optimize Uredan task placement; and
+- no global or feature-level two-way switch is shown for capabilities that do
+  not exist.
+
+Outbound publication is a later, independently enabled capability. If
+accepted, it uses a dedicated Uredan-owned calendar and requests additional
+Google permission only when the user enables it.
+
+## Existing journey and regression surface
+
+### Current Uredan journey
+
+The local mock product and current code were inspected on 2026-08-09 at
+1280 × 800 and 375 × 812. Settings and desktop Plan were exercised with
+keyboard-addressable controls. No live Google account, OAuth consent screen,
+or paid competitor account was used.
+
+Settings uses the shared authenticated shell and one canonical route per page.
+Its current pages are Profile, Planning, Appearance, Notifications,
+Subscription, optional AI access, and Account. Desktop uses a persistent
+Settings sidebar; narrow layouts use a labelled selector. There is no current
+Integrations page.
+
+Planner entry to Settings is **account menu -> Settings**. Tasks has a direct
+account-settings control. A named Settings page adds one selection only when a
+direct link was not used. Route changes preserve the shared product navigation
+and support native Back and Forward.
+
+The list Planner is the default execution surface. A planned day has one
+contextual **Plan** action; desktop may also show the optional Timeline
+inspector. Plan opens the same day's canonical task list beside a 24-hour scale,
+and **Done** returns to the exact Plan trigger. The existing timeline contains
+only Uredan task blocks and due-time markers.
+
+### Before and after step count
+
+The normal planning journey gains **zero steps**. Events appear only when the
+user already opens Plan or the optional Timeline inspector.
+
+The initial setup path is:
+
+1. Open **Settings -> Integrations**.
+2. Choose **Connect Google Calendar** after reading the one-sentence outcome
+   and read-only permission explanation.
+3. Complete Google's provider-owned consent.
+4. Return connected with the primary calendar enabled.
+
+No Uredan configuration step follows consent when a usable primary calendar is
+available. **Choose calendars** is optional post-connect configuration. If
+Google returns no usable primary calendar, calendar choice becomes one required
+Uredan step with a clear empty or permission state.
+
+Adding a later account requires one Uredan action, **Add another account**, plus
+Google's account selection and consent. That account also returns with only its
+usable primary calendar enabled. Uredan uses the verified Google email as the
+default label, so it does not require an account-name form.
+
+### Adjacent regression surface
+
+- Settings route loading, desktop sidebar, narrow selector, Back/Forward,
+  shared navigation, Quick Add, read-only state, and Account deletion;
+- Planner list entry, Plan/Done focus return, desktop inspector, mobile Plan,
+  task drag, resize, due-time markers, overlaps, zoom, and reduced motion;
+- offline task durability, replica partitioning, sign-out fencing, entitlement,
+  and provider-independent task mutations;
+- Google sign-in through Neon Auth, which must remain a separate grant and
+  Google Cloud project from Calendar access;
+- MCP consent and scope behavior; and
+- private event data, logs, local storage, disconnect, and account deletion.
+
+## Current pattern evidence
+
+The comparison uses current first-party product documentation. Exact live
+post-consent defaults were not inferred when documentation did not state them.
+
+| Product                                                                                 | Relevant pattern                                                                                                                                                                                        | Decision for Uredan                                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Sunsama](https://help.sunsama.com/docs/integrations/calendar/)                         | Accounts and calendars are managed in Integrations. Enabled calendars may be hidden temporarily. Events and tasks remain distinct, while optional timeboxing can write events upstream.                 | Keep Settings ownership and distinct objects, but omit separate Enabled, Visible, and Busy layers in read-only v1. Do not inherit outbound writes from connection. |
+| [Notion Calendar](https://www.notion.com/en-gb/help/manage-your-calendars-and-events)   | Multiple calendar accounts can be connected and their calendars managed together.                                                                                                                       | Support repeated account sections under one provider and compose enabled calendars into one view; do not add a Uredan-wide active-account switcher.                |
+| [Structured](https://help.structured.app/en/articles/329730)                            | Imported calendars are one-way, but events appear as task-like items that can be checked off and locally decorated.                                                                                     | Reject checkable event cards because they imply task lifecycle on data Uredan cannot change.                                                                       |
+| [Morgen](https://www.morgen.so/guides/connect-your-work-and-personal-calendars)         | Work and personal accounts can coexist; a full calendar client also separates active calendars, view-specific calendar sets, and busy calendars. Events and scheduled tasks are different object types. | Preserve simultaneous accounts and the object distinction, but avoid a three-layer visibility model and full calendar-client scope.                                |
+| [Todoist](https://www.todoist.com/help/articles/use-the-calendar-integration-rCqwLCt3G) | External events remain read-only and visually separate from tasks. Calendar visibility is independent from optional task-to-calendar syncing.                                                           | Closest product model. Uredan improves the initial permission and setup by enabling only the primary calendar and requesting no write access.                      |
+| [Things](https://culturedcode.com/things/support/articles/2803583/)                     | Users explicitly choose Apple calendars; events remain read-only above to-dos and are not synchronized through Things Cloud.                                                                            | Use the same strict task/event boundary, while supporting server sync and cross-device selected calendars because Uredan is a web product.                         |
+| [Linear Google Calendar](https://linear.app/integrations/google-calendar)               | The connection promises one narrow result instead of presenting a generic automation surface.                                                                                                           | Lead with “Show events beside your tasks,” not protocol terminology.                                                                                               |
+| [Linear GitHub](https://linear.app/docs/github-integration)                             | Connection, importing, automation, and one-way or two-way issue sync are separate decisions.                                                                                                            | A provider connection never grants or enables every possible feature. Future Calendar publication remains a separate capability and permission.                    |
+
+Sunsama's [tasks versus events](https://help.sunsama.com/docs/getting-started/basics/tasks-vs-events-basics/)
+and [meeting import](https://help.sunsama.com/docs/usage-guides/importing-meetings/)
+documentation reinforce that a meeting becomes a task only through an explicit
+action. Morgen's [calendar sets](https://www.morgen.so/guides/how-to-use-calendar-sets-in-morgen)
+and [busy calendars](https://www.morgen.so/guides/set-up-your-busy-calendars)
+show why visibility and scheduling availability must not be conflated.
+Things' [calendar-event documentation](https://culturedcode.com/things/support/articles/4001304/)
+demonstrates a simpler read-only presentation.
+
+## Google platform evidence
+
+- Google's [Calendar authorization guide](https://developers.google.com/workspace/calendar/api/auth)
+  documents separate read-only calendar-list and event scopes. Uredan requests
+  `calendar.calendarlist.readonly` and `calendar.events.readonly`, requires
+  both, and never reuses the Neon Auth sign-in grant. It adds only `openid` and
+  `email` from Google's
+  [OpenID identity scopes](https://developers.google.com/identity/openid-connect/openid-connect#scope-param)
+  to distinguish simultaneous accounts without a naming form; it requests no
+  profile or Calendar write scope.
+- Google's [OpenID reference](https://developers.google.com/identity/openid-connect/reference)
+  defines `sub` as a stable, unique, never-reused account identifier and warns
+  that email may change. Uredan therefore keys a provider subject by validated
+  issuer plus `sub`, uses verified email only as display metadata, validates
+  signature, issuer, audience, expiry, and nonce, and never accepts the Calendar
+  ID token as Uredan authentication.
+- Google's [OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server)
+  requires an exact redirect, non-guessable state, explicit offline access for
+  refresh behavior, secure server exchange, and revocation handling. Google's
+  [OAuth best practices](https://developers.google.com/identity/protocols/oauth2/resources/best-practices)
+  support incremental authorization and encrypted token storage. The web flow
+  supports `prompt=select_account`, which **Add another account** uses so a
+  remembered personal login does not silently replace a work-account attempt.
+- Calendar token revocation affects the authorization grant for the Google
+  Cloud project. Calendar access therefore uses a project isolated from
+  Uredan's Google sign-in project so Calendar disconnect cannot unexpectedly
+  revoke sign-in access.
+- The [CalendarList resource](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList)
+  exposes primary, selected, hidden, access role, and timezone metadata. Uredan
+  safely defaults to the primary calendar only; Google's `selected` calendars
+  may be suggestions but are not silently enabled.
+- The [Event resource](https://developers.google.com/workspace/calendar/api/v3/reference/events)
+  gives expanded recurring instances distinct IDs, preserves series and
+  original-start metadata, uses date-only values for all-day events, and makes
+  event end exclusive. Timed events always retain RFC 3339 instants and offsets;
+  an event timezone is optional for a single event, so the source calendar
+  timezone supplies fallback metadata.
+- [Incremental synchronization](https://developers.google.com/workspace/calendar/api/guides/sync)
+  uses one final sync token per calendar and requires a full reset after
+  `410 Gone`. A moving `timeMin`/`timeMax` window must not be combined with a
+  sync token in an undefined parameter contract.
+- [Push notifications](https://developers.google.com/workspace/calendar/api/guides/push)
+  are unsigned, content-free change hints. Uredan must treat them as untrusted,
+  validate its high-entropy channel ID/token and expected resource metadata,
+  then fetch authoritative state. Channels expire, require explicit renewal,
+  can overlap, and do not replace periodic reconciliation.
+- Google's [error guidance](https://developers.google.com/workspace/calendar/api/guides/errors)
+  distinguishes revoked credentials, administrator policy, removed resources,
+  expired sync state, quotas, and retryable provider failures.
+
+Development OAuth projects in Testing status may issue refresh tokens with a
+short lifetime. Production rollout therefore requires verified consent-screen
+configuration, privacy/support links, isolated production credentials, and
+real Workspace and consumer-account smoke evidence.
+
+## Options and rejected alternatives
+
+### 1. Full two-way calendar client
+
+Rejected. Editing meetings, invitations, guests, and arbitrary provider events
+adds broad scopes, destructive ambiguity, conflict handling, and calendar-client
+expectations that do not serve Uredan's day-planning core.
+
+### 2. Convert every event into a task
+
+Rejected. It duplicates external commitments, pollutes completion history,
+creates title-based identity mistakes, and makes provider lifecycle look like
+Uredan task lifecycle.
+
+### 3. Use calendar availability to move Uredan tasks automatically
+
+Rejected. ADR 0022 keeps flexible task placement deterministic from Uredan list
+order and deliberate starts. Calendar events may show overlap but do not own or
+optimize task placement.
+
+### 4. Ask for every calendar during setup
+
+Rejected. It adds a configuration decision for most users and can silently
+enable birthdays, holidays, shared calendars, or sensitive secondary
+calendars. Primary-only is the safe zero-configuration default.
+
+### 5. Keep events only in memory
+
+Rejected. A temporary network or provider failure would make known commitments
+disappear while planning. Store only a bounded, privacy-minimal last-confirmed
+projection and mark it stale when current provider state cannot be confirmed.
+
+### 6. Generic CalDAV
+
+Deferred. [CalDAV](https://www.rfc-editor.org/rfc/rfc4791) provides a general
+calendar-access protocol, but server discovery, authentication, capability
+variation, write surface, and credential handling would expand the first
+provider beyond the tested Google contract. It must enter through a later
+provider-specific security and conformance decision, not a generic URL form.
+
+### 7. Private ICS feed
+
+Deferred. [iCalendar](https://www.rfc-editor.org/rfc/rfc5545) is a portable data
+format, not the complete authenticated, incremental lifecycle Uredan needs. A
+private bearer URL would itself be a server-only encrypted secret and polling,
+revocation, recurrence, deletion, size, redirect, and SSRF behavior would need
+a separate provider contract. It is not a shortcut around that review.
+
+### 8. Read-only Google event overlay with optional calendar selection
+
+Selected. It provides the requested planning outcome, needs no provider write
+scope, uses existing Settings and Timeline surfaces, preserves task semantics,
+and can be extended through separately accepted capabilities.
+
+### 9. Limit each provider to one active account
+
+Rejected. Work and personal identities are a routine planning input. Requiring
+disconnect and reauthorization to change accounts is destructive setup churn,
+hides part of the day, and creates pressure for an active-account mode in the
+planning journey.
+
+### 10. Merge similar events or tasks across sources
+
+Rejected. Similar titles and times are not identity. Uredan deduplicates only an
+exact provider calendar/event instance observed through more than one connected
+account. It never fuzzy-merges separate events and never merges an external
+event with a Uredan task.
+
+## Recommended integration and before/after steps
+
+### Settings
+
+Add canonical `/settings/integrations` after Notifications and before
+Subscription. Do not add Integrations to primary navigation, mobile bottom
+navigation, onboarding, or Planner chrome.
+
+Before a real connection can exist, the calendar-platform flag hides the route
+from both Settings selectors and direct visits redirect to Profile. Once a
+connection may exist, that flag cannot hide the route until cleanup is
+complete. The independent Google provider kill switch keeps Integrations
+reachable, disables new connection and refresh work, marks retained events
+stale, and always leaves Disconnect available for an existing connection.
+
+The initial page contains one **Calendars** group and one **Google Calendar**
+provider surface:
+
+- title: **Google Calendar**;
+- outcome: **Show events beside your tasks. Uredan cannot change Google
+  Calendar.**;
+- primary action: **Connect Google Calendar**;
+- concise permission summary before external handoff; and
+- a link to privacy details without requiring a disclosure step.
+
+After connection, keep one Google Calendar provider heading and render a
+repeated account section for every independently authorized Google account. Do
+not repeat a large provider card or add a global account switcher. Each section
+uses the verified email as its heading, then shows the primary-calendar label,
+enabled-calendar count, last-confirmed update, **Choose calendars**, **Try sync
+again** only when recovery is useful, **Reconnect** when required, and
+**Disconnect account**. **Add another account** follows the sections. Healthy
+sync remains quiet. Account names and avatars are not requested, and a nickname
+form is not required in v1.
+
+Calendar selection expands inline on the dedicated page; it is not a modal and
+has no Save step. The primary calendar starts enabled. Other calendars are off
+until the user enables them. Each checkbox commits immediately to the server;
+only that row becomes pending. Success announces the new state. Failure rolls
+the checkbox back to its last confirmed value, keeps focus on it, and associates
+one inline error. Disabling a calendar removes its projection only after the
+server confirms the change. Calendars without event-read access remain visible
+but disabled with **Busy-only access is not supported yet**. When the exact
+calendar is also selected through another account, its row explains **Also
+enabled via _account_**; disabling one source may leave the deduplicated event
+visible through the other source.
+
+Selection is bounded to 100 enabled calendars across at most 25 connected
+accounts. The 101st checkbox rolls back with **You can enable up to 100
+calendars.** This explicit capacity bound preserves predictable minute-level
+bounded reconciliation without introducing a recurring setup step or silently
+disabling another calendar. Fifteen-minute freshness is monitored against
+provisioned rollout capacity rather than promised under arbitrary global load.
+
+Connect and **Add another account** open Google's full browser authorization
+flow; Add explicitly invokes Google's account chooser. Cancellation, partial
+consent, callback replay, and provider failure leave every confirmed account
+intact. After a successful redirect, focus the new account heading and announce
+its connected result. If that subject is already connected, create no duplicate,
+focus the existing account heading, and announce **Already connected**. A failed
+grant returns focus to its initiating Connect/Add action when enabled, otherwise
+the provider heading, associates and announces one inline recovery message, and
+starts no sync. Reconnect is bound to its existing issuer and subject; selecting
+another Google account never replaces it and returns a wrong-account recovery
+message to that account section.
+
+Google revocation applies to the project grant, so every local connection purge
+first quarantines the provider-subject HMAC for ten minutes. Connect or
+Reconnect for that subject fails generically during the quarantine and says to
+try again in a few minutes; it never identifies another Uredan owner or adds a
+setup choice. This brief delay is preferred to letting a late revocation from
+the removed connection invalidate a newly stored grant.
+
+Disconnect uses one confirmation because it interrupts an external
+integration. The confirmation names the exact email and says Uredan will remove
+only that account's grant, calendar selection, and otherwise-unreferenced cached
+events while leaving Google Calendar events and other connected accounts
+unchanged. An exact shared event may remain through another selected account.
+Cancel returns focus to that section's **Disconnect account**. Confirmation
+stops only that connection's channels and attempts remote revocation first,
+then always severs local use and purges its local secrets and observations when
+the local commit can succeed. Provider unavailability cannot trap the
+connection or block account deletion; an unconfirmed remote outcome is
+announced after local success with a Google Account manual-revocation link.
+Success focuses the next account heading, previous account heading, **Add
+another account**, or **Connect Google Calendar**, in that order as applicable;
+if none is enabled it focuses the provider heading. If final cleanup turns off
+the platform route, replace it with Profile and focus the Profile heading. A
+local commit failure changes nothing, keeps the dialog open, and focuses
+**Retry**.
+
+### Plan and Timeline
+
+External events appear only inside Plan and the optional desktop Timeline
+inspector. They never appear in the ordinary list Planner, Braindump, Tasks,
+search, task reminders, completion history, or task counts.
+
+- Timed events occupy the 24-hour scale. One provider-neutral interval
+  calculation assigns combined task/event lanes after existing task start
+  placement is complete, so events change no task time or order and never
+  geometrically cover a task or intercept its move/resize targets.
+- All-day and multi-day events use one bounded strip above the scale so they do
+  not compress hourly planning.
+- Event blocks use a neutral, structurally distinct surface with visible
+  **Google Calendar** or calendar-name provenance. When account context is
+  needed to disambiguate identical calendar names, show
+  **Calendar · account@example.com**. An exact event available through multiple
+  connected accounts renders once and may expose **Available via 2 accounts**
+  in details and accessible metadata. Event blocks have no checkmark, drag,
+  resize, due, priority, List, label, completion, selection, context-menu, or
+  task-details behavior.
+- The event wrapper is a non-focusable semantic group. Its only focusable
+  action is a labelled **Open in Google Calendar** link after URL validation;
+  the block never enters task selection or pointer-drag handling.
+- Events and Uredan tasks may overlap in time, but combined lanes, explicit
+  z-order, and disjoint pointer targets prevent visual or hit-test overlap. The
+  UI describes the time conflict but does not move either object.
+
+An event-only day renders its events without the existing centered **Add a
+task...** empty message covering the scale; normal task creation remains
+available in the surrounding Plan UI. A day with neither tasks nor events keeps
+the current task-empty behavior.
+
+The shared `@uredan/ui` `DayTimeline` receives the provider-neutral event
+projection and owns combined lanes, all-day layout, semantic groups, z-order,
+hit testing, and stories. The app composes the Settings surface from existing
+`Checkbox`, `Dialog`, `InlineError`, `Sidebar`, and `Select` primitives instead
+of creating provider-local controls.
+
+Initial display policy is fixed rather than another setup form:
+
+- show non-cancelled events from enabled calendars;
+- exclude working-location records and events declined by the current user;
+- show focus-time and out-of-office records as commitments;
+- show all-day and multi-day records in the all-day strip;
+- render a private or redacted event as **Busy**;
+- transiently inspect only the attendee `self` marker and response status
+  required for the decline decision, then discard them;
+- never persist or render attendee identity, descriptions, organizer addresses,
+  conference data, attachments, or locations in v1; and
+- retain cancellation tombstones long enough to remove or suppress the exact
+  projected instance.
+
+## State, responsive, accessibility, and data contract
+
+### Connection and event states
+
+- **Available:** outcome, read-only permission explanation, Connect.
+- **Connecting/adding:** only the initiating action communicates pending
+  handoff; existing account sections and Settings navigation remain usable.
+- **Connected:** verified-email label, primary-calendar label, and calendar
+  count are confirmed per account; healthy state has no persistent success
+  badge or activity spinner.
+- **Syncing:** keep last-confirmed events visible; do not disable task work.
+- **Stale/offline:** retain bounded last-confirmed events with one quiet
+  timestamped explanation. Never infer deletion from absence during failure.
+- **Needs attention:** scope revoked permission, removed calendar,
+  administrator restriction, expired credentials, or exhausted retry to the
+  affected account/calendar in plain language and offer the smallest recovery
+  action. After five consecutive transient failures, show **Try sync again**
+  only while the provider is available and the planner is writable; the server
+  also probes automatically after one hour. The action stays inline, announces
+  its pending/result state, retains focus, and is absent when no calendar is
+  enabled. A failed work account does not mark a healthy personal account stale.
+- **Disabled/read-only entitlement:** pause refresh and channel renewal, mark
+  last-confirmed events stale, disable Connect, Reconnect, and calendar
+  selection, preserve Disconnect, and remove the Timeline projection after 30
+  days without a confirmed sync. Restored write access performs a fresh full
+  cohort before clearing stale state. Disabled alpha billing continues refresh.
+- **Provider kill switch:** keep Integrations reachable, suspend Connect and
+  refresh, explain provider unavailability, and preserve Disconnect.
+- **Disconnected:** after the revocation attempt, purge secrets, cursors,
+  channels, selected-calendar state, server projections, and device projections
+  in the local transaction even when Google cannot confirm remote revocation.
+  A content-free ten-minute subject quarantine prevents an immediate new grant
+  from racing that uncertain revocation.
+
+Loading external events never replaces or blocks task data. An enabled calendar
+with no events shows one quiet sentence only when the day has no other calendar
+events; it does not add an illustration or make the Planner look incomplete. A
+partial calendar failure preserves healthy calendars and identifies the
+affected account and calendar in Settings. Cancelling or failing a new account
+attempt never changes existing accounts.
+
+### Identity and time
+
+Provider-account identity is validated issuer plus immutable subject, stored as
+an environment-keyed opaque lookup and owned by one Uredan account. Email is
+verified display metadata, never an identity key. A duplicate callback for the
+same owner/provider subject is idempotent and creates no second account section.
+Identity-key rotation retains active and historical keys together: OAuth
+session and provider-subject candidates are matched by exact key version, and a
+confirmed account lazily migrates its opaque hash to the active key under the
+same cross-owner lock. Because Uredan deliberately stores no raw subject, an
+inactive account cannot be rehashed offline. Its historical identity key is
+retained until that account reconnects or disconnects; unexpired OAuth bindings
+and late-revocation quarantines also block retirement. Credential ciphertext is
+different and is deterministically re-encrypted in bounded owner-scoped batches.
+
+Canonical external-resource identity is owner, provider kind/resource
+namespace, external calendar ID, Google event ID, and recurrence-instance
+metadata. It is independent from the connection that observed it. Title and
+`iCalUID` are never identity. Store recurring-series ID and original start
+metadata so moved or cancelled exceptions target the exact instance. The exact
+shared event may have multiple connection-scoped observations but renders once;
+separate events with similar content never merge.
+
+Tokens, scopes, selection, cursors, query fingerprints, cohorts, locks, retries,
+notification channels, health, and cleanup remain scoped to the
+connection-calendar pair. A canonical event chooses one complete, fresh,
+authorized observation deterministically and never combines fields from two
+accounts. When one observation disappears, another may keep the event visible;
+if only a less-permissive observation remains, the projection redacts
+immediately.
+
+All-day values remain date-only and use Google's exclusive end date. Timed
+events preserve their RFC 3339 instant and offset and the event IANA timezone
+when supplied; otherwise the source calendar timezone is fallback metadata.
+They render in Uredan's saved IANA timezone. DST gaps, repeated times,
+cross-midnight events, and multi-day events never change Uredan's date-only task
+fields.
+
+### Privacy and authority
+
+Persist only the fields required for identity, display, source navigation,
+sync, and recovery: opaque provider subject, verified email label,
+connection-calendar access/selection and safe label; canonical event identity;
+connection-scoped observation; summary or redacted Busy state, start/end,
+all-day state, timezone, status, transparency/event type where needed,
+recurrence identity, revision/etag, updated time, and validated Google link. Do
+not persist raw API payloads or profile data.
+
+Provider summaries, calendar labels, status fields, and links are untrusted
+boundary input. Normalize and length-limit text and never render provider HTML.
+Only an HTTPS URL matching the accepted Google Calendar host/path policy may
+produce the external action; omit invalid links.
+
+Refresh tokens are server-only encrypted secrets with key versioning. OAuth
+codes, ID tokens, tokens, secrets, raw event payloads, titles, emails, calendar
+names, Google identifiers, URLs, and error bodies never enter logs or analytics.
+Calendar OIDC identity is never accepted as Uredan authentication. Operational
+events contain only opaque connection handles, provider kind, bounded state,
+outcome, duration, and sanitized reason.
+
+Last-confirmed event projections may be cached only in the existing
+owner-and-session-bound browser replica. The server keeps only instances that
+intersect 30 days before saved Today through 365 days after it; recurrence
+expands only in that window. Replaced sync cohorts are deleted within 24 hours,
+cancellation tombstones within seven days, and a projection unconfirmed for 30
+days leaves Timeline. A fresh moving-window or `410` cohort builds beside the
+explicitly stale last-confirmed cohort and replaces it atomically. The browser
+receives only its requested 28-day Planner range and selected Plan day. It uses
+the same activation marker, session fence, cross-account isolation, range
+eviction, sign-out, and account-deletion cleanup as task data. Cached events are
+read-only and never enter the task mutation outbox.
+
+Calendar event reads, selection changes, and disconnect responses include one
+opaque `generation:uuid` projection epoch. The generation is bounded to 19
+decimal digits and compared numerically. The browser purges on a newer
+generation and rejects equal-generation token conflicts or any older response,
+preventing a late pre-removal read from restoring deselected or disconnected
+events.
+
+Connection setup, Add, calendar selection, reconnect, and per-account disconnect
+are browser account-administration capabilities. Event queries belong to the
+provider-neutral application boundary and receive browser and MCP parity. MCP
+uses a separate `calendar:read` scope; an existing AI grant does not gain
+calendar access implicitly.
+
+### Responsive and accessibility
+
+- At 375 px and 200% zoom, account email, integration copy, primary-calendar
+  label, calendar names, state, and actions wrap without horizontal overflow.
+  Account sections and actions stack; **Add another account** becomes full width
+  rather than shrinking controls below 44 px touch targets.
+- Desktop and narrow Settings navigation retain their existing route and focus
+  behavior. Provider handoff never adds a wizard or modal.
+- Calendar checkboxes retain visible names and text state; color is never the
+  only calendar identifier.
+- Repeated account sections have semantic headings. Provider marks are not
+  repeated as account avatars, and identical calendar names remain
+  distinguishable by text account provenance.
+- Event groups expose event/calendar name, start/end or all-day state, Busy
+  redaction, overlap, stale state, and external-link purpose to assistive
+  technology. The group itself is not a tab stop; only its external link is.
+  Decorative provider marks are hidden from the accessibility tree.
+- The external link retains a 44 × 44 px effective touch target. Short-event
+  layout and combined lane collision bounds reserve that target without placing
+  it over a task control. Events are excluded from task drag and selection
+  order.
+- Connectivity and background sync do not move focus. The OAuth return and
+  disconnect flows use the explicit focus rules above.
+- Reduced motion removes connection-state movement and preserves the existing
+  immediate Timeline behavior. No provider activity animation is required.
+
+## Verification plan
+
+### Decision and contract
+
+- Verify ADR 0027 is linked from the product contract and the exclusions it
+  narrowly supersedes.
+- Verify Google is the only public-v1 provider, iCloud is the next feasibility
+  decision, Microsoft 365/Outlook follows it, and CalDAV, ICS, and outbound
+  publication remain separately gated.
+- Verify every provider adapter models zero or more independent accounts and no
+  global account switcher enters the planning journey.
+- Verify browser/MCP event-read parity and the browser-only account-management
+  exemption are represented before implementation.
+
+### Provider foundation
+
+- Contract-test owner/environment isolation, exact scopes, ID-token validation,
+  issuer/subject identity, mutable verified-email label, nonce, account chooser,
+  state and redirect binding, duplicate-account idempotency, bound reconnect,
+  generic cross-owner rejection, encrypted-secret/key rotation, selected
+  calendars, connection-independent resource identity, connection-calendar
+  observations, 30-day-past/365-day-future recurrence expansion, cohort
+  retention, stale and tombstone expiry, initial/incremental sync, pagination,
+  atomic `410` shadow reset, moving-window reset, never combining time bounds
+  with `syncToken`, forged/duplicate/out-of-order notification hints, channel
+  renewal overlap, backoff, provider kill switch, per-account disconnect,
+  revocation, and all-connections account deletion.
+- Test simultaneous consumer and Workspace accounts, same-named calendars, the
+  same shared calendar selected through both accounts, exact-event
+  deduplication and observation failover, a removed calendar, `freeBusyReader`,
+  missing event timezone, transient self-declined attendee state, partial
+  permission, administrator policy, and short-lived Testing refresh-token
+  behavior outside production.
+
+### Settings
+
+- Exercise direct `/settings/integrations`, desktop sidebar, narrow selector,
+  platform-off redirect, provider-off cleanup, Back/Forward, Connect, cancel,
+  Add another account, account chooser, partial consent, duplicate callback,
+  wrong-account reconnect, primary-only default per account, no-primary
+  selection, multiple calendars, shared-calendar **Also enabled via** state,
+  immediate checkbox commit/rollback, per-account stale state, reconnect,
+  disconnect one of several accounts, remote-revocation uncertainty, local
+  disconnect failure, read-only entitlement pause/restore, and offline.
+- Verify focus return, live announcements, keyboard use, 44 px touch targets,
+  375 px, 200% zoom, high contrast, reduced motion, and no horizontal overflow.
+- Re-run Profile, Planning, Appearance, Notifications, Subscription, AI access,
+  Account, Quick Add, sign-out, and account-deletion journeys.
+
+### Plan and Timeline
+
+- Storybook covers no events, timed, overlapping, private Busy, all-day,
+  multi-day, cross-midnight, recurring exception, focus-time, out-of-office,
+  event-only, stale, partial failure, offline, read-only, dense, and narrow
+  states.
+- Browser tests cover Settings selection through Timeline display, Google link
+  validation, personal/work provenance, exact shared-event deduplication,
+  observation failover/redaction, saved-timezone projection, all-day date
+  ownership, DST gap and repeated time, combined task/event lanes, pointer hit
+  testing, short-event 44 px link targets, desktop inspector, mobile Plan, 200%
+  zoom, keyboard, touch, screen reader names, focus, and reduced motion.
+- Re-run the unchanged list Planner, Plan/Done, task drag, task resize, due
+  time, completion, Timeline zoom, offline restore, and provider-failure
+  journeys.
+
+### Release
+
+- Keep the feature and Google provider behind independent off-by-default kill
+  switches until migrations, non-production real-account smoke, consent-screen
+  verification, health/alerting, revocation, and rollback are proven.
+- Run format, architecture, MCP registry, database, lint, typecheck, unit,
+  Storybook interaction/accessibility, app build, and focused desktop/mobile
+  end-to-end gates before release.
+
+## Access limitations
+
+This review used first-party documentation and Uredan's local mock product. It
+did not authenticate into live Sunsama, Notion Calendar, Structured, Morgen,
+Todoist, Things, Linear, or Google consent flows. Sunsama, Structured, and
+Morgen do not fully document their immediate post-OAuth calendar defaults, so
+no default was inferred. Sync latency, quota behavior, Workspace administrator
+policy, Google verification, and physical mobile-browser consent return remain
+implementation and release evidence, not claims established by this research.

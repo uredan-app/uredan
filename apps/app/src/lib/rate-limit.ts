@@ -98,6 +98,31 @@ export const rateLimitPolicies = {
     limit: 20,
     windowMs: 10 * 60_000
   },
+  calendarAuthorization: {
+    scope: "calendar-authorization",
+    limit: 10,
+    windowMs: 10 * 60_000
+  },
+  calendarRead: {
+    scope: "calendar-read",
+    limit: 120,
+    windowMs: 60_000
+  },
+  calendarMutation: {
+    scope: "calendar-mutation",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
+  calendarNotification: {
+    scope: "calendar-notification",
+    limit: 600,
+    windowMs: 60_000
+  },
+  calendarSyncCron: {
+    scope: "calendar-sync-cron",
+    limit: 30,
+    windowMs: 10 * 60_000
+  },
   reminderDeliveryCron: {
     scope: "reminder-delivery-cron",
     limit: 30,

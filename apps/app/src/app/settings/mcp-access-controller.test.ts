@@ -10,7 +10,7 @@ import {
 const connection = {
   id: `mcp_${"a".repeat(43)}`,
   name: "Planning assistant",
-  scopes: ["tasks:read", "preferences:read"],
+  scopes: ["tasks:read", "preferences:read", "calendar:read"],
   connectedAt: "2026-07-28T10:00:00.000Z",
   lastUsedAt: null
 };
@@ -21,7 +21,7 @@ describe("MCP connection parsing", () => {
       {
         id: `mcp_${"a".repeat(43)}`,
         clientLabel: "Planning assistant",
-        scopes: ["tasks:read", "preferences:read"],
+        scopes: ["tasks:read", "preferences:read", "calendar:read"],
         connectedAt: "2026-07-28T10:00:00.000Z",
         lastUsedAt: null
       }

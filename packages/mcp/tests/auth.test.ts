@@ -105,6 +105,21 @@ describe("MCP bearer verification", () => {
     );
   });
 
+  it("retains the least-privilege calendar read scope", async () => {
+    const store = grantStore();
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      introspect: vi.fn(async () => introspection()),
+      verifyJwt: vi.fn(async () => payload({ scope: "openid calendar:read" }))
+    });
+
+    expect(result.scopes).toEqual(["calendar:read"]);
+    expect(result.authInfo.scopes).toEqual(["calendar:read"]);
+    expect(store.authorize).toHaveBeenCalledWith(
+      expect.objectContaining({ scopes: ["calendar:read"] })
+    );
+  });
+
   it("rejects a token without any Uredan capability scope", async () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {

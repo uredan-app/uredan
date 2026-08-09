@@ -133,7 +133,7 @@ export function createUredanMcpPostHandler(
         version: "1.0.0"
       },
       instructions:
-        "Uredan is a single-user daily planner. Use explicit YYYY-MM-DD dates in the user's saved timezone. Braindump is unscheduled; Weekly Backlog is scoped to a Monday week and is not Braindump. Reads may roll incomplete historical tasks to saved-local Today. Expired access remains readable, while task writes are server-rejected. The tasks_delete tool is permanent."
+        "Uredan is a single-user daily planner. Use explicit YYYY-MM-DD dates in the user's saved timezone. Braindump is unscheduled; Weekly Backlog is scoped to a Monday week and is not Braindump. Selected external calendar events are read-only and remain distinct from tasks. Reads may roll incomplete historical tasks to saved-local Today. Expired access remains readable, while task writes are server-rejected. The tasks_delete tool is permanent."
     },
     {
       basePath: "",

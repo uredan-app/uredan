@@ -171,6 +171,12 @@ trusted domains.
 | `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
 | `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
 | `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
+| `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                   | `live` in hosted environments         |
+| Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
+| Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
+| Calendar provider-identity keyring           | production-only keys     | separate nonproduction keys           |
 | `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | dedicated production key | separate nonproduction key            |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                   | `true`                                |
@@ -205,6 +211,123 @@ Keep `UREDAN_MCP_ENABLED=false` in every environment until the accepted OAuth
 verifier and production task-application composition are present and the
 interoperability, rate-limit, and rollout gates in `docs/mcp.md` pass. The
 transport has no runtime test principal or browser-session fallback.
+
+### Read-only Google Calendar rollout gate
+
+The calendar platform and Google provider are independently disabled by
+default. Keep both flags `false` until the additive calendar migration has
+landed and the isolated environment has all of the following:
+
+1. a Google OAuth web client whose only callback is the exact derived
+   `/api/integrations/calendar/google/callback` URL on `NEXT_PUBLIC_APP_URL`;
+2. a verified consent screen, privacy policy, support contacts, and only the
+   accepted `openid`, `email`, CalendarList read-only, and Events read-only
+   scopes;
+3. one active 32-byte AES-GCM credential key, any still-required historical
+   credential keys, and a separate active-plus-historical 32-byte
+   provider-identity HMAC keyring;
+4. a public HTTPS notification endpoint on the same application origin, with
+   content-free channel health and alerting;
+5. personal Google and Workspace smoke accounts that contain no production
+   calendar data in Preview; and
+6. verified first connect, Add another account, primary-calendar default,
+   selection rollback, exact shared-event deduplication, incremental reset,
+   wrong-account reconnect, per-account disconnect, and all-connections account
+   deletion, including the ten-minute provider-subject quarantine and deletion
+   claim recovery path.
+
+Enable `UREDAN_CALENDAR_PLATFORM_ENABLED=true` first while the Google flag stays
+off. This keeps existing cleanup reachable without allowing new grants. Enable
+`UREDAN_GOOGLE_CALENDAR_ENABLED=true` only after the real-account smoke and
+Google verification gates pass. The provider kill switch is the Google flag:
+turning it off suspends new authorization and synchronization while retaining
+Settings access for per-account disconnect. Turning the platform flag off is
+allowed only after every local connection is purged or the cleanup surface has
+an independently reviewed emergency path.
+
+`GET /api/cron/sync-calendar-integrations` runs every minute under
+`CRON_SECRET`. It performs retention, up to four atomically claimed CalendarList
+rediscoveries, up to eight owner-fair due-calendar claims in two just-in-time
+waves of four workers, and two watch renewals. Those provider groups run
+concurrently. Google requests abort after four seconds, each event claim accepts
+at most three total requests or 7,500 events, and the owner-wide selection limit
+is 100 calendars across at most 25 connected accounts. Treat 15-minute healthy
+freshness as a monitored rollout target, not a universal load-independent
+guarantee. Keep provider flags off until freshness percentiles, due backlog,
+open circuits, and repeated discovery/sync/renewal failures are alerted and
+scaling is ready; never log provider response bodies, calendar labels, event
+titles, or credentials.
+
+Five consecutive transient calendar failures open the affected circuit for one
+hour before an automatic half-open probe; a writable user may schedule an
+earlier account-scoped probe with **Try sync again**. Monitor open circuits and
+manual retry outcomes without recording account labels or provider identifiers.
+Retention also prunes expired, content-free provider-subject quarantines. Every
+connection or owner purge requires an active ten-minute quarantine created
+before remote revocation; monitor rejected active-quarantine callbacks and
+expired-quarantine cleanup as bounded counts only. Account deletion uses one
+leased owner claim, aborts remote cleanup at its shared deadline, waits for all
+started provider calls to settle, and releases only its own claim on a
+recoverable pre-identity failure.
+Event and destructive-mutation responses carry an ordered `generation:uuid`
+projection epoch; alert on parse or equal-generation UUID conflicts because a
+client must reject those responses rather than repopulate purged event data.
+
+#### Calendar key rotation and retirement
+
+Calendar key names are content-derived: `sha256-` followed by the first 16
+base64url characters of the SHA-256 digest of the decoded 32-byte key. The
+runtime rejects any key whose configured name does not match its bytes. A key
+name is therefore immutable and must never be reused for replacement bytes.
+The credential ring is configured by `UREDAN_CALENDAR_CREDENTIAL_ACTIVE_KEY`
+and `UREDAN_CALENDAR_CREDENTIAL_KEYS`; the provider-identity ring uses
+`UREDAN_CALENDAR_IDENTITY_ACTIVE_KEY` and
+`UREDAN_CALENDAR_IDENTITY_KEYS`. Each `*_KEYS` value is a JSON object with one
+to eight content-derived key IDs mapped to canonical base64url key material.
+
+Rotate either keyring in three deployments:
+
+1. Add the new key to the relevant `*_KEYS` JSON object while the old key stays
+   active. Deploy this overlap configuration everywhere and wait for the prior
+   deployment to drain. Every live instance must know both keys before the
+   active key changes.
+2. Change the relevant `*_ACTIVE_KEY` to the new content-derived key ID while
+   retaining both entries. The minute cron re-encrypts a bounded batch of OAuth
+   payloads and refresh tokens under the active credential key using their
+   exact owner and transaction/connection context. Provider-identity hashes are
+   different: raw Google subjects are deliberately not retained, so an old
+   identity hash migrates atomically only when that exact account reconnects.
+3. Call the authenticated deployment gate with
+   `GET /api/cron/sync-calendar-integrations?key-retirement=credential` or
+   `?key-retirement=identity` and `Authorization: Bearer $CRON_SECRET`. HTTP
+   `409` means at least one required reference still uses a historical or
+   unavailable key; HTTP `200` means the requested inventory is entirely on the
+   active key. Run the credential gate repeatedly until its bounded rewrap is
+   complete. Require two successful checks at least 15 minutes apart after the
+   old deployment drained, then remove only that historical key and deploy.
+
+The scheduled minute path performs only indexed, bounded rewrap work for the
+historical key IDs present in configuration. The cross-table retirement
+inventory is a manual gate operation and does not run on every cron tick. Its
+six grouped counts share one read-only, repeatable-read snapshot; a successful
+snapshot is still an operational gate rather than a permanent assertion about
+writes after that transaction commits, which is why the drained-deployment and
+two-check rule above is mandatory.
+
+The identity gate counts connected accounts, unexpired OAuth session and
+reconnect bindings, and unexpired provider-subject quarantines. It cannot become
+ready merely by waiting while a connected account still uses the historical
+identity key: that account must reconnect, disconnect, or retain the old key.
+This is intentional. Replacing `UREDAN_CALENDAR_IDENTITY_*` bytes in place would
+otherwise bypass duplicate-account ownership, wrong-account reconnect, OAuth
+session binding, and the late-revocation quarantine. No raw issuer or subject is
+stored to make eager identity rehashing possible. `?key-retirement=all` requires
+both independent inventories to be ready.
+
+Production and every hosted Preview use `UREDAN_GOOGLE_CALENDAR_MODE=live`.
+Mock mode is local/test only and fails closed when `VERCEL_ENV` is present or
+`NODE_ENV=production`. Never copy production OAuth clients, encrypted tokens,
+event projections, credential keys, or provider-identity keys to Preview.
 
 ### AI task-suggestion rollout gate
 

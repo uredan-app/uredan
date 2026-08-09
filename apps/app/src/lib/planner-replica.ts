@@ -1,6 +1,10 @@
 import Dexie, { type Table } from "dexie";
 
 import type { BillingMode } from "./billing-mode";
+import {
+  parseCalendarEventsResponse,
+  type CalendarEventProjection
+} from "./calendar-events-client";
 import type { EntitlementView, PlannerTask, TaskPriority } from "./planner";
 import {
   comparePositionKeys,
@@ -26,7 +30,7 @@ import {
 type ReplicaMode = "live" | "mock";
 type ReplicaPhase = "idle" | "offline" | "syncing" | "error";
 type ReplicaBroadcastMessage = {
-  kind: "changed" | "purged";
+  kind: "changed" | "purged" | "calendar-events-purged";
   requestSync: boolean;
 };
 type ReplicaSessionBroadcastMessage = {
@@ -35,6 +39,9 @@ type ReplicaSessionBroadcastMessage = {
   sessionBinding: string | null;
 };
 const COMPACTION_SORT_KEY_STEP = 1024;
+const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
+const CALENDAR_PROJECTION_EPOCH_PATTERN =
+  /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 class PositionCompactionRequiredError extends Error {
   constructor() {
@@ -68,6 +75,22 @@ type ReplicaTaskRecord = {
   task: SyncTask | null;
   seededFromInitial?: boolean;
 };
+
+type ReplicaCalendarEventRangeRecord = {
+  ownerId: string;
+  startDate: string;
+  endDate: string;
+  projectionEpoch: string;
+  events: CalendarEventProjection[];
+  cachedAt: string;
+};
+
+export type PlannerReplicaCalendarEventRange = Omit<ReplicaCalendarEventRangeRecord, "ownerId">;
+
+export type PlannerReplicaCalendarEventRangeInput = Pick<
+  PlannerReplicaCalendarEventRange,
+  "startDate" | "endDate" | "projectionEpoch" | "events"
+>;
 
 type ReplicaOutboxRecord = {
   ownerId: string;
@@ -104,6 +127,7 @@ type ReplicaMetaRecord = {
   activationState?: "pending" | "failed" | "cancelled";
   namespaceMigrationCompleted?: boolean;
   taskCreationDrafts?: Record<string, PlannerReplicaTaskCreationDraftRecord>;
+  calendarProjectionEpoch?: string;
 };
 
 export type PlannerReplicaTaskCreationDraftRecord = {
@@ -132,6 +156,7 @@ class ReplicaDatabase extends Dexie {
   outbox!: Table<ReplicaOutboxRecord, [string, string]>;
   meta!: Table<ReplicaMetaRecord, string>;
   conflicts!: Table<PlannerReplicaConflict, [string, string]>;
+  calendarEventRanges!: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
 
   constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
     super(
@@ -144,6 +169,25 @@ class ReplicaDatabase extends Dexie {
       meta: "ownerId",
       conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]"
     });
+    this.version(2).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]"
+    });
+    this.version(3)
+      .stores({
+        tasks: "[ownerId+id], ownerId",
+        outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+        meta: "ownerId",
+        conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+        calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]"
+      })
+      .upgrade(async (transaction) => {
+        // V2 ranges predate the server projection epoch and cannot be proven current.
+        await transaction.table("calendarEventRanges").clear();
+      });
   }
 }
 
@@ -250,6 +294,10 @@ export type PlannerReplicaSessionActivationOptions = PlannerReplicaBootstrapOpti
   fetch?: typeof globalThis.fetch;
 };
 
+export type PlannerReplicaCalendarEventPurgeOptions = PlannerReplicaSessionActivationOptions & {
+  sessionBinding?: string | null;
+};
+
 const DEFAULT_REPLICA_DATABASE_NAME = "uredan-planner-replica-v1";
 const TRANSITIONAL_REPLICA_DATABASE_NAME = "nunc-planner-replica-v1";
 const ACTIVE_REPLICA_META_KEY = "__uredan_active_owner__";
@@ -259,6 +307,7 @@ const TRANSITIONAL_SESSION_ACTIVATION_META_KEY = "__nunc_session_activation__";
 const NAMESPACE_MIGRATION_META_KEY = "__uredan_namespace_migration__";
 const REPLICA_CHANNEL_PREFIX = "uredan-planner";
 const TRANSITIONAL_REPLICA_CHANNEL_PREFIX = "nunc-planner";
+export const PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT = 32;
 
 function sessionChannelName(databaseName: string): string {
   return `${REPLICA_CHANNEL_PREFIX}:${databaseName}:active-session`;
@@ -374,6 +423,7 @@ type ReplicaNamespaceSnapshot = {
   outbox: ReplicaOutboxRecord[];
   meta: ReplicaMetaRecord[];
   conflicts: PlannerReplicaConflict[];
+  calendarEventRanges: ReplicaCalendarEventRangeRecord[];
 };
 
 function migratedMetaRecord(record: ReplicaMetaRecord): ReplicaMetaRecord {
@@ -395,7 +445,8 @@ function hasReplicaNamespaceData(snapshot: ReplicaNamespaceSnapshot): boolean {
     snapshot.tasks.length > 0 ||
     snapshot.outbox.length > 0 ||
     snapshot.meta.length > 0 ||
-    snapshot.conflicts.length > 0
+    snapshot.conflicts.length > 0 ||
+    snapshot.calendarEventRanges.length > 0
   );
 }
 
@@ -408,12 +459,14 @@ async function replicaNamespaceSnapshot(
     database.outbox,
     database.meta,
     database.conflicts,
+    database.calendarEventRanges,
     async () => {
-      const [tasks, outbox, meta, conflicts] = await Promise.all([
+      const [tasks, outbox, meta, conflicts, calendarEventRanges] = await Promise.all([
         database.tasks.toArray(),
         database.outbox.toArray(),
         database.meta.toArray(),
-        database.conflicts.toArray()
+        database.conflicts.toArray(),
+        database.calendarEventRanges.toArray()
       ]);
       await Promise.all([
         database.meta.delete(TRANSITIONAL_ACTIVE_REPLICA_META_KEY),
@@ -422,7 +475,7 @@ async function replicaNamespaceSnapshot(
           ownerId: TRANSITIONAL_SESSION_ACTIVATION_META_KEY
         })
       ]);
-      return { tasks, outbox, meta, conflicts };
+      return { tasks, outbox, meta, conflicts, calendarEventRanges };
     }
   );
 }
@@ -484,7 +537,8 @@ async function performPlannerReplicaNamespaceMigration(
       destination.tasks.count(),
       destination.outbox.count(),
       destination.meta.count(),
-      destination.conflicts.count()
+      destination.conflicts.count(),
+      destination.calendarEventRanges.count()
     ]);
     const destinationHasData = destinationCounts.some((count) => count > 0);
     const completedMigration = await destination.meta.get(NAMESPACE_MIGRATION_META_KEY);
@@ -500,11 +554,14 @@ async function performPlannerReplicaNamespaceMigration(
         destination.outbox,
         destination.meta,
         destination.conflicts,
+        destination.calendarEventRanges,
         async () => {
           if (snapshot.tasks.length) await destination.tasks.bulkPut(snapshot.tasks);
           if (snapshot.outbox.length) await destination.outbox.bulkPut(snapshot.outbox);
           if (migratedMeta.length) await destination.meta.bulkPut(migratedMeta);
           if (snapshot.conflicts.length) await destination.conflicts.bulkPut(snapshot.conflicts);
+          // Calendar projections are provider-derived and never cross a product namespace.
+          // Re-fetching is safer than copying data without a verified projection epoch.
           await destination.meta.put(namespaceMigrationMeta());
         }
       );
@@ -514,13 +571,15 @@ async function performPlannerReplicaNamespaceMigration(
         destination.tasks.count(),
         destination.outbox.count(),
         destination.meta.count(),
-        destination.conflicts.count()
+        destination.conflicts.count(),
+        destination.calendarEventRanges.count()
       ]);
       const expectedCounts = [
         snapshot.tasks.length,
         snapshot.outbox.length,
         migratedMeta.length + 1,
-        snapshot.conflicts.length
+        snapshot.conflicts.length,
+        0
       ];
       if (verifiedCounts.some((count, index) => count !== expectedCounts[index])) {
         throw new Error("The Uredan planner replica copy could not be verified.");
@@ -606,6 +665,69 @@ const emptySnapshot = (): PlannerReplicaSnapshot => ({
 const sequenceKey = (value: string) => value.padStart(30, "0");
 const nextSequence = (value: string) => (BigInt(value) + 1n).toString();
 const taskKey = (ownerId: string, taskId: string): [string, string] => [ownerId, taskId];
+const calendarEventRangeKey = (
+  ownerId: string,
+  startDate: string,
+  endDate: string
+): [string, string, string] => [ownerId, startDate, endDate];
+
+function calendarDateEpoch(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("The calendar event range is not valid.");
+  }
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  const epoch = Date.UTC(year, month - 1, day);
+  if (new Date(epoch).toISOString().slice(0, 10) !== date) {
+    throw new Error("The calendar event range is not valid.");
+  }
+  return epoch;
+}
+
+function assertCalendarEventRange(startDate: string, endDate: string): void {
+  const start = calendarDateEpoch(startDate);
+  const end = calendarDateEpoch(endDate);
+  const days = Math.round((end - start) / 86_400_000) + 1;
+  if (days < 1 || days > 28) {
+    throw new Error("The calendar event range must contain between 1 and 28 days.");
+  }
+}
+
+function calendarProjectionEpoch(value: string): { value: string; generation: bigint } {
+  if (!CALENDAR_PROJECTION_EPOCH_PATTERN.test(value)) {
+    throw new Error("The calendar projection epoch is not valid.");
+  }
+  const normalized = value.toLowerCase();
+  return {
+    value: normalized,
+    generation: BigInt(normalized.slice(0, normalized.indexOf(":")))
+  };
+}
+
+type CalendarProjectionEpochReconciliation =
+  | { status: "current"; meta: ReplicaMetaRecord }
+  | { status: "changed"; meta: ReplicaMetaRecord }
+  | { status: "stale"; meta: ReplicaMetaRecord };
+
+function reconcileCalendarProjectionEpochMeta(
+  meta: ReplicaMetaRecord,
+  nextEpochValue: string
+): CalendarProjectionEpochReconciliation {
+  const nextEpoch = calendarProjectionEpoch(nextEpochValue);
+  const currentEpoch = meta.calendarProjectionEpoch
+    ? calendarProjectionEpoch(meta.calendarProjectionEpoch)
+    : null;
+  if (currentEpoch?.value === nextEpoch.value) return { status: "current", meta };
+  if (currentEpoch && nextEpoch.generation <= currentEpoch.generation) {
+    return { status: "stale", meta };
+  }
+  return {
+    status: "changed",
+    meta: {
+      ...meta,
+      calendarProjectionEpoch: nextEpoch.value
+    }
+  };
+}
 
 type ReplicaPlacement = {
   plannedDate: string | null;
@@ -661,14 +783,17 @@ async function clearReplicaForSessionEnd(
     database.outbox,
     database.meta,
     database.conflicts,
+    database.calendarEventRanges,
     async () => {
-      const [meta, active, taskCount, pendingCount, conflictCount] = await Promise.all([
-        database.meta.get(ownerId),
-        database.meta.get(ACTIVE_REPLICA_META_KEY),
-        database.tasks.where("ownerId").equals(ownerId).count(),
-        database.outbox.where("ownerId").equals(ownerId).count(),
-        database.conflicts.where("ownerId").equals(ownerId).count()
-      ]);
+      const [meta, active, taskCount, pendingCount, conflictCount, calendarRangeCount] =
+        await Promise.all([
+          database.meta.get(ownerId),
+          database.meta.get(ACTIVE_REPLICA_META_KEY),
+          database.tasks.where("ownerId").equals(ownerId).count(),
+          database.outbox.where("ownerId").equals(ownerId).count(),
+          database.conflicts.where("ownerId").equals(ownerId).count(),
+          database.calendarEventRanges.where("ownerId").equals(ownerId).count()
+        ]);
       if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
         return { status: "blocked", pendingCount, conflictCount };
       }
@@ -678,6 +803,7 @@ async function clearReplicaForSessionEnd(
         database.tasks.where("ownerId").equals(ownerId).delete(),
         database.outbox.where("ownerId").equals(ownerId).delete(),
         database.conflicts.where("ownerId").equals(ownerId).delete(),
+        database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
         fenceBinding
           ? database.meta.put(sessionEndingMeta(ownerId, fenceBinding))
           : database.meta.delete(ownerId),
@@ -690,7 +816,12 @@ async function clearReplicaForSessionEnd(
       ]);
       return {
         status: "cleared",
-        hadReplica: meta !== undefined || taskCount > 0 || pendingCount > 0 || conflictCount > 0,
+        hadReplica:
+          meta !== undefined ||
+          taskCount > 0 ||
+          pendingCount > 0 ||
+          conflictCount > 0 ||
+          calendarRangeCount > 0,
         fenced: fenceBinding !== undefined
       };
     }
@@ -812,6 +943,7 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
 export class PlannerReplica {
   private readonly db: ReplicaDatabase;
   private readonly listeners = new Set<() => void>();
+  private readonly calendarEventPurgeListeners = new Set<() => void>();
   private readonly channel: BroadcastChannel | null;
   private readonly sessionChannel: BroadcastChannel | null;
   private readonly databaseName: string;
@@ -846,16 +978,33 @@ export class PlannerReplica {
     return () => this.listeners.delete(listener);
   };
 
+  subscribeCalendarEventPurges = (listener: () => void): (() => void) => {
+    this.calendarEventPurgeListeners.add(listener);
+    return () => this.calendarEventPurgeListeners.delete(listener);
+  };
+
   private emit() {
     for (const listener of this.listeners) listener();
+  }
+
+  private notifyCalendarEventPurged() {
+    for (const listener of this.calendarEventPurgeListeners) listener();
+    this.channel?.postMessage({
+      kind: "calendar-events-purged",
+      requestSync: false
+    } satisfies ReplicaBroadcastMessage);
   }
 
   private readonly handlePeerMessage = (event: MessageEvent<ReplicaBroadcastMessage>) => {
     if (
       !event.data ||
-      !["changed", "purged"].includes(event.data.kind) ||
+      !["changed", "purged", "calendar-events-purged"].includes(event.data.kind) ||
       typeof event.data.requestSync !== "boolean"
     ) {
+      return;
+    }
+    if (event.data.kind === "calendar-events-purged") {
+      for (const listener of this.calendarEventPurgeListeners) listener();
       return;
     }
     if (event.data.kind === "purged") {
@@ -1076,6 +1225,131 @@ export class PlannerReplica {
       this.emit();
       throw error;
     }
+  }
+
+  private async ensureInitializedForCalendarEvents(): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) {
+      throw new Error("Planner replica has not been initialized.");
+    }
+  }
+
+  async cacheCalendarEventRange(
+    input: PlannerReplicaCalendarEventRangeInput
+  ): Promise<PlannerReplicaCalendarEventRange | null> {
+    assertCalendarEventRange(input.startDate, input.endDate);
+    const projectionEpoch = calendarProjectionEpoch(input.projectionEpoch).value;
+    const events = parseCalendarEventsResponse({ events: input.events });
+    await this.ensureInitializedForCalendarEvents();
+    const record: ReplicaCalendarEventRangeRecord = {
+      ownerId: this.options.ownerId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      projectionEpoch,
+      events,
+      cachedAt: this.now()
+    };
+    const reconciliation = await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async () => {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status === "stale") return next.status;
+        if (next.status === "changed") {
+          await this.db.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+          await this.db.meta.put(next.meta);
+        }
+        await this.db.calendarEventRanges.put(record);
+        const ownerRanges = await this.db.calendarEventRanges
+          .where("ownerId")
+          .equals(this.options.ownerId)
+          .toArray();
+        const excess = ownerRanges.length - PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT;
+        if (excess > 0) {
+          const oldestKeys = ownerRanges
+            .toSorted(
+              (left, right) =>
+                left.cachedAt.localeCompare(right.cachedAt) ||
+                left.startDate.localeCompare(right.startDate) ||
+                left.endDate.localeCompare(right.endDate)
+            )
+            .slice(0, excess)
+            .map((range) => calendarEventRangeKey(range.ownerId, range.startDate, range.endDate));
+          await this.db.calendarEventRanges.bulkDelete(oldestKeys);
+        }
+        return next.status;
+      }
+    );
+    if (reconciliation === "stale") return null;
+    if (reconciliation === "changed") this.notifyCalendarEventPurged();
+    return {
+      startDate: record.startDate,
+      endDate: record.endDate,
+      projectionEpoch: record.projectionEpoch,
+      events: record.events,
+      cachedAt: record.cachedAt
+    };
+  }
+
+  async loadCalendarEventRange(
+    startDate: string,
+    endDate: string
+  ): Promise<PlannerReplicaCalendarEventRange | null> {
+    assertCalendarEventRange(startDate, endDate);
+    await this.ensureInitializedForCalendarEvents();
+    return await this.db.transaction("rw", this.db.calendarEventRanges, this.db.meta, async () => {
+      const meta = await this.meta();
+      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertActiveSession(meta, active);
+      const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
+      const record = await this.db.calendarEventRanges.get(key);
+      if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
+      const retentionCutoff = Date.parse(this.now()) - CALENDAR_EVENT_RETENTION_MILLISECONDS;
+      const retainedEvents = parseCalendarEventsResponse({ events: record.events }).filter(
+        (event) => Date.parse(event.lastConfirmedAt) >= retentionCutoff
+      );
+      if (retainedEvents.length === 0 && record.events.length > 0) {
+        await this.db.calendarEventRanges.delete(key);
+        return null;
+      }
+      if (retainedEvents.length !== record.events.length) {
+        await this.db.calendarEventRanges.put({ ...record, events: retainedEvents });
+      }
+      return {
+        startDate: record.startDate,
+        endDate: record.endDate,
+        projectionEpoch: record.projectionEpoch,
+        events: retainedEvents,
+        cachedAt: record.cachedAt
+      };
+    });
+  }
+
+  async reconcileCalendarProjectionEpoch(projectionEpochValue: string): Promise<boolean | null> {
+    const projectionEpoch = calendarProjectionEpoch(projectionEpochValue).value;
+    await this.ensureInitializedForCalendarEvents();
+    const status = await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async () => {
+        const meta = await this.meta();
+        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertActiveSession(meta, active);
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status !== "changed") return next.status;
+        await this.db.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+        await this.db.meta.put(next.meta);
+        return next.status;
+      }
+    );
+    if (status === "stale") return null;
+    if (status === "changed") this.notifyCalendarEventPurged();
+    return status === "changed";
   }
 
   private async refresh(): Promise<PlannerReplicaSnapshot> {
@@ -2108,6 +2382,7 @@ async function activateVerifiedPlannerReplicaSession(
       database.outbox,
       database.meta,
       database.conflicts,
+      database.calendarEventRanges,
       async () => {
         const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
         if (
@@ -2130,6 +2405,7 @@ async function activateVerifiedPlannerReplicaSession(
             database.tasks.where("ownerId").equals(ownerId).delete(),
             database.outbox.where("ownerId").equals(ownerId).delete(),
             database.conflicts.where("ownerId").equals(ownerId).delete(),
+            database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
             database.meta.delete(ownerId)
           ]);
         }
@@ -2174,6 +2450,152 @@ export async function recoverPlannerReplicaSession(
   options: PlannerReplicaSessionActivationOptions = {}
 ): Promise<void> {
   await activateVerifiedPlannerReplicaSession(ownerId, sessionBinding, true, options);
+}
+
+export async function reconcilePlannerReplicaCalendarProjectionEpoch(
+  ownerId: string,
+  projectionEpochValue: string,
+  options: PlannerReplicaCalendarEventPurgeOptions = {}
+): Promise<boolean | null> {
+  const projectionEpoch = calendarProjectionEpoch(projectionEpochValue).value;
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  const sessionBinding = options.sessionBinding ?? null;
+
+  const reconcileWithFence = async (
+    verifiedCurrentSession: boolean
+  ): Promise<"changed" | "current" | "stale" | "empty" | "verification-required"> =>
+    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
+      const [rangeCount, meta, active] = await Promise.all([
+        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (!meta && rangeCount === 0) return "empty";
+      if (!meta || meta.sessionEnding) throw new Error("The planner session is ending.");
+      const activeSessionMatches =
+        active?.activeOwnerId === ownerId &&
+        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+      const storedSessionMatches =
+        sessionBinding === null || meta.sessionBinding === sessionBinding;
+      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+        return "verification-required";
+      }
+      const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+      if (next.status !== "changed") return next.status;
+      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+      await database.meta.put(next.meta);
+      return next.status;
+    });
+
+  let result: "changed" | "current" | "stale" | "empty" | "verification-required";
+  try {
+    await database.open();
+    result = await reconcileWithFence(false);
+    if (result === "verification-required") {
+      database.close();
+      if (!sessionBinding) {
+        throw new Error("The authenticated planner session must be activated online.");
+      }
+      await activatePlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB: options.indexedDB,
+        IDBKeyRange: options.IDBKeyRange,
+        fetch: options.fetch
+      });
+      await database.open();
+      result = await reconcileWithFence(true);
+      if (result === "verification-required") {
+        throw new Error("The authenticated planner session could not be verified.");
+      }
+    }
+  } finally {
+    database.close();
+  }
+
+  if (result === "changed" && typeof window !== "undefined" && "BroadcastChannel" in window) {
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+    channel.postMessage({
+      kind: "calendar-events-purged",
+      requestSync: false
+    } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  if (result === "stale") return null;
+  return result === "changed";
+}
+
+export async function purgePlannerReplicaCalendarEventRanges(
+  ownerId: string,
+  options: PlannerReplicaCalendarEventPurgeOptions = {}
+): Promise<boolean> {
+  await migratePlannerReplicaNamespace(options);
+  const databaseName = options.databaseName ?? DEFAULT_REPLICA_DATABASE_NAME;
+  const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
+  const sessionBinding = options.sessionBinding ?? null;
+
+  const clearWithFence = async (
+    verifiedCurrentSession: boolean
+  ): Promise<"cleared" | "empty" | "verification-required"> =>
+    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
+      const [rangeCount, meta, active] = await Promise.all([
+        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        database.meta.get(ownerId),
+        database.meta.get(ACTIVE_REPLICA_META_KEY)
+      ]);
+      if (rangeCount === 0) return "empty";
+      if (meta?.sessionEnding) throw new Error("The planner session is ending.");
+      const activeSessionMatches =
+        active?.activeOwnerId === ownerId &&
+        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+      const storedSessionMatches =
+        sessionBinding === null || meta?.sessionBinding === sessionBinding;
+      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+        return "verification-required";
+      }
+      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+      return "cleared";
+    });
+
+  let result: "cleared" | "empty" | "verification-required";
+  try {
+    await database.open();
+    result = await clearWithFence(false);
+    if (result === "verification-required") {
+      database.close();
+      if (!sessionBinding) {
+        throw new Error("The authenticated planner session must be activated online.");
+      }
+      await activatePlannerReplicaSession(ownerId, sessionBinding, {
+        databaseName,
+        indexedDB: options.indexedDB,
+        IDBKeyRange: options.IDBKeyRange,
+        fetch: options.fetch
+      });
+      await database.open();
+      result = await clearWithFence(true);
+      if (result === "verification-required") {
+        throw new Error("The authenticated planner session could not be verified.");
+      }
+    }
+  } finally {
+    database.close();
+  }
+
+  if (
+    (result === "cleared" || result === "empty") &&
+    typeof window !== "undefined" &&
+    "BroadcastChannel" in window
+  ) {
+    const channel = new BroadcastChannel(replicaChannelName(databaseName, ownerId));
+    channel.postMessage({
+      kind: "calendar-events-purged",
+      requestSync: false
+    } satisfies ReplicaBroadcastMessage);
+    channel.close();
+  }
+  return result === "cleared";
 }
 
 export async function preparePlannerReplicaForSessionEnd(

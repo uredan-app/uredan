@@ -1485,6 +1485,629 @@ export const mcpAuditEvents = pgTable(
   ]
 );
 
+export const calendarProjectionStates = pgTable(
+  "calendar_projection_states",
+  {
+    ownerId: uuid("owner_id")
+      .primaryKey()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    projectionGeneration: bigint("projection_generation", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    projectionEpoch: uuid("projection_epoch").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    check("calendar_projection_states_generation_valid", sql`${table.projectionGeneration} >= 0`)
+  ]
+);
+
+export const calendarAccountDeletionFences = pgTable(
+  "calendar_account_deletion_fences",
+  {
+    ownerId: uuid("owner_id")
+      .primaryKey()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    claimToken: uuid("claim_token").notNull(),
+    claimExpiresAt: timestamp("claim_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    check(
+      "calendar_account_deletion_fences_lease_valid",
+      sql`${table.claimExpiresAt} > ${table.updatedAt}`
+    )
+  ]
+);
+
+export const calendarProviderSubjectQuarantines = pgTable(
+  "calendar_provider_subject_quarantines",
+  {
+    provider: text("provider").$type<"google">().notNull(),
+    providerSubjectHash: text("provider_subject_hash").notNull(),
+    providerSubjectKeyVersion: text("provider_subject_key_version").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.provider, table.providerSubjectHash],
+      name: "calendar_provider_subject_quarantines_pk"
+    }),
+    index("calendar_provider_subject_quarantines_expiry_idx").on(
+      table.expiresAt,
+      table.provider,
+      table.providerSubjectHash,
+      table.providerSubjectKeyVersion
+    ),
+    check(
+      "calendar_provider_subject_quarantines_provider_valid",
+      sql`${table.provider} = 'google'`
+    ),
+    check(
+      "calendar_provider_subject_quarantines_subject_hash_valid",
+      sql`${table.providerSubjectHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_provider_subject_quarantines_subject_key_version_valid",
+      sql`${table.providerSubjectKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "calendar_provider_subject_quarantines_expiry_valid",
+      sql`${table.expiresAt} > ${table.createdAt}`
+    )
+  ]
+);
+
+export const calendarConnections = pgTable(
+  "calendar_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"google">().notNull(),
+    providerSubjectHash: text("provider_subject_hash").notNull(),
+    providerSubjectKeyVersion: text("provider_subject_key_version").notNull(),
+    accountLabel: text("account_label").notNull(),
+    grantedScopes: text("granted_scopes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    secretNonce: text("secret_nonce").notNull(),
+    secretAuthTag: text("secret_auth_tag").notNull(),
+    secretKeyVersion: text("secret_key_version").notNull(),
+    status: text("status")
+      .$type<"healthy" | "syncing" | "stale" | "needs_reconnect" | "unavailable">()
+      .notNull()
+      .default("healthy"),
+    statusReason: text("status_reason"),
+    connectedAt: timestamp("connected_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    lastDiscoveredAt: timestamp("last_discovered_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("calendar_connections_owner_id_unique").on(table.ownerId, table.id),
+    unique("calendar_connections_provider_subject_unique").on(
+      table.provider,
+      table.providerSubjectHash
+    ),
+    index("calendar_connections_owner_provider_idx").on(
+      table.ownerId,
+      table.provider,
+      table.connectedAt,
+      table.id
+    ),
+    index("calendar_connections_discovery_idx").on(
+      table.lastDiscoveredAt,
+      table.connectedAt,
+      table.id
+    ),
+    index("calendar_connections_subject_key_version_idx").on(
+      table.providerSubjectKeyVersion,
+      table.ownerId,
+      table.id
+    ),
+    index("calendar_connections_secret_key_rotation_idx").on(
+      table.secretKeyVersion,
+      table.ownerId,
+      table.id
+    ),
+    check("calendar_connections_provider_valid", sql`${table.provider} = 'google'`),
+    check(
+      "calendar_connections_subject_hash_valid",
+      sql`${table.providerSubjectHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_connections_subject_key_version_valid",
+      sql`${table.providerSubjectKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "calendar_connections_account_label_valid",
+      sql`char_length(btrim(${table.accountLabel})) between 1 and 320`
+    ),
+    check(
+      "calendar_connections_scopes_valid",
+      sql`cardinality(${table.grantedScopes}) between 1 and 16`
+    ),
+    check(
+      "calendar_connections_secret_ciphertext_valid",
+      sql`char_length(${table.secretCiphertext}) between 16 and 32768`
+    ),
+    check(
+      "calendar_connections_secret_nonce_valid",
+      sql`${table.secretNonce} ~ '^[A-Za-z0-9_-]{16,128}$'`
+    ),
+    check(
+      "calendar_connections_secret_auth_tag_valid",
+      sql`${table.secretAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$'`
+    ),
+    check(
+      "calendar_connections_secret_key_version_valid",
+      sql`${table.secretKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "calendar_connections_status_valid",
+      sql`${table.status} in ('healthy', 'syncing', 'stale', 'needs_reconnect', 'unavailable')`
+    ),
+    check(
+      "calendar_connections_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    )
+  ]
+);
+
+export const calendarConnectionCalendars = pgTable(
+  "calendar_connection_calendars",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    externalCalendarId: text("external_calendar_id").notNull(),
+    externalCalendarHash: text("external_calendar_hash").notNull(),
+    label: text("label").notNull(),
+    timezone: text("timezone").notNull(),
+    accessRole: text("access_role")
+      .$type<"freeBusyReader" | "reader" | "writer" | "owner">()
+      .notNull(),
+    primary: boolean("primary").notNull().default(false),
+    selected: boolean("selected").notNull().default(false),
+    status: text("status")
+      .$type<"healthy" | "syncing" | "stale" | "needs_reconnect" | "unavailable">()
+      .notNull()
+      .default("healthy"),
+    statusReason: text("status_reason"),
+    syncToken: text("sync_token"),
+    queryFingerprint: text("query_fingerprint"),
+    activeCohortId: uuid("active_cohort_id"),
+    pendingCohortId: uuid("pending_cohort_id"),
+    syncClaimToken: uuid("sync_claim_token"),
+    syncClaimExpiresAt: timestamp("sync_claim_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    retryCount: integer("retry_count").notNull().default(0),
+    nextSyncAt: timestamp("next_sync_at", { withTimezone: true, mode: "date" }),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.connectionId, table.externalCalendarHash],
+      name: "calendar_connection_calendars_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId],
+      foreignColumns: [calendarConnections.ownerId, calendarConnections.id],
+      name: "calendar_connection_calendars_owner_connection_fk"
+    }).onDelete("cascade"),
+    index("calendar_connection_calendars_owner_selected_idx").on(
+      table.ownerId,
+      table.selected,
+      table.connectionId,
+      table.externalCalendarHash
+    ),
+    index("calendar_connection_calendars_sync_due_idx").on(
+      table.selected,
+      table.nextSyncAt,
+      table.syncClaimExpiresAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    index("calendar_connection_calendars_retention_idx")
+      .on(table.lastConfirmedAt, table.ownerId, table.connectionId, table.externalCalendarHash)
+      .where(sql`${table.activeCohortId} is not null`),
+    check(
+      "calendar_connection_calendars_external_id_valid",
+      sql`char_length(${table.externalCalendarId}) between 1 and 2048`
+    ),
+    check(
+      "calendar_connection_calendars_external_hash_valid",
+      sql`${table.externalCalendarHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_connection_calendars_label_valid",
+      sql`char_length(btrim(${table.label})) between 1 and 500`
+    ),
+    check(
+      "calendar_connection_calendars_timezone_valid",
+      sql`char_length(btrim(${table.timezone})) between 1 and 100`
+    ),
+    check(
+      "calendar_connection_calendars_access_role_valid",
+      sql`${table.accessRole} in ('freeBusyReader', 'reader', 'writer', 'owner')`
+    ),
+    check(
+      "calendar_connection_calendars_selection_valid",
+      sql`not ${table.selected} or ${table.accessRole} <> 'freeBusyReader'`
+    ),
+    check(
+      "calendar_connection_calendars_status_valid",
+      sql`${table.status} in ('healthy', 'syncing', 'stale', 'needs_reconnect', 'unavailable')`
+    ),
+    check(
+      "calendar_connection_calendars_status_reason_valid",
+      sql`${table.statusReason} is null or ${table.statusReason} ~ '^[a-z0-9][a-z0-9._-]{0,79}$'`
+    ),
+    check(
+      "calendar_connection_calendars_query_fingerprint_valid",
+      sql`${table.queryFingerprint} is null or ${table.queryFingerprint} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_connection_calendars_cohorts_distinct",
+      sql`${table.activeCohortId} is null or ${table.pendingCohortId} is null or ${table.activeCohortId} <> ${table.pendingCohortId}`
+    ),
+    check("calendar_connection_calendars_retry_count_valid", sql`${table.retryCount} >= 0`)
+  ]
+);
+
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"google">().notNull(),
+    externalCalendarId: text("external_calendar_id").notNull(),
+    externalCalendarHash: text("external_calendar_hash").notNull(),
+    externalEventId: text("external_event_id").notNull(),
+    externalEventHash: text("external_event_hash").notNull(),
+    instanceKey: text("instance_key").notNull(),
+    instanceHash: text("instance_hash").notNull(),
+    recurrenceSeriesId: text("recurrence_series_id"),
+    originalStart: text("original_start"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("calendar_events_owner_id_unique").on(table.ownerId, table.id),
+    unique("calendar_events_external_identity_unique").on(
+      table.ownerId,
+      table.provider,
+      table.externalCalendarHash,
+      table.externalEventHash,
+      table.instanceHash
+    ),
+    index("calendar_events_owner_calendar_idx").on(
+      table.ownerId,
+      table.provider,
+      table.externalCalendarHash,
+      table.id
+    ),
+    check("calendar_events_provider_valid", sql`${table.provider} = 'google'`),
+    check(
+      "calendar_events_external_calendar_id_valid",
+      sql`char_length(${table.externalCalendarId}) between 1 and 2048`
+    ),
+    check(
+      "calendar_events_external_event_id_valid",
+      sql`char_length(${table.externalEventId}) between 1 and 2048`
+    ),
+    check(
+      "calendar_events_instance_key_valid",
+      sql`char_length(${table.instanceKey}) between 1 and 1024`
+    ),
+    check(
+      "calendar_events_hashes_valid",
+      sql`${table.externalCalendarHash} ~ '^[a-f0-9]{64}$' and ${table.externalEventHash} ~ '^[a-f0-9]{64}$' and ${table.instanceHash} ~ '^[a-f0-9]{64}$'`
+    )
+  ]
+);
+
+export const calendarEventObservations = pgTable(
+  "calendar_event_observations",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    eventId: uuid("event_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    externalCalendarHash: text("external_calendar_hash").notNull(),
+    cohortId: uuid("cohort_id").notNull(),
+    title: text("title").notNull(),
+    visibility: text("visibility").$type<"details" | "busy">().notNull(),
+    intervalKind: text("interval_kind").$type<"timed" | "all_day">(),
+    startsAt: timestamp("starts_at", { withTimezone: true, mode: "date" }),
+    endsAt: timestamp("ends_at", { withTimezone: true, mode: "date" }),
+    startDate: date("start_date", { mode: "string" }),
+    endDateExclusive: date("end_date_exclusive", { mode: "string" }),
+    sourceTimezone: text("source_timezone"),
+    externalUrl: text("external_url"),
+    status: text("status").$type<"confirmed" | "cancelled">().notNull(),
+    stale: boolean("stale").notNull().default(false),
+    providerEtag: text("provider_etag"),
+    providerUpdatedAt: timestamp("provider_updated_at", { withTimezone: true, mode: "date" }),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true, mode: "date" }).notNull(),
+    tombstoneExpiresAt: timestamp("tombstone_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.eventId, table.connectionId, table.cohortId],
+      name: "calendar_event_observations_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.eventId],
+      foreignColumns: [calendarEvents.ownerId, calendarEvents.id],
+      name: "calendar_event_observations_owner_event_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.externalCalendarHash],
+      foreignColumns: [
+        calendarConnectionCalendars.ownerId,
+        calendarConnectionCalendars.connectionId,
+        calendarConnectionCalendars.externalCalendarHash
+      ],
+      name: "calendar_event_observations_owner_calendar_fk"
+    }).onDelete("cascade"),
+    index("calendar_event_observations_owner_window_idx").on(
+      table.ownerId,
+      table.status,
+      table.startsAt,
+      table.startDate,
+      table.eventId
+    ),
+    index("calendar_event_observations_cohort_idx").on(
+      table.ownerId,
+      table.connectionId,
+      table.externalCalendarHash,
+      table.cohortId
+    ),
+    index("calendar_event_observations_retention_idx").on(
+      table.lastConfirmedAt,
+      table.ownerId,
+      table.eventId,
+      table.connectionId,
+      table.cohortId
+    ),
+    index("calendar_event_observations_tombstone_expiry_idx").on(
+      table.tombstoneExpiresAt,
+      table.ownerId,
+      table.eventId,
+      table.connectionId,
+      table.cohortId
+    ),
+    index("calendar_event_observations_replaced_cohort_idx").on(
+      table.updatedAt,
+      table.ownerId,
+      table.eventId,
+      table.connectionId,
+      table.cohortId
+    ),
+    check(
+      "calendar_event_observations_title_valid",
+      sql`char_length(btrim(${table.title})) between 1 and 500`
+    ),
+    check(
+      "calendar_event_observations_visibility_valid",
+      sql`${table.visibility} in ('details', 'busy') and (${table.visibility} <> 'busy' or ${table.title} = 'Busy')`
+    ),
+    check(
+      "calendar_event_observations_interval_valid",
+      sql`(${table.status} = 'cancelled' and ${table.intervalKind} is null and ${table.startsAt} is null and ${table.endsAt} is null and ${table.startDate} is null and ${table.endDateExclusive} is null) or (${table.intervalKind} = 'timed' and ${table.startsAt} is not null and ${table.endsAt} > ${table.startsAt} and ${table.startDate} is null and ${table.endDateExclusive} is null) or (${table.intervalKind} = 'all_day' and ${table.startsAt} is null and ${table.endsAt} is null and ${table.startDate} is not null and ${table.endDateExclusive} > ${table.startDate})`
+    ),
+    check(
+      "calendar_event_observations_status_valid",
+      sql`${table.status} in ('confirmed', 'cancelled')`
+    ),
+    check(
+      "calendar_event_observations_tombstone_valid",
+      sql`(${table.status} = 'cancelled') = (${table.tombstoneExpiresAt} is not null)`
+    ),
+    check(
+      "calendar_event_observations_timezone_valid",
+      sql`${table.sourceTimezone} is null or char_length(btrim(${table.sourceTimezone})) between 1 and 100`
+    ),
+    check(
+      "calendar_event_observations_external_url_valid",
+      sql`${table.externalUrl} is null or char_length(${table.externalUrl}) between 1 and 4096`
+    )
+  ]
+);
+
+export const calendarWatchChannels = pgTable(
+  "calendar_watch_channels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    externalCalendarHash: text("external_calendar_hash").notNull(),
+    providerChannelId: text("provider_channel_id").notNull(),
+    providerResourceId: text("provider_resource_id").notNull(),
+    providerResourceUri: text("provider_resource_uri").notNull(),
+    channelTokenHash: text("channel_token_hash").notNull(),
+    state: text("state").$type<"active" | "renewing" | "stopping">().notNull(),
+    renewalClaimToken: uuid("renewal_claim_token"),
+    renewalClaimExpiresAt: timestamp("renewal_claim_expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    renewalRetryAt: timestamp("renewal_retry_at", { withTimezone: true, mode: "date" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("calendar_watch_channels_provider_channel_unique").on(table.providerChannelId),
+    foreignKey({
+      columns: [table.ownerId, table.connectionId, table.externalCalendarHash],
+      foreignColumns: [
+        calendarConnectionCalendars.ownerId,
+        calendarConnectionCalendars.connectionId,
+        calendarConnectionCalendars.externalCalendarHash
+      ],
+      name: "calendar_watch_channels_owner_calendar_fk"
+    }).onDelete("cascade"),
+    index("calendar_watch_channels_renewal_idx").on(
+      table.state,
+      table.expiresAt,
+      table.renewalRetryAt,
+      table.renewalClaimExpiresAt,
+      table.ownerId,
+      table.connectionId
+    ),
+    index("calendar_watch_channels_expiry_idx").on(
+      table.expiresAt,
+      table.state,
+      table.renewalClaimExpiresAt,
+      table.id
+    ),
+    check(
+      "calendar_watch_channels_provider_channel_valid",
+      sql`char_length(${table.providerChannelId}) between 16 and 256`
+    ),
+    check(
+      "calendar_watch_channels_resource_id_valid",
+      sql`char_length(${table.providerResourceId}) between 1 and 1024`
+    ),
+    check(
+      "calendar_watch_channels_resource_uri_valid",
+      sql`char_length(${table.providerResourceUri}) between 1 and 4096`
+    ),
+    check(
+      "calendar_watch_channels_token_hash_valid",
+      sql`${table.channelTokenHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_watch_channels_state_valid",
+      sql`${table.state} in ('active', 'renewing', 'stopping')`
+    ),
+    check(
+      "calendar_watch_channels_renewal_claim_valid",
+      sql`(${table.state} = 'renewing') = (${table.renewalClaimToken} is not null and ${table.renewalClaimExpiresAt} is not null)`
+    )
+  ]
+);
+
+export const calendarOAuthTransactions = pgTable(
+  "calendar_oauth_transactions",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    provider: text("provider").$type<"google">().notNull(),
+    stateHash: text("state_hash").notNull(),
+    sessionIdHash: text("session_id_hash").notNull(),
+    sessionIdKeyVersion: text("session_id_key_version").notNull(),
+    mode: text("mode").$type<"connect" | "reconnect">().notNull(),
+    expectedConnectionId: uuid("expected_connection_id"),
+    expectedSubjectHash: text("expected_subject_hash"),
+    expectedSubjectKeyVersion: text("expected_subject_key_version"),
+    payloadCiphertext: text("payload_ciphertext").notNull(),
+    payloadNonce: text("payload_nonce").notNull(),
+    payloadAuthTag: text("payload_auth_tag").notNull(),
+    payloadKeyVersion: text("payload_key_version").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+    outcome: text("outcome").$type<
+      "connected" | "already_connected" | "wrong_account" | "cancelled" | "error"
+    >(),
+    resultingConnectionId: uuid("resulting_connection_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("calendar_oauth_transactions_state_hash_unique").on(table.stateHash),
+    foreignKey({
+      columns: [table.ownerId, table.expectedConnectionId],
+      foreignColumns: [calendarConnections.ownerId, calendarConnections.id],
+      name: "calendar_oauth_transactions_expected_connection_fk"
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.resultingConnectionId],
+      foreignColumns: [calendarConnections.ownerId, calendarConnections.id],
+      name: "calendar_oauth_transactions_resulting_connection_fk"
+    }).onDelete("cascade"),
+    index("calendar_oauth_transactions_owner_expires_idx").on(
+      table.ownerId,
+      table.expiresAt,
+      table.id
+    ),
+    index("calendar_oauth_transactions_expiry_idx").on(table.expiresAt, table.id),
+    index("calendar_oauth_transactions_payload_key_rotation_idx").on(
+      table.payloadKeyVersion,
+      table.expiresAt,
+      table.ownerId,
+      table.id
+    ),
+    check("calendar_oauth_transactions_provider_valid", sql`${table.provider} = 'google'`),
+    check(
+      "calendar_oauth_transactions_state_hash_valid",
+      sql`${table.stateHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_oauth_transactions_session_hash_valid",
+      sql`${table.sessionIdHash} ~ '^[a-f0-9]{64}$'`
+    ),
+    check(
+      "calendar_oauth_transactions_session_key_version_valid",
+      sql`${table.sessionIdKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check("calendar_oauth_transactions_mode_valid", sql`${table.mode} in ('connect', 'reconnect')`),
+    check(
+      "calendar_oauth_transactions_reconnect_valid",
+      sql`(${table.mode} = 'connect' and ${table.expectedConnectionId} is null and ${table.expectedSubjectHash} is null and ${table.expectedSubjectKeyVersion} is null) or (${table.mode} = 'reconnect' and ${table.expectedConnectionId} is not null and ${table.expectedSubjectHash} is not null and ${table.expectedSubjectKeyVersion} is not null)`
+    ),
+    check(
+      "calendar_oauth_transactions_expected_subject_valid",
+      sql`(${table.expectedSubjectHash} is null and ${table.expectedSubjectKeyVersion} is null) or (${table.expectedSubjectHash} ~ '^[a-f0-9]{64}$' and ${table.expectedSubjectKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$')`
+    ),
+    check(
+      "calendar_oauth_transactions_payload_valid",
+      sql`char_length(${table.payloadCiphertext}) between 16 and 8192 and ${table.payloadNonce} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadAuthTag} ~ '^[A-Za-z0-9_-]{16,128}$' and ${table.payloadKeyVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$'`
+    ),
+    check(
+      "calendar_oauth_transactions_consumed_valid",
+      sql`${table.consumedAt} is null or ${table.consumedAt} >= ${table.createdAt}`
+    ),
+    check(
+      "calendar_oauth_transactions_result_valid",
+      sql`(${table.outcome} is null and ${table.resultingConnectionId} is null) or (${table.consumedAt} is not null and ${table.outcome} in ('connected', 'already_connected', 'wrong_account', 'cancelled', 'error') and ((${table.outcome} in ('connected', 'already_connected')) = (${table.resultingConnectionId} is not null)))`
+    ),
+    check("calendar_oauth_transactions_expiry_valid", sql`${table.expiresAt} > ${table.createdAt}`)
+  ]
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
 type TaskRow = typeof tasks.$inferSelect;
@@ -1527,3 +2150,14 @@ export type McpOAuthGrant = typeof mcpOAuthGrants.$inferSelect;
 export type NewMcpOAuthGrant = typeof mcpOAuthGrants.$inferInsert;
 export type McpAuditEvent = typeof mcpAuditEvents.$inferSelect;
 export type NewMcpAuditEvent = typeof mcpAuditEvents.$inferInsert;
+export type CalendarConnection = typeof calendarConnections.$inferSelect;
+export type NewCalendarConnection = typeof calendarConnections.$inferInsert;
+export type CalendarConnectionCalendar = typeof calendarConnectionCalendars.$inferSelect;
+export type CalendarEvent = typeof calendarEvents.$inferSelect;
+export type CalendarEventObservation = typeof calendarEventObservations.$inferSelect;
+export type CalendarWatchChannel = typeof calendarWatchChannels.$inferSelect;
+export type CalendarOAuthTransaction = typeof calendarOAuthTransactions.$inferSelect;
+export type CalendarProjectionState = typeof calendarProjectionStates.$inferSelect;
+export type CalendarAccountDeletionFence = typeof calendarAccountDeletionFences.$inferSelect;
+export type CalendarProviderSubjectQuarantine =
+  typeof calendarProviderSubjectQuarantines.$inferSelect;

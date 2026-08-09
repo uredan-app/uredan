@@ -6,6 +6,8 @@ const mcpServerMocks = vi.hoisted(() => ({
   applicationExecute: vi.fn(),
   auditFinish: vi.fn(),
   auditStart: vi.fn(),
+  calendarApplication: { listEvents: vi.fn() },
+  calendarRolloutState: vi.fn(),
   createHandler: vi.fn(),
   enforceRateLimit: vi.fn(),
   grantRegisterOrTouch: vi.fn(),
@@ -54,6 +56,16 @@ vi.mock("./application-server", () => ({
       execute: mcpServerMocks.applicationExecute
     }
   })
+}));
+
+vi.mock("./calendar-application-server", () => ({
+  createCalendarApplicationRuntime: () => ({
+    application: mcpServerMocks.calendarApplication
+  })
+}));
+
+vi.mock("./calendar-integration-config", () => ({
+  resolveCalendarIntegrationRolloutState: mcpServerMocks.calendarRolloutState
 }));
 
 vi.mock("./rate-limit", async (importOriginal) => {
@@ -109,6 +121,7 @@ describe("MCP server adapter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mcpServerMocks.resolveConfig.mockReturnValue(config);
+    mcpServerMocks.calendarRolloutState.mockReturnValue({ enabled: true, available: true });
     mcpServerMocks.enforceRateLimit.mockResolvedValue(undefined);
     mcpServerMocks.grantRegisterOrTouch.mockResolvedValue({
       id: "grant-1",
@@ -252,6 +265,7 @@ describe("MCP server adapter", () => {
         start(input: Record<string, unknown>): Promise<void>;
         finish(input: Record<string, unknown>): Promise<void>;
       };
+      calendarApplicationFor(): Promise<unknown>;
       rateLimiter: {
         consume(input: { category: "write"; clientId: string; ownerId: string }): Promise<void>;
       };
@@ -260,6 +274,9 @@ describe("MCP server adapter", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(dependencies.calendarApplicationFor()).resolves.toBe(
+      mcpServerMocks.calendarApplication
+    );
     await dependencies.verifyToken(request, "token");
     expect(mcpServerMocks.grantRegisterOrTouch).toHaveBeenCalledWith(ownerId, {
       clientId: "client-1",
@@ -315,6 +332,14 @@ describe("MCP server adapter", () => {
       "tasks.create",
       { subject: ownerId },
       {}
+    );
+  });
+
+  it("does not register a calendar application factory while the platform is disabled", async () => {
+    mcpServerMocks.calendarRolloutState.mockReturnValue({ enabled: false, available: false });
+    await handleMcpPost(mcpRequest());
+    expect(mcpServerMocks.createHandler.mock.calls[0]![0]).not.toHaveProperty(
+      "calendarApplicationFor"
     );
   });
 });

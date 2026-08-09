@@ -32,6 +32,8 @@ import {
 } from "@uredan/mcp/server";
 
 import { createApplicationServerRuntime } from "./application-server";
+import { createCalendarApplicationRuntime } from "./calendar-application-server";
+import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
 import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
 import { createBrowserTaskApplication } from "./task-application-server";
 import { createTaskSystemContextForOwner } from "./task-system-server";
@@ -478,9 +480,15 @@ export async function handleMcpPost(request: Request): Promise<Response> {
 
   try {
     const runtime = createApplicationServerRuntime(request.headers);
+    const calendarRollout = resolveCalendarIntegrationRolloutState();
     const handler = createUredanMcpPostHandler({
       application: withCanonicalTaskMutationLimit(runtime.application, request),
       audit: createAuditSink(config),
+      ...(calendarRollout.enabled
+        ? {
+            calendarApplicationFor: async () => createCalendarApplicationRuntime().application
+          }
+        : {}),
       config,
       rateLimiter: createToolRateLimiter(request),
       taskApplicationFor: (principal) => createMcpTaskApplication(principal, request.headers),

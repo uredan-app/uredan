@@ -5,6 +5,11 @@ import { z } from "zod";
 
 import { assertSameOrigin, BillingUnavailableError, routeError } from "@/lib/http";
 import {
+  beginCalendarConnectionsForAccountDeletion,
+  clearCalendarConnectionsForAccountDeletion,
+  revokeCalendarConnectionsForAccountDeletion
+} from "@/lib/calendar-integration-service";
+import {
   McpSettingsUnavailableError,
   revokeMcpAccessForAccountDeletion
 } from "@/lib/mcp-settings-server";
@@ -47,6 +52,9 @@ function mcpCleanupUnavailableResponse(): Response {
 }
 
 export async function DELETE(request: Request): Promise<Response> {
+  let calendarDeletionOwnerId: string | null = null;
+  let calendarDeletionClaimToken: string | null = null;
+  let identityDeleted = false;
   try {
     assertSameOrigin(request);
     if (isMockAuthMode()) {
@@ -79,13 +87,37 @@ export async function DELETE(request: Request): Promise<Response> {
       }
     }
 
+    const calendarDeletionClaim = await beginCalendarConnectionsForAccountDeletion(session.user.id);
+    if (!calendarDeletionClaim) {
+      return Response.json(
+        { error: "Account deletion is already in progress." },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    calendarDeletionOwnerId = session.user.id;
+    calendarDeletionClaimToken = calendarDeletionClaim.claimToken;
+    await revokeCalendarConnectionsForAccountDeletion(
+      session.user.id,
+      calendarDeletionClaim.claimToken
+    );
     await revokeMcpAccessForAccountDeletion(session.user.id);
     await prepareTaskAttachmentAccountDeletion(session.user.id);
     await deleteCurrentAuthUser({ requestHeaders: request.headers });
+    identityDeleted = true;
     await finalizeTaskAttachmentAccountDeletion(session.user.id);
 
     return new Response(null, { status: 204 });
   } catch (error) {
+    if (calendarDeletionOwnerId && calendarDeletionClaimToken && !identityDeleted) {
+      try {
+        await clearCalendarConnectionsForAccountDeletion(
+          calendarDeletionOwnerId,
+          calendarDeletionClaimToken
+        );
+      } catch (clearError) {
+        return routeError(clearError);
+      }
+    }
     if (error instanceof McpProviderError || error instanceof McpSettingsUnavailableError) {
       return mcpCleanupUnavailableResponse();
     }

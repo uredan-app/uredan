@@ -252,6 +252,30 @@ Keep task-library hierarchy quiet:
 No new brand token, logo variant, accent family, illustration, or elevated
 ordinary task-card treatment is approved for this feature set.
 
+## External integration identity
+
+Provider identity is recognition metadata inside Uredan, not an alternate
+product brand. A Google Calendar connection may use a provider-approved mark
+only beside the visible provider name. Do not turn the connection surface,
+button, page, or Timeline into a provider-colored card, accent family,
+gradient, or decorative illustration.
+
+When one provider has multiple connected accounts, show its mark once at the
+provider-group heading. Account sections use verified email and calendar text,
+not repeated provider marks, profile photos, domain logos, or account-specific
+brand colors. Work and personal accounts share the same neutral hierarchy;
+color never communicates account identity, connection health, or source
+authority by itself.
+
+External event and calendar colors are subordinate hints and never the only or
+primary source of meaning. Use neutral Uredan surfaces, visible provider or
+calendar text, standard semantic state, and the existing focus treatment.
+External event blocks must remain structurally distinct from Uredan task
+blocks: no task checkbox, task-card silhouette, completion motion, or editable
+appearance. This calendar expansion adds no Uredan brand token, logo variant,
+or provider-specific design-system primitive. The accepted boundary is defined
+by [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
+
 ## Misuse
 
 Do not:

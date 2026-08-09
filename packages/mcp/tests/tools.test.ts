@@ -1,10 +1,12 @@
 import {
   ApplicationError,
   ApplicationPrincipal,
+  calendarCapabilityRegistry,
   mcpCapabilityRegistrations,
   taskCapabilityIds,
   taskCapabilityRegistry,
   type UredanApplicationService,
+  type CalendarApplication,
   type TaskApplication
 } from "@uredan/application";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -80,6 +82,119 @@ function rateLimiter(
 }
 
 describe("MCP tool enforcement", () => {
+  it("registers and invokes the calendar read capability with provider-neutral metadata", async () => {
+    const events = {
+      projectionEpoch: "7:33333333-3333-4333-8333-333333333333",
+      events: [
+        {
+          id: "5a3990c9-0dd2-4522-9c0f-38f97a7b4f16",
+          provider: "google" as const,
+          title: "Planning review",
+          visibility: "details" as const,
+          interval: {
+            kind: "timed" as const,
+            startsAt: "2026-08-10T08:00:00.000Z",
+            endsAt: "2026-08-10T08:30:00.000Z",
+            sourceTimezone: "Europe/Zagreb"
+          },
+          source: {
+            calendarLabel: "Work",
+            accountLabel: "alex@example.test",
+            availableViaAccounts: 1,
+            externalUrl: "https://calendar.google.com/calendar/event?eid=opaque"
+          },
+          stale: false,
+          lastConfirmedAt: "2026-08-09T10:00:00.000Z"
+        }
+      ]
+    };
+    const listEvents = vi.fn(async () => events);
+    const calendarApplication = { listEvents } as CalendarApplication;
+    const calendarApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) => calendarApplication
+    );
+    const audit = auditSink();
+    const limiter = rateLimiter();
+    const { callbacks, configs, server } = captureTools();
+
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      calendarApplicationFor,
+      rateLimiter: limiter
+    });
+
+    const capability = calendarCapabilityRegistry["calendar.events.list"];
+    expect(configs.get("calendar_events_list")).toMatchObject({
+      title: "List calendar events",
+      description: capability.description,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      _meta: {
+        "uredan/capability": "calendar.events.list",
+        "uredan/inputSchema": capability.inputSchema,
+        "uredan/outputSchema": capability.outputSchema,
+        "uredan/requiredScope": "calendar:read"
+      }
+    });
+
+    const result = await callbacks.get("calendar_events_list")!(
+      { startDate: "2026-08-10", endDate: "2026-08-16" },
+      { authInfo: { ...authInfo, scopes: ["calendar:read"] } }
+    );
+
+    const principal = calendarApplicationFor.mock.calls[0]![0];
+    expect(principal).toMatchObject({
+      subject: ownerId,
+      transport: "mcp",
+      clientId: "client_123",
+      scopes: ["calendar:read"]
+    });
+    expect(limiter.consume).toHaveBeenCalledWith({
+      category: "read",
+      clientId: "client_123",
+      ownerId
+    });
+    expect(listEvents).toHaveBeenCalledWith(principal, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-16"
+    });
+    expect(result.structuredContent).toEqual(events);
+    expect(audit.finish).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "succeeded", ownerId })
+    );
+  });
+
+  it("denies calendar reads before application injection without calendar:read", async () => {
+    const calendarApplicationFor = vi.fn(async () => ({}) as CalendarApplication);
+    const audit = auditSink();
+    const { callbacks, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit,
+      calendarApplicationFor,
+      rateLimiter: rateLimiter()
+    });
+
+    const result = await callbacks.get("calendar_events_list")!(
+      { startDate: "2026-08-10", endDate: "2026-08-16" },
+      { authInfo: { ...authInfo, scopes: ["tasks:read"] } }
+    );
+
+    expect(calendarApplicationFor).not.toHaveBeenCalled();
+    expect(audit.finish).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "denied", ownerId, reason: "PERMISSION_DENIED" })
+    );
+    expect(JSON.parse(result.content[0]!.text).error).toEqual({
+      code: "PERMISSION_DENIED",
+      message: "This connection does not grant calendar read permission."
+    });
+  });
+
   it("registers expanded tools alongside stable v1 with their declared least-privilege scopes", () => {
     const { callbacks, configs, server } = captureTools();
     registerUredanMcpTools(server, {

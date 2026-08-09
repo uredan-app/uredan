@@ -3,6 +3,10 @@ import { z } from "zod";
 import rawCapabilityManifest from "./capability-manifest.json";
 import rawCapabilityRegistry from "./capability-registry.json";
 import {
+  calendarCapabilitySchemasById,
+  type CalendarCapabilityId as CalendarManifestCapabilityId
+} from "./calendar/schemas";
+import {
   applicationScopeSchema,
   preferencesGetInputSchema,
   preferencesOutputSchema,
@@ -258,8 +262,14 @@ const taskCapabilitySchemasById = {
   ...advancedCapabilitySchemasById
 };
 
+const manifestCapabilitySchemasById = {
+  ...taskCapabilitySchemasById,
+  ...calendarCapabilitySchemasById
+};
+
 export type TaskCapabilityId = keyof typeof taskCapabilitySchemasById;
 export type TaskReadCapabilityId = CoreTaskReadCapabilityId | AdvancedTaskReadCapabilityId;
+export type { CalendarManifestCapabilityId };
 
 const taskExemptionCategorySchema = z.enum([
   "presentation",
@@ -317,15 +327,17 @@ export const capabilityManifestSchema = z
 
 const taskManifest = capabilityManifestSchema.parse(rawCapabilityManifest);
 const taskSchemaCapabilityIds = Object.keys(taskCapabilitySchemasById) as TaskCapabilityId[];
+const calendarSchemaCapabilityIds = Object.keys(
+  calendarCapabilitySchemasById
+) as CalendarManifestCapabilityId[];
+const manifestSchemaCapabilityIds = Object.keys(manifestCapabilitySchemasById);
 const taskManifestCapabilityIds = taskManifest.capabilities.map(({ id }) => id);
 
 if (
-  taskSchemaCapabilityIds.length !== taskManifestCapabilityIds.length ||
-  taskSchemaCapabilityIds.some((id) => !taskManifestCapabilityIds.includes(id))
+  manifestSchemaCapabilityIds.length !== taskManifestCapabilityIds.length ||
+  manifestSchemaCapabilityIds.some((id) => !taskManifestCapabilityIds.includes(id))
 ) {
-  throw new Error(
-    "The task capability manifest and application schemas must declare the same IDs."
-  );
+  throw new Error("The capability manifest and application schemas must declare the same IDs.");
 }
 
 export type CapabilityDefinition = z.output<typeof capabilityDefinitionSchema>;
@@ -336,8 +348,9 @@ export type TaskCapabilityRegistryEntry<Id extends TaskCapabilityId = TaskCapabi
   };
 
 export const taskCapabilityRegistry = Object.fromEntries(
-  taskManifest.capabilities.map((definition) => {
-    const id = definition.id as TaskCapabilityId;
+  taskSchemaCapabilityIds.map((id) => {
+    const definition = taskManifest.capabilities.find((candidate) => candidate.id === id);
+    if (!definition) throw new Error(`Capability ${id} is missing from the manifest.`);
     return [
       id,
       {
@@ -349,7 +362,32 @@ export const taskCapabilityRegistry = Object.fromEntries(
   })
 ) as { [Id in TaskCapabilityId]: TaskCapabilityRegistryEntry<Id> };
 
+export type CalendarCapabilityRegistryEntry<
+  Id extends CalendarManifestCapabilityId = CalendarManifestCapabilityId
+> = CapabilityDefinition & {
+  id: Id;
+  schemas: (typeof calendarCapabilitySchemasById)[Id];
+};
+
+export const calendarCapabilityRegistry = Object.fromEntries(
+  calendarSchemaCapabilityIds.map((id) => {
+    const definition = taskManifest.capabilities.find((candidate) => candidate.id === id);
+    if (!definition) throw new Error(`Capability ${id} is missing from the manifest.`);
+    return [
+      id,
+      {
+        ...definition,
+        id,
+        schemas: calendarCapabilitySchemasById[id]
+      }
+    ];
+  })
+) as {
+  [Id in CalendarManifestCapabilityId]: CalendarCapabilityRegistryEntry<Id>;
+};
+
 export const taskCapabilityIds = Object.freeze(taskSchemaCapabilityIds);
+export const calendarCapabilityIds = Object.freeze(calendarSchemaCapabilityIds);
 
 export function getTaskCapability<Id extends TaskCapabilityId>(
   id: Id
