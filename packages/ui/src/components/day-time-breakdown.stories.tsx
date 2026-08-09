@@ -125,7 +125,19 @@ export const Unavailable: Story = {
 
 export const NarrowTouchTarget: Story = {
   args: {
-    triggerClassName: "size-11 text-[0.6875rem] text-muted-foreground"
+    triggerContent: (
+      <>
+        <span className="block text-xs font-semibold">Today</span>
+        <span aria-hidden="true" className="mt-0.5 block text-[0.6875rem] font-normal">
+          2h 15m
+        </span>
+      </>
+    ),
+    triggerAriaLabel: "Monday, July 27, 2026",
+    triggerAriaDescription: "2 hours 15 minutes remaining planned time. Show time breakdown",
+    triggerAriaCurrent: "date",
+    openOnHover: false,
+    triggerClassName: "min-h-11 min-w-28 flex-col bg-primary px-2 text-primary-foreground"
   },
   parameters: {
     viewport: { defaultViewport: "mobile1" },
@@ -134,10 +146,20 @@ export const NarrowTouchTarget: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", {
-      name: "2 hours 15 minutes remaining planned time"
+      name: "Monday, July 27, 2026"
     });
+    await expect(trigger).toHaveAttribute("aria-current", "date");
+    await expect(trigger).toHaveTextContent("Today2h 15m");
     const bounds = trigger.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThanOrEqual(44);
     expect(bounds.height).toBeGreaterThanOrEqual(44);
+    await userEvent.click(trigger);
+    await waitFor(() =>
+      expect(
+        within(canvasElement.ownerDocument.body).getByRole("dialog", { name: "Time breakdown" })
+      ).toBeVisible()
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
   }
 };

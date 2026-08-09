@@ -1356,7 +1356,9 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   await expect(page.locator('[data-task-group="2026-07-26"]')).toBeAttached();
 
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Monday, July 20, 2026", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Monday, July 20, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
     await expect(page.locator('[data-task-group="2026-07-20"]')).toBeVisible();
   }
 
@@ -1638,7 +1640,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   await expect(backlog).toBeInViewport();
 });
 
-test("reveals each day's planned-time breakdown without changing mobile day selection", async ({
+test("reveals each day's planned-time breakdown from the selected mobile date", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -1657,23 +1659,18 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
   if (isCompactLayout(page)) {
     const monday = page.getByRole("button", { name: "Monday, July 27, 2026", exact: true });
     const tuesday = page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true });
-    const tuesdayTotal = page.getByRole("button", {
-      name: "30 minutes remaining planned time"
-    });
-    const [dayBounds, totalBounds] = await Promise.all([
-      monday.boundingBox(),
-      tuesdayTotal.boundingBox()
-    ]);
+    const dayBounds = await monday.boundingBox();
     expect(dayBounds).not.toBeNull();
-    expect(totalBounds).not.toBeNull();
+    expect(dayBounds!.width).toBeGreaterThanOrEqual(44);
     expect(dayBounds!.height).toBeGreaterThanOrEqual(44);
-    expect(totalBounds!.width).toBeGreaterThanOrEqual(44);
-    expect(totalBounds!.height).toBeGreaterThanOrEqual(44);
+    await expect(monday).toHaveAttribute("aria-current", "date");
+    await expect(monday).toContainText("Today");
+    await expect(monday).toContainText("1h 10m");
+    await expect(
+      page.getByRole("button", { name: "1 hour 10 minutes remaining planned time" })
+    ).toHaveCount(0);
 
-    const mondayTotal = page.getByRole("button", {
-      name: "1 hour 10 minutes remaining planned time"
-    });
-    await mondayTotal.click();
+    await monday.click();
     const mondayDialog = page.getByRole("dialog", { name: "Time breakdown" });
     await expect(mondayDialog.getByRole("region", { name: "Lists" })).toContainText(
       "No list1 task · 0m"
@@ -1685,8 +1682,15 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
       "No priority1 task · 0m"
     );
     await page.keyboard.press("Escape");
+    await expect(monday).toBeFocused();
 
-    await tuesdayTotal.click();
+    await tuesday.click();
+    await expect(tuesday).toHaveAttribute("aria-current", "date");
+    await expect(monday).not.toHaveAttribute("aria-current", "date");
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("dialog", { name: "Time breakdown" })).toHaveCount(0);
+
+    await tuesday.click();
     const dialog = page.getByRole("dialog", { name: "Time breakdown" });
     await expect(dialog).toContainText(
       "Tuesday, July 28, 2026 · 30 minutes remaining planned time"
@@ -1700,13 +1704,8 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
     await expect(dialog.getByRole("region", { name: "Priority" })).toContainText(
       "Low priority1 task · 30m"
     );
-    await expect(monday).toHaveAttribute("aria-current", "date");
-    await expect(tuesday).not.toHaveAttribute("aria-current", "date");
     await page.keyboard.press("Escape");
-    await expect(tuesdayTotal).toBeFocused();
-
-    await tuesday.click();
-    await expect(tuesday).toHaveAttribute("aria-current", "date");
+    await expect(tuesday).toBeFocused();
     await expectNoDocumentOverflow(page);
     return;
   }

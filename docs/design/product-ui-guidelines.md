@@ -431,7 +431,11 @@ Mobile planner:
   planning-list row, including `0m` when a loaded list is empty. Values below
   one hour use minutes; values of one hour or more use compact hours and
   minutes, such as `1h`, `1h 10m`, or `6h 45m`. Do not repeat the selected date
-  or its total in a second header above the task list.
+  or its total in a second header above the task list. Each unselected day is
+  one button that selects that date. The selected day's same date-and-total
+  button instead opens its anchored List, Label, and Priority breakdown; do not
+  add a second adjacent duration trigger. Tapping an unselected date selects it
+  without also opening the breakdown, so every activation has one outcome.
 - A horizontal swipe that begins on non-interactive empty day space moves one
   day. Crossing Sunday or Monday loads the adjacent week. Task rows, form
   controls, and popovers never initiate day navigation.
