@@ -884,11 +884,17 @@ editor. An active collapsed summary pairs the schedule with **One task at a
 time**; a paused summary names only its paused state. When the editor is open,
 state that the next task is created after the current one is completed,
 skipped, or moved to Trash. For an active fixed rule anchored to **Planned
-date**, future loaded Planner days may render one bounded passive preview after
-their real task stack. Use a quiet dashed row with the task title, Repeat icon,
-and visible **Planned repeat** text. It is not a task card: give it no task ID,
-controls, focus stop, drag, selection, context menu, Timeline block, planned
-minutes, or mutation path. Omit previews for past or unavailable days and for
+date**, future loaded Planner days may render one bounded planning projection after
+their real task stack. Use the same compact surface and metadata hierarchy as
+a task row, distinguished by a dashed border, quiet surface, and visible
+**Planned repeat** text. Read the future-task template and show its title,
+notes, duration, priority, List, labels, checklist reset to `0 / total`, repeat
+state, and rule-based reminder. Include its duration in the desktop day-header
+and mobile day-strip planned-time totals, and suppress the empty-day illustration.
+It is not a canonical task card: give it no task ID, completion or property
+controls, focus stop, drag, selection, context menu, Timeline block, or mutation
+path. Do not infer due date, planned start, completion, attachment, or rollover.
+Omit previews for past or unavailable days and for
 paused, stopped, due-date-anchored, or after-completion rules. Do not imply that
 a preview is already materialized or that the current one-task-at-a-time rule
 has failed.

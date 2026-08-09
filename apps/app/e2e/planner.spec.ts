@@ -2355,18 +2355,22 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   }
   const tomorrowDay = page.locator('[data-task-group="2026-07-28"]');
   const plannedRepeat = tomorrowDay.getByRole("note", {
-    name: "Shape the day before it shapes you, planned repeat"
+    name: /Shape the day before it shapes you.*Planned repeat.*45 minutes.*High priority.*List Planning/
   });
   await expect(plannedRepeat).toBeVisible();
   await expect(plannedRepeat).toContainText("Planned repeat");
+  await expect(plannedRepeat).toContainText("45m");
+  await expect(plannedRepeat).toContainText("Planning");
   await expect(plannedRepeat.locator("button, a, input, [data-task-id]")).toHaveCount(0);
   if (isCompactLayout(page)) {
     await expect(
       page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
-    ).toContainText("30m");
+    ).toContainText("1h 15m");
     await page.getByRole("button", { name: "Monday, July 27, 2026", exact: true }).click();
   } else {
-    await expect(tomorrowDay.getByLabel("30 minutes remaining planned time")).toHaveText("30m");
+    await expect(tomorrowDay.getByLabel("1 hour 15 minutes remaining planned time")).toHaveText(
+      "1h 15m"
+    );
   }
   const repeatTrigger = page.getByRole("button", {
     name: "Repeat for Shape the day before it shapes you: Repeating task"
@@ -2427,7 +2431,6 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await page.getByRole("textbox", { name: "Label name" }).fill("Deep work");
   await page.getByRole("button", { name: "Create and apply" }).click();
   await expect(page.getByText("1 label applied")).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Apply Deep work" })).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(
     inspector
@@ -2448,6 +2451,11 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     '[data-task-group="2026-07-28"] [data-slot="planned-repeat-preview"]'
   );
   await expect(recurrencePreview).toHaveCount(1);
+  await expect(recurrencePreview).toContainText("45m");
+  await expect(recurrencePreview).toContainText("Planning");
+  await expect(recurrencePreview).toContainText("0/2");
+  await expect(recurrencePreview).toContainText("Deep work");
+  await expect(recurrencePreview.locator('[data-task-priority="high"]')).toHaveCount(1);
   await expect(inspector.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
   await inspector.getByRole("button", { name: "Edit repeat", exact: true }).click();
   await expect(

@@ -120,6 +120,7 @@ import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import {
   BraindumpPanel,
   Button,
+  calculatePlannedRepeatMinutes,
   calculateRemainingMinutes,
   ContextMenu,
   ContextMenuContent,
@@ -173,6 +174,7 @@ import {
   cn,
   notifications,
   type PricingPlanKey,
+  type PlannedRepeatPreview,
   type QuickAddListOption,
   type QuickAddValue,
   type QuickAddDraftOperation,
@@ -2228,7 +2230,18 @@ export function PlannerClient({
   const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
   const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
-  const [quickAddLists, setQuickAddLists] = useState<TaskOrganizationList[]>([]);
+  const [quickAddLists, setQuickAddLists] = useState<TaskOrganizationList[]>(() =>
+    mode === "mock"
+      ? [
+          {
+            id: "demo-planning",
+            name: "Planning",
+            icon: "briefcase",
+            version: 1
+          }
+        ]
+      : []
+  );
   const [quickAddLabels, setQuickAddLabels] = useState<TaskLabelOption[]>([]);
   const quickAddLabelsById = useMemo(
     () => new Map(quickAddLabels.map((label) => [label.id, label])),
@@ -4687,6 +4700,7 @@ export function PlannerClient({
           | "labelIds"
           | "recurrenceStatus"
           | "recurrenceFutureDates"
+          | "recurrencePreviewTemplate"
           | "reminder"
           | "attachmentPreview"
         >
@@ -6134,18 +6148,58 @@ export function PlannerClient({
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
   const plannedRepeatPreviewsByDate = useMemo(() => {
-    const previews: Record<string, Array<{ key: string; title: string }>> = {};
+    const previews: Record<string, PlannedRepeatPreview[]> = {};
     for (const task of flattenTaskGroups(groups)) {
       if (task.completed || task.recurrenceStatus !== "active") continue;
+      const template = task.recurrencePreviewTemplate ?? {
+        title: task.title,
+        notes: task.notes ?? null,
+        plannedMinutes: task.plannedMinutes ?? null,
+        priority: task.priority,
+        listId: task.listId ?? null,
+        labelIds: task.labelIds ?? [],
+        checklistTotal: task.checklistProgress?.total ?? 0,
+        reminder: null
+      };
+      const currentLabelNamesById = new Map(
+        (task.labelIds ?? []).flatMap((labelId, index) => {
+          const name = task.labels?.[index];
+          return name ? [[labelId, name] as const] : [];
+        })
+      );
+      const list = listsById.get(template.listId ?? "");
+      const labels = template.labelIds.flatMap((labelId) => {
+        const option = quickAddLabelsById.get(labelId);
+        const name = option?.name ?? currentLabelNamesById.get(labelId);
+        return name ? [{ name, colorToken: option?.colorToken ?? ("stone" as const) }] : [];
+      });
       for (const date of task.recurrenceFutureDates ?? []) {
         if (date <= today) continue;
         const dayPreviews = previews[date] ?? [];
-        dayPreviews.push({ key: `${task.id}:${date}`, title: task.title });
+        const reminderDate = template.reminder
+          ? addDays(parseISO(date), template.reminder.dayOffsetFromAnchor)
+          : null;
+        dayPreviews.push({
+          key: `${task.id}:${date}`,
+          title: template.title,
+          notes: template.notes,
+          plannedMinutes: template.plannedMinutes,
+          priority: template.priority,
+          listName: list?.name ?? null,
+          listIcon: list?.icon ?? null,
+          labels,
+          checklistTotal: template.checklistTotal,
+          reminderLabel:
+            reminderDate && template.reminder
+              ? `${format(reminderDate, "MMM d")} · ${template.reminder.localTime}`
+              : null,
+          reminderTimeZone: template.reminder?.timezone ?? null
+        });
         previews[date] = dayPreviews;
       }
     }
     return previews;
-  }, [groups, today]);
+  }, [groups, listsById, quickAddLabelsById, today]);
   const selectedTimelineTasks = useMemo(
     () =>
       (groups[selectedDate] ?? []).map((task) => {
@@ -6978,7 +7032,8 @@ export function PlannerClient({
                 const active = !showWeeklyBacklog && date === selectedDate;
                 const dateLoaded = mode !== "live" || loadedDates.has(date);
                 const remainingMinutes = dateLoaded
-                  ? calculateRemainingMinutes(groups[date] ?? [])
+                  ? calculateRemainingMinutes(groups[date] ?? []) +
+                    calculatePlannedRepeatMinutes(plannedRepeatPreviewsByDate[date] ?? [])
                   : null;
                 return (
                   <button
@@ -7224,7 +7279,12 @@ export function PlannerClient({
                                 dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
                               }
                               remainingMinutes={
-                                dateLoaded ? calculateRemainingMinutes(dayTasks) : null
+                                dateLoaded
+                                  ? calculateRemainingMinutes(dayTasks) +
+                                    calculatePlannedRepeatMinutes(
+                                      plannedRepeatPreviewsByDate[date] ?? []
+                                    )
+                                  : null
                               }
                               headerAction={
                                 <Button

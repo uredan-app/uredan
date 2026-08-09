@@ -208,6 +208,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
       {
         taskId: firstTask.id,
         status: "active",
+        timezone: "Europe/Zagreb",
         anchorKind: "planned_date",
         rule: {
           kind: "daily",
@@ -215,6 +216,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
           endsOn: null,
           occurrenceCount: null
         },
+        template: recurrenceTemplate,
         currentOccurrence: {
           id: firstTask.id,
           sequence: 1,

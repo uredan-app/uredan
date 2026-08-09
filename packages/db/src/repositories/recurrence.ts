@@ -39,8 +39,10 @@ export type TaskRecurrenceStatusByTask = {
 export type TaskRecurrencePreviewSourceByTask = {
   taskId: string;
   status: "active" | "paused";
+  timezone: string;
   anchorKind: "planned_date" | "due_date";
   rule: RecurrenceRule;
+  template: RecurrenceTemplate;
   currentOccurrence: {
     id: string;
     sequence: number;
@@ -260,8 +262,10 @@ export function createTaskRecurrenceRepository<
         .select({
           taskId: taskRecurrenceOccurrences.taskId,
           status: taskRecurrenceSeries.status,
+          timezone: taskRecurrenceSeries.timezone,
           anchorKind: taskRecurrenceSeries.anchorKind,
           rule: taskRecurrenceSeries.rule,
+          template: taskRecurrenceSeries.template,
           occurrenceId: taskRecurrenceOccurrences.taskId,
           sequence: taskRecurrenceOccurrences.sequence,
           anchorDate: taskRecurrenceOccurrences.anchorDate
@@ -290,8 +294,10 @@ export function createTaskRecurrenceRepository<
               {
                 taskId: row.taskId,
                 status: row.status,
+                timezone: row.timezone,
                 anchorKind: row.anchorKind,
                 rule: row.rule,
+                template: row.template,
                 currentOccurrence: {
                   id: row.occurrenceId,
                   sequence: row.sequence,

@@ -1,6 +1,6 @@
 "use client";
 
-import type { PlannerTask } from "@/lib/planner";
+import { plannerRecurrencePreviewTemplate, type PlannerTask } from "@/lib/planner";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import { createPlannerMutationQueue } from "@/lib/planner-mutations";
 import {
@@ -123,6 +123,7 @@ type TaskAdvancedPropertiesProps = {
         | "labelIds"
         | "recurrenceStatus"
         | "recurrenceFutureDates"
+        | "recurrencePreviewTemplate"
         | "reminder"
       >
     >
@@ -446,7 +447,10 @@ function TaskAdvancedProperties({
           nextRecurrence?.status === "active" || nextRecurrence?.status === "paused"
             ? nextRecurrence.status
             : null,
-        recurrenceFutureDates: nextRecurrence?.status === "active" ? futureDates : []
+        recurrenceFutureDates: nextRecurrence?.status === "active" ? futureDates : [],
+        recurrencePreviewTemplate: nextRecurrence
+          ? plannerRecurrencePreviewTemplate(nextRecurrence)
+          : undefined
       });
     },
     [onTaskMetadataChange, task.id]
@@ -487,15 +491,18 @@ function TaskAdvancedProperties({
 
   useEffect(() => {
     if (labelOptions === undefined) return;
-    setLabels([...labelOptions]);
     setSectionLoading("labels", false);
 
-    const optionsById = new Map(labelOptions.map((label) => [label.id, label]));
+    const optionsById = new Map(
+      [...taskLabelsRef.current, ...labelOptions].map((label) => [label.id, label])
+    );
     const nextTaskLabels = (task.labelIds ?? []).flatMap((labelId, index) => {
       const option = optionsById.get(labelId);
       const name = task.labels?.[index];
       return option ?? (name ? [{ id: labelId, name, version: 1 }] : []);
     });
+    const catalogIds = new Set(labelOptions.map(({ id }) => id));
+    setLabels([...labelOptions, ...nextTaskLabels.filter(({ id }) => !catalogIds.has(id))]);
     savedTaskLabelsRef.current = nextTaskLabels;
     taskLabelsRef.current = nextTaskLabels;
     setTaskLabels(nextTaskLabels);

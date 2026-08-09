@@ -1721,6 +1721,7 @@ export function TasksClient({
         | "labelIds"
         | "recurrenceStatus"
         | "recurrenceFutureDates"
+        | "recurrencePreviewTemplate"
         | "reminder"
         | "attachmentPreview"
       >

@@ -122,6 +122,7 @@ type TaskCardMetadata = {
   labels: { id: string; name: string }[];
   recurrenceStatus: PlannerTask["recurrenceStatus"];
   recurrenceFutureDates?: string[];
+  recurrencePreviewTemplate?: PlannerTask["recurrencePreviewTemplate"];
   reminder: PlannerTask["reminder"];
   attachmentPreview: PlannerTask["attachmentPreview"];
 };
@@ -142,6 +143,7 @@ const emptyTaskCardMetadata = (): TaskCardMetadata => ({
   labels: [],
   recurrenceStatus: null,
   recurrenceFutureDates: undefined,
+  recurrencePreviewTemplate: undefined,
   reminder: null,
   attachmentPreview: null
 });
@@ -179,6 +181,9 @@ function serializeTask(
     ...(metadata.recurrenceFutureDates === undefined
       ? {}
       : { recurrenceFutureDates: metadata.recurrenceFutureDates }),
+    ...(metadata.recurrencePreviewTemplate === undefined
+      ? {}
+      : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder,
     attachmentPreview: metadata.attachmentPreview
   };
@@ -216,6 +221,9 @@ function serializeSyncTask(
     ...(metadata.recurrenceFutureDates === undefined
       ? {}
       : { recurrenceFutureDates: metadata.recurrenceFutureDates }),
+    ...(metadata.recurrencePreviewTemplate === undefined
+      ? {}
+      : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder ?? null,
     attachmentPreview: metadata.attachmentPreview ?? null,
     revision: task.revision.toString(),
@@ -283,6 +291,23 @@ async function loadTaskCardMetadata(
         ])
       )
     : new Map<string, string[]>();
+  const recurrencePreviewTemplateByTask = recurrencePreviewToday
+    ? new Map(
+        recurrencePreviewRows.map(({ taskId, template, timezone }) => [
+          taskId,
+          {
+            title: template.title,
+            notes: template.notes,
+            plannedMinutes: template.plannedMinutes,
+            priority: template.priority,
+            listId: template.organization.kind === "list" ? template.organization.listId : null,
+            labelIds: template.labelIds,
+            checklistTotal: template.checklistTitles.length,
+            reminder: template.reminder ? { ...template.reminder, timezone } : null
+          }
+        ])
+      )
+    : new Map<string, NonNullable<PlannerTask["recurrencePreviewTemplate"]>>();
   const reminderByTask = new Map(
     reminderRows.flatMap((reminder) =>
       reminder.status === "scheduled" || reminder.status === "suspended"
@@ -314,7 +339,10 @@ async function loadTaskCardMetadata(
         labels: labelsByTask.get(task.id) ?? [],
         recurrenceStatus: recurrenceByTask.get(task.id) ?? null,
         ...(recurrencePreviewToday
-          ? { recurrenceFutureDates: recurrenceFutureDatesByTask.get(task.id) ?? [] }
+          ? {
+              recurrenceFutureDates: recurrenceFutureDatesByTask.get(task.id) ?? [],
+              recurrencePreviewTemplate: recurrencePreviewTemplateByTask.get(task.id)
+            }
           : {}),
         reminder: reminderByTask.get(task.id) ?? null,
         attachmentPreview: attachmentByTask.get(task.id) ?? null

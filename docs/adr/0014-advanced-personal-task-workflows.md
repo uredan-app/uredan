@@ -65,17 +65,20 @@ future copies. Every occurrence is a canonical task with its own stable ID,
 completion history, placement, due fields, reminder, checklist state, and
 projection instances.
 
-The existing Planner may also render bounded, passive future-date previews for
+The existing Planner may also render bounded future-date planning projections for
 an active fixed series whose anchor is **Planned date**. The application derives
 those dates from the authoritative rule, current occurrence, saved local Today,
-end date, and occurrence-count limit. A preview is not an occurrence or task
-projection: it has no task ID, persistence, completion, editing, selection,
-drag, ordering, Timeline, reminder, search, pagination, or MCP mutation
-semantics, and it does not contribute planned minutes or task counts. Paused,
-stopped, due-date-anchored, and after-completion series have no Planner-day
-preview because their next planned day is not authoritative. Browser and MCP
-recurrence results expose the same bounded dates; rendering the quiet preview
-row is a presentation concern.
+end date, and occurrence-count limit. A projection is not a canonical
+occurrence: it has no task ID, persistence, completion, editing, selection,
+drag, ordering, Timeline, search, pagination, or MCP mutation semantics. It
+does mirror the saved future-task template's title, notes, planned duration,
+priority, List, labels, reset checklist count, and rule-based reminder, and its
+duration contributes to the projected day's remaining planned-time total.
+Due date, planned start, completion, attachments, and rollover are not
+inferred. Paused, stopped, due-date-anchored, and after-completion series have
+no Planner-day preview because their next planned day is not authoritative.
+Browser and MCP recurrence results expose the same bounded dates; rendering the quiet preview
+projection and resolving its named metadata are presentation concerns.
 
 Supported schedules are:
 
@@ -338,8 +341,8 @@ the compatibility column from a shared environment.
   applications, and operating-system global capture.
 - Planner remains day-first and visually quiet. These features add metadata
   and secondary task-library controls, not destinations or dashboard chrome.
-  Passive planned-repeat previews may forecast the loaded day rail but never
-  become task cards or actionable projections.
+  Planned-repeat projections may forecast the loaded day rail and capacity but
+  never become canonical or actionable task cards.
 - Reminder correctness depends on server scheduling and Web Push delivery;
   notification permission or platform delivery can still fail and must be
   visible rather than silently treated as success.

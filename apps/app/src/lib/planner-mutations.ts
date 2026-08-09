@@ -404,6 +404,7 @@ export function mergePlannerTaskMetadata(
       | "labelIds"
       | "recurrenceStatus"
       | "recurrenceFutureDates"
+      | "recurrencePreviewTemplate"
       | "reminder"
       | "attachmentPreview"
     >
@@ -481,6 +482,7 @@ export function mergePlannerReplicaSnapshotTask(
     labelIds: currentTask.labelIds,
     recurrenceStatus: currentTask.recurrenceStatus,
     recurrenceFutureDates: currentTask.recurrenceFutureDates,
+    recurrencePreviewTemplate: currentTask.recurrencePreviewTemplate,
     reminder: currentTask.reminder
   };
 }

@@ -247,12 +247,15 @@ stricter.
    model but does not answer which future days the routine will occupy.
 2. Materialize future canonical tasks. Rejected because it changes identity,
    storage, completion, reminder, search, pagination, and MCP semantics.
-3. Render normal task cards with disabled controls. Rejected because card
-   anatomy still implies a real selectable, draggable, editable task and adds
-   false planned time.
-4. Render bounded passive previews in the existing future day columns.
-   Selected because it exposes the schedule at the planning point while
-   preserving one active occurrence and all standard-flow steps.
+3. Render full planning projections with disabled task controls. Selected in
+   the 2026-08-09 follow-up because a future routine occupies real capacity
+   even though its canonical occurrence does not exist yet. The projection
+   mirrors the series template's planning metadata and remains visibly marked
+   as a planned repeat, without rendering fake task controls.
+4. Render title-only passive previews in the existing future day columns.
+   Rejected in the follow-up because they understate planned capacity and hide
+   the priority, List, labels, duration, checklist, and reminder defaults the
+   user already assigned to future occurrences.
 
 #### Recommended integration and before/after steps
 
@@ -260,32 +263,46 @@ For an active, fixed, planned-date series, the application returns a bounded
 set of authoritative future anchor dates calculated from the saved recurrence
 rule, current occurrence sequence, local Today, end date, and occurrence-count
 limit. The Planner filters that forecast to its loaded dates and renders one
-quiet dashed row after the real active-task stack. The row shows the task title,
-a Repeat icon, and visible **Planned repeat** text. It has no task ID, controls,
-links, focus stop, selection state, context menu, drag behavior, Timeline block,
-or mutation path.
+full planning projection after the real active-task stack. It uses the task-row
+surface and metadata hierarchy, plus visible **Planned repeat** text, while
+remaining distinguishable through a dashed border and quiet surface treatment.
+
+The projection reads from the saved future-task template, not the current
+occurrence, so future-only changes appear immediately and truthfully. It shows
+the future title and notes, planned duration, priority, List, labels, checklist
+count reset to `0 / total`, repeating state, and any rule-based reminder at its
+projected local date and time. It contributes its duration to the future day's
+remaining planned-time total on desktop and mobile. It does not infer a due
+date, planned start, completion state, attachment, or rollover count because
+those values are occurrence-specific or are not copied by recurrence. It has
+no task ID, completion or property controls, links, focus stop, selection state,
+context menu, drag behavior, Timeline block, or mutation path.
 
 Paused series, stopped series, due-date anchors, and after-completion rules do
 not render day previews because no future planned day is currently
-authoritative. Previews are absent for past and unloaded/failed days. They do
-not count toward remaining planned time, empty-state decisions, pagination,
-search, smart views, weekly review, completion history, or accessibility task
-counts. Repeat creation, editing, completion, and day navigation gain zero
-steps and zero focus transitions.
+authoritative. Projections are absent for past and unloaded/failed days. They
+count toward the displayed remaining planned-time total and suppress the empty
+day illustration because they occupy planned capacity. They do not count as
+canonical tasks in pagination, search, smart views, weekly review, completion
+history, or accessibility task counts. Repeat creation, editing, completion,
+and day navigation gain zero steps and zero focus transitions.
 
 #### State, responsive, accessibility, and data contract
 
-- Desktop, tablet, and 375 px mobile place the preview in the same day content
-  flow after real tasks, with wrapping titles and no horizontal overflow.
-- The preview is non-interactive and omitted from the tab order. Its full
-  accessible text identifies it as a planned repeat, not a task. It is marked
-  as presentation-adjacent status content rather than a disabled task card.
+- Desktop, tablet, and 375 px mobile place the projection in the same day
+  content flow after real tasks, with wrapping titles, metadata, and no
+  horizontal overflow. Both the desktop day header and mobile day strip add its
+  duration to the same remaining planned-time total.
+- The projection is non-interactive and omitted from the tab order. Its full
+  accessible text identifies it as a planned repeat and enumerates the visible
+  planning metadata without exposing task actions. It is status content, not a
+  disabled task card.
 - Touch, keyboard, focus return, reduced motion, drag, selection, and swipe
   behavior remain unchanged because the row owns no input and introduces no
   animation.
-- Loading or failed day data suppresses previews rather than showing a forecast
-  beside unavailable canonical tasks. Read-only users may see the same passive
-  forecast. Offline restore shows only preview data already present in its
+- Loading or failed day data suppresses projections rather than showing a
+  forecast beside unavailable canonical tasks. Read-only users may see the
+  same projection and total. Offline restore shows only projection data already present in its
   authoritative bootstrap; no client clock invents new dates.
 - Creating, editing, pausing, resuming, stopping, skipping, undoing, or
   completing recurrence replaces the affected forecast from the same
@@ -304,11 +321,12 @@ steps and zero focus transitions.
 - Extend recurrence application and MCP protocol tests for the projected dates
   on get, create, and apply responses.
 - Add DayColumn Storybook interaction and accessibility coverage showing that
-  previews wrap, remain unfocusable, do not affect totals, and do not block
-  empty-space day swiping.
+  projections wrap, expose full planning metadata, remain unfocusable, affect
+  desktop and mobile totals, and do not block empty-space day swiping.
 - Extend the Planner recurrence journey on desktop and 375 px mobile to prove
-  previews appear immediately after save on subsequent loaded days, remain
-  non-actionable, disappear on pause, and leave one real task card.
+  projections appear immediately after save on subsequent loaded days, mirror
+  future-task metadata, remain non-actionable, disappear on pause, and leave
+  one real task card.
 - Re-run the existing recurrence editor, task completion, drag/reorder,
   Timeline, planned-total, loading/error, read-only, offline, and narrow-layout
   regression gates.
