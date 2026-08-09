@@ -6,6 +6,7 @@ import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
 import type { SyncMutation } from "./planner-sync-protocol";
 import {
   canonicalSyncCreateInput,
+  PlannerSyncExecutionError,
   syncPlanner,
   type PlannerSyncContext,
   type PlannerSyncPersistence
@@ -16,7 +17,11 @@ const taskId = "22222222-2222-4222-8222-222222222222";
 const now = new Date("2026-07-28T10:00:00.000Z");
 const scopeToken = "a".repeat(64);
 
-function mutation(mutationId: string, title: string, clientSequence: string): SyncMutation {
+function mutation(
+  mutationId: string,
+  title: string,
+  clientSequence: string
+): Extract<SyncMutation, { kind: "patch" }> {
   return {
     schemaVersion: 1,
     mutationId,
@@ -292,6 +297,52 @@ describe("planner sync server", () => {
       serverNow: now.toISOString(),
       entitlement: context.entitlement
     });
+  });
+
+  it("annotates unexpected adapter failures with only the mutation position and kind", async () => {
+    const queuedMutation = mutation(
+      "44444444-4444-4444-8444-444444444444",
+      "Private task title",
+      "1"
+    );
+    const cause = new Error("Private database detail");
+    const persistence: PlannerSyncPersistence = {
+      applyMutation: vi.fn().mockRejectedValue(cause),
+      pullChanges: vi.fn()
+    };
+
+    const failure = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-30"
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "4",
+        continuation: null,
+        mutations: [queuedMutation]
+      },
+      persistence
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(PlannerSyncExecutionError);
+    if (!(failure instanceof PlannerSyncExecutionError)) {
+      throw new Error("Expected a planner sync execution failure.");
+    }
+    expect(failure).toMatchObject({
+      name: "PlannerSyncExecutionError",
+      message: "Planner synchronization failed.",
+      phase: "mutation",
+      mutationIndex: 0,
+      mutationKind: "patch",
+      cause
+    });
+    expect(failure.message).not.toContain(queuedMutation.taskId);
+    expect(failure.message).not.toContain(queuedMutation.values.title);
+    expect(persistence.pullChanges).not.toHaveBeenCalled();
   });
 
   it("performs a pull without requiring a writable entitlement", async () => {

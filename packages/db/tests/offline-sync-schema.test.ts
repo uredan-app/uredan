@@ -32,6 +32,7 @@ describe("offline sync schema contract", () => {
         "clientSequence",
         "taskId",
         "mutationKind",
+        "protocolMutationKind",
         "requestHash",
         "status",
         "reason",

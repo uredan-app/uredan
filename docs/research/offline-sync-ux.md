@@ -249,3 +249,53 @@ as sync diagnostics.
 - Test storage denial/quota failure, account switching, sign-out with pending
   work, old client schema versions, and recovery from a permanently rejected
   mutation.
+
+## 2026-08-09 mutation-queue recovery addendum
+
+### User outcome and frequency
+
+Routine local task changes continue to add zero steps and synchronize quietly.
+A transient server failure must leave the complete ordered queue durable and a
+retry must resume from immutable mutation receipts without duplicating an
+already committed effect. A permanent validation or conflict outcome settles
+only that mutation and keeps later independent work moving.
+
+### Existing journey and regression surface
+
+The production journey and accepted external pattern evidence above still
+apply exactly, so additional product research would not change this narrow
+repair. The regression surface is the existing automatic and manual Retry path,
+dependent create-then-edit batches, different-field stale edits, multi-tab
+coordination, and the degraded-state notice. Entry, focus, completion,
+cancellation, desktop, 375 px, keyboard, touch, and reduced-motion behavior do
+not change. The standard-flow step delta remains zero.
+
+### Options and rejected alternatives
+
+- **Selected:** keep the semantic outbox and server-authoritative application
+  capabilities, preserve the legacy constrained receipt classification while
+  adding the exact protocol mutation kind additively, and add privacy-safe phase
+  diagnostics plus focused integration coverage.
+- **Rejected:** split every batch into one HTTP request per mutation. It hides
+  the adapter defect, increases contention and rate-limit pressure, and does not
+  improve correctness.
+- **Rejected:** drop or skip the first failing mutation. It can silently lose
+  user intent and violates ordered, recoverable synchronization.
+- **Rejected:** log request bodies or task values. Titles, notes, label names,
+  owner/session identifiers, scope tokens, and raw payloads are unnecessary for
+  diagnosis and must remain out of logs.
+
+### State, data contract, and verification
+
+Loading, empty, disabled, read-only, rollback, destructive, and conflict states
+retain the behavior above. A retryable server failure stays in the durable
+outbox; the client never claims server acknowledgement until a receipt/result is
+returned. Structured diagnostics record only request correlation, execution
+phase, mutation index and kind, aggregate counts, duration, validation codes and
+paths, and safe error classification. Existing and added tests together cover
+dependent create-then-edit batches, an existing-task label assignment, rollback
+on a failed mutation, receipt replay after a lost response, independent
+permanent outcomes, and log redaction. The full desktop/mobile interaction
+matrix is not repeated because this repair changes no rendered control or focus
+behavior; the existing sync notice test and an authenticated production
+readback cover the affected recovery journey.

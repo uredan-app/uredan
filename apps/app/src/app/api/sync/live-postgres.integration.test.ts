@@ -3,6 +3,8 @@ import { createHmac } from "node:crypto";
 import {
   allocateOwnerTaskRevision,
   createProfileRepository,
+  createTaskLabelRepository,
+  createTaskListRepository,
   createTaskRepository,
   lockTaskSyncOwner,
   recordOwnerTaskChanges,
@@ -297,6 +299,128 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       latestChangeRevision: deleted.results[0]!.revision,
       deleteChangeCount: 1
     });
+  });
+
+  it("persists extended label and List mutation kinds through sync receipts", async () => {
+    const createMutation = {
+      ...mutationBase("91000000-0000-4000-8000-000000000001", "1", null),
+      kind: "create",
+      task: {
+        id: taskId,
+        title: "Label through sync",
+        notes: null,
+        plannedMinutes: null,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: null,
+        positionKey
+      }
+    };
+    const createResponse = await POST(
+      request({
+        cursor: null,
+        mutations: [createMutation]
+      })
+    );
+    expect(createResponse.status).toBe(200);
+    const created = (await createResponse.json()) as {
+      cursor: string;
+      results: Array<{ revision?: string; status: string }>;
+    };
+
+    const label = await createTaskLabelRepository(harness.database).create(ownerId, {
+      id: "92000000-0000-4000-8000-000000000002",
+      name: "Sync label",
+      colorToken: "stone",
+      expectedCount: 0
+    });
+    const labelResponse = await POST(
+      request({
+        cursor: created.cursor,
+        mutations: [
+          {
+            ...mutationBase(
+              "93000000-0000-4000-8000-000000000003",
+              "2",
+              created.results[0]!.revision!
+            ),
+            kind: "set-labels",
+            labels: [{ id: label.id, name: label.name }],
+            previousLabelIds: []
+          }
+        ]
+      })
+    );
+
+    expect(labelResponse.status).toBe(200);
+    const labelled = (await labelResponse.json()) as {
+      cursor: string;
+      results: Array<{ revision?: string; status: string }>;
+      changes: unknown[];
+    };
+    expect(labelled).toMatchObject({
+      results: [{ status: "applied", revision: expect.any(String) }],
+      changes: [
+        {
+          kind: "upsert",
+          task: {
+            id: taskId,
+            labels: [{ id: label.id, name: label.name }]
+          }
+        }
+      ]
+    });
+
+    const list = await createTaskListRepository(harness.database).create(ownerId, {
+      name: "Sync List"
+    });
+    const listResponse = await POST(
+      request({
+        cursor: labelled.cursor,
+        mutations: [
+          {
+            ...mutationBase(
+              "93000000-0000-4000-8000-000000000004",
+              "3",
+              labelled.results[0]!.revision!
+            ),
+            kind: "assign-list",
+            listId: list.id,
+            previousListId: null,
+            expectedListVersion: list.version
+          }
+        ]
+      })
+    );
+
+    expect(listResponse.status).toBe(200);
+    await expect(listResponse.json()).resolves.toMatchObject({
+      results: [{ status: "applied", revision: expect.any(String) }],
+      changes: [
+        {
+          kind: "upsert",
+          task: {
+            id: taskId,
+            listId: list.id,
+            labels: [{ id: label.id, name: label.name }]
+          }
+        }
+      ]
+    });
+    await expect(
+      harness.queryRows<{ mutationKind: string; protocolMutationKind: string }>(
+        `select
+           mutation_kind as "mutationKind",
+           protocol_mutation_kind as "protocolMutationKind"
+         from sync_mutation_receipts
+         where owner_id = $1 and client_sequence in (2, 3)
+         order by client_sequence`,
+        [ownerId]
+      )
+    ).resolves.toEqual([
+      { mutationKind: "patch", protocolMutationKind: "set-labels" },
+      { mutationKind: "patch", protocolMutationKind: "assign-list" }
+    ]);
   });
 
   it("moves durably among a weekly backlog, a day, and Braindump", async () => {

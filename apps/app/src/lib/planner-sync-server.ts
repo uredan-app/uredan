@@ -76,6 +76,17 @@ type ConflictMutationResult = Extract<SyncMutationResult, { status: "conflict" }
 type RejectedMutationResult = Extract<SyncMutationResult, { status: "rejected" }>;
 type PersistedMutationResult =
   AppliedMutationResult | ConflictMutationResult | RejectedMutationResult;
+type LegacyReceiptMutationKind = "create" | "delete" | "patch" | "place" | "set-completion";
+
+const LEGACY_RECEIPT_MUTATION_KIND = {
+  create: "create",
+  patch: "patch",
+  "set-completion": "set-completion",
+  place: "place",
+  "assign-list": "patch",
+  "set-labels": "patch",
+  delete: "delete"
+} as const satisfies Record<SyncMutation["kind"], LegacyReceiptMutationKind>;
 
 export interface PlannerSyncPersistence {
   applyMutation(input: {
@@ -95,6 +106,25 @@ export interface PlannerSyncPersistence {
     continuation: SyncContinuation | null;
     hasMore: boolean;
   }>;
+}
+
+export class PlannerSyncExecutionError extends Error {
+  readonly phase: "mutation" | "pull" | "response";
+  readonly mutationIndex: number | null;
+  readonly mutationKind: SyncMutation["kind"] | null;
+
+  constructor(input: {
+    cause: unknown;
+    phase: "mutation" | "pull" | "response";
+    mutationIndex?: number;
+    mutationKind?: SyncMutation["kind"];
+  }) {
+    super("Planner synchronization failed.", { cause: input.cause });
+    this.name = "PlannerSyncExecutionError";
+    this.phase = input.phase;
+    this.mutationIndex = input.mutationIndex ?? null;
+    this.mutationKind = input.mutationKind ?? null;
+  }
 }
 
 export interface PlannerSyncContext {
@@ -314,7 +344,8 @@ function receiptValues(
     clientId: mutation.clientId,
     clientSequence: BigInt(mutation.clientSequence),
     taskId: mutation.taskId,
-    mutationKind: mutation.kind,
+    mutationKind: LEGACY_RECEIPT_MUTATION_KIND[mutation.kind],
+    protocolMutationKind: mutation.kind,
     requestHash: hash,
     status: result.status,
     reason: result.status === "applied" ? null : result.reason,
@@ -995,34 +1026,53 @@ export async function syncPlanner(
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
 ): Promise<PlannerSyncResponse> {
   const results: SyncMutationResult[] = [];
-  for (const mutation of request.mutations) {
-    results.push(
-      await persistence.applyMutation({
-        ownerId: context.ownerId,
-        mutation,
-        canWrite: context.entitlement.canWrite,
-        now: context.now
-      })
-    );
+  for (const [mutationIndex, mutation] of request.mutations.entries()) {
+    try {
+      results.push(
+        await persistence.applyMutation({
+          ownerId: context.ownerId,
+          mutation,
+          canWrite: context.entitlement.canWrite,
+          now: context.now
+        })
+      );
+    } catch (cause) {
+      throw new PlannerSyncExecutionError({
+        cause,
+        phase: "mutation",
+        mutationIndex,
+        mutationKind: mutation.kind
+      });
+    }
   }
 
-  const pull = await persistence.pullChanges({
-    ownerId: context.ownerId,
-    cursor: request.cursor,
-    continuation: request.continuation,
-    recurrencePreviewToday: context.localToday
-  });
+  let pull: Awaited<ReturnType<PlannerSyncPersistence["pullChanges"]>>;
+  try {
+    pull = await persistence.pullChanges({
+      ownerId: context.ownerId,
+      cursor: request.cursor,
+      continuation: request.continuation,
+      recurrencePreviewToday: context.localToday
+    });
+  } catch (cause) {
+    if (cause instanceof PlannerSyncCursorError) throw cause;
+    throw new PlannerSyncExecutionError({ cause, phase: "pull" });
+  }
 
-  return plannerSyncResponseSchema.parse({
-    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-    results,
-    changes: pull.changes,
-    cursor: pull.cursor,
-    continuation: pull.continuation,
-    hasMore: pull.hasMore,
-    serverNow: context.now.toISOString(),
-    entitlement: context.entitlement
-  });
+  try {
+    return plannerSyncResponseSchema.parse({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      results,
+      changes: pull.changes,
+      cursor: pull.cursor,
+      continuation: pull.continuation,
+      hasMore: pull.hasMore,
+      serverNow: context.now.toISOString(),
+      entitlement: context.entitlement
+    });
+  } catch (cause) {
+    throw new PlannerSyncExecutionError({ cause, phase: "response" });
+  }
 }
 
 export { createPostgresSyncPersistence };

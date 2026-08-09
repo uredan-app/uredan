@@ -212,6 +212,7 @@ export const syncMutationReceipts = pgTable(
     clientSequence: bigint("client_sequence", { mode: "bigint" }).notNull(),
     taskId: uuid("task_id").notNull(),
     mutationKind: text("mutation_kind").notNull(),
+    protocolMutationKind: text("protocol_mutation_kind"),
     requestHash: text("request_hash").notNull(),
     status: text("status").notNull(),
     reason: text("reason"),
