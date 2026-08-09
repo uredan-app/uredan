@@ -50,6 +50,11 @@ export type DayTimeBreakdownProps = {
   dateLabel: string;
   items: readonly DayTimeBreakdownItem[];
   totalMinutes?: number | null;
+  triggerContent?: ReactNode;
+  triggerAriaLabel?: string;
+  triggerAriaDescription?: string;
+  triggerAriaCurrent?: "date";
+  openOnHover?: boolean;
   triggerClassName?: string;
   unavailableClassName?: string;
   contentClassName?: string;
@@ -211,6 +216,11 @@ function DayTimeBreakdown({
   dateLabel,
   items,
   totalMinutes,
+  triggerContent,
+  triggerAriaLabel,
+  triggerAriaDescription,
+  triggerAriaCurrent,
+  openOnHover = true,
   triggerClassName,
   unavailableClassName,
   contentClassName,
@@ -240,18 +250,19 @@ function DayTimeBreakdown({
       <PopoverTrigger
         data-slot="day-time-breakdown-trigger"
         type="button"
-        openOnHover
+        openOnHover={openOnHover}
         delay={250}
         closeDelay={120}
-        aria-label={accessibleTotal}
-        aria-description={`Show time breakdown for ${dateLabel}`}
+        aria-label={triggerAriaLabel ?? accessibleTotal}
+        aria-description={triggerAriaDescription ?? `Show time breakdown for ${dateLabel}`}
+        aria-current={triggerAriaCurrent}
         title={`Show time breakdown for ${dateLabel}`}
         className={cn(
           "inline-flex items-center justify-center rounded-md tabular-nums outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
           triggerClassName
         )}
       >
-        {formatPlannedDuration(resolvedTotalMinutes)}
+        {triggerContent ?? formatPlannedDuration(resolvedTotalMinutes)}
       </PopoverTrigger>
       <PopoverContent
         align={align}

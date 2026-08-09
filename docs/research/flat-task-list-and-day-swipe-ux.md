@@ -954,3 +954,92 @@ change this narrow information addition.
 - Re-run the shared UI and app tests, Storybook interactions/accessibility,
   focused Chromium Planner tests, formatting, architecture, MCP parity, lint,
   typecheck, database check, and production builds.
+
+### Mobile trigger revision: selected date opens the breakdown
+
+Reviewed: 2026-08-09
+
+#### User outcome and frequency
+
+A mobile user can open the selected day's time breakdown from the date tile
+they already use to orient themselves. This is the same frequent planning scan
+as the accepted breakdown. Success means tapping the selected date, including
+Today, opens Lists, Labels, and Priority with counts and zero-minute tasks,
+while tapping another date still performs only day selection.
+
+#### Existing journey and regression surface
+
+The shipped mobile strip splits each day tile into a date-selection button and
+an adjacent 44 px duration button. The selected date and duration already share
+one visual tile, and the breakdown is derived from the same loaded task
+projection. The earlier brief rejected combining selection and disclosure to
+avoid two outcomes on every press. The product direction on 2026-08-09 resolves
+that tradeoff: an unselected date selects, while the already-selected date
+opens the breakdown. Each activation therefore retains one outcome.
+
+Before: tap a day label to select it -> tap the adjacent total to inspect it.
+After: tap an unselected date-and-total tile to select it -> tap that selected
+tile to inspect it. Today is already selected on normal Planner entry, so its
+standard inspection remains one tap. Users who only navigate days gain no
+step, modal, route, or persistent control.
+
+Adjacent regressions are selected-date styling and `aria-current`, horizontal
+strip scrolling, the Backlog segment, loading and failed dates, focus return,
+touch target size, mobile Plan/Add placement, desktop total triggers, and
+document overflow.
+
+#### Current pattern evidence and options
+
+This is an explicit revision to the accepted Uredan mobile strip rather than a
+materially new workflow, so additional external-product research would not
+change the product choice. The existing anchored Base UI popover remains the
+least disruptive disclosure surface and retains Escape, outside dismissal,
+collision handling, focus return, and reduced-motion behavior.
+
+1. Keep separate date and duration buttons. Rejected by the updated product
+   direction because the extra compact target is harder to discover as the
+   breakdown entry on mobile.
+2. Make every date activation both select and open. Rejected because one press
+   would have two outcomes and ordinary day navigation would become
+   interruptive.
+3. Use the selected date-and-total tile as the breakdown trigger, while an
+   unselected tile remains a date-selection button. Chosen because the visible
+   date provides the requested trigger, each press has one outcome, and no new
+   surface or top-level destination is introduced.
+
+#### State, responsive, accessibility, and data contract
+
+- **Entry, completion, cancellation, and focus:** touch, click, Enter, or Space
+  on the selected date opens the anchored breakdown. Escape or outside press
+  closes it; keyboard focus returns to the same date. An unselected date first
+  becomes selected and receives `aria-current="date"` without opening a
+  disclosure.
+- **Responsive, touch, keyboard, and motion:** the mobile tile is one full
+  minimum-44 px target containing the day label and compact total. The adjacent
+  duration trigger is removed. Desktop day-header totals keep their existing
+  hover and activation behavior. Shared popover collision and reduced-motion
+  behavior does not change.
+- **Loading, error, empty, disabled, and read-only:** unselected dates remain
+  selectable while loading. A selected unavailable date shows `—` and does not
+  open false data; once loaded, `0m` opens either zero-minute task segments or
+  the existing no-remaining-tasks explanation. Read-only users can inspect the
+  derived breakdown.
+- **Rollback and destructive behavior:** not applicable. The interaction is
+  read-only presentation with no request, mutation, optimism, persistence, or
+  destructive action.
+- **Data and parity:** grouping, incomplete task counts, planned recurrence
+  previews, ownership, entitlement, routes, schema, application capabilities,
+  and MCP contracts do not change.
+
+#### Verification plan
+
+- Add shared Storybook coverage for a date-and-total trigger, its selected
+  semantics, touch size, disclosure, Escape, and focus return.
+- At 375 px, verify Today is one selected date trigger, an undurationed task is
+  represented in all three breakdown sections, another date selects without
+  opening, the second tap opens, Backlog remains separate, and there is no
+  document overflow.
+- At 1280 px, retain hover/click behavior on the desktop total and exact grouped
+  counts. Re-run component tests, Planner accessibility, mobile strip, Plan/Add,
+  formatting, architecture, MCP parity, lint, typecheck, Storybook, production
+  builds, and focused Chromium coverage.

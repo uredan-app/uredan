@@ -7317,49 +7317,70 @@ export function PlannerClient({
                 const timeBreakdownItems = dateLoaded
                   ? (dayTimeBreakdownItemsByDate[date] ?? [])
                   : [];
+                const accessibleRemainingTime =
+                  remainingMinutes === null
+                    ? "Planned time loading"
+                    : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`;
+                const mobileDateContent = (
+                  <>
+                    <span className="block text-xs font-semibold">
+                      {getPlannerDayLabel(date, today)}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 block text-[0.6875rem] font-normal tabular-nums",
+                        active ? "text-primary-foreground/75" : "text-muted-foreground"
+                      )}
+                    >
+                      {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+                    </span>
+                  </>
+                );
                 return (
                   <div
                     key={date}
+                    data-mobile-planner-date={date}
                     className={cn(
-                      "flex min-w-28 snap-start items-stretch rounded-lg transition-colors motion-reduce:transition-none",
+                      "min-w-28 snap-start rounded-lg transition-colors motion-reduce:transition-none",
                       active
                         ? "bg-primary text-primary-foreground"
                         : "bg-transparent text-muted-foreground"
                     )}
                   >
-                    <button
-                      type="button"
-                      data-mobile-planner-date={date}
-                      aria-label={dateLabels[date] ?? date}
-                      aria-current={active ? "date" : undefined}
-                      onClick={() => {
-                        selectPlannerDate(date);
-                      }}
-                      className={cn(
-                        "min-h-11 min-w-0 flex-1 rounded-l-lg px-2 text-center text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-                        active
-                          ? "hover:bg-primary/90"
-                          : "hover:bg-accent hover:text-accent-foreground"
-                      )}
-                    >
-                      {getPlannerDayLabel(date, today)}
-                    </button>
-                    <DayTimeBreakdown
-                      dateLabel={dateLabels[date] ?? date}
-                      items={timeBreakdownItems}
-                      totalMinutes={remainingMinutes}
-                      align="center"
-                      triggerClassName={cn(
-                        "size-11 shrink-0 rounded-l-none rounded-r-lg text-[0.6875rem]",
-                        active
-                          ? "text-primary-foreground/80 hover:bg-primary/90 hover:text-primary-foreground"
-                          : "text-muted-foreground"
-                      )}
-                      unavailableClassName={cn(
-                        "size-11 shrink-0 rounded-r-lg text-[0.6875rem]",
-                        active ? "text-primary-foreground/80" : "text-muted-foreground"
-                      )}
-                    />
+                    {active && remainingMinutes !== null ? (
+                      <DayTimeBreakdown
+                        dateLabel={dateLabels[date] ?? date}
+                        items={timeBreakdownItems}
+                        totalMinutes={remainingMinutes}
+                        align="center"
+                        triggerContent={mobileDateContent}
+                        triggerAriaLabel={dateLabels[date] ?? date}
+                        triggerAriaDescription={`${accessibleRemainingTime}. Show time breakdown`}
+                        triggerAriaCurrent="date"
+                        openOnHover={false}
+                        triggerClassName="min-h-11 w-full flex-col rounded-lg bg-primary px-2 text-center text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={dateLabels[date] ?? date}
+                        aria-description={accessibleRemainingTime}
+                        aria-current={active ? "date" : undefined}
+                        disabled={active}
+                        onClick={() => {
+                          selectPlannerDate(date);
+                        }}
+                        className={cn(
+                          "min-h-11 w-full rounded-lg px-2 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default motion-reduce:transition-none",
+                          active
+                            ? "bg-primary text-primary-foreground"
+                            : "hover:bg-accent hover:text-accent-foreground"
+                        )}
+                      >
+                        {mobileDateContent}
+                      </button>
+                    )}
                   </div>
                 );
               })}
