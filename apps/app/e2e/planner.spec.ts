@@ -736,7 +736,7 @@ test("updates an explicit saved timezone from the nonblocking device mismatch pr
     }
   ]);
 
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/profile`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   const mismatch = page.getByText("Your device time zone differs");
   await expect(mismatch).toBeVisible();
@@ -1210,7 +1210,7 @@ test("keeps the desktop Plan action visible when hover is unavailable", async ({
 
 test("configures the working window and planning increment", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/planning`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
   const start = page.getByLabel("Start", { exact: true });
@@ -1277,7 +1277,7 @@ test("celebrates confirmed completion and persists the device opt-out", async ({
   );
   await expect(celebration).toBeHidden({ timeout: 3_000 });
 
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/appearance`);
   const preference = page.getByRole("checkbox", {
     name: /Task completion confetti on this device/
   });
@@ -2687,7 +2687,7 @@ test("does not publish a late planner failure after navigation", async ({ page }
   await expect.poll(() => mutationStarted).toBe(true);
   await page.getByRole("button", { name: /Open account menu/ }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings\/profile$/);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
   releaseFailure();

@@ -183,7 +183,7 @@
       "inputSchema": "preferencesGetInput",
       "outputSchema": "preferencesOutput",
       "browser": {
-        "adapter": "apps/app/src/app/settings/page.tsx",
+        "adapter": "apps/app/src/app/settings/settings-page.tsx",
         "schemaVersion": 1
       },
       "mcp": {

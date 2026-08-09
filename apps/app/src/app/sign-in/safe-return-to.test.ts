@@ -12,7 +12,10 @@ describe("safeSignInReturnTo", () => {
     ["/planner/../offline/planner", "/planner"],
     ["/planner", "/planner"],
     ["/planner?date=2026-07-28", "/planner?date=2026-07-28"],
-    ["/settings", "/settings"]
+    ["/settings", "/settings"],
+    ["/settings/appearance", "/settings/appearance"],
+    ["/settings/ai-access?resumeMcp=1", "/settings/ai-access?resumeMcp=1"],
+    ["/settings/unknown", "/planner"]
   ])("maps %j to %s", (value, expected) => {
     expect(safeSignInReturnTo(value)).toBe(expected);
   });

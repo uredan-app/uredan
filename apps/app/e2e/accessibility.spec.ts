@@ -64,7 +64,7 @@ test("appearance settings have no WCAG A/AA violations", async ({ page }, testIn
     "Runs once per browser engine across mobile and desktop references."
   );
 
-  await page.goto(`${APP_URL}/settings`);
+  await page.goto(`${APP_URL}/settings/appearance`);
   await page.getByRole("heading", { level: 2, name: "Appearance" }).waitFor();
   await expect(page.getByRole("complementary", { name: "Alpha notice" })).toBeVisible();
   await expectNoAxeViolations(page);

@@ -5596,7 +5596,7 @@ export function TasksClient({
             <span className="hidden text-[0.625rem] opacity-70 sm:inline">Q</span>
           </Button>
           <Link
-            href="/settings"
+            href="/settings/profile"
             aria-label="Open account settings"
             title="Open account settings"
             className={buttonVariants({ variant: "ghost", size: "icon" })}

@@ -2,7 +2,7 @@
 
 import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
-import { AlphaIdentity, BraindumpToggle, buttonVariants, cn } from "@uredan/ui";
+import { BraindumpToggle, buttonVariants, cn } from "@uredan/ui";
 import { CalendarDaysIcon, InboxIcon, ListTodoIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -40,18 +40,38 @@ type AuthenticatedProductShellValue = {
 
 const AuthenticatedProductShellContext = createContext<AuthenticatedProductShellValue | null>(null);
 
-function isProductPath(pathname: string): boolean {
-  return pathname === "/planner" || pathname.startsWith("/tasks");
+function isAuthenticatedShellPath(pathname: string): boolean {
+  return (
+    pathname === "/planner" || pathname.startsWith("/tasks") || pathname.startsWith("/settings")
+  );
 }
 
 function ProductShellPortal({ children, targetId }: { children: ReactNode; targetId: string }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    setTarget(document.getElementById(targetId));
+    const resolveTarget = () => {
+      const nextTarget = document.getElementById(targetId);
+      if (!nextTarget) return false;
+      setTarget(nextTarget);
+      return true;
+    };
+    if (resolveTarget()) return;
+    const observer = new MutationObserver(() => {
+      if (resolveTarget()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [targetId]);
 
-  return target ? createPortal(children, target) : null;
+  return target
+    ? createPortal(
+        <div data-product-shell-portal-content className="contents">
+          {children}
+        </div>,
+        target
+      )
+    : null;
 }
 
 export function ProductShellCenter({ children }: { children: ReactNode }) {
@@ -82,7 +102,8 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
   const [pathname, setPathname] = useState("");
   const { appearance, phase } = useThemeRuntime();
   const logoAppearance = resolveThemeLogoAppearance(appearance.visualTheme, phase);
-  const productPath = isProductPath(pathname);
+  const authenticatedShellPath = isAuthenticatedShellPath(pathname);
+  const settingsPath = pathname.startsWith("/settings");
   const tasksPath = pathname.startsWith("/tasks");
   const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
   const [mobilePlannerView, setMobilePlannerViewValue] = useState<MobilePlannerView>("planner");
@@ -125,7 +146,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
       setMobilePlannerView
     ]
   );
-  const activeMobileDestination = tasksPath ? "tasks" : mobilePlannerView;
+  const activeMobileDestination = settingsPath ? null : tasksPath ? "tasks" : mobilePlannerView;
 
   return (
     <AuthenticatedProductShellContext.Provider value={context}>
@@ -133,7 +154,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
         <ProductPathObserver onPathname={setPathname} />
       </Suspense>
 
-      {productPath ? (
+      {authenticatedShellPath ? (
         <header
           data-authenticated-product-shell
           className="sticky top-0 z-40 border-b border-border bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl"
@@ -145,30 +166,47 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
               tabIndex={-1}
               className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <AlphaIdentity>
+              <Link
+                href="/planner"
+                className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Logo appearance={logoAppearance} size={30} title="Uredan" />
+              </Link>
+              {settingsPath ? (
                 <Link
-                  href="/planner"
-                  data-alpha-identity-anchor
-                  className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  href="/planner?view=braindump"
+                  aria-label="Open Braindump"
+                  title="Open Braindump"
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                    "hidden shrink-0 md:inline-flex"
+                  )}
                 >
-                  <Logo appearance={logoAppearance} size={30} title="Uredan" />
+                  <span
+                    data-braindump-toggle-icon
+                    className="grid size-8 shrink-0 place-items-center rounded-md"
+                    aria-hidden="true"
+                  >
+                    <InboxIcon className="!size-4" />
+                  </span>
                 </Link>
-              </AlphaIdentity>
-              <BraindumpToggle
-                ref={braindumpToggleRef}
-                expanded={!braindumpCollapsed}
-                panelId={tasksPath ? "tasks-desktop-braindump" : "planner-desktop-braindump"}
-                className="hidden md:inline-flex"
-                onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
-              />
+              ) : (
+                <BraindumpToggle
+                  ref={braindumpToggleRef}
+                  expanded={!braindumpCollapsed}
+                  panelId={tasksPath ? "tasks-desktop-braindump" : "planner-desktop-braindump"}
+                  className="hidden md:inline-flex"
+                  onClick={() => setBraindumpCollapsed(!braindumpCollapsed)}
+                />
+              )}
             </span>
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
               <Link
                 href="/planner"
-                aria-current={!tasksPath ? "page" : undefined}
+                aria-current={!tasksPath && !settingsPath ? "page" : undefined}
                 className={buttonVariants({
-                  variant: tasksPath ? "ghost" : "secondary",
+                  variant: tasksPath || settingsPath ? "ghost" : "secondary",
                   size: "sm"
                 })}
               >
@@ -202,13 +240,13 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
 
       {children}
 
-      {productPath && !mobileNavigationHidden ? (
+      {authenticatedShellPath && !mobileNavigationHidden ? (
         <nav
           aria-label="Mobile navigation"
           data-authenticated-mobile-navigation
           className="fixed inset-x-0 bottom-0 z-50 grid h-[calc(4.25rem+env(safe-area-inset-bottom))] grid-cols-3 border-t border-border bg-background/80 pb-[env(safe-area-inset-bottom)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] backdrop-blur-xl md:hidden"
         >
-          {tasksPath ? (
+          {tasksPath || settingsPath ? (
             <Link
               href="/planner?view=braindump"
               onClick={() => setMobilePlannerView("braindump")}
@@ -239,7 +277,7 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
             </button>
           )}
 
-          {tasksPath ? (
+          {tasksPath || settingsPath ? (
             <Link
               href="/planner"
               onClick={() => setMobilePlannerView("planner")}
