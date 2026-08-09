@@ -45,13 +45,13 @@ async function selectionPair(page: Page, selector: string) {
   });
 }
 
-async function expectPlannerLogoGradient(page: Page, appearance: string) {
-  const shell = page.locator('[data-planner-ready="true"]');
+async function expectAuthenticatedShellLogoGradient(page: Page, appearance: string) {
+  const shell = page.locator("[data-authenticated-product-shell]");
   await expect
     .poll(async () => {
-      const logos = await shell.locator('header svg[aria-label="Uredan"]').count();
+      const logos = await shell.locator('svg[aria-label="Uredan"]').count();
       const gradients = await shell
-        .locator(`header [id^="uredan-${appearance}-"][id$="-gradient"]`)
+        .locator(`[id^="uredan-${appearance}-"][id$="-gradient"]`)
         .count();
       return logos > 0 && gradients === logos;
     })
@@ -507,7 +507,7 @@ test("ambient themes persist, pair with dark mode, and time follows the local ph
   await expect(page.getByRole("radio", { name: /^Dark/ })).toBeChecked();
 
   await gotoPlanner(page);
-  await expectPlannerLogoGradient(page, "aurora");
+  await expectAuthenticatedShellLogoGradient(page, "aurora");
   expect(await faviconGradient(page)).toBe("aurora");
   expect(await selectionPair(page, "html")).toEqual({
     surface: "#115e59",
@@ -676,14 +676,14 @@ test("time theme and planner identity advance together and survive a client rere
   const canvas = page.locator("[data-uredan-theme-scope]").first();
   await expect(root).toHaveAttribute("data-logo-phase", "day");
   await expect(canvas).toHaveAttribute("data-logo-phase", "day");
-  await expectPlannerLogoGradient(page, "day");
+  await expectAuthenticatedShellLogoGradient(page, "day");
 
   await page.clock.fastForward(11_000);
   await expect(root).toHaveAttribute("data-logo-phase", "sunset");
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expectPlannerLogoGradient(page, "sunset");
+  await expectAuthenticatedShellLogoGradient(page, "sunset");
 
   await page.getByRole("button", { name: "Go to next week" }).click();
   await expect(canvas).toHaveAttribute("data-logo-phase", "sunset");
-  await expectPlannerLogoGradient(page, "sunset");
+  await expectAuthenticatedShellLogoGradient(page, "sunset");
 });
