@@ -30,7 +30,7 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
-  it("groups only incomplete planned time by list, overlapping labels, and priority", () => {
+  it("groups incomplete task counts and planned time by list, overlapping labels, and priority", () => {
     const breakdown = calculateDayTimeBreakdown([
       {
         plannedMinutes: 60,
@@ -63,21 +63,61 @@ describe("shared product components", () => {
       { plannedMinutes: null, priority: "none", listName: null }
     ]);
 
-    expect(breakdown.totalMinutes).toBe(135);
-    expect(breakdown.lists.map(({ label, minutes }) => [label, minutes])).toEqual([
-      ["Work", 90],
-      ["No list", 45]
+    expect({ totalMinutes: breakdown.totalMinutes, totalCount: breakdown.totalCount }).toEqual({
+      totalMinutes: 135,
+      totalCount: 4
+    });
+    expect(breakdown.lists.map(({ label, minutes, count }) => [label, minutes, count])).toEqual([
+      ["Work", 90, 2],
+      ["No list", 45, 2]
     ]);
-    expect(breakdown.labels.map(({ label, minutes }) => [label, minutes])).toEqual([
-      ["Focus", 90],
-      ["Client", 60],
-      ["No labels", 45]
+    expect(breakdown.labels.map(({ label, minutes, count }) => [label, minutes, count])).toEqual([
+      ["Focus", 90, 2],
+      ["Client", 60, 1],
+      ["No labels", 45, 2]
     ]);
-    expect(breakdown.priorities.map(({ label, minutes }) => [label, minutes])).toEqual([
-      ["High priority", 60],
-      ["Medium priority", 30],
-      ["Low priority", 45]
+    expect(
+      breakdown.priorities.map(({ label, minutes, count }) => [label, minutes, count])
+    ).toEqual([
+      ["High priority", 60, 1],
+      ["Medium priority", 30, 1],
+      ["Low priority", 45, 1],
+      ["No priority", 0, 1]
     ]);
+  });
+
+  it("keeps undurationed tasks in zero-minute segments and deduplicates their labels", () => {
+    const breakdown = calculateDayTimeBreakdown([
+      {
+        plannedMinutes: null,
+        priority: "none",
+        listName: "Someday",
+        labels: [{ name: "Waiting" }, { name: " Waiting " }]
+      },
+      {
+        priority: "none",
+        listName: "Someday",
+        labels: []
+      },
+      {
+        plannedMinutes: 30,
+        priority: "high",
+        listName: "Done",
+        labels: [{ name: "Finished" }],
+        completed: true
+      }
+    ]);
+
+    expect({ totalMinutes: breakdown.totalMinutes, totalCount: breakdown.totalCount }).toEqual({
+      totalMinutes: 0,
+      totalCount: 2
+    });
+    expect(breakdown.lists).toMatchObject([{ label: "Someday", minutes: 0, count: 2 }]);
+    expect(breakdown.labels).toMatchObject([
+      { label: "No labels", minutes: 0, count: 1 },
+      { label: "Waiting", minutes: 0, count: 1 }
+    ]);
+    expect(breakdown.priorities).toMatchObject([{ label: "No priority", minutes: 0, count: 2 }]);
   });
 
   it("uses an icon button accessible name as its hover title", () => {

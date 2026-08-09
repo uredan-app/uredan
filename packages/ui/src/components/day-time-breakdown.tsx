@@ -33,12 +33,14 @@ export type DayTimeBreakdownSegment = {
   key: string;
   label: string;
   minutes: number;
+  count: number;
   colorToken?: TaskLabelColorToken;
   priority?: TaskPriority;
 };
 
 export type DayTimeBreakdownData = {
   totalMinutes: number;
+  totalCount: number;
   lists: DayTimeBreakdownSegment[];
   labels: DayTimeBreakdownSegment[];
   priorities: DayTimeBreakdownSegment[];
@@ -63,30 +65,51 @@ const priorityLabels: Record<TaskPriority, string> = {
   none: "No priority"
 };
 
-function addMinutes(target: Map<string, number>, key: string, minutes: number) {
-  target.set(key, (target.get(key) ?? 0) + minutes);
+type SegmentAggregate = {
+  minutes: number;
+  count: number;
+};
+
+function addItem(target: Map<string, SegmentAggregate>, key: string, minutes: number) {
+  const current = target.get(key);
+  target.set(key, {
+    minutes: (current?.minutes ?? 0) + minutes,
+    count: (current?.count ?? 0) + 1
+  });
 }
 
-function sortedSegments(minutesByKey: ReadonlyMap<string, number>): DayTimeBreakdownSegment[] {
-  return Array.from(minutesByKey, ([label, minutes]) => ({ key: label, label, minutes })).sort(
-    (left, right) => right.minutes - left.minutes || left.label.localeCompare(right.label)
+function sortedSegments(
+  aggregatesByKey: ReadonlyMap<string, SegmentAggregate>
+): DayTimeBreakdownSegment[] {
+  return Array.from(aggregatesByKey, ([label, aggregate]) => ({
+    key: label,
+    label,
+    ...aggregate
+  })).sort(
+    (left, right) =>
+      right.minutes - left.minutes ||
+      right.count - left.count ||
+      left.label.localeCompare(right.label)
   );
 }
 
 function calculateDayTimeBreakdown(items: readonly DayTimeBreakdownItem[]): DayTimeBreakdownData {
-  const listMinutes = new Map<string, number>();
-  const labelMinutes = new Map<string, number>();
+  const listAggregates = new Map<string, SegmentAggregate>();
+  const labelAggregates = new Map<string, SegmentAggregate>();
   const labelColors = new Map<string, TaskLabelColorToken>();
-  const priorityMinutes = new Map<TaskPriority, number>();
+  const priorityAggregates = new Map<TaskPriority, SegmentAggregate>();
   let totalMinutes = 0;
+  let totalCount = 0;
 
   for (const item of items) {
-    const minutes = item.completed ? 0 : (item.plannedMinutes ?? 0);
-    if (minutes <= 0) continue;
+    if (item.completed) continue;
+
+    const minutes = Math.max(0, item.plannedMinutes ?? 0);
 
     totalMinutes += minutes;
-    addMinutes(listMinutes, item.listName?.trim() || "No list", minutes);
-    addMinutes(priorityMinutes, item.priority, minutes);
+    totalCount += 1;
+    addItem(listAggregates, item.listName?.trim() || "No list", minutes);
+    addItem(priorityAggregates, item.priority, minutes);
 
     const uniqueLabels = new Map<string, DayTimeBreakdownLabel>();
     for (const label of item.labels ?? []) {
@@ -96,10 +119,10 @@ function calculateDayTimeBreakdown(items: readonly DayTimeBreakdownItem[]): DayT
     }
 
     if (uniqueLabels.size === 0) {
-      addMinutes(labelMinutes, "No labels", minutes);
+      addItem(labelAggregates, "No labels", minutes);
     } else {
       for (const [name, label] of uniqueLabels) {
-        addMinutes(labelMinutes, name, minutes);
+        addItem(labelAggregates, name, minutes);
         if (label.colorToken && !labelColors.has(name)) labelColors.set(name, label.colorToken);
       }
     }
@@ -107,19 +130,20 @@ function calculateDayTimeBreakdown(items: readonly DayTimeBreakdownItem[]): DayT
 
   return {
     totalMinutes,
-    lists: sortedSegments(listMinutes),
-    labels: sortedSegments(labelMinutes).map((segment) => {
+    totalCount,
+    lists: sortedSegments(listAggregates),
+    labels: sortedSegments(labelAggregates).map((segment) => {
       const colorToken = labelColors.get(segment.label);
       return colorToken ? { ...segment, colorToken } : segment;
     }),
     priorities: priorityOrder.flatMap((priority) => {
-      const minutes = priorityMinutes.get(priority);
-      return minutes
+      const aggregate = priorityAggregates.get(priority);
+      return aggregate
         ? [
             {
               key: priority,
               label: priorityLabels[priority],
-              minutes,
+              ...aggregate,
               priority
             }
           ]
@@ -162,13 +186,18 @@ function SegmentSection({
                 <span className="truncate">{segment.label}</span>
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground">
+                {segment.count} {segment.count === 1 ? "task" : "tasks"} ·{" "}
                 {formatPlannedDuration(segment.minutes)}
               </span>
             </div>
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
               <div
                 className="h-full rounded-full bg-foreground/45"
-                style={{ width: `${Math.min(100, (segment.minutes / totalMinutes) * 100)}%` }}
+                style={{
+                  width: `${
+                    totalMinutes > 0 ? Math.min(100, (segment.minutes / totalMinutes) * 100) : 0
+                  }%`
+                }}
               />
             </div>
           </li>
@@ -239,7 +268,7 @@ function DayTimeBreakdown({
           </PopoverDescription>
         </PopoverHeader>
 
-        {resolvedTotalMinutes === 0 ? (
+        {breakdown.totalCount === 0 ? (
           <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
             No remaining planned time for this day.
           </p>

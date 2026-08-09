@@ -1646,6 +1646,13 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
     "Desktop hover and mobile touch references cover the shared breakdown."
   );
   await gotoPlanner(page);
+  const undurationedTitle = "Follow up without an estimate";
+  const mondayComposer = page.getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await mondayComposer.fill(undurationedTitle);
+  await mondayComposer.press("Enter");
+  await expect(page.getByText(undurationedTitle, { exact: true })).toBeVisible();
 
   if (isCompactLayout(page)) {
     const monday = page.getByRole("button", { name: "Monday, July 27, 2026", exact: true });
@@ -1663,14 +1670,36 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
     expect(totalBounds!.width).toBeGreaterThanOrEqual(44);
     expect(totalBounds!.height).toBeGreaterThanOrEqual(44);
 
+    const mondayTotal = page.getByRole("button", {
+      name: "1 hour 10 minutes remaining planned time"
+    });
+    await mondayTotal.click();
+    const mondayDialog = page.getByRole("dialog", { name: "Time breakdown" });
+    await expect(mondayDialog.getByRole("region", { name: "Lists" })).toContainText(
+      "No list1 task · 0m"
+    );
+    await expect(mondayDialog.getByRole("region", { name: "Labels" })).toContainText(
+      "No labels3 tasks · 1h 10m"
+    );
+    await expect(mondayDialog.getByRole("region", { name: "Priority" })).toContainText(
+      "No priority1 task · 0m"
+    );
+    await page.keyboard.press("Escape");
+
     await tuesdayTotal.click();
     const dialog = page.getByRole("dialog", { name: "Time breakdown" });
     await expect(dialog).toContainText(
       "Tuesday, July 28, 2026 · 30 minutes remaining planned time"
     );
-    await expect(dialog.getByRole("region", { name: "Lists" })).toContainText("Planning30m");
-    await expect(dialog.getByRole("region", { name: "Labels" })).toContainText("No labels30m");
-    await expect(dialog.getByRole("region", { name: "Priority" })).toContainText("Low priority30m");
+    await expect(dialog.getByRole("region", { name: "Lists" })).toContainText(
+      "Planning1 task · 30m"
+    );
+    await expect(dialog.getByRole("region", { name: "Labels" })).toContainText(
+      "No labels1 task · 30m"
+    );
+    await expect(dialog.getByRole("region", { name: "Priority" })).toContainText(
+      "Low priority1 task · 30m"
+    );
     await expect(monday).toHaveAttribute("aria-current", "date");
     await expect(tuesday).not.toHaveAttribute("aria-current", "date");
     await page.keyboard.press("Escape");
@@ -1690,11 +1719,20 @@ test("reveals each day's planned-time breakdown without changing mobile day sele
   await expect(dialog).toContainText(
     "Monday, July 27, 2026 · 1 hour 10 minutes remaining planned time"
   );
-  await expect(dialog.getByRole("region", { name: "Lists" })).toContainText("Planning1h 10m");
-  await expect(dialog.getByRole("region", { name: "Labels" })).toContainText("No labels1h 10m");
+  await expect(dialog.getByRole("region", { name: "Lists" })).toContainText(
+    "Planning2 tasks · 1h 10mNo list1 task · 0m"
+  );
+  await expect(dialog.getByRole("region", { name: "Labels" })).toContainText(
+    "No labels3 tasks · 1h 10m"
+  );
   const priority = dialog.getByRole("region", { name: "Priority" });
-  await expect(priority.locator('[data-segment="high"]')).toContainText("High priority45m");
-  await expect(priority.locator('[data-segment="medium"]')).toContainText("Medium priority25m");
+  await expect(priority.locator('[data-segment="high"]')).toContainText(
+    "High priority1 task · 45m"
+  );
+  await expect(priority.locator('[data-segment="medium"]')).toContainText(
+    "Medium priority1 task · 25m"
+  );
+  await expect(priority.locator('[data-segment="none"]')).toContainText("No priority1 task · 0m");
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
