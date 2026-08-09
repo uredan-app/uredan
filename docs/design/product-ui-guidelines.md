@@ -120,13 +120,14 @@ Braindump action. Because Settings mounts no Braindump panel, that action opens
 the Planner Braindump destination instead of claiming disclosure state.
 
 Use canonical routes for Profile, Planning, Appearance, Notifications,
-Subscription, optional AI access, and Account. `/settings` redirects to
-Profile. At wide widths, the shadcn/Base UI Settings sidebar links between
-those routes and marks the current page. At narrower widths, use the compact
-labelled Settings selector for the same route navigation. Render only the
-selected page's content so each settings area has room to expand. Keep Settings
-out of the three-item Braindump, Planner, Tasks mobile navigation; Account
-remains the Settings entry in authenticated header actions.
+Integrations, Subscription, optional AI access, and Account. Place Integrations
+after Notifications and before Subscription. `/settings` redirects to Profile.
+At wide widths, the shadcn/Base UI Settings sidebar links between those routes
+and marks the current page. At narrower widths, use the compact labelled
+Settings selector for the same route navigation. Render only the selected
+page's content so each settings area has room to expand. Keep Settings out of
+the three-item Braindump, Planner, Tasks mobile navigation; Account remains the
+Settings entry in authenticated header actions.
 
 ## Scroll and feedback state refinement UX impact
 
@@ -1161,6 +1162,102 @@ detection may suggest a change but never silently changes the saved timezone.
 - A timezone change refreshes planner context so Today and rollover are
   recalculated from the authoritative saved zone, then refreshes due smart
   views, recurrence, and reminder schedules from that same authority.
+
+## Calendar integrations in Settings and Timeline
+
+Calendar connection is occasional account administration, not a Planner
+command. Keep it on canonical `/settings/integrations`; do not add a top-level
+destination, onboarding step, Planner-header action, or connection prompt in an
+empty Timeline. Google Calendar is the first provider. Its provider surface
+leads with the copy **Show events beside your tasks. Uredan cannot change
+Google Calendar.** Before connection it exposes **Connect Google Calendar**.
+After connection, keep one provider heading and show a repeated section for
+each independently authorized account, identified by its verified email. Each
+section owns its calendar selection, status, recovery, and **Disconnect
+account** action; **Add another account** follows the list. Do not require a
+nickname or profile permission and do not add a global active-account switcher.
+Provider consent returns with that account's primary calendar enabled.
+**Choose calendars** is optional inline configuration in the account section,
+with all other calendars off until selected.
+
+Calendar checkboxes save immediately without a page-level Save action. Only
+the changed row communicates pending state. Server success announces the new
+state; failure restores the last confirmed checkbox value, keeps focus there,
+and associates one inline error. Calendars without event-read access remain
+disabled with text explaining that busy-only access is not supported yet. If an
+exact shared calendar is also selected through another account, the row says
+**Also enabled via _account_** so disabling one source does not imply that its
+deduplicated events must disappear.
+
+External events appear only in Plan and the optional desktop Timeline
+inspector. Keep them structurally distinct from tasks on neutral Uredan
+surfaces with visible calendar or **Google Calendar** provenance. Timed events
+use the hourly scale; all-day and multi-day events use a bounded strip above it.
+When identical calendar names need disambiguation, use
+**Calendar · account@example.com**. Render an exact shared provider event once
+even when more than one connected account observes it; optional details and
+accessible metadata may say **Available via 2 accounts**. Never merge by title,
+time, or similarity, and never merge an external event with a Uredan task.
+One combined provider-neutral lane calculation prevents task and event blocks
+from geometrically or interactively covering one another after the existing
+task start-placement calculation completes. Events change no task time or
+order. Event groups have no completion, selection, task details, drag, resize,
+priority, List, label, due, or context-menu controls. The group is not a tab
+stop; its only focusable action is the labelled **Open in Google Calendar**
+link. Its 44 × 44 px effective touch target and explicit z-order never overlap a
+task move/resize control. Event overlap may be shown and described, but never
+moves either object.
+
+On an event-only day, render events without placing the centered **Add a
+task...** empty message over the scale; task creation remains available in the
+surrounding Plan UI. Extend the shared `@uredan/ui` `DayTimeline` with the
+provider-neutral event model and its stories. Compose connection UI from the
+existing shared `Checkbox`, `Dialog`, `InlineError`, `Sidebar`, and `Select`
+primitives.
+
+Healthy synchronization is visually quiet. Keep last-confirmed events visible
+during refresh or provider failure and mark stale state at the smallest useful
+account or calendar scope; one failed work account does not make a healthy
+personal account stale. Reconnect, removed-calendar, partial-failure, and
+Disconnect states stay in the affected account section. A successful Add
+focuses the new account heading; a duplicate focuses its existing heading. A
+failed Connect/Add returns to its initiating action when enabled. Disconnect
+cancellation returns focus to that account's trigger; a local failure keeps the
+confirmed state and focuses Retry in the open dialog. Local success focuses the
+next account, previous account, Add, or Connect, in that order as applicable,
+then the provider heading. If final cleanup hides the route, replace it with
+Profile and focus its heading. Google outage does not retain local credentials
+or block account deletion; unconfirmed remote revocation is explained with a
+manual Google Account action. Loading or failure never replaces task content
+or moves focus.
+
+When a live-billing entitlement becomes read-only, pause provider refresh and
+channel renewal, mark last-confirmed events stale, keep Disconnect enabled, and
+remove the Timeline projection after 30 days without confirmation. Before any
+connection can exist, the calendar-platform flag may hide the route and redirect
+direct visits to Profile. After connections are possible, a Google provider
+kill switch keeps the route and cleanup visible while suspending Connect and
+refresh and marking retained events stale.
+
+At 375 px and 200% zoom, provider copy, account emails, calendar names, state,
+and actions wrap without horizontal overflow. Account sections stack,
+**Add another account** becomes full width, and actions retain 44 px touch
+targets. Calendar and event color is never the only identifier. Keyboard users
+can reach event source links without entering task move or resize commands;
+assistive technology receives the non-focusable event-group content and
+relationship. Repeated account sections have semantic headings. Provider marks
+are decorative when the provider name is already visible and are not repeated
+as account avatars.
+
+Event reads use a provider-neutral authenticated application capability with
+matching browser and MCP semantics under a separate `calendar:read` scope.
+Connect, Add, OAuth callback, calendar selection, reconnect, and per-account
+disconnect may use the account-administration exemption. Future task
+publication is a separate capability, permission, and control; connecting any
+number of accounts never implies a global two-way switch. The full interaction,
+privacy, data, state, and verification contract is recorded in
+[`calendar-integrations-ux.md`](../research/calendar-integrations-ux.md) and
+[ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
 ## AI access in Settings
 

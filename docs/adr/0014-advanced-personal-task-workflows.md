@@ -2,13 +2,15 @@
 
 - Status: Accepted
 - Date: 2026-07-29
+- Amended: 2026-08-09 (calendar overlay supersession)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
   [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md) and
   [ADR 0023](./0023-ai-assisted-task-suggestions.md) and
   [ADR 0025](./0025-reminder-delivery-production-rollout.md) and
-  [ADR 0026](./0026-list-scoped-task-labels.md)
+  [ADR 0026](./0026-list-scoped-task-labels.md) and
+  [ADR 0027](./0027-read-only-calendar-integrations.md)
 
 ## Context
 
@@ -339,7 +341,9 @@ the compatibility column from a shared environment.
   and browser/PWA offline Quick Add as defined here.
 - ADR 0013 still excludes calendar integrations, nested subtasks or projects,
   teams, AI beyond ADR 0023's bounded task suggestions, voice, native
-  applications, and operating-system global capture.
+  applications, and operating-system global capture. ADR 0027 later accepts
+  only its bounded read-only external calendar-event overlay and preserves the
+  remaining calendar exclusions.
 - Planner remains day-first and visually quiet. These features add metadata
   and secondary task-library controls, not destinations or dashboard chrome.
   Planned-repeat projections may forecast the loaded day rail and capacity but

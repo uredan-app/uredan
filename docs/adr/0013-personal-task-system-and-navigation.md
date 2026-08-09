@@ -2,13 +2,14 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-08-02, 2026-08-07
+- Amended: 2026-08-02, 2026-08-07, 2026-08-09
 - Partially superseded by:
-  [ADR 0014](./0014-advanced-personal-task-workflows.md)
+  [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md),
   [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md),
   [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md),
-  and [ADR 0019](./0019-exclusive-braindump-placement.md)
+  [ADR 0019](./0019-exclusive-braindump-placement.md), and
+  [ADR 0027](./0027-read-only-calendar-integrations.md)
 
 ## Context
 
@@ -217,3 +218,6 @@ browser-specific behavior.
   of scope under this decision. ADR 0014 later accepts a bounded exception for
   recurrence, one-level checklist items, flat labels, reminders, file import,
   and browser/PWA offline Quick Add while preserving the other exclusions.
+  ADR 0027 later accepts a bounded read-only external calendar-event overlay
+  with Google Calendar as the first provider while preserving the remaining
+  calendar and automation exclusions.

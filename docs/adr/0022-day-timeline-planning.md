@@ -2,7 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-09 (one-hour planning increment)
+- Amended: 2026-08-09 (one-hour planning increment and calendar overlay
+  supersession)
+- Partially superseded by:
+  [ADR 0027](./0027-read-only-calendar-integrations.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
   [ADR 0016](./0016-continuous-desktop-planner.md), and
@@ -110,6 +113,10 @@ Calendar integrations, external availability calculation, optimization beyond
 deterministic list order, multiple blocks per task, actual-time tracking,
 timers, and per-weekday work schedules remain out of scope. Completion history
 does not claim when work actually started or how long it took.
+
+ADR 0027 later accepts only a read-only external calendar-event overlay in
+Plan and Timeline. It does not change this decision's task placement,
+availability, optimization, duration, or interaction semantics.
 
 ## Consequences
 

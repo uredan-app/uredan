@@ -38,9 +38,10 @@ Uredan is a single-user, English-first daily planner. The MVP consists of:
   single-hue, multi-hue, and time-of-day themes accepted in ADR 0011;
 - a separate public website, authenticated app, and Storybook.
 
-Calendar integrations, timers, recurrence, subtasks, projects, teams, AI,
-voice capture, and native applications are not part of the MVP unless a later
-accepted ADR adds them.
+Calendar integrations beyond the bounded read-only event overlay accepted by
+ADR 0027, timers, recurrence, subtasks, projects, teams, AI, voice capture, and
+native applications are not part of the MVP unless a later accepted ADR adds
+them.
 
 [ADR 0012](./docs/adr/0012-mcp-first-application-access.md) accepts one narrow
 AI expansion: provider-neutral, authenticated MCP access to canonical Uredan
@@ -56,6 +57,21 @@ current property controls plus an editable title suggestion while grouping
 selected tasks. Suggestions never mutate a task until the user applies or
 submits them, manual controls remain complete, and browser and MCP adapters call
 the same owner-scoped application capability.
+
+[ADR 0027](./docs/adr/0027-read-only-calendar-integrations.md) accepts one
+bounded calendar expansion: Google Calendar is the first provider, connection
+management lives in authenticated Settings, and each provider supports multiple
+independently authorized accounts for one Uredan owner. Selected read-only
+events may appear only in the existing Plan and Timeline surfaces. External
+events remain distinct from tasks, do not alter automatic task placement, and
+cannot be edited or converted automatically. Credentials, selected calendars,
+health, and cleanup remain connection-scoped, while an exact external resource
+keeps one owner/provider identity when the same shared calendar is reachable
+through more than one account. Calendar event reads use the provider-neutral
+application boundary and browser/MCP parity; provider OAuth and connection
+administration may use the accepted account-administration exemption. Calendar
+publishing, non-Google providers, and broader two-way behavior remain separately
+gated.
 
 ## Repository shape
 
