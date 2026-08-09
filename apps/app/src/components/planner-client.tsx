@@ -61,6 +61,7 @@ import {
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import {
   resolveBackgroundRefreshFocusTarget,
@@ -178,7 +179,6 @@ import {
   type PlannedRepeatPreview,
   type QuickAddListOption,
   type QuickAddValue,
-  type QuickAddDraftOperation,
   type QuickAddFollowUp,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
@@ -236,6 +236,7 @@ import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./pla
 import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
+import { PlannerLoadingSkeleton } from "./planner-loading-skeleton";
 import { TaskInspector } from "./task-inspector";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { ThemePreferenceSync, useThemeRuntime } from "./theme-runtime";
@@ -2245,6 +2246,7 @@ export function PlannerClient({
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [actionAnnouncement, setActionAnnouncement] = useState("");
   const [storageReady, setStorageReady] = useState(!usesReplica && mode !== "mock");
+  const [replicaStartupReady, setReplicaStartupReady] = useState(!usesReplica);
   const [localRestoreError, setLocalRestoreError] = useState<string | null>(null);
   const [localSaveError, setLocalSaveError] = useState<string | null>(null);
   const replicaRef = useRef<PlannerReplica | null>(null);
@@ -2259,8 +2261,6 @@ export function PlannerClient({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
-  const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [quickAddLists, setQuickAddLists] = useState<TaskOrganizationList[]>(() =>
     mode === "mock"
@@ -2469,6 +2469,11 @@ export function PlannerClient({
   const offlineCaptureError = offlineCaptureEnabled
     ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
     : null;
+  const taskCreationDrafts = useTaskCreationDrafts({
+    ownerId: replicaOwnerId,
+    sessionBinding: syncScopeToken ?? null,
+    enabled: storageReady
+  });
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
 
@@ -3067,7 +3072,10 @@ export function PlannerClient({
     replicaRef.current = replica;
     replicaInitializedRef.current = false;
     queueMicrotask(() => {
-      if (!cancelled) setStorageReady(false);
+      if (!cancelled) {
+        setStorageReady(false);
+        setReplicaStartupReady(false);
+      }
     });
 
     const applySnapshot = () => {
@@ -3111,9 +3119,13 @@ export function PlannerClient({
 
     void replica
       .initialize()
-      .then(() => (offlineRestore ? undefined : syncReplica()))
+      .then(async () => {
+        if (!offlineRestore) await syncReplica();
+        if (!cancelled) setReplicaStartupReady(true);
+      })
       .catch(() => {
         applySnapshot();
+        if (!cancelled) setReplicaStartupReady(true);
       });
 
     if (!offlineRestore) {
@@ -6674,6 +6686,13 @@ export function PlannerClient({
                 : undefined
             }
             composerDueOptions={quickAddDueOptions}
+            composerValue={taskCreationDrafts.contextualDraft(group).value}
+            onComposerDraftChange={(value) => taskCreationDrafts.setContextualDraft(group, value)}
+            composerOperation={taskCreationDrafts.contextualDraft(group).operation}
+            onComposerOperationChange={(operation) =>
+              taskCreationDrafts.setContextualOperation(group, operation)
+            }
+            composerDraftStorageError={taskCreationDrafts.storageError}
             composerListOptions={quickAddLists}
             composerLabelOptions={quickAddLabels}
             composerLabelsLoading={quickAddLabelsLoading}
@@ -6779,6 +6798,8 @@ export function PlannerClient({
   }
 
   const desktopBraindumpCollapsed = braindumpCollapsed && !isNarrowViewport;
+
+  if (!replicaStartupReady) return <PlannerLoadingSkeleton />;
 
   return (
     <DragDropProvider
@@ -6974,10 +6995,11 @@ export function PlannerClient({
               labelsLoading={quickAddLabelsLoading}
               planningOptions={quickAddPlanningOptions}
               dueOptions={quickAddDueOptions}
-              initialDraft={quickAddDraft}
-              onDraftChange={setQuickAddDraft}
-              initialOperation={quickAddOperation}
-              onOperationChange={setQuickAddOperation}
+              value={taskCreationDrafts.quickAddDraft.value}
+              onDraftChange={taskCreationDrafts.setQuickAddDraft}
+              operation={taskCreationDrafts.quickAddDraft.operation}
+              onOperationChange={taskCreationDrafts.setQuickAddOperation}
+              draftStorageError={taskCreationDrafts.storageError}
               initialFollowUps={quickAddFollowUps}
               onFollowUpsChange={setQuickAddFollowUps}
               readOnly={quickAddReadOnly}
@@ -7277,6 +7299,17 @@ export function PlannerClient({
                           createContextualTask(BRAINDUMP_GROUP, title, options, operationKeys)
                         }
                         composerDueOptions={quickAddDueOptions}
+                        composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+                        onComposerDraftChange={(value) =>
+                          taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+                        }
+                        composerOperation={
+                          taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation
+                        }
+                        onComposerOperationChange={(operation) =>
+                          taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+                        }
+                        composerDraftStorageError={taskCreationDrafts.storageError}
                         composerListOptions={quickAddLists}
                         composerLabelOptions={quickAddLabels}
                         composerLabelsLoading={quickAddLabelsLoading}
@@ -7383,6 +7416,15 @@ export function PlannerClient({
                                   : undefined
                               }
                               composerDueOptions={quickAddDueOptions}
+                              composerValue={taskCreationDrafts.contextualDraft(date).value}
+                              onComposerDraftChange={(value) =>
+                                taskCreationDrafts.setContextualDraft(date, value)
+                              }
+                              composerOperation={taskCreationDrafts.contextualDraft(date).operation}
+                              onComposerOperationChange={(operation) =>
+                                taskCreationDrafts.setContextualOperation(date, operation)
+                              }
+                              composerDraftStorageError={taskCreationDrafts.storageError}
                               composerListOptions={quickAddLists}
                               composerLabelOptions={quickAddLabels}
                               composerLabelsLoading={quickAddLabelsLoading}

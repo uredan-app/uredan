@@ -15,6 +15,7 @@ import {
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import {
   resolveBackgroundRefreshFocusTarget,
   type BackgroundRefreshFocusSnapshot
@@ -110,7 +111,6 @@ import {
   taskListIconOptions,
   buttonVariants,
   cn,
-  type QuickAddDraftOperation,
   type QuickAddFollowUp,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
@@ -172,6 +172,7 @@ import type { SetStateAction } from "react";
 import type { UpdateTaskInput } from "./planner-types";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
+import { TasksLoadingSkeleton } from "./tasks-loading-skeleton";
 
 type TaskLibraryUrlState = {
   query: string;
@@ -1251,10 +1252,8 @@ export function TasksClient({
       initialDueDate !== null ||
       initialCompletion !== "any"
   );
-  const [clientReady, setClientReady] = useState(false);
+  const [taskViewLoadResolved, setTaskViewLoadResolved] = useState(mode === "mock");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickAddDraft, setQuickAddDraft] = useState<QuickAddValue>();
-  const [quickAddOperation, setQuickAddOperation] = useState<QuickAddDraftOperation | null>(null);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [listComposerSurface, setListComposerSurface] = useState<TaskLibraryActionSurface | null>(
     null
@@ -1587,6 +1586,11 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  const taskCreationDrafts = useTaskCreationDrafts({
+    ownerId: offlineReplicaOwnerId ?? null,
+    sessionBinding: offlineReplicaSessionBinding ?? null,
+    enabled: localReplicaSnapshot.initialized
+  });
   const destructiveChangesDisabled = taskViewReadOnly || batchSaving || listSaving;
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
@@ -1608,7 +1612,6 @@ export function TasksClient({
     setTasks(localView);
     setTotal(localView.length);
     setLoading(false);
-    setClientReady(true);
   }, [filters, localReplicaSnapshot, mode, query, selectedView, today]);
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
@@ -1830,6 +1833,7 @@ export function TasksClient({
         setTotal(filtered.length);
         setNextCursor(null);
         setError(null);
+        setTaskViewLoadResolved(true);
         return;
       }
 
@@ -1977,6 +1981,7 @@ export function TasksClient({
           taskLoadRef.current = null;
           setLoading(false);
           setLoadingMore(false);
+          if (!options.append) setTaskViewLoadResolved(true);
         }
       });
       return promise;
@@ -2027,6 +2032,7 @@ export function TasksClient({
         setFilesLoading(false);
         setFilesLoadingMore(false);
         setFilesError(null);
+        setTaskViewLoadResolved(true);
         return;
       }
       if (options.append) setFilesLoadingMore(true);
@@ -2060,6 +2066,7 @@ export function TasksClient({
       } finally {
         setFilesLoading(false);
         setFilesLoadingMore(false);
+        setTaskViewLoadResolved(true);
       }
     },
     [fileCategory, mode, query, selectedView]
@@ -2163,7 +2170,10 @@ export function TasksClient({
         setError(listError instanceof Error ? listError.message : "Lists could not be loaded.");
       })
       .finally(() => {
-        if (!cancelled) setListsLoading(false);
+        if (!cancelled) {
+          setListsLoading(false);
+          if (selectedView === "archived") setTaskViewLoadResolved(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -2279,11 +2289,6 @@ export function TasksClient({
       setError(null);
     });
   }, [activeSavedViewId, metadataLoading, savedViews]);
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setClientReady(true));
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -5555,6 +5560,9 @@ export function TasksClient({
     </div>
   );
 
+  const clientReady = taskViewLoadResolved && !braindumpLoading;
+  if (!clientReady) return <TasksLoadingSkeleton />;
+
   return (
     <div
       ref={taskSelectionScopeRef}
@@ -5614,10 +5622,11 @@ export function TasksClient({
       {quickAddOpen ? (
         <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
           <QuickAddPanel
-            initialDraft={quickAddDraft}
-            onDraftChange={setQuickAddDraft}
-            initialOperation={quickAddOperation}
-            onOperationChange={setQuickAddOperation}
+            value={taskCreationDrafts.quickAddDraft.value}
+            onDraftChange={taskCreationDrafts.setQuickAddDraft}
+            operation={taskCreationDrafts.quickAddDraft.operation}
+            onOperationChange={taskCreationDrafts.setQuickAddOperation}
+            draftStorageError={taskCreationDrafts.storageError}
             initialFollowUps={quickAddFollowUps}
             onFollowUpsChange={setQuickAddFollowUps}
             listOptions={lists
@@ -6260,6 +6269,15 @@ export function TasksClient({
               onLoadCompleted={loadCompletedDesktopBraindump}
               onAddTask={createDesktopBraindumpTask}
               composerDueOptions={dueOptions}
+              composerValue={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).value}
+              onComposerDraftChange={(value) =>
+                taskCreationDrafts.setContextualDraft(BRAINDUMP_GROUP, value)
+              }
+              composerOperation={taskCreationDrafts.contextualDraft(BRAINDUMP_GROUP).operation}
+              onComposerOperationChange={(operation) =>
+                taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
+              }
+              composerDraftStorageError={taskCreationDrafts.storageError}
               composerListOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
               composerLabelOptions={activeLabels}
               composerLabelsLoading={metadataLoading}

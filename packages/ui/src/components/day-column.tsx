@@ -59,6 +59,11 @@ export type DayColumnProps = {
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
   composerAttachmentsOffline?: boolean;
+  composerValue?: TaskComposerProps["value"];
+  onComposerDraftChange?: TaskComposerProps["onDraftChange"];
+  composerOperation?: TaskComposerProps["operation"];
+  onComposerOperationChange?: TaskComposerProps["onOperationChange"];
+  composerDraftStorageError?: TaskComposerProps["draftStorageError"];
   emptyTitle?: string;
   emptyDescription?: string;
   readOnly?: boolean;
@@ -204,6 +209,11 @@ function DayColumn({
   composerLabelsLoading,
   composerMetadataOffline,
   composerAttachmentsOffline,
+  composerValue,
+  onComposerDraftChange,
+  composerOperation,
+  onComposerOperationChange,
+  composerDraftStorageError,
   emptyTitle,
   emptyDescription,
   readOnly = false,
@@ -392,6 +402,11 @@ function DayColumn({
             labelsLoading={composerLabelsLoading}
             metadataOffline={composerMetadataOffline}
             attachmentsOffline={composerAttachmentsOffline}
+            value={composerValue}
+            onDraftChange={onComposerDraftChange}
+            operation={composerOperation}
+            onOperationChange={onComposerOperationChange}
+            draftStorageError={composerDraftStorageError}
             placeholder="Add a task"
             readOnly={readOnly}
             className={cn(

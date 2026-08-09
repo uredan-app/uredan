@@ -1,0 +1,155 @@
+# Task draft and startup continuity UX impact
+
+Status: implementation gate
+
+Reviewed: 2026-08-09
+
+Extends:
+[Global Quick Add UX](./global-quick-add-ux.md),
+[Offline sync UX](./offline-sync-ux.md), and
+[ADR 0010](../adr/0010-offline-first-task-sync.md)
+
+## User outcome and frequency
+
+People can refresh or briefly leave an authenticated Uredan route without
+losing an unfinished task title or the task options they have already chosen.
+This applies to frequent inline capture in Braindump, Weekly Backlog, and
+planned days, and to the app-global Quick Add surface on Planner, Tasks,
+Settings, Import, and reminder routes.
+
+Success means a same-session refresh restores the draft at its original
+destination, successful submission or an explicit clear removes it, and app
+startup reveals task content once without an intermediate status card or a
+second list-level loading state.
+
+## Existing journey and regression surface
+
+Inline composers currently retain title, priority, planned time, List, due
+date, and labels only in component memory. Quick Add retains title, List,
+placement, due date and time, priority, planned time, and labels only while its
+owning client remains mounted. Closing Quick Add preserves that memory, but a
+refresh discards it. The shared planner replica already provides an
+owner-and-session-bound IndexedDB partition and clears product data behind the
+existing sign-out and account-deletion fence.
+
+Planner route loading currently mounts `OfflinePlanner` as the Suspense
+fallback. A device with a saved replica can therefore render cached tasks,
+replace them with a new live Planner client whose local replica is not ready,
+and then render the tasks again. The fallback also shows an interruptive
+`Opening your saved planner` card before the ordinary app surface. Tasks route
+loading has the same cached-client handoff and then replaces its route skeleton
+with a different task-list loading state and a visible `Loading Braindump`
+message.
+
+The standard capture flow is still focus or open -> enter title and optional
+properties -> submit. The step-count delta is zero. Adjacent regression
+surfaces are destination isolation, idempotent retry, explicit clearing,
+failed submission, account switching and sign-out, offline restore, browser
+storage failure, desktop and mobile loading geometry, focus, reduced motion,
+and the existing service-worker offline Planner fallback.
+
+## Current pattern evidence
+
+The accepted Global Quick Add research already establishes title-first
+capture, complete draft retention after failure, explicit `Clear draft`, and
+no navigation or extra confirmation. The accepted Offline sync research
+already establishes the owner-and-session-bound IndexedDB replica, immediate
+local recovery after hydration, account-switch quarantine, atomic sign-out
+clearing, and an app-shaped initial hydration state instead of a spinner.
+Those exact patterns were revalidated against the current `TaskComposer`,
+`QuickAddPanel`, `PlannerClient`, `TasksClient`, route loading components, and
+replica session fence on 2026-08-09.
+
+This is a narrow recovery and loading correction, not a new workflow or
+information-architecture decision. Additional competitor research would not
+change the accepted insertion point, controls, or standard-flow steps, so the
+existing Uredan evidence remains the more direct basis.
+
+## Options and rejected alternatives
+
+1. Store drafts in unpartitioned `localStorage`. Rejected because task content
+   could outlive the validated account session and bypass the replica's
+   account-switch and sign-out fence.
+2. Keep rendering the cached Planner as the live route fallback. Rejected
+   because two separately mounted Planner clients cannot hand off task and
+   focus state without the observed content reversal.
+3. Remove skeletons and show an empty Planner while data hydrates. Rejected
+   because an empty destination would falsely imply that tasks disappeared.
+4. Persist serializable creation fields in the active replica partition and
+   use one route-shaped skeleton until the owning client is ready. Selected
+   because it adds no control or step, reuses the existing privacy boundary,
+   and gives loading one stable geometry.
+
+## Recommended integration and before/after steps
+
+Each contextual destination owns one draft key. Braindump uses the same key on
+Planner and Tasks; every planned day and Weekly Backlog keeps an independent
+key. Quick Add uses one app-global key so its draft follows the authenticated
+user between routes. Persist title and every serializable option after each
+change together with any retry idempotency keys. Restore only after the active
+owner/session replica is validated. A late storage read never overwrites text
+entered since the page mounted.
+
+Successful authoritative creation clears the matching draft. Escape in an
+inline composer, `Clear draft` in Quick Add, sign-out, and account deletion are
+explicit discard paths. Closing Quick Add, navigating between authenticated
+routes, an ordinary reload, a failed submit, and a transient network failure
+preserve the draft. Local file and clipboard attachment blobs remain scoped to
+the current document: browsers cannot safely recreate a prior file selection,
+so refresh restores the title and options but not unsubmitted binary content.
+
+Planner and Tasks route fallbacks render their normal route hierarchy as one
+reduced-motion-safe skeleton. They never mount a second cached route client.
+The offline service-worker document still opens the validated local Planner,
+but its brief IndexedDB read uses the same Planner skeleton rather than an
+interstitial status card. The live client does not replace that skeleton with
+another visible loading message; it reveals loaded content or the contextual
+error state once.
+
+Before and after, ordinary capture has the same steps. Refresh recovery changes
+from re-entering every value to zero recovery steps.
+
+## State, responsive, accessibility, and data contract
+
+- Empty drafts create no durable record. Metadata-dependent controls restore
+  beside their current List and label options without delaying the title.
+- A storage write failure keeps the live form values and shows a quiet inline
+  warning to keep the page open or copy the draft. It never claims durability.
+- Read-only and disabled composers may display a restored draft but cannot
+  submit until the existing entitlement allows it. Draft recovery grants no
+  write authority.
+- Failed and in-flight submission keep the complete durable draft and its
+  idempotency keys. Only authoritative success clears it, preventing a refresh
+  after an ambiguous response from creating a duplicate task.
+- Desktop, 375 px mobile, keyboard, touch, focus return, reduced motion, and
+  software-keyboard behavior retain their current controls and step counts.
+  Skeleton motion is removed under reduced motion.
+- Drafts are presentation-only browser state. Browser and MCP task-creation
+  capabilities, ownership predicates, entitlement checks, task schemas, and
+  server authority do not change.
+- Sign-out and account deletion clear drafts inside the same replica metadata
+  transaction and session fence as the existing product partition. Another
+  owner or session cannot load or update them.
+- Attachment files are not serialized or logged. Draft titles and option
+  values are not emitted to diagnostics.
+
+## Verification plan
+
+- Unit-test replica draft read/write/delete, same-session access, different
+  owner/session rejection, sign-out clearing, malformed-record filtering, and
+  late-load protection for newly typed input.
+- Add shared component interaction coverage for controlled contextual and
+  Quick Add drafts, option restoration, explicit clearing, pending submit,
+  failed submit, idempotency-key reuse, storage warning, and reduced motion.
+- End-to-end test Planner Braindump, a planned day, and global Quick Add with
+  title plus options across reload; verify independent destination drafts,
+  successful clear, explicit clear, failed submission retention, and route
+  navigation at desktop and 375 px.
+- Assert the live Planner and Tasks startup sequences never render saved tasks,
+  remove them for another loading state, and add them again. Route loading must
+  contain no `Opening your saved planner` copy and no visible nested
+  `Loading tasks` or `Loading Braindump` phase.
+- Re-run contextual creation, Quick Add from non-Planner routes, offline
+  Planner restore, account switching, sign-out, read-only behavior,
+  accessibility, formatting, architecture, MCP parity, lint, typecheck,
+  focused Playwright, and the relevant product and Storybook builds.

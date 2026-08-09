@@ -1,5 +1,5 @@
-import { OfflinePlanner } from "@/components/offline-planner";
+import { PlannerLoadingSkeleton } from "@/components/planner-loading-skeleton";
 
 export default function PlannerLoading() {
-  return <OfflinePlanner />;
+  return <PlannerLoadingSkeleton />;
 }

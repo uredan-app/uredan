@@ -11,7 +11,7 @@ function regionCount(html: string, region: string): number {
 }
 
 describe("authenticated route loading shells", () => {
-  it("opens the saved Planner projection without duplicating persistent navigation", () => {
+  it("holds the Planner shape without duplicating persistent navigation", () => {
     const html = renderToStaticMarkup(
       <ThemeRuntime
         initialAppearance={{ colorMode: "system", visualTheme: "neutral" }}
@@ -22,9 +22,12 @@ describe("authenticated route loading shells", () => {
       </ThemeRuntime>
     );
 
-    expect(html).toContain("Opening your saved planner");
+    expect(html).toContain('aria-label="Loading Planner"');
+    expect(html).not.toContain("Opening your saved planner");
     expect(html).toContain("uredan-app-canvas");
     expect(regionCount(html, "app-header")).toBe(0);
+    expect(regionCount(html, "planner-braindump")).toBe(1);
+    expect(regionCount(html, "planner-day")).toBe(3);
     expect(regionCount(html, "mobile-navigation")).toBe(0);
     expect(html).not.toContain("bg-stone-");
   });

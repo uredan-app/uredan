@@ -1776,6 +1776,82 @@ test("persists a Braindump capture in the isolated mock planner", async ({ page 
   await expect(capturedTask).toBeVisible();
 });
 
+test("restores unfinished contextual and Quick Add values after refresh", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers owner-bound IndexedDB draft recovery."
+  );
+  await gotoPlanner(page);
+
+  const composer = plannerComposer(page, "braindump");
+  const contextualTitle = composer.getByRole("textbox", { name: "Add task to Braindump" });
+  await contextualTitle.fill("Prepare the partner briefing");
+  await composer.getByRole("button", { name: "Priority: No priority" }).click();
+  await page.getByRole("button", { name: "High priority", exact: true }).click();
+  await composer.getByRole("button", { name: "Planned time: Not set" }).click();
+  await page.getByRole("button", { name: "30m", exact: true }).click();
+  await composer.getByRole("combobox", { name: "List for new task: No list" }).click();
+  await page.getByRole("option", { name: "Planning" }).click();
+
+  await page.keyboard.press("q");
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await quickAdd.getByRole("textbox", { name: "Task title" }).fill("Send the final agenda");
+  await quickAdd.getByRole("button", { name: "Add details" }).click();
+  await quickAdd.getByRole("combobox", { name: "Priority" }).click();
+  await page.getByRole("option", { name: "Medium" }).click();
+  await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<string[]>((resolve, reject) => {
+            const request = indexedDB.open("uredan-planner-replica-v1");
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const database = request.result;
+              const transaction = database.transaction("meta", "readonly");
+              const records = transaction.objectStore("meta").getAll();
+              records.onerror = () => reject(records.error);
+              records.onsuccess = () => {
+                const keys = records.result.flatMap((record) =>
+                  Object.keys(record.taskCreationDrafts ?? {})
+                );
+                database.close();
+                resolve(keys.sort());
+              };
+            };
+          })
+      )
+    )
+    .toEqual(["contextual:braindump", "quick-add"]);
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  const restoredComposer = plannerComposer(page, "braindump");
+  await expect(
+    restoredComposer.getByRole("textbox", { name: "Add task to Braindump" })
+  ).toHaveValue("Prepare the partner briefing");
+  await expect(
+    restoredComposer.getByRole("button", { name: "Priority: High priority" })
+  ).toBeVisible();
+  await expect(
+    restoredComposer.getByRole("button", { name: "Planned time: 30 minutes" })
+  ).toBeVisible();
+  await expect(
+    restoredComposer.getByRole("combobox", { name: "List for new task: Planning" })
+  ).toBeVisible();
+
+  await page.keyboard.press("q");
+  const restoredQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(restoredQuickAdd.getByRole("textbox", { name: "Task title" })).toHaveValue(
+    "Send the final agenda"
+  );
+  await expect(restoredQuickAdd.getByRole("combobox", { name: "Priority" })).toHaveText("medium");
+});
+
 test("keeps completed Braindump thoughts collapsed and reopens them in place", async ({
   page
 }, testInfo) => {

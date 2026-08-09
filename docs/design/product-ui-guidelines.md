@@ -846,6 +846,14 @@ Escape clears and leaves the composer. A successful ordinary submit restores
 title focus even when its revealed submit control was activated; an async
 completion never steals focus after the user moves elsewhere.
 
+Persist every unfinished inline-composer title and serializable option in the
+active owner-and-session-bound browser replica. Braindump shares one draft
+between its Planner and Tasks projections; every planned day and Weekly Backlog
+keeps an independent destination draft. A same-session reload restores the
+draft without changing focus or adding a prompt. Successful creation and
+Escape clear it. Unsubmitted local attachment files remain document-scoped and
+are not recreated after refresh.
+
 The authenticated shell owns one non-modal global Quick Add surface. The
 desktop New task control, app-level `Q` shortcut, and persistent mobile add
 action open that same surface without navigating. It always defaults to
@@ -860,6 +868,11 @@ before closing Quick Add and returning focus to the exact invoker. The explicit
 Close action also returns focus; outside pointer dismissal leaves pointer focus
 with the dismissal gesture. A failed submit preserves the complete draft, and
 retry is idempotent.
+
+Quick Add persists its title, serializable optional fields, and retry
+idempotency keys in that same validated browser partition. Closing, navigating,
+or refreshing preserves it. Authoritative creation, Clear draft, sign-out, and
+account deletion clear it. A late storage read never overwrites newer typing.
 
 Offline Quick Add uses the same active owner-partitioned planner replica and
 semantic outbox as contextual creation; it must not create a second local
@@ -1236,7 +1249,10 @@ Every async surface defines:
   day rail; Tasks route loading mirrors the header, optional desktop Braindump,
   local navigation, result header, and task stack. Loading surfaces remain on
   the selected app canvas and must not introduce a fixed light background in
-  dark mode.
+  dark mode. Use one stable route-shaped skeleton until content or a contextual
+  error is ready. Never mount a cached route client as a live-route fallback,
+  show an interstitial planner-opening card, or replace the route skeleton with
+  a second visible list-level loading phase.
 - Empty: one plain sentence and one next action.
 - Error: explain what did not save and provide retry where useful.
 - Disabled: communicate the reason in adjacent copy or a tooltip.

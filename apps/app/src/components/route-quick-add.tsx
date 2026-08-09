@@ -1,6 +1,7 @@
 "use client";
 
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import type { OfflineCaptureSignOutState } from "@/lib/offline-sign-out";
 import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/planner";
 import { createPlannerReplica } from "@/lib/planner-replica";
@@ -14,7 +15,6 @@ import {
   QuickAddPanel,
   QuickAddPopup,
   cn,
-  type QuickAddDraftOperation,
   type QuickAddFollowUp,
   type QuickAddListOption,
   type QuickAddOperationKeys,
@@ -87,8 +87,6 @@ export function RouteQuickAdd({
   const [open, setOpen] = useState(false);
   const [keyboardShortcutReady, setKeyboardShortcutReady] = useState(false);
   const [mobilePortalReady, setMobilePortalReady] = useState(false);
-  const [draft, setDraft] = useState<QuickAddValue>();
-  const [draftOperation, setDraftOperation] = useState<QuickAddDraftOperation | null>(null);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>([]);
   const [lists, setLists] = useState<QuickAddListOption[]>([]);
   const [labels, setLabels] = useState<TaskLabelOption[]>([]);
@@ -141,6 +139,11 @@ export function RouteQuickAdd({
   });
   const offline = mode === "live" && !offlineQuickAdd.online;
   const readOnly = !canWrite || (offline && !offlineCaptureEnabled);
+  const taskCreationDrafts = useTaskCreationDrafts({
+    ownerId: offlineReplicaOwnerId,
+    sessionBinding: offlineReplicaSessionBinding,
+    enabled: offlineQuickAdd.initialized
+  });
 
   useEffect(() => () => offlineReplica.close(), [offlineReplica]);
 
@@ -483,10 +486,11 @@ export function RouteQuickAdd({
             labelsLoading={labelsLoading}
             planningOptions={planningOptions}
             dueOptions={dueOptions}
-            initialDraft={draft}
-            onDraftChange={setDraft}
-            initialOperation={draftOperation}
-            onOperationChange={setDraftOperation}
+            value={taskCreationDrafts.quickAddDraft.value}
+            onDraftChange={taskCreationDrafts.setQuickAddDraft}
+            operation={taskCreationDrafts.quickAddDraft.operation}
+            onOperationChange={taskCreationDrafts.setQuickAddOperation}
+            draftStorageError={taskCreationDrafts.storageError}
             initialFollowUps={followUps}
             onFollowUpsChange={setFollowUps}
             readOnly={readOnly}

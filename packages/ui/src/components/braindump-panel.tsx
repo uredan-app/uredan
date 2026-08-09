@@ -33,6 +33,11 @@ export type BraindumpPanelProps = {
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
   composerAttachmentsOffline?: boolean;
+  composerValue?: TaskComposerProps["value"];
+  onComposerDraftChange?: TaskComposerProps["onDraftChange"];
+  composerOperation?: TaskComposerProps["operation"];
+  onComposerOperationChange?: TaskComposerProps["onOperationChange"];
+  composerDraftStorageError?: TaskComposerProps["draftStorageError"];
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
@@ -60,6 +65,11 @@ function BraindumpPanel({
   composerLabelsLoading,
   composerMetadataOffline,
   composerAttachmentsOffline,
+  composerValue,
+  onComposerDraftChange,
+  composerOperation,
+  onComposerOperationChange,
+  composerDraftStorageError,
   onClose,
   readOnly = false,
   className
@@ -112,6 +122,11 @@ function BraindumpPanel({
           labelsLoading={composerLabelsLoading}
           metadataOffline={composerMetadataOffline}
           attachmentsOffline={composerAttachmentsOffline}
+          value={composerValue}
+          onDraftChange={onComposerDraftChange}
+          operation={composerOperation}
+          onOperationChange={onComposerOperationChange}
+          draftStorageError={composerDraftStorageError}
           placeholder="Add a thought"
           readOnly={readOnly}
         />
