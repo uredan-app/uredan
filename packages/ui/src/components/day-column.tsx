@@ -12,6 +12,7 @@ import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { DayTimeBreakdown, type DayTimeBreakdownItem } from "./day-time-breakdown";
 import { EmptyState } from "./empty-state";
 import { taskCardSurfaceClassName, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerListOption, type TaskComposerProps } from "./task-composer";
@@ -46,6 +47,7 @@ export type DayColumnProps = {
   destinationId?: string;
   tasks: TaskCardTask[];
   remainingMinutes?: number | null;
+  timeBreakdownItems?: readonly DayTimeBreakdownItem[];
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   plannedRepeatPreviews?: PlannedRepeatPreview[];
@@ -190,6 +192,7 @@ function DayColumn({
   destinationId = dateLabel,
   tasks,
   remainingMinutes,
+  timeBreakdownItems,
   headerAction,
   renderTask,
   plannedRepeatPreviews = [],
@@ -217,6 +220,25 @@ function DayColumn({
     remainingMinutes === undefined
       ? calculateRemainingMinutes(tasks) + calculatePlannedRepeatMinutes(plannedRepeatPreviews)
       : remainingMinutes;
+  const resolvedTimeBreakdownItems = timeBreakdownItems ?? [
+    ...tasks.map((task) => ({
+      plannedMinutes: task.plannedMinutes,
+      completed: task.completed,
+      priority: task.priority,
+      listName: task.listName,
+      labels: task.labels?.map((name, index) => {
+        const colorToken = task.labelColorTokens?.[index];
+        return colorToken ? { name, colorToken } : { name };
+      })
+    })),
+    ...plannedRepeatPreviews.map((preview) => ({
+      plannedMinutes: preview.plannedMinutes,
+      completed: false,
+      priority: preview.priority,
+      listName: preview.listName,
+      labels: preview.labels
+    }))
+  ];
   const activeTasks = tasks
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => !task.completed);
@@ -342,18 +364,14 @@ function DayColumn({
             </div>
           ) : null}
           {showPlannedTime ? (
-            <span
-              data-slot="day-column-planned-time"
-              className="hidden text-xs tabular-nums text-muted-foreground md:inline"
-              aria-label={
-                resolvedRemainingMinutes === null
-                  ? "Planned time unavailable"
-                  : `${formatPlannedDuration(resolvedRemainingMinutes, "long")} remaining planned time`
-              }
-            >
-              {resolvedRemainingMinutes === null
-                ? "—"
-                : formatPlannedDuration(resolvedRemainingMinutes)}
+            <span data-slot="day-column-planned-time" className="hidden md:inline-flex">
+              <DayTimeBreakdown
+                dateLabel={dateAccessibleLabel}
+                items={resolvedTimeBreakdownItems}
+                totalMinutes={resolvedRemainingMinutes}
+                triggerClassName="min-h-8 px-1 text-xs text-muted-foreground"
+                unavailableClassName="min-h-8 px-1 text-xs text-muted-foreground"
+              />
             </span>
           ) : null}
         </div>

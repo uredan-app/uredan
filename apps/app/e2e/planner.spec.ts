@@ -1638,6 +1638,72 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   await expect(backlog).toBeInViewport();
 });
 
+test("reveals each day's planned-time breakdown without changing mobile day selection", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-desktop-1280", "chromium-mobile-375"].includes(testInfo.project.name),
+    "Desktop hover and mobile touch references cover the shared breakdown."
+  );
+  await gotoPlanner(page);
+
+  if (isCompactLayout(page)) {
+    const monday = page.getByRole("button", { name: "Monday, July 27, 2026", exact: true });
+    const tuesday = page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true });
+    const tuesdayTotal = page.getByRole("button", {
+      name: "30 minutes remaining planned time"
+    });
+    const [dayBounds, totalBounds] = await Promise.all([
+      monday.boundingBox(),
+      tuesdayTotal.boundingBox()
+    ]);
+    expect(dayBounds).not.toBeNull();
+    expect(totalBounds).not.toBeNull();
+    expect(dayBounds!.height).toBeGreaterThanOrEqual(44);
+    expect(totalBounds!.width).toBeGreaterThanOrEqual(44);
+    expect(totalBounds!.height).toBeGreaterThanOrEqual(44);
+
+    await tuesdayTotal.click();
+    const dialog = page.getByRole("dialog", { name: "Time breakdown" });
+    await expect(dialog).toContainText(
+      "Tuesday, July 28, 2026 · 30 minutes remaining planned time"
+    );
+    await expect(dialog.getByRole("region", { name: "Lists" })).toContainText("Planning30m");
+    await expect(dialog.getByRole("region", { name: "Labels" })).toContainText("No labels30m");
+    await expect(dialog.getByRole("region", { name: "Priority" })).toContainText("Low priority30m");
+    await expect(monday).toHaveAttribute("aria-current", "date");
+    await expect(tuesday).not.toHaveAttribute("aria-current", "date");
+    await page.keyboard.press("Escape");
+    await expect(tuesdayTotal).toBeFocused();
+
+    await tuesday.click();
+    await expect(tuesday).toHaveAttribute("aria-current", "date");
+    await expectNoDocumentOverflow(page);
+    return;
+  }
+
+  const mondayTotal = page
+    .locator('[data-task-group="2026-07-27"]')
+    .getByRole("button", { name: "1 hour 10 minutes remaining planned time" });
+  await mondayTotal.hover();
+  const dialog = page.getByRole("dialog", { name: "Time breakdown" });
+  await expect(dialog).toContainText(
+    "Monday, July 27, 2026 · 1 hour 10 minutes remaining planned time"
+  );
+  await expect(dialog.getByRole("region", { name: "Lists" })).toContainText("Planning1h 10m");
+  await expect(dialog.getByRole("region", { name: "Labels" })).toContainText("No labels1h 10m");
+  const priority = dialog.getByRole("region", { name: "Priority" });
+  await expect(priority.locator('[data-segment="high"]')).toContainText("High priority45m");
+  await expect(priority.locator('[data-segment="medium"]')).toContainText("Medium priority25m");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await mondayTotal.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(mondayTotal).toBeFocused();
+});
+
 test("connects the sticky mobile planning strip directly to the app header", async ({
   page
 }, testInfo) => {

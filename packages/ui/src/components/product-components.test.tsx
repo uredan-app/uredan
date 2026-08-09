@@ -11,6 +11,7 @@ import {
 import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
 import { Button } from "./button";
 import { calculatePlannedRepeatMinutes, calculateRemainingMinutes, DayColumn } from "./day-column";
+import { calculateDayTimeBreakdown } from "./day-time-breakdown";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
@@ -29,6 +30,56 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
+  it("groups only incomplete planned time by list, overlapping labels, and priority", () => {
+    const breakdown = calculateDayTimeBreakdown([
+      {
+        plannedMinutes: 60,
+        priority: "high",
+        listName: "Work",
+        labels: [
+          { name: "Focus", colorToken: "blue" },
+          { name: "Client", colorToken: "violet" }
+        ]
+      },
+      {
+        plannedMinutes: 30,
+        priority: "medium",
+        listName: "Work",
+        labels: [{ name: "Focus", colorToken: "blue" }]
+      },
+      {
+        plannedMinutes: 45,
+        priority: "low",
+        listName: null,
+        labels: []
+      },
+      {
+        plannedMinutes: 20,
+        priority: "high",
+        listName: "Work",
+        labels: [{ name: "Done", colorToken: "green" }],
+        completed: true
+      },
+      { plannedMinutes: null, priority: "none", listName: null }
+    ]);
+
+    expect(breakdown.totalMinutes).toBe(135);
+    expect(breakdown.lists.map(({ label, minutes }) => [label, minutes])).toEqual([
+      ["Work", 90],
+      ["No list", 45]
+    ]);
+    expect(breakdown.labels.map(({ label, minutes }) => [label, minutes])).toEqual([
+      ["Focus", 90],
+      ["Client", 60],
+      ["No labels", 45]
+    ]);
+    expect(breakdown.priorities.map(({ label, minutes }) => [label, minutes])).toEqual([
+      ["High priority", 60],
+      ["Medium priority", 30],
+      ["Low priority", 45]
+    ]);
+  });
+
   it("uses an icon button accessible name as its hover title", () => {
     const derived = renderToStaticMarkup(<Button aria-label="Add task">+</Button>);
     const explicit = renderToStaticMarkup(
@@ -149,9 +200,9 @@ describe("shared product components", () => {
     );
 
     expect(loaded).toContain('aria-label="45 minutes remaining planned time"');
-    expect(loaded).toContain(">45m</span>");
+    expect(loaded).toContain(">45m</button>");
     expect(empty).toContain('aria-label="0 minutes remaining planned time"');
-    expect(empty).toContain(">0m</span>");
+    expect(empty).toContain(">0m</button>");
     expect(pastEmpty).not.toContain('data-slot="day-column-planned-time"');
     expect(pastLoaded).toContain('aria-label="45 minutes remaining planned time"');
     expect(pastLoaded).toContain(">45m</span>");

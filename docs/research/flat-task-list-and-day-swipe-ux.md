@@ -756,3 +756,120 @@ integration.
 - Run formatting, architecture, MCP parity, lint, typecheck, UI/app tests,
   Storybook interaction/accessibility coverage, production builds, and the
   relevant Chromium Planner suite.
+
+## Narrow follow-up: daily planned-time breakdown
+
+Reviewed: 2026-08-09
+
+### User outcome and frequency
+
+A user can inspect where a day's remaining planned time is going without
+opening tasks or leaving the Planner. This is a frequent planning scan across
+adjacent days. Success means activating or hovering the existing day total
+shows the same incomplete planned minutes grouped by List, Label, and Priority,
+while the ordinary day-selection and task flows remain available.
+
+### Existing journey and regression surface
+
+The current mock Planner was exercised through the repository Playwright setup
+at 1280 px and 375 px, then traced through `PlannerClient`, shared `DayColumn`,
+task projections, Storybook, component tests, and Planner end-to-end coverage.
+Desktop exposes the incomplete planned-time total at the trailing edge of each
+loaded day header. Mobile renders the same total inside each day-selection
+control. The total already includes planned recurrence previews and excludes
+completed tasks. Lists, Labels, and Priority are present on the same loaded
+task and preview projections, so the breakdown needs no additional request or
+server state.
+
+The standard journey remains open Planner -> scan days -> optionally inspect a
+total -> continue with day selection or task work. A user who does not inspect
+the total gains no step or focus transition. Adjacent regressions are desktop
+Plan-action disclosure and total alignment, mobile day selection and horizontal
+scrolling, planned recurrence previews, completion and duration updates,
+loading or failed groups, past zero-total suppression, touch targets, popover
+dismissal, and keyboard focus return. The baseline mobile run also emitted the
+existing development-only app-canvas hydration warning; the exercised Planner
+journey still passed and this presentation change does not alter that canvas
+state.
+
+### Current pattern evidence
+
+This document already establishes one incomplete planned-time total per day,
+and the product UI guide requires frequent contextual information to use an
+anchored popover before a panel or dialog. Shared Base UI popovers already open
+from compact property triggers, dismiss on outside press, close with Escape,
+return focus to their trigger, and remove motion under reduced-motion
+preferences. This request is a narrow disclosure from that exact total, not a
+new workflow, so additional external-product research would not change the
+least-disruptive integration.
+
+### Options and rejected alternatives
+
+1. Add a permanent workload chart to every day column. Rejected because three
+   repeated summaries would crowd the continuous Planner and compete with task
+   content.
+2. Open a modal or side inspector. Rejected because read-only contextual data
+   should not interrupt or replace the day being scanned.
+3. Make the mobile day-selection button also open the breakdown. Rejected
+   because every navigation press would add an unwanted disclosure and one
+   control would have two unclear outcomes.
+4. Turn the existing total into a hover-, click-, touch-, and keyboard-capable
+   anchored popover. On mobile, keep the day selector and a separate 44 px total
+   trigger as two controls inside one selected tile. Chosen because it preserves
+   context, gives each action one outcome, and adds no top-level surface.
+
+### Recommended integration and before/after steps
+
+- Desktop before: scan day/date -> read remaining total. After: scan day/date ->
+  read remaining total -> optionally hover or activate it -> inspect Lists,
+  Labels, and Priority -> leave or dismiss and continue.
+- Mobile before: tap one stacked day/total control to select the day. After: tap
+  the day label to select it, or tap the adjacent total to inspect that date
+  without changing the selected day. The grouped tile keeps the sticky strip's
+  current height and horizontal scrolling.
+- Lists and Priority are exclusive views of the displayed total. Label rows
+  include `No labels`; a task with multiple labels contributes its duration to
+  each matching label, so the Labels section explicitly states that rows may
+  overlap. Rows are sorted by duration, while Priority keeps High, Medium, Low,
+  then No priority order.
+
+### State, responsive, accessibility, and data contract
+
+- **Entry, completion, cancellation, and focus:** fine-pointer hover, pointer
+  click, touch, Enter, or Space opens the anchored breakdown. Pointer leave or
+  outside press dismisses hover/click state; Escape closes and returns keyboard
+  focus to the same total. The trigger exposes button and expanded-state
+  semantics, and the popover has a labelled title and date description.
+- **Desktop, mobile, keyboard, touch, and motion:** desktop keeps the total at
+  the header's trailing edge and Plan immediately before it. Mobile uses
+  separate day and total controls with at least 44 px touch targets in one
+  horizontally scrollable tile. The portalled popover collision-shifts inside
+  the viewport and inherits the shared reduced-motion treatment.
+- **Loading, error, empty, disabled, and read-only:** an unavailable day keeps
+  `—` and is not interactive; a loaded `0m` day opens a concise empty
+  explanation. Past desktop days continue omitting loaded zero totals. Read-only
+  access can inspect the same local presentation because it mutates nothing.
+- **Rollback and destructive behavior:** not applicable; the breakdown is
+  derived presentation and creates no optimistic, persisted, or destructive
+  action.
+- **Data and parity:** only incomplete tasks and planned recurrence previews
+  with positive planned minutes contribute. Existing task List, Label, and
+  Priority metadata is grouped in memory. Ownership, entitlement, schema,
+  browser routes, application capabilities, and MCP contracts do not change.
+
+### Verification plan
+
+- Unit-test total filtering, List grouping, overlapping Labels, Priority order,
+  recurrence-preview inclusion, and empty data.
+- Add shared Storybook interaction coverage for hover, click/touch, Escape and
+  focus return, loaded-empty, unavailable, narrow viewport, and reduced motion.
+- End to end at 1280 px: hover and click a day total, assert all three grouped
+  sections and exact durations, dismiss with Escape, then verify completion and
+  duration edits still update the trigger and breakdown.
+- End to end at 375 px: assert separate 44 px day and total targets, inspect an
+  unselected date without changing `aria-current`, verify focus return, and
+  retain horizontal navigation without document overflow.
+- Re-run desktop Plan alignment, mobile Today/Backlog scrolling, planned-repeat,
+  completed-total, accessibility, formatting, architecture, MCP parity, lint,
+  typecheck, UI/app tests, Storybook, app/web builds, and focused Chromium
+  Planner coverage.
