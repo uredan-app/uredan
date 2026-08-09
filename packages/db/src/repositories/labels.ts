@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
@@ -12,6 +12,8 @@ import { getDb } from "../client";
 import {
   taskLabelAssignments,
   taskLabels,
+  taskLists,
+  taskOrganization,
   taskRecurrenceSeries,
   taskSavedViews,
   tasks,
@@ -31,6 +33,7 @@ import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "
 const createLabelInputSchema = z
   .object({
     id: advancedEntityIdSchema,
+    listId: advancedEntityIdSchema.nullable().optional().default(null),
     name: advancedNameSchema,
     colorToken: advancedLabelColorTokenSchema.default("stone"),
     expectedCount: z.number().int().nonnegative().max(500)
@@ -75,6 +78,16 @@ export type TaskLabelForTask = {
   label: TaskLabel;
 };
 
+type LabelScope = string | null | "all";
+
+function labelScopeCondition(scope: LabelScope = null) {
+  return scope === "all"
+    ? undefined
+    : scope === null
+      ? isNull(taskLabels.listId)
+      : eq(taskLabels.listId, scope);
+}
+
 async function requireLabel<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
@@ -97,7 +110,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
   return {
     async list(
       ownerId: string,
-      options: { archived?: boolean | "all" } = {}
+      options: { archived?: boolean | "all"; listId?: LabelScope } = {}
     ): Promise<TaskLabel[]> {
       return database
         .select()
@@ -105,6 +118,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         .where(
           and(
             eq(taskLabels.ownerId, ownerId),
+            labelScopeCondition(options.listId),
             options.archived === "all"
               ? undefined
               : options.archived
@@ -153,43 +167,17 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
       return value;
     },
 
-    async getForTask(ownerId: string, taskId: string): Promise<TaskLabel[]> {
+    async getForTask(
+      ownerId: string,
+      taskId: string,
+      options: { listId?: LabelScope } = {}
+    ): Promise<TaskLabel[]> {
       await requireOwnedTask(database, ownerId, taskId);
       return database
         .select({
           id: taskLabels.id,
           ownerId: taskLabels.ownerId,
-          name: taskLabels.name,
-          normalizedName: taskLabels.normalizedName,
-          colorToken: taskLabels.colorToken,
-          archivedAt: taskLabels.archivedAt,
-          version: taskLabels.version,
-          createdAt: taskLabels.createdAt,
-          updatedAt: taskLabels.updatedAt
-        })
-        .from(taskLabelAssignments)
-        .innerJoin(
-          taskLabels,
-          and(
-            eq(taskLabels.ownerId, taskLabelAssignments.ownerId),
-            eq(taskLabels.id, taskLabelAssignments.labelId)
-          )
-        )
-        .where(
-          and(eq(taskLabelAssignments.ownerId, ownerId), eq(taskLabelAssignments.taskId, taskId))
-        )
-        .orderBy(asc(taskLabels.normalizedName), asc(taskLabels.id));
-    },
-
-    async listForTasks(ownerId: string, taskIdsValue: string[]): Promise<TaskLabelForTask[]> {
-      const taskIds = taskIdSetSchema.parse(taskIdsValue);
-      if (taskIds.length === 0) return [];
-
-      const rows = await database
-        .select({
-          taskId: taskLabelAssignments.taskId,
-          id: taskLabels.id,
-          ownerId: taskLabels.ownerId,
+          listId: taskLabels.listId,
           name: taskLabels.name,
           normalizedName: taskLabels.normalizedName,
           colorToken: taskLabels.colorToken,
@@ -209,7 +197,51 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         .where(
           and(
             eq(taskLabelAssignments.ownerId, ownerId),
-            inArray(taskLabelAssignments.taskId, taskIds)
+            eq(taskLabelAssignments.taskId, taskId),
+            labelScopeCondition(options.listId)
+          )
+        )
+        .orderBy(asc(taskLabels.normalizedName), asc(taskLabels.id));
+    },
+
+    async listForTasks(ownerId: string, taskIdsValue: string[]): Promise<TaskLabelForTask[]> {
+      const taskIds = taskIdSetSchema.parse(taskIdsValue);
+      if (taskIds.length === 0) return [];
+
+      const rows = await database
+        .select({
+          taskId: taskLabelAssignments.taskId,
+          id: taskLabels.id,
+          ownerId: taskLabels.ownerId,
+          listId: taskLabels.listId,
+          name: taskLabels.name,
+          normalizedName: taskLabels.normalizedName,
+          colorToken: taskLabels.colorToken,
+          archivedAt: taskLabels.archivedAt,
+          version: taskLabels.version,
+          createdAt: taskLabels.createdAt,
+          updatedAt: taskLabels.updatedAt
+        })
+        .from(taskLabelAssignments)
+        .innerJoin(
+          taskLabels,
+          and(
+            eq(taskLabels.ownerId, taskLabelAssignments.ownerId),
+            eq(taskLabels.id, taskLabelAssignments.labelId)
+          )
+        )
+        .leftJoin(
+          taskOrganization,
+          and(
+            eq(taskOrganization.ownerId, taskLabelAssignments.ownerId),
+            eq(taskOrganization.taskId, taskLabelAssignments.taskId)
+          )
+        )
+        .where(
+          and(
+            eq(taskLabelAssignments.ownerId, ownerId),
+            inArray(taskLabelAssignments.taskId, taskIds),
+            or(isNull(taskLabels.listId), eq(taskLabels.listId, taskOrganization.listId))
           )
         )
         .orderBy(
@@ -243,7 +275,8 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           and(
             eq(taskLabelAssignments.ownerId, ownerId),
             eq(taskLabels.ownerId, ownerId),
-            inArray(taskLabelAssignments.labelId, input.labelIds)
+            inArray(taskLabelAssignments.labelId, input.labelIds),
+            isNull(taskLabels.listId)
           )
         )
         .orderBy(asc(taskLabelAssignments.taskId), asc(taskLabelAssignments.labelId));
@@ -271,10 +304,18 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             eq(taskLabels.id, taskLabelAssignments.labelId)
           )
         )
+        .leftJoin(
+          taskOrganization,
+          and(
+            eq(taskOrganization.ownerId, taskLabelAssignments.ownerId),
+            eq(taskOrganization.taskId, taskLabelAssignments.taskId)
+          )
+        )
         .where(
           and(
             eq(taskLabelAssignments.ownerId, ownerId),
             eq(taskLabels.ownerId, ownerId),
+            or(isNull(taskLabels.listId), eq(taskLabels.listId, taskOrganization.listId)),
             sql<boolean>`position(lower(${query}) in lower(${taskLabels.name})) > 0`
           )
         )
@@ -289,10 +330,24 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
       const input = createLabelInputSchema.parse(inputValue);
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
+        if (input.listId !== null) {
+          const [list] = await transaction
+            .select({ id: taskLists.id })
+            .from(taskLists)
+            .where(
+              and(
+                eq(taskLists.ownerId, ownerId),
+                eq(taskLists.id, input.listId),
+                isNull(taskLists.archivedAt)
+              )
+            )
+            .limit(1);
+          if (!list) throw new AdvancedEntityNotFoundError("list");
+        }
         const [{ value: currentCount }] = await transaction
           .select({ value: count() })
           .from(taskLabels)
-          .where(eq(taskLabels.ownerId, ownerId));
+          .where(and(eq(taskLabels.ownerId, ownerId), labelScopeCondition(input.listId)));
         if (currentCount !== input.expectedCount) {
           throw new AdvancedEntityConflictError("The label set changed.");
         }
@@ -300,11 +355,22 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           throw new AdvancedEntityConflictError("The label limit was reached.");
         }
         const normalizedName = normalizeAdvancedName(input.name);
+        const [matchingName] = await transaction
+          .select({ id: taskLabels.id })
+          .from(taskLabels)
+          .where(
+            and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.normalizedName, normalizedName))
+          )
+          .limit(1);
+        if (matchingName) {
+          throw new AdvancedEntityConflictError("A label with that name already exists.");
+        }
         const [created] = await transaction
           .insert(taskLabels)
           .values({
             id: input.id,
             ownerId,
+            listId: input.listId,
             name: input.name,
             normalizedName,
             colorToken: input.colorToken,
@@ -330,6 +396,17 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         if (current.version !== expectedVersion) {
           throw new AdvancedEntityVersionConflictError("label", expectedVersion, current.version);
         }
+        const normalizedName = normalizeAdvancedName(name);
+        const [matchingName] = await transaction
+          .select({ id: taskLabels.id })
+          .from(taskLabels)
+          .where(
+            and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.normalizedName, normalizedName))
+          )
+          .limit(1);
+        if (matchingName && matchingName.id !== labelId) {
+          throw new AdvancedEntityConflictError("A label with that name already exists.");
+        }
         const assignments = await transaction
           .select({ taskId: taskLabelAssignments.taskId })
           .from(taskLabelAssignments)
@@ -344,7 +421,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           .update(taskLabels)
           .set({
             name,
-            normalizedName: normalizeAdvancedName(name),
+            normalizedName,
             version: current.version + 1,
             updatedAt: new Date()
           })
@@ -558,20 +635,55 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
     async setTaskLabels(
       ownerId: string,
       taskId: string,
-      inputValue: z.input<typeof assignLabelsInputSchema>
+      inputValue: z.input<typeof assignLabelsInputSchema>,
+      options: { listId?: string | null } = {}
     ): Promise<{ labels: TaskLabel[]; taskVersion: number }> {
       const input = assignLabelsInputSchema.parse(inputValue);
+      const listId = options.listId ?? null;
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
         await requireOwnedTask(transaction, ownerId, taskId, {
           activeOnly: true,
           forUpdate: true
         });
+        if (listId !== null) {
+          const [organization] = await transaction
+            .select({ listId: taskOrganization.listId, archivedAt: taskLists.archivedAt })
+            .from(taskOrganization)
+            .innerJoin(
+              taskLists,
+              and(
+                eq(taskLists.ownerId, taskOrganization.ownerId),
+                eq(taskLists.id, taskOrganization.listId)
+              )
+            )
+            .where(and(eq(taskOrganization.ownerId, ownerId), eq(taskOrganization.taskId, taskId)))
+            .limit(1);
+          if (organization?.listId !== listId) {
+            throw new AdvancedEntityConflictError(
+              "List labels can be assigned only while the task belongs to that List."
+            );
+          }
+          if (organization.archivedAt !== null) {
+            throw new AdvancedEntityConflictError("Restore the List before changing its labels.");
+          }
+        }
         const currentAssignments = await transaction
           .select({ labelId: taskLabelAssignments.labelId })
           .from(taskLabelAssignments)
+          .innerJoin(
+            taskLabels,
+            and(
+              eq(taskLabels.ownerId, taskLabelAssignments.ownerId),
+              eq(taskLabels.id, taskLabelAssignments.labelId)
+            )
+          )
           .where(
-            and(eq(taskLabelAssignments.ownerId, ownerId), eq(taskLabelAssignments.taskId, taskId))
+            and(
+              eq(taskLabelAssignments.ownerId, ownerId),
+              eq(taskLabelAssignments.taskId, taskId),
+              labelScopeCondition(listId)
+            )
           )
           .for("update");
         const currentIds = new Set(currentAssignments.map(({ labelId }) => labelId));
@@ -582,7 +694,11 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
                 .select()
                 .from(taskLabels)
                 .where(
-                  and(eq(taskLabels.ownerId, ownerId), inArray(taskLabels.id, input.labelIds))
+                  and(
+                    eq(taskLabels.ownerId, ownerId),
+                    inArray(taskLabels.id, input.labelIds),
+                    labelScopeCondition(listId)
+                  )
                 );
         if (labels.length !== input.labelIds.length) {
           throw new AdvancedEntityNotFoundError("label");

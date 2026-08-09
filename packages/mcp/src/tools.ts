@@ -183,6 +183,16 @@ const taskApplicationDispatch: Record<
   "labels.apply": (application, principal, input) => application.applyLabel(principal, input),
   "labels.assign": (application, principal, input) => application.assignLabels(principal, input),
   "labels.remove": (application, principal, input) => application.removeLabel(principal, input),
+  "list_labels.list": (application, principal, input) =>
+    application.listListLabels(principal, input),
+  "list_labels.get_for_task": (application, principal, input) =>
+    application.getTaskListLabels(principal, input),
+  "list_labels.apply": (application, principal, input) =>
+    application.applyListLabel(principal, input),
+  "list_labels.assign": (application, principal, input) =>
+    application.assignListLabels(principal, input),
+  "list_labels.remove": (application, principal, input) =>
+    application.removeListLabel(principal, input),
   "saved_views.list": (application, principal, input) =>
     application.listSavedViews(principal, input),
   "saved_views.apply": (application, principal, input) =>
@@ -251,6 +261,11 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "labels.apply": "Apply label command",
   "labels.assign": "Assign task labels",
   "labels.remove": "Permanently delete label",
+  "list_labels.list": "List scoped labels",
+  "list_labels.get_for_task": "Get task List labels",
+  "list_labels.apply": "Apply List-label command",
+  "list_labels.assign": "Assign task List labels",
+  "list_labels.remove": "Permanently delete List label",
   "saved_views.list": "List saved views",
   "saved_views.apply": "Apply saved-view command",
   "imports.preview": "Preview task import",

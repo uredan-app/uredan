@@ -519,6 +519,7 @@ function QuickAddPanel({
             <TaskLabelPicker
               className="rounded-md border border-border bg-background p-2 sm:col-span-2"
               labels={labelOptions}
+              list={selectedList ? { id: selectedList.id, name: selectedList.name } : null}
               selectedIds={value.labelIds}
               loading={labelsLoading}
               pending={false}

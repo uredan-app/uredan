@@ -1555,6 +1555,7 @@ type SortableTaskProps = {
   labelsById: ReadonlyMap<string, TaskLabelOption>;
   labelsLoading: boolean;
   labelsOffline: boolean;
+  listLabelsOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
@@ -1610,6 +1611,7 @@ function SortableTask({
   labelsById,
   labelsLoading,
   labelsOffline,
+  listLabelsOffline,
   instructionsId,
   onToggle,
   onEdit,
@@ -1788,9 +1790,11 @@ function SortableTask({
                 <TaskLabelPickerPopover
                   taskTitle={task.title}
                   labels={resolvedLabelOptions}
+                  list={list ? { id: list.id, name: list.name } : null}
                   selectedIds={task.labelIds ?? []}
                   loading={labelsLoading}
                   offline={labelsOffline}
+                  listLabelsOffline={listLabelsOffline}
                   readOnly={inlinePropertiesDisabled}
                   allowCreate={false}
                   onSuggest={
@@ -2275,10 +2279,20 @@ export function PlannerClient({
       : []
   );
   const [quickAddLabels, setQuickAddLabels] = useState<TaskLabelOption[]>([]);
+  const [listScopedLabels, setListScopedLabels] = useState<TaskLabelOption[]>([]);
+  const allTaskLabels = useMemo(
+    () => [...quickAddLabels, ...listScopedLabels],
+    [listScopedLabels, quickAddLabels]
+  );
+  const allTaskLabelsById = useMemo(
+    () => new Map(allTaskLabels.map((label) => [label.id, label])),
+    [allTaskLabels]
+  );
   const quickAddLabelsById = useMemo(
     () => new Map(quickAddLabels.map((label) => [label.id, label])),
     [quickAddLabels]
   );
+  const [labelRefreshRevision, setLabelRefreshRevision] = useState(0);
   const [quickAddLabelsLoading, setQuickAddLabelsLoading] = useState(mode === "live");
   const [offlineDeleteUndo, setOfflineDeleteUndo] = useState<{
     id: string;
@@ -2648,6 +2662,39 @@ export function PlannerClient({
   }, [mode, offlineRestore]);
 
   useEffect(() => {
+    void labelRefreshRevision;
+    if (mode !== "live" || offlineRestore) return;
+    if (quickAddLists.length === 0) {
+      setListScopedLabels([]);
+      return;
+    }
+    const controller = new AbortController();
+    void Promise.all(
+      quickAddLists.map((list) =>
+        fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
+          cache: "no-store",
+          signal: controller.signal
+        }).then((response) =>
+          readJson<{ labels: Array<TaskLabelOption & { archived: boolean }> }>(response)
+        )
+      )
+    )
+      .then((payloads) => {
+        if (!controller.signal.aborted) {
+          setListScopedLabels(
+            payloads.flatMap(({ labels }) => labels.filter((label) => !label.archived))
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setNotice("List labels could not be loaded. Global labels remain available.");
+      });
+    return () => controller.abort();
+  }, [labelRefreshRevision, mode, offlineRestore, quickAddLists]);
+
+  useEffect(() => {
+    void labelRefreshRevision;
     if (mode !== "live" || offlineRestore) return;
     const controller = new AbortController();
     void fetch("/api/task-system/labels?archived=false", {
@@ -2668,7 +2715,7 @@ export function PlannerClient({
       })
       .finally(() => setQuickAddLabelsLoading(false));
     return () => controller.abort();
-  }, [mode, offlineRestore]);
+  }, [labelRefreshRevision, mode, offlineRestore]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -3511,6 +3558,7 @@ export function PlannerClient({
     const onTaskSystemChanged = (event: Event) => {
       const closedTaskId = (event as CustomEvent<{ closedTaskId?: string }>).detail?.closedTaskId;
       if (closedTaskId && activeInspectedTask?.id === closedTaskId) setInspectedTask(null);
+      setLabelRefreshRevision((current) => current + 1);
       requestPlannerRevalidation();
     };
     window.addEventListener("uredan:task-system-changed", onTaskSystemChanged);
@@ -4933,6 +4981,9 @@ export function PlannerClient({
     if (selected && label.archived) {
       throw new Error("That label is no longer available.");
     }
+    if (label.listId && label.listId !== selectedTask.listId) {
+      throw new Error("That label belongs to a different List.");
+    }
 
     const nextLabelIds = selected
       ? [...currentLabelIds, label.id]
@@ -4944,7 +4995,7 @@ export function PlannerClient({
       })
     );
     const optimisticLabels = nextLabelIds.flatMap((labelId) => {
-      const name = quickAddLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
+      const name = allTaskLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
       return name ? [name] : [];
     });
     const keys = [taskQueueKey(selectedTask.id)];
@@ -4960,14 +5011,64 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
+        if (label.listId && mode === "live") {
+          const scopedLabelIds = nextLabelIds.filter(
+            (labelId) => allTaskLabelsById.get(labelId)?.listId === label.listId
+          );
+          const payload = await readJson<{
+            taskId: string;
+            taskVersion: number;
+            labels: TaskLabelOption[];
+          }>(
+            await fetch(
+              `/api/task-system/tasks/${encodeURIComponent(persistedTaskId)}/list-labels`,
+              {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  idempotencyKey: createTaskId(),
+                  expectedTaskVersion: selectedTask.version ?? 0,
+                  listId: label.listId,
+                  labelIds: scopedLabelIds
+                })
+              }
+            )
+          );
+          const authoritativeById = new Map(
+            [
+              ...nextLabelIds.flatMap((labelId) => {
+                const option = allTaskLabelsById.get(labelId);
+                return option ? [option] : [];
+              }),
+              ...payload.labels
+            ].map((option) => [option.id, option] as const)
+          );
+          const labels = nextLabelIds.flatMap((labelId) => {
+            const option = authoritativeById.get(labelId);
+            return option ? [option] : [];
+          });
+          return {
+            ...selectedTask,
+            id: persistedTaskId,
+            version: payload.taskVersion,
+            labelIds: labels.map(({ id }) => id),
+            labels: labels.map(({ name }) => name)
+          };
+        }
         if (usesReplica) {
-          return currentReplica().setLabels(
+          const replicaSaved = await currentReplica().setLabels(
             persistedTaskId,
             nextLabelIds.flatMap((labelId) => {
-              const name = quickAddLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
-              return name ? [{ id: labelId, name }] : [];
+              const option = allTaskLabelsById.get(labelId);
+              const name = option?.name ?? currentNamesById.get(labelId);
+              return name && !option?.listId ? [{ id: labelId, name }] : [];
             })
           );
+          return {
+            ...replicaSaved,
+            labelIds: nextLabelIds,
+            labels: optimisticLabels
+          };
         }
         const persistedTask = await synchronizeCanonicalTask({
           ...selectedTask,
@@ -4992,15 +5093,15 @@ export function PlannerClient({
             body: JSON.stringify({
               idempotencyKey: createTaskId(),
               expectedTaskVersion: persistedTask.version ?? 0,
-              labelIds: nextLabelIds
+              labelIds: nextLabelIds.filter((labelId) => !allTaskLabelsById.get(labelId)?.listId)
             })
           })
         );
         return {
           ...persistedTask,
           version: payload.taskVersion,
-          labelIds: payload.labels.map(({ id }) => id),
-          labels: payload.labels.map(({ name }) => name)
+          labelIds: nextLabelIds,
+          labels: optimisticLabels
         };
       });
       confirmMutation(mutationId, [saved]);
@@ -5017,12 +5118,41 @@ export function PlannerClient({
 
   async function setInspectorTaskLabels(
     task: PlannerTask,
-    nextLabels: readonly TaskLabelOption[]
+    nextLabels: readonly TaskLabelOption[],
+    changedScopeListId?: string | null
   ): Promise<PlannerTask> {
     if (!ensureWritable())
       throw new Error("Labels are unavailable while the planner is read-only.");
     const selectedTask = currentTask(task);
-    if (!usesReplica) {
+    const previousIds = new Set(selectedTask.labelIds ?? []);
+    const nextIds = new Set(nextLabels.map(({ id }) => id));
+    const changedLabelId = [...new Set([...previousIds, ...nextIds])].find(
+      (labelId) => previousIds.has(labelId) !== nextIds.has(labelId)
+    );
+    const changedLabel = changedLabelId
+      ? (nextLabels.find(({ id }) => id === changedLabelId) ??
+        allTaskLabelsById.get(changedLabelId))
+      : undefined;
+    const effectiveScopeListId =
+      changedScopeListId === undefined ? (changedLabel?.listId ?? null) : changedScopeListId;
+    const cacheDiscoveredLabels = () => {
+      setQuickAddLabels((current) => {
+        const knownIds = new Set(current.map(({ id }) => id));
+        return [
+          ...current,
+          ...nextLabels.filter((label) => !label.listId && !knownIds.has(label.id))
+        ];
+      });
+      setListScopedLabels((current) => {
+        const knownIds = new Set(current.map(({ id }) => id));
+        return [
+          ...current,
+          ...nextLabels.filter((label) => label.listId && !knownIds.has(label.id))
+        ];
+      });
+    };
+    if (mode === "mock") {
+      cacheDiscoveredLabels();
       return {
         ...selectedTask,
         version: (selectedTask.version ?? 0) + 1,
@@ -5030,13 +5160,85 @@ export function PlannerClient({
         labels: nextLabels.map(({ name }) => name)
       };
     }
+    const persistedTaskId = resolveTaskId(selectedTask.id);
+    if (effectiveScopeListId) {
+      if (effectiveScopeListId !== selectedTask.listId) {
+        throw new Error("That label belongs to a different List.");
+      }
+      const payload = await readJson<{
+        taskId: string;
+        taskVersion: number;
+        labels: TaskLabelOption[];
+      }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(persistedTaskId)}/list-labels`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createTaskId(),
+            expectedTaskVersion: selectedTask.version ?? 0,
+            listId: effectiveScopeListId,
+            labelIds: nextLabels
+              .filter((label) => label.listId === effectiveScopeListId)
+              .map(({ id }) => id)
+          })
+        })
+      );
+      const authoritativeById = new Map(
+        [...nextLabels, ...payload.labels].map((label) => [label.id, label] as const)
+      );
+      const authoritativeLabels = nextLabels.flatMap(({ id }) => {
+        const label = authoritativeById.get(id);
+        return label ? [label] : [];
+      });
+      cacheDiscoveredLabels();
+      return {
+        ...selectedTask,
+        id: persistedTaskId,
+        version: payload.taskVersion,
+        labelIds: authoritativeLabels.map(({ id }) => id),
+        labels: authoritativeLabels.map(({ name }) => name)
+      };
+    }
 
-    const saved = await currentReplica().setLabels(
-      resolveTaskId(selectedTask.id),
-      nextLabels.map(({ id, name }) => ({ id, name }))
+    if (usesReplica) {
+      const saved = await currentReplica().setLabels(
+        persistedTaskId,
+        nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
+      );
+      void syncReplica();
+      cacheDiscoveredLabels();
+      return {
+        ...saved,
+        labelIds: nextLabels.map(({ id }) => id),
+        labels: nextLabels.map(({ name }) => name)
+      };
+    }
+    const persistedTask = await synchronizeCanonicalTask({
+      ...selectedTask,
+      id: persistedTaskId
+    });
+    const payload = await readJson<{
+      taskId: string;
+      taskVersion: number;
+      labels: TaskLabelOption[];
+    }>(
+      await fetch(`/api/task-system/tasks/${encodeURIComponent(persistedTaskId)}/labels`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idempotencyKey: createTaskId(),
+          expectedTaskVersion: persistedTask.version ?? 0,
+          labelIds: nextLabels.filter((label) => !label.listId).map(({ id }) => id)
+        })
+      })
     );
-    void syncReplica();
-    return saved;
+    cacheDiscoveredLabels();
+    return {
+      ...persistedTask,
+      version: payload.taskVersion,
+      labelIds: nextLabels.map(({ id }) => id),
+      labels: nextLabels.map(({ name }) => name)
+    };
   }
 
   async function assignTaskOrganization(task: PlannerTask, listId: string | null): Promise<void> {
@@ -6213,7 +6415,7 @@ export function PlannerClient({
       );
       const list = listsById.get(template.listId ?? "");
       const labels = template.labelIds.flatMap((labelId) => {
-        const option = quickAddLabelsById.get(labelId);
+        const option = allTaskLabelsById.get(labelId);
         const name = option?.name ?? currentLabelNamesById.get(labelId);
         return name ? [{ name, colorToken: option?.colorToken ?? ("stone" as const) }] : [];
       });
@@ -6243,7 +6445,7 @@ export function PlannerClient({
       }
     }
     return previews;
-  }, [groups, listsById, quickAddLabelsById, today]);
+  }, [allTaskLabelsById, groups, listsById, today]);
   const dayTimeBreakdownItemsByDate = useMemo(
     () =>
       Object.fromEntries(
@@ -6254,14 +6456,14 @@ export function PlannerClient({
               dayTimeBreakdownItemProjection(
                 task,
                 listsById.get(task.listId ?? ""),
-                quickAddLabelsById
+                allTaskLabelsById
               )
             ),
             ...(plannedRepeatPreviewsByDate[date] ?? []).map(plannedRepeatTimeBreakdownItem)
           ]
         ])
       ) as Record<string, DayTimeBreakdownItem[]>,
-    [dates, groups, listsById, plannedRepeatPreviewsByDate, quickAddLabelsById]
+    [allTaskLabelsById, dates, groups, listsById, plannedRepeatPreviewsByDate]
   );
   const selectedTimelineTasks = useMemo(
     () =>
@@ -6282,11 +6484,11 @@ export function PlannerClient({
           listIcon: list?.icon ?? null,
           labels: task.labels,
           labelColorTokens: task.labelIds?.map(
-            (labelId) => quickAddLabelsById.get(labelId)?.colorToken ?? "stone"
+            (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"
           )
         };
       }),
-    [groups, listsById, quickAddLabelsById, selectedDate, user.timeZone]
+    [allTaskLabelsById, groups, listsById, selectedDate, user.timeZone]
   );
   const selectedPlanDayTasks = groups[selectedDate] ?? [];
   const selectedPlanTaskEntries = selectedPlanDayTasks
@@ -6332,11 +6534,12 @@ export function PlannerClient({
                 pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                 dayOptions={taskDayOptions}
                 dueOptions={quickAddDueOptions}
-                labelOptions={quickAddLabels}
+                labelOptions={allTaskLabels}
                 listOptions={quickAddLists}
-                labelsById={quickAddLabelsById}
+                labelsById={allTaskLabelsById}
                 labelsLoading={quickAddLabelsLoading}
                 labelsOffline={quickAddOffline && !usesReplica}
+                listLabelsOffline={quickAddOffline}
                 instructionsId={instructionsId}
                 onToggle={(selectedTask, origin) =>
                   void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -6531,11 +6734,12 @@ export function PlannerClient({
           pointerInsertionTargetsActive={pointerInsertionTargetsActive}
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
-          labelOptions={quickAddLabels}
+          labelOptions={allTaskLabels}
           listOptions={quickAddLists}
-          labelsById={quickAddLabelsById}
+          labelsById={allTaskLabelsById}
           labelsLoading={quickAddLabelsLoading}
           labelsOffline={quickAddOffline && !usesReplica}
+          listLabelsOffline={quickAddOffline}
           instructionsId={instructionsId}
           onToggle={(selectedTask, origin) =>
             void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -6723,11 +6927,12 @@ export function PlannerClient({
                   pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                   dayOptions={taskDayOptions}
                   dueOptions={quickAddDueOptions}
-                  labelOptions={quickAddLabels}
+                  labelOptions={allTaskLabels}
                   listOptions={quickAddLists}
-                  labelsById={quickAddLabelsById}
+                  labelsById={allTaskLabelsById}
                   labelsLoading={quickAddLabelsLoading}
                   labelsOffline={quickAddOffline && !usesReplica}
+                  listLabelsOffline={quickAddOffline}
                   instructionsId={instructionsId}
                   onToggle={(selectedTask, origin) =>
                     void toggleTask(selectedTask as PlannerTask, {
@@ -7461,11 +7666,12 @@ export function PlannerClient({
                                     pointerInsertionTargetsActive={pointerInsertionTargetsActive}
                                     dayOptions={taskDayOptions}
                                     dueOptions={quickAddDueOptions}
-                                    labelOptions={quickAddLabels}
+                                    labelOptions={allTaskLabels}
                                     listOptions={quickAddLists}
-                                    labelsById={quickAddLabelsById}
+                                    labelsById={allTaskLabelsById}
                                     labelsLoading={quickAddLabelsLoading}
                                     labelsOffline={quickAddOffline && !usesReplica}
+                                    listLabelsOffline={quickAddOffline}
                                     instructionsId={instructionsId}
                                     onToggle={(selectedTask, origin) =>
                                       void toggleTask(selectedTask as PlannerTask, {
@@ -7694,8 +7900,8 @@ export function PlannerClient({
                 onMove={moveTaskToGroup}
                 onSetDue={setTaskDue}
                 onAssignList={assignTaskOrganization}
-                labelOptions={quickAddLabels}
-                onSetLabels={usesReplica ? setInspectorTaskLabels : undefined}
+                labelOptions={allTaskLabels}
+                onSetLabels={setInspectorTaskLabels}
                 onAdvancedMetadataChange={updateAdvancedTaskMetadata}
                 onDelete={requestDeleteTask}
               />

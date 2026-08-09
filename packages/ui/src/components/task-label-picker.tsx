@@ -73,6 +73,7 @@ export type TaskLabelOption = {
   id: string;
   name: string;
   version: number;
+  listId?: string | null;
   colorToken?: TaskLabelColorToken;
   archived?: boolean;
 };
@@ -84,10 +85,16 @@ export type TaskLabelPickerProps = {
   pending?: boolean;
   readOnly?: boolean;
   offline?: boolean;
+  listLabelsOffline?: boolean;
   error?: string | null;
   onToggle: (label: TaskLabelOption, selected: boolean) => void | Promise<void>;
   onSuggest?: () => Promise<readonly string[]>;
-  onCreate?: (name: string, colorToken: TaskLabelColorToken) => void | Promise<void>;
+  onCreate?: (
+    name: string,
+    colorToken: TaskLabelColorToken,
+    listId: string | null
+  ) => void | Promise<void>;
+  list?: { id: string; name: string } | null;
   allowCreate?: boolean;
   className?: string;
 };
@@ -99,10 +106,12 @@ function TaskLabelPicker({
   pending = false,
   readOnly = false,
   offline = false,
+  listLabelsOffline = false,
   error,
   onToggle,
   onSuggest,
   onCreate,
+  list = null,
   allowCreate = true,
   className
 }: TaskLabelPickerProps) {
@@ -110,6 +119,7 @@ function TaskLabelPicker({
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [colorToken, setColorToken] = useState<TaskLabelColorToken>("stone");
+  const [creationScope, setCreationScope] = useState<"global" | "list">("global");
   const [query, setQuery] = useState("");
   const [suggesting, setSuggesting] = useState(false);
   const [suggestedIds, setSuggestedIds] = useState<readonly string[]>([]);
@@ -118,8 +128,20 @@ function TaskLabelPicker({
   const suggestionRevision = useRef(0);
   const disabled = readOnly || offline;
   const selected = new Set(selectedIds);
+  const labelsById = new Map(labels.map((label) => [label.id, label]));
+  const applicableSelectedCount = selectedIds.filter((labelId) => {
+    const label = labelsById.get(labelId);
+    return !label?.listId || label.listId === list?.id;
+  }).length;
   const normalizedQuery = query.trim().toLocaleLowerCase("en");
-  const activeLabels = labels.filter((label) => !label.archived);
+  const activeLabels = labels.filter(
+    (label) => !label.archived && (!label.listId || label.listId === list?.id)
+  );
+  const globalLabelCount = labels.filter((label) => !label.listId).length;
+  const listLabelCount = list ? labels.filter((label) => label.listId === list.id).length : 0;
+  const creationLimitReached = list
+    ? globalLabelCount >= 500 && listLabelCount >= 500
+    : globalLabelCount >= 500;
   const visibleLabels =
     normalizedQuery.length === 0
       ? activeLabels
@@ -132,9 +154,10 @@ function TaskLabelPicker({
     const nextName = name.trim();
     if (!nextName || disabled || !onCreate) return;
     try {
-      await onCreate(nextName, colorToken);
+      await onCreate(nextName, colorToken, creationScope === "list" && list ? list.id : null);
       setName("");
       setColorToken("stone");
+      setCreationScope("global");
       setCreating(false);
     } catch {
       // Preserve the attempted name while the controlled error surface explains the failure.
@@ -175,9 +198,9 @@ function TaskLabelPicker({
           <p className="text-xs text-muted-foreground">
             {loading
               ? "Loading labels…"
-              : selected.size === 0
+              : applicableSelectedCount === 0
                 ? "No labels"
-                : `${selected.size} ${selected.size === 1 ? "label" : "labels"} applied`}
+                : `${applicableSelectedCount} ${applicableSelectedCount === 1 ? "label" : "labels"} applied`}
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -195,7 +218,7 @@ function TaskLabelPicker({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={disabled || pending || labels.length >= 500}
+              disabled={disabled || pending || creationLimitReached}
               aria-expanded={creating}
               onClick={() => setCreating(true)}
             >
@@ -240,33 +263,67 @@ function TaskLabelPicker({
           Loading…
         </div>
       ) : activeLabels.length > 0 && visibleLabels.length > 0 ? (
-        <fieldset disabled={disabled} className="grid gap-1">
-          <legend className="sr-only">Apply labels</legend>
-          {visibleLabels.map((label) => (
-            <label
-              key={label.id}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1.5 text-sm hover:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
-            >
-              <Checkbox
-                checked={selected.has(label.id)}
-                onCheckedChange={(checked) => {
-                  suggestionRevision.current += 1;
-                  setSuggestedIds((current) => current.filter((id) => id !== label.id));
-                  setSuggestionMessage(null);
-                  void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
-                }}
-              />
-              <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
-              <span className="min-w-0 truncate">
-                <span className="sr-only">Apply </span>
-                {label.name}
-              </span>
-              {suggestedIds.includes(label.id) ? (
-                <span className="ml-auto text-xs text-muted-foreground">Suggested</span>
-              ) : null}
-            </label>
-          ))}
-        </fieldset>
+        <div className="grid gap-2">
+          {(
+            [
+              {
+                key: "global",
+                name: "Global labels",
+                labels: visibleLabels.filter((label) => !label.listId)
+              },
+              ...(list
+                ? [
+                    {
+                      key: "list",
+                      name: `${list.name} labels`,
+                      labels: visibleLabels.filter((label) => label.listId === list.id)
+                    }
+                  ]
+                : [])
+            ] as const
+          ).map((group) =>
+            group.labels.length > 0 ? (
+              <fieldset key={group.key} disabled={disabled} className="grid gap-1">
+                <legend
+                  className={list ? "px-1.5 text-xs font-medium text-muted-foreground" : "sr-only"}
+                >
+                  {list ? group.name : "Apply labels"}
+                </legend>
+                {group.labels.map((label) => (
+                  <label
+                    key={label.id}
+                    className={cn(
+                      "flex min-h-11 items-center gap-2 rounded-md px-1.5 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                      listLabelsOffline && label.listId
+                        ? "cursor-not-allowed opacity-60"
+                        : "cursor-pointer hover:bg-muted"
+                    )}
+                  >
+                    <Checkbox
+                      checked={selected.has(label.id)}
+                      disabled={listLabelsOffline && Boolean(label.listId)}
+                      onCheckedChange={(checked) => {
+                        if (listLabelsOffline && label.listId) return;
+                        suggestionRevision.current += 1;
+                        setSuggestedIds((current) => current.filter((id) => id !== label.id));
+                        setSuggestionMessage(null);
+                        void Promise.resolve(onToggle(label, checked)).catch(() => undefined);
+                      }}
+                    />
+                    <LabelColorIcon colorToken={label.colorToken ?? "stone"} />
+                    <span className="min-w-0 truncate">
+                      <span className="sr-only">Apply </span>
+                      {label.name}
+                    </span>
+                    {suggestedIds.includes(label.id) ? (
+                      <span className="ml-auto text-xs text-muted-foreground">Suggested</span>
+                    ) : null}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null
+          )}
+        </div>
       ) : activeLabels.length > 0 ? (
         <p className="text-xs leading-5 text-muted-foreground">
           No labels match “{query.trim()}”. Clear the search to see every active label.
@@ -319,6 +376,28 @@ function TaskLabelPicker({
               />
             </label>
           </div>
+          {list ? (
+            <label className="grid gap-1 text-xs font-medium">
+              Label scope
+              <Select
+                value={creationScope}
+                disabled={disabled || pending}
+                onValueChange={(value) => {
+                  if (value === "global" || value === "list") setCreationScope(value);
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label="Label scope">
+                  <SelectValue>
+                    {creationScope === "list" ? `Only in ${list.name}` : "Available everywhere"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value="global">Available everywhere</SelectItem>
+                  <SelectItem value="list">Only in {list.name}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+          ) : null}
           <div className="flex items-center justify-end gap-2">
             <Button type="submit" size="sm" disabled={disabled || pending || !name.trim()}>
               Create and apply
@@ -332,6 +411,7 @@ function TaskLabelPicker({
               onClick={() => {
                 setName("");
                 setColorToken("stone");
+                setCreationScope("global");
                 setCreating(false);
               }}
             >
@@ -344,6 +424,12 @@ function TaskLabelPicker({
       {offline ? (
         <p className="text-xs text-muted-foreground">
           Connect to the internet to create or apply labels.
+        </p>
+      ) : null}
+      {!offline && list && listLabelsOffline ? (
+        <p className="text-xs text-muted-foreground">
+          Connect to the internet to change {list.name} labels. Global labels remain available
+          offline.
         </p>
       ) : null}
       {error ? <InlineError>{error}</InlineError> : null}
@@ -364,10 +450,12 @@ function TaskLabelPickerPopover({
   pending = false,
   readOnly = false,
   offline = false,
+  listLabelsOffline = false,
   error,
   onToggle,
   onSuggest,
   onCreate,
+  list = null,
   allowCreate = false,
   trigger = "compact",
   className
@@ -378,7 +466,7 @@ function TaskLabelPickerPopover({
   const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const selectedLabels = selectedIds.flatMap((labelId) => {
     const label = labelsById.get(labelId);
-    return label ? [label] : [];
+    return label && (!label.listId || label.listId === list?.id) ? [label] : [];
   });
   const selectedNames = selectedLabels.map(({ name }) => name);
   const triggerLabel = `Labels for ${taskTitle}: ${
@@ -396,12 +484,12 @@ function TaskLabelPickerPopover({
     }
   }
 
-  async function createLabel(name: string, colorToken: TaskLabelColorToken) {
+  async function createLabel(name: string, colorToken: TaskLabelColorToken, listId: string | null) {
     if (!onCreate) return;
     setCreationPending(true);
     setActionError(null);
     try {
-      await onCreate(name, colorToken);
+      await onCreate(name, colorToken, listId);
     } catch {
       setActionError("The label could not be created and applied. Try again.");
       throw new Error("Label creation failed");
@@ -493,10 +581,12 @@ function TaskLabelPickerPopover({
           pending={pending || creationPending}
           readOnly={readOnly}
           offline={offline}
+          listLabelsOffline={listLabelsOffline}
           error={actionError ?? error}
           onToggle={toggleLabel}
           onSuggest={onSuggest}
           onCreate={onCreate ? createLabel : undefined}
+          list={list}
           allowCreate={allowCreate}
         />
       </PopoverContent>

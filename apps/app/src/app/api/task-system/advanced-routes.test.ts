@@ -4,9 +4,11 @@ const routeMocks = vi.hoisted(() => {
   const application = {
     applyChecklist: vi.fn(),
     applyLabel: vi.fn(),
+    applyListLabel: vi.fn(),
     applyRecurrence: vi.fn(),
     applySavedView: vi.fn(),
     assignLabels: vi.fn(),
+    assignListLabels: vi.fn(),
     cancelImport: vi.fn(),
     cancelReminder: vi.fn(),
     commitImport: vi.fn(),
@@ -17,10 +19,13 @@ const routeMocks = vi.hoisted(() => {
     getRecurrence: vi.fn(),
     getReminder: vi.fn(),
     getTaskLabels: vi.fn(),
+    getTaskListLabels: vi.fn(),
     listLabels: vi.fn(),
+    listListLabels: vi.fn(),
     listSavedViews: vi.fn(),
     previewImport: vi.fn(),
     removeLabel: vi.fn(),
+    removeListLabel: vi.fn(),
     rollbackImport: vi.fn(),
     setReminder: vi.fn(),
     snoozeReminder: vi.fn()
@@ -52,8 +57,14 @@ import {
 } from "./tasks/[taskId]/reminder/route";
 import { GET as getChecklist, PATCH as applyChecklist } from "./tasks/[taskId]/checklist/route";
 import { GET as getTaskLabels, PUT as assignLabels } from "./tasks/[taskId]/labels/route";
+import {
+  GET as getTaskListLabels,
+  PUT as assignListLabels
+} from "./tasks/[taskId]/list-labels/route";
 import { GET as listLabels, POST as applyLabel } from "./labels/route";
 import { DELETE as removeLabel } from "./labels/[labelId]/route";
+import { DELETE as removeListLabel } from "./list-labels/[labelId]/route";
+import { GET as listListLabels, POST as applyListLabel } from "./lists/[listId]/labels/route";
 import { GET as listSavedViews, POST as applySavedView } from "./saved-views/route";
 import { POST as previewImport } from "./imports/route";
 import { DELETE as cancelImport, GET as getImportStatus } from "./imports/[batchId]/route";
@@ -73,6 +84,7 @@ const taskId = "11111111-1111-4111-8111-111111111111";
 const seriesId = "22222222-2222-4222-8222-222222222222";
 const batchId = "33333333-3333-4333-8333-333333333333";
 const labelId = "44444444-4444-4444-8444-444444444444";
+const listId = "55555555-5555-4555-8555-555555555555";
 
 function request(path: string, method = "GET", body?: unknown): Request {
   return new Request(`https://app.uredan.example${path}`, {
@@ -239,6 +251,62 @@ describe("advanced task-system routes", () => {
       labelId,
       idempotencyKey: "label-remove-0001",
       expectedVersion: 2
+    });
+
+    const listContext = { params: Promise.resolve({ listId }) };
+    await listListLabels(
+      request(`/api/task-system/lists/${listId}/labels?archived=false`),
+      listContext
+    );
+    await applyListLabel(
+      request(`/api/task-system/lists/${listId}/labels`, "POST", {
+        command: { kind: "create" }
+      }),
+      listContext
+    );
+    expect(routeMocks.application.listListLabels).toHaveBeenCalledWith(principal, {
+      listId,
+      archived: false
+    });
+    expect(routeMocks.application.applyListLabel).toHaveBeenCalledWith(principal, {
+      listId,
+      command: { kind: "create" }
+    });
+    await getTaskListLabels(
+      request(`/api/task-system/tasks/${taskId}/list-labels?listId=${listId}`),
+      taskContext
+    );
+    await assignListLabels(
+      request(`/api/task-system/tasks/${taskId}/list-labels`, "PUT", {
+        listId,
+        expectedTaskVersion: 2,
+        labelIds: []
+      }),
+      taskContext
+    );
+    expect(routeMocks.application.getTaskListLabels).toHaveBeenCalledWith(principal, {
+      taskId,
+      listId
+    });
+    expect(routeMocks.application.assignListLabels).toHaveBeenCalledWith(principal, {
+      taskId,
+      listId,
+      expectedTaskVersion: 2,
+      labelIds: []
+    });
+    await removeListLabel(
+      request(`/api/task-system/list-labels/${labelId}`, "DELETE", {
+        listId,
+        idempotencyKey: "list-label-remove-0001",
+        expectedVersion: 3
+      }),
+      { params: Promise.resolve({ labelId }) }
+    );
+    expect(routeMocks.application.removeListLabel).toHaveBeenCalledWith(principal, {
+      labelId,
+      listId,
+      idempotencyKey: "list-label-remove-0001",
+      expectedVersion: 3
     });
 
     await listSavedViews(request("/api/task-system/saved-views?archived=true"));

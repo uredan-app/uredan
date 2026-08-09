@@ -70,7 +70,11 @@ type TaskInspectorProps = {
   planningDisabledReason?: string;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
   labelOptions?: readonly TaskLabelOption[];
-  onSetLabels?: (task: PlannerTask, labels: readonly TaskLabelOption[]) => Promise<PlannerTask>;
+  onSetLabels?: (
+    task: PlannerTask,
+    labels: readonly TaskLabelOption[],
+    changedScopeListId?: string | null
+  ) => Promise<PlannerTask>;
   onSuggestDuration?: () => Promise<number>;
   onSuggestLabels?: () => Promise<readonly string[]>;
   onClose: () => void;
@@ -985,6 +989,7 @@ function TaskInspector({
           readOnly={readOnly}
           online={online}
           prepareTask={prepareTask}
+          list={selectedList ? { id: selectedList.id, name: selectedList.name } : null}
           labelOptions={labelOptions}
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}

@@ -259,7 +259,10 @@ export type TaskSuggestionDraft =
   | { kind: "grouping_title"; title: string };
 
 export type TaskSuggestionPort = {
-  listActiveLabels(ownerId: string): Promise<readonly { id: string; name: string }[]>;
+  listActiveLabels(
+    ownerId: string,
+    listId?: string
+  ): Promise<readonly { id: string; name: string }[]>;
   generate(ownerId: string, context: TaskSuggestionContext): Promise<TaskSuggestionDraft>;
 };
 
@@ -555,7 +558,12 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         });
       }
 
-      const labels = (await suggestionPort.listActiveLabels(principal.ownerId)).slice(0, 100);
+      const labels = (
+        await suggestionPort.listActiveLabels(
+          principal.ownerId,
+          task.organization.kind === "list" ? task.organization.listId : undefined
+        )
+      ).slice(0, 100);
       if (labels.length === 0) {
         return {
           suggestion: { kind: "labels", taskId: task.id, taskVersion: task.version, labels: [] }

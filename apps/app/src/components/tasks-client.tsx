@@ -274,6 +274,7 @@ type TaskLibraryLabel = {
   name: string;
   normalizedName: string;
   colorToken: TaskLabelColorToken;
+  listId?: string | null;
   archived: boolean;
   version: number;
 };
@@ -1217,6 +1218,7 @@ export function TasksClient({
   const [braindumpRefreshRevision, setBraindumpRefreshRevision] = useState(0);
   const [lists, setLists] = useState<TaskLibraryList[]>([]);
   const [labels, setLabels] = useState<TaskLibraryLabel[]>([]);
+  const [listLabels, setListLabels] = useState<TaskLibraryLabel[]>([]);
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | undefined>(tasks.length);
@@ -1477,6 +1479,18 @@ export function TasksClient({
   }, [archivedSavedViews, query]);
   const activeLabels = useMemo(() => labels.filter((label) => !label.archived), [labels]);
   const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
+  const activeListLabels = useMemo(
+    () => listLabels.filter((label) => !label.archived),
+    [listLabels]
+  );
+  const allActiveLabels = useMemo(
+    () => [...activeLabels, ...activeListLabels],
+    [activeLabels, activeListLabels]
+  );
+  const allLabelsById = useMemo(
+    () => new Map([...labels, ...listLabels].map((label) => [label.id, label])),
+    [labels, listLabels]
+  );
   const archivedLabels = useMemo(() => labels.filter((label) => label.archived), [labels]);
   const visibleArchivedLabels = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -2141,6 +2155,7 @@ export function TasksClient({
   }, [tasks]);
 
   useEffect(() => {
+    void refreshRevision;
     if (mode === "mock") return;
     const controller = new AbortController();
     let cancelled = false;
@@ -2180,6 +2195,38 @@ export function TasksClient({
       controller.abort();
     };
   }, [mode, refreshRevision, selectedView]);
+
+  useEffect(() => {
+    void refreshRevision;
+    if (mode === "mock") return;
+    if (activeLists.length === 0) {
+      setListLabels([]);
+      return;
+    }
+    const controller = new AbortController();
+    void Promise.all(
+      activeLists.map((list) =>
+        fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
+          cache: "no-store",
+          signal: controller.signal
+        }).then((response) => readJson<{ labels: TaskLibraryLabel[] }>(response))
+      )
+    )
+      .then((payloads) => {
+        if (!controller.signal.aborted) {
+          setListLabels(payloads.flatMap(({ labels: scopedLabels }) => scopedLabels));
+        }
+      })
+      .catch((listLabelError: unknown) => {
+        if (listLabelError instanceof DOMException && listLabelError.name === "AbortError") return;
+        setError(
+          listLabelError instanceof Error
+            ? listLabelError.message
+            : "List labels could not be loaded."
+        );
+      });
+    return () => controller.abort();
+  }, [activeLists, mode, refreshRevision]);
 
   useEffect(() => {
     if (mode === "mock") {
@@ -4476,6 +4523,9 @@ export function TasksClient({
     const alreadySelected = currentLabelIds.includes(label.id);
     if (alreadySelected === selected) return;
     if (selected && label.archived) throw new Error("That label is no longer available.");
+    if (label.listId && label.listId !== currentTask.listId) {
+      throw new Error("That label belongs to a different List.");
+    }
 
     const nextLabelIds = selected
       ? [...currentLabelIds, label.id]
@@ -4491,7 +4541,7 @@ export function TasksClient({
       taskLabelAuthoritativeRef.current.set(currentTask.id, previousMetadata);
     }
     const optimisticLabels = nextLabelIds.flatMap((labelId) => {
-      const option = labelsById.get(labelId);
+      const option = allLabelsById.get(labelId);
       if (option) return [option.name];
       const previousIndex = currentLabelIds.indexOf(labelId);
       const previousName = currentTask.labels?.[previousIndex];
@@ -4519,7 +4569,48 @@ export function TasksClient({
               taskId: currentTask.id,
               taskVersion: authoritative.version + 1,
               labels: nextLabelIds.flatMap((labelId) => {
-                const option = labelsById.get(labelId);
+                const option = allLabelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            };
+          }
+          if (label.listId) {
+            const scopedLabelIds = nextLabelIds.filter(
+              (labelId) => allLabelsById.get(labelId)?.listId === label.listId
+            );
+            const payload = await readJson<{
+              taskId: string;
+              taskVersion: number;
+              labels: TaskLibraryLabel[];
+            }>(
+              await fetch(
+                `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
+                {
+                  method: "PUT",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
+                    idempotencyKey: createMutationId(),
+                    expectedTaskVersion: authoritative.version,
+                    listId: label.listId,
+                    labelIds: scopedLabelIds
+                  })
+                }
+              )
+            );
+            const authoritativeById = new Map(
+              [
+                ...nextLabelIds.flatMap((labelId) => {
+                  const option = allLabelsById.get(labelId);
+                  return option ? [option] : [];
+                }),
+                ...payload.labels
+              ].map((option) => [option.id, option] as const)
+            );
+            return {
+              taskId: payload.taskId,
+              taskVersion: payload.taskVersion,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = authoritativeById.get(labelId);
                 return option ? [option] : [];
               })
             };
@@ -4528,8 +4619,8 @@ export function TasksClient({
           const saved = await quickAddReplica.setLabels(
             currentTask.id,
             nextLabelIds.flatMap((labelId) => {
-              const option = labelsById.get(labelId);
-              return option ? [{ id: option.id, name: option.name }] : [];
+              const option = allLabelsById.get(labelId);
+              return option && !option.listId ? [{ id: option.id, name: option.name }] : [];
             })
           );
           void offlineQuickAdd.drain();
@@ -4537,7 +4628,7 @@ export function TasksClient({
             taskId: currentTask.id,
             taskVersion: saved.version ?? authoritative.version,
             labels: nextLabelIds.flatMap((labelId) => {
-              const option = labelsById.get(labelId);
+              const option = allLabelsById.get(labelId);
               return option ? [option] : [];
             })
           };
@@ -4660,7 +4751,8 @@ export function TasksClient({
 
   async function setInspectedTaskLabels(
     task: PlannerTask,
-    nextLabels: readonly TaskLabelOption[]
+    nextLabels: readonly TaskLabelOption[],
+    changedScopeListId?: string | null
   ): Promise<PlannerTask> {
     if (taskViewReadOnly || selectedView === "trash") {
       throw new Error("Labels are unavailable while Tasks is read-only.");
@@ -4670,21 +4762,95 @@ export function TasksClient({
       braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
       task;
     try {
-      const saved =
-        mode === "mock"
-          ? {
-              ...currentTask,
-              version: (currentTask.version ?? 0) + 1,
-              labelIds: nextLabels.map(({ id }) => id),
-              labels: nextLabels.map(({ name }) => name)
-            }
-          : await quickAddReplica.initialize().then(() =>
-              quickAddReplica.setLabels(
-                currentTask.id,
-                nextLabels.map(({ id, name }) => ({ id, name }))
-              )
-            );
+      const previousIds = new Set(currentTask.labelIds ?? []);
+      const nextIds = new Set(nextLabels.map(({ id }) => id));
+      const changedLabelId = [...new Set([...previousIds, ...nextIds])].find(
+        (labelId) => previousIds.has(labelId) !== nextIds.has(labelId)
+      );
+      const changedLabel = changedLabelId
+        ? (nextLabels.find(({ id }) => id === changedLabelId) ?? allLabelsById.get(changedLabelId))
+        : undefined;
+      const effectiveScopeListId =
+        changedScopeListId === undefined ? (changedLabel?.listId ?? null) : changedScopeListId;
+      let saved: PlannerTask;
+      if (mode === "mock") {
+        saved = {
+          ...currentTask,
+          version: (currentTask.version ?? 0) + 1,
+          labelIds: nextLabels.map(({ id }) => id),
+          labels: nextLabels.map(({ name }) => name)
+        };
+      } else if (effectiveScopeListId) {
+        if (effectiveScopeListId !== currentTask.listId) {
+          throw new Error("That label belongs to a different List.");
+        }
+        const payload = await readJson<{
+          taskId: string;
+          taskVersion: number;
+          labels: TaskLibraryLabel[];
+        }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createMutationId(),
+              expectedTaskVersion: currentTask.version ?? 0,
+              listId: effectiveScopeListId,
+              labelIds: nextLabels
+                .filter((label) => label.listId === effectiveScopeListId)
+                .map(({ id }) => id)
+            })
+          })
+        );
+        const authoritativeById = new Map(
+          [...nextLabels, ...payload.labels].map((label) => [label.id, label] as const)
+        );
+        const authoritativeLabels = nextLabels.flatMap(({ id }) => {
+          const label = authoritativeById.get(id);
+          return label ? [label] : [];
+        });
+        saved = {
+          ...currentTask,
+          version: payload.taskVersion,
+          labelIds: authoritativeLabels.map(({ id }) => id),
+          labels: authoritativeLabels.map(({ name }) => name)
+        };
+      } else {
+        await quickAddReplica.initialize();
+        const globallySaved = await quickAddReplica.setLabels(
+          currentTask.id,
+          nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
+        );
+        saved = {
+          ...globallySaved,
+          labelIds: nextLabels.map(({ id }) => id),
+          labels: nextLabels.map(({ name }) => name)
+        };
+      }
       mergeTaskLocally(saved);
+      const discoveredLabels = nextLabels.map((label) => ({
+        ...label,
+        normalizedName:
+          "normalizedName" in label && typeof label.normalizedName === "string"
+            ? label.normalizedName
+            : label.name.trim().toLocaleLowerCase("en"),
+        colorToken: label.colorToken ?? "stone",
+        archived: label.archived ?? false
+      }));
+      setLabels((current) => {
+        const knownIds = new Set(current.map(({ id }) => id));
+        return [
+          ...current,
+          ...discoveredLabels.filter((label) => !label.listId && !knownIds.has(label.id))
+        ];
+      });
+      setListLabels((current) => {
+        const knownIds = new Set(current.map(({ id }) => id));
+        return [
+          ...current,
+          ...discoveredLabels.filter((label) => label.listId && !knownIds.has(label.id))
+        ];
+      });
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
       return saved;
@@ -4953,7 +5119,7 @@ export function TasksClient({
             dueLabel: due?.label ?? null,
             dueState: due?.state ?? null,
             labelColorTokens: plannerTask.labelIds?.map(
-              (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
+              (labelId) => allLabelsById.get(labelId)?.colorToken ?? "stone"
             ),
             reminderLabel: plannerTask.reminder
               ? `${format(parseISO(plannerTask.reminder.localDate), "MMM d")} · ${plannerTask.reminder.localTime}`
@@ -5022,10 +5188,12 @@ export function TasksClient({
             taskCardReadOnly ? undefined : (
               <TaskLabelPickerPopover
                 taskTitle={plannerTask.title}
-                labels={labels}
+                labels={allActiveLabels}
+                list={list ? { id: list.id, name: list.name } : null}
                 selectedIds={plannerTask.labelIds ?? []}
                 loading={metadataLoading}
                 offline={mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled}
+                listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
                 allowCreate={false}
                 onSuggest={
                   aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
@@ -5033,7 +5201,7 @@ export function TasksClient({
                     : undefined
                 }
                 onToggle={(option, isSelected) => {
-                  const label = labelsById.get(option.id);
+                  const label = allLabelsById.get(option.id);
                   if (!label) {
                     return Promise.reject(new Error("That label is no longer available."));
                   }
@@ -7161,7 +7329,8 @@ export function TasksClient({
                                       dueState: due?.state ?? null,
                                       labels: task.labels,
                                       labelColorTokens: task.labelIds?.map(
-                                        (labelId) => labelsById.get(labelId)?.colorToken ?? "stone"
+                                        (labelId) =>
+                                          allLabelsById.get(labelId)?.colorToken ?? "stone"
                                       ),
                                       reminderLabel: task.reminder
                                         ? `${format(parseISO(task.reminder.localDate), "MMM d")} · ${task.reminder.localTime}`
@@ -7234,13 +7403,27 @@ export function TasksClient({
                                       taskCardReadOnly ? undefined : (
                                         <TaskLabelPickerPopover
                                           taskTitle={task.title}
-                                          labels={labels}
+                                          labels={allActiveLabels}
+                                          list={
+                                            task.listId
+                                              ? {
+                                                  id: task.listId,
+                                                  name:
+                                                    activeLists.find(
+                                                      (list) => list.id === task.listId
+                                                    )?.name ?? "List"
+                                                }
+                                              : null
+                                          }
                                           selectedIds={task.labelIds ?? []}
                                           loading={metadataLoading}
                                           offline={
                                             mode === "live" &&
                                             !offlineQuickAdd.online &&
                                             !offlineCaptureEnabled
+                                          }
+                                          listLabelsOffline={
+                                            mode === "live" && !offlineQuickAdd.online
                                           }
                                           allowCreate={false}
                                           onSuggest={
@@ -7251,7 +7434,7 @@ export function TasksClient({
                                               : undefined
                                           }
                                           onToggle={(option, isSelected) => {
-                                            const label = labelsById.get(option.id);
+                                            const label = allLabelsById.get(option.id);
                                             if (!label) {
                                               return Promise.reject(
                                                 new Error("That label is no longer available.")
@@ -7643,7 +7826,7 @@ export function TasksClient({
                 onMove={moveInspectedTask}
                 onSetDue={setInspectedTaskDue}
                 onAssignList={assignInspectedTaskList}
-                labelOptions={activeLabels}
+                labelOptions={allActiveLabels}
                 onSetLabels={setInspectedTaskLabels}
                 onAdvancedMetadataChange={updateTaskMetadata}
                 onDelete={trashInspectedTask}

@@ -109,8 +109,13 @@ type TaskAdvancedPropertiesProps = {
   display?: "all" | "recurrence";
   recurrenceInitiallyEditing?: boolean;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  list?: { id: string; name: string } | null;
   labelOptions?: readonly TaskLabelOption[];
-  onSetLabels?: (task: PlannerTask, labels: readonly TaskLabelOption[]) => Promise<PlannerTask>;
+  onSetLabels?: (
+    task: PlannerTask,
+    labels: readonly TaskLabelOption[],
+    changedScopeListId?: string | null
+  ) => Promise<PlannerTask>;
   onSuggestLabels?: () => Promise<readonly string[]>;
   onTaskMetadataChange: (
     taskId: string,
@@ -359,6 +364,7 @@ function TaskAdvancedProperties({
   display = "all",
   recurrenceInitiallyEditing = false,
   prepareTask,
+  list = null,
   labelOptions,
   onSetLabels,
   onSuggestLabels,
@@ -1368,12 +1374,23 @@ function TaskAdvancedProperties({
     }
   }
 
-  async function assignTaskLabels(nextLabelIds: string[]) {
+  async function assignTaskLabels(nextLabelIds: string[], additionalLabel?: TaskLabelOption) {
     const revision = labelMutationRevisionRef.current + 1;
     labelMutationRevisionRef.current = revision;
+    const previousAssignedLabels = taskLabelsRef.current;
     const labelsById = new Map(
-      [...labels, ...taskLabelsRef.current].map((label) => [label.id, label] as const)
+      [...labels, ...previousAssignedLabels, ...(additionalLabel ? [additionalLabel] : [])].map(
+        (label) => [label.id, label] as const
+      )
     );
+    const previousIds = new Set(previousAssignedLabels.map(({ id }) => id));
+    const nextIds = new Set(nextLabelIds);
+    const changedLabelId = [...new Set([...previousIds, ...nextIds])].find(
+      (labelId) => previousIds.has(labelId) !== nextIds.has(labelId)
+    );
+    const changedScopeListId = changedLabelId
+      ? (labelsById.get(changedLabelId)?.listId ?? null)
+      : undefined;
     const optimisticLabels = nextLabelIds.flatMap((labelId) => {
       const label = labelsById.get(labelId);
       return label ? [label] : [];
@@ -1391,7 +1408,7 @@ function TaskAdvancedProperties({
           };
         }
         if (onSetLabels) {
-          const saved = await onSetLabels(taskRef.current, optimisticLabels);
+          const saved = await onSetLabels(taskRef.current, optimisticLabels, changedScopeListId);
           return {
             taskId: saved.id,
             taskVersion: saved.version ?? version,
@@ -1399,17 +1416,40 @@ function TaskAdvancedProperties({
           };
         }
         await ensureTaskPrepared();
-        return readJson<TaskLabelsPayload>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              idempotencyKey: createUuid(),
-              expectedTaskVersion: expectedTaskVersion(),
-              labelIds: nextLabelIds
-            })
-          })
+        const scopedListId = changedScopeListId ?? undefined;
+        const listLabelIds = scopedListId
+          ? nextLabelIds.filter((labelId) => labelsById.get(labelId)?.listId === scopedListId)
+          : [];
+        const globalLabelIds = nextLabelIds.filter((labelId) => !labelsById.get(labelId)?.listId);
+        const scopedChanged = scopedListId !== undefined;
+        const payload = await readJson<TaskLabelsPayload>(
+          await fetch(
+            scopedChanged
+              ? `/api/task-system/tasks/${encodeURIComponent(task.id)}/list-labels`
+              : `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
+            {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                idempotencyKey: createUuid(),
+                expectedTaskVersion: expectedTaskVersion(),
+                ...(scopedChanged
+                  ? { listId: scopedListId, labelIds: listLabelIds }
+                  : { labelIds: globalLabelIds })
+              })
+            }
+          )
         );
+        const authoritativeById = new Map(
+          [...optimisticLabels, ...payload.labels].map((label) => [label.id, label] as const)
+        );
+        return {
+          ...payload,
+          labels: nextLabelIds.flatMap((labelId) => {
+            const label = authoritativeById.get(labelId);
+            return label ? [label] : [];
+          })
+        };
       });
       savedTaskLabelsRef.current = payload.labels;
       if (labelMutationRevisionRef.current === revision) {
@@ -1434,10 +1474,13 @@ function TaskAdvancedProperties({
     return assignTaskLabels([...ids]);
   }
 
-  async function createAndApplyLabel(name: string, colorToken: TaskLabelColorToken) {
+  async function createAndApplyLabel(
+    name: string,
+    colorToken: TaskLabelColorToken,
+    listId: string | null
+  ) {
     if (!beginSectionMutation("labels")) return;
     const previousLabels = taskLabelsRef.current;
-    const previousVersion = expectedTaskVersion();
     try {
       if (mode === "live") await ensureTaskPrepared();
       const newLabel: LabelPayload =
@@ -1447,58 +1490,39 @@ function TaskAdvancedProperties({
               name,
               normalizedName: name.trim().toLocaleLowerCase(),
               colorToken,
+              listId,
               archived: false,
               version: 1
             }
           : (
               await readJson<{ label: LabelPayload }>(
-                await fetch("/api/task-system/labels", {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    command: {
-                      kind: "create",
-                      expectedCount: labels.length,
-                      idempotencyKey: createUuid(),
-                      id: createUuid(),
-                      name,
-                      colorToken
-                    }
-                  })
-                })
+                await fetch(
+                  listId
+                    ? `/api/task-system/lists/${encodeURIComponent(listId)}/labels`
+                    : "/api/task-system/labels",
+                  {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      command: {
+                        kind: "create",
+                        expectedCount: labels.filter((label) => (label.listId ?? null) === listId)
+                          .length,
+                        idempotencyKey: createUuid(),
+                        id: createUuid(),
+                        name,
+                        colorToken
+                      }
+                    })
+                  }
+                )
               )
             ).label;
       setLabels((current) => [...current, newLabel]);
-      const optimisticLabels = [...previousLabels, newLabel];
-      await runOptimisticMutation<TaskLabelsPayload>({
-        applyOptimistic: () => commitTaskLabels(optimisticLabels),
-        persist: async () => {
-          if (mode === "mock") {
-            return {
-              taskId: task.id,
-              taskVersion: previousVersion + 1,
-              labels: optimisticLabels
-            };
-          } else {
-            return readJson<TaskLabelsPayload>(
-              await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`, {
-                method: "PUT",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                  idempotencyKey: createUuid(),
-                  expectedTaskVersion: expectedTaskVersion(),
-                  labelIds: optimisticLabels.map((label) => label.id)
-                })
-              })
-            );
-          }
-        },
-        applyAuthoritative: (payload) => {
-          savedTaskLabelsRef.current = payload.labels;
-          commitTaskLabels(payload.labels, payload.taskVersion);
-        },
-        rollback: () => commitTaskLabels(previousLabels, previousVersion)
-      });
+      await assignTaskLabels([...previousLabels.map(({ id }) => id), newLabel.id], newLabel);
+      if (mode === "live") {
+        window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
+      }
     } catch (error) {
       await handleAdvancedFailure(
         "labels",
@@ -1577,11 +1601,13 @@ function TaskAdvancedProperties({
           trigger="field"
           taskTitle={task.title}
           labels={labels}
+          list={list}
           selectedIds={taskLabels.map((label) => label.id)}
           loading={loading.labels}
           pending={false}
           readOnly={readOnly}
           offline={!online && !onSetLabels}
+          listLabelsOffline={!online}
           error={errors.labels}
           allowCreate={online}
           onSuggest={onSuggestLabels}

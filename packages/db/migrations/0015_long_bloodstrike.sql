@@ -1,0 +1,1 @@
+ALTER TABLE "task_labels" ADD COLUMN "list_id" uuid;

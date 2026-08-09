@@ -11,6 +11,7 @@ import type { ImportBatchState, ImportPreview } from "./imports";
 import type {
   Label,
   LabelCommand,
+  ListLabel,
   SavedTaskView,
   SavedTaskViewCommand
 } from "./labels-saved-views";
@@ -102,6 +103,23 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"labels.remove">
   ): Promise<SchemaOutput<"labels.remove">>;
+  listListLabels(
+    ownerId: string,
+    input: SchemaInput<"list_labels.list">
+  ): Promise<readonly ListLabel[]>;
+  getTaskListLabels(
+    ownerId: string,
+    input: SchemaInput<"list_labels.get_for_task">
+  ): Promise<SchemaOutput<"list_labels.get_for_task">>;
+  applyListLabel(ownerId: string, listId: string, command: LabelCommand): Promise<ListLabel>;
+  assignListLabels(
+    ownerId: string,
+    input: SchemaInput<"list_labels.assign">
+  ): Promise<SchemaOutput<"list_labels.assign">>;
+  removeListLabel(
+    ownerId: string,
+    input: SchemaInput<"list_labels.remove">
+  ): Promise<SchemaOutput<"list_labels.remove">>;
   listSavedViews(
     ownerId: string,
     input: SchemaInput<"saved_views.list">
@@ -398,6 +416,51 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.removeLabel(ownerId, parsed),
+        "tasks:delete"
+      );
+    },
+
+    listListLabels(principal: ApplicationPrincipal, input: unknown) {
+      return read("list_labels.list", principal, input, async (port, ownerId, parsed) => ({
+        labels: await port.listListLabels(ownerId, parsed)
+      }));
+    },
+
+    getTaskListLabels(principal: ApplicationPrincipal, input: unknown) {
+      return read("list_labels.get_for_task", principal, input, (port, ownerId, parsed) =>
+        port.getTaskListLabels(ownerId, parsed)
+      );
+    },
+
+    applyListLabel(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "list_labels.apply",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { listId, command }) => ({
+          label: await port.applyListLabel(ownerId, listId, command)
+        })
+      );
+    },
+
+    assignListLabels(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "list_labels.assign",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.assignListLabels(ownerId, parsed)
+      );
+    },
+
+    removeListLabel(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "list_labels.remove",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.removeListLabel(ownerId, parsed),
         "tasks:delete"
       );
     },
