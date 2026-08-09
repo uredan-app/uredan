@@ -6,6 +6,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { createApplicationServerRuntime } from "@/lib/application-server";
+import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
+import { getCalendarAccountsState } from "@/lib/calendar-integration-service";
 import {
   listSettingsMcpConnections,
   resolveSettingsMcpConfiguration
@@ -55,6 +57,38 @@ async function settingsMcpAccess(input: {
   };
 }
 
+async function settingsCalendarAccess(ownerId: string, readOnly: boolean, loadAccounts: boolean) {
+  const rollout = resolveCalendarIntegrationRolloutState();
+  if (rollout.enabled && !loadAccounts) {
+    return {
+      enabled: true,
+      available: rollout.available,
+      readOnly,
+      initialAccounts: []
+    };
+  }
+  try {
+    const state = await getCalendarAccountsState(ownerId, readOnly);
+    return state.enabled
+      ? {
+          enabled: true,
+          available: state.available,
+          readOnly: state.readOnly,
+          initialAccounts: state.accounts
+        }
+      : undefined;
+  } catch {
+    return rollout.enabled
+      ? {
+          enabled: true,
+          available: rollout.available,
+          readOnly,
+          initialAccounts: []
+        }
+      : undefined;
+  }
+}
+
 type SettingsSearchParams = Promise<{ resumeMcp?: string | string[] }>;
 
 type SettingsRoutePageProps = {
@@ -83,7 +117,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   if (isMockAuthMode()) {
     const timezone = requestedTimezone(requestHeaders) ?? "UTC";
     const appearance = requestedAppearance(requestHeaders);
-    const [mcpAccess, planner] = await Promise.all([
+    const [mcpAccess, planner, calendarAccess] = await Promise.all([
       settingsMcpAccess({
         loadConnections: activeSection === "ai-access",
         mockAuth: true,
@@ -91,15 +125,20 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         readOnly: false,
         resumeMcp
       }),
-      loadPlanner(requestHeaders)
+      loadPlanner(requestHeaders),
+      settingsCalendarAccess(session.user.id, false, activeSection === "integrations")
     ]);
     if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
+    if (activeSection === "integrations" && !calendarAccess) {
+      redirect(settingsSectionPath("profile"));
+    }
     return (
       <SettingsClient
         key={`${activeSection}:${appearance.colorMode}:${appearance.visualTheme}:${timezone}`}
         activeSection={activeSection}
         appearance={appearance}
         billingMode={billingMode}
+        calendarAccess={calendarAccess}
         mcpAccess={mcpAccess}
         replicaSessionBinding={null}
         resumeMcp={resumeMcp}
@@ -131,20 +170,33 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   const context = await getReadablePlannerContext(requestHeaders);
   const applicationRuntime = createApplicationServerRuntime(requestHeaders);
   const taskApplication = await getReadableBrowserTaskApplication(requestHeaders);
-  const [preferencesResult, workingHoursResult, planningIncrementResult, mcpAccess] =
-    await Promise.all([
-      applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
-      taskApplication.application.getWorkingHours(taskApplication.principal, {}),
-      taskApplication.application.getPlanningIncrement(taskApplication.principal, {}),
-      settingsMcpAccess({
-        loadConnections: activeSection === "ai-access",
-        mockAuth: false,
-        ownerId: session.user.id,
-        readOnly: !context.entitlement.canWrite,
-        resumeMcp
-      })
-    ]);
+  const [
+    preferencesResult,
+    workingHoursResult,
+    planningIncrementResult,
+    mcpAccess,
+    calendarAccess
+  ] = await Promise.all([
+    applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
+    taskApplication.application.getWorkingHours(taskApplication.principal, {}),
+    taskApplication.application.getPlanningIncrement(taskApplication.principal, {}),
+    settingsMcpAccess({
+      loadConnections: activeSection === "ai-access",
+      mockAuth: false,
+      ownerId: session.user.id,
+      readOnly: !context.entitlement.canWrite,
+      resumeMcp
+    }),
+    settingsCalendarAccess(
+      session.user.id,
+      !context.entitlement.canWrite,
+      activeSection === "integrations"
+    )
+  ]);
   if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
+  if (activeSection === "integrations" && !calendarAccess) {
+    redirect(settingsSectionPath("profile"));
+  }
   const preferences = preferencesResult.preferences;
   const appearance = normalizeAppearancePreferences({
     colorMode: preferences.colorMode,
@@ -160,6 +212,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       activeSection={activeSection}
       appearance={appearance}
       billingMode={billingMode}
+      calendarAccess={calendarAccess}
       mcpAccess={mcpAccess}
       replicaSessionBinding={replicaSessionBinding}
       resumeMcp={resumeMcp}

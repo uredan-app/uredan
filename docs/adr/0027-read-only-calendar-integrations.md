@@ -96,6 +96,13 @@ no required naming or configuration step. There is no global active-account
 switcher: enabled calendars from all connected accounts feed the same Plan and
 Timeline projection.
 
+V1 bounds one owner to 25 connected Google accounts and 100 enabled calendars
+across those accounts. The server serializes selection against the owner-wide
+limit; the 101st selection is rejected without evicting an existing calendar.
+Calendar discovery may add newly available calendars in the off state, while a
+newly discovered primary is enabled only when it is the connection's initial
+discovery and owner capacity remains.
+
 Settings presents one Google Calendar provider group with one independently
 manageable section per account. The verified email is the default account
 label, followed by primary-calendar label, enabled-calendar count,
@@ -117,6 +124,16 @@ otherwise the provider heading, with an associated inline recovery message.
 Reconnect is bound to the expected provider subject; choosing another Google
 account cannot silently replace that connection and instead returns a
 wrong-account recovery message.
+
+Every connection purge first writes a content-free quarantine for the stable
+provider-subject HMAC. The quarantine lasts ten minutes, is created before any
+remote revocation begins, and temporarily rejects Connect or Reconnect for that
+Google subject across Uredan owners. This prevents a late project-wide Google
+revocation from invalidating a newly stored grant after the old connection has
+released its uniqueness row. The invariant also applies in mock and local-only
+cleanup so purge behavior cannot drift by environment; expired quarantines are
+pruned by retention. The generic callback recovery says to try again in a few
+minutes and reveals neither the prior owner nor the subject hash.
 
 Disconnect uses one confirmation because it interrupts an external
 integration. The dialog names the exact account and explains that other
@@ -295,6 +312,24 @@ and periodic reconciliation covers missed notifications. Rate limits, bounded
 exponential backoff with jitter, circuit breaking, sanitized health, and
 provider kill switches are mandatory.
 
+Five consecutive transient failures open the affected calendar circuit, retain
+its last-confirmed projection as stale, and show an unavailable recovery state.
+The server automatically schedules a half-open probe after one hour. While the
+provider is available and the planner is writable, the affected account also
+offers one quiet **Try sync again** action that atomically schedules its enabled
+calendars; it requests no new permission and adds no standard-flow step.
+
+The production reconciliation job runs every minute. Each invocation claims at
+most eight due calendars fairly across owners, processes two just-in-time waves
+of four bounded workers, and aborts an individual Google request after four
+seconds; three total event requests, including `410` recovery, cap a claim at
+7,500 provider items. Up to four atomically claimed connections are rediscovered
+concurrently so added and removed CalendarList entries recover automatically
+even when no calendar is selected. Fifteen-minute healthy freshness is a
+monitored target under provisioned rollout capacity, not a universal guarantee
+for every owner at arbitrary global load. Provider flags remain off until due
+backlog, freshness, and circuit alerts are operational and scaling is ready.
+
 Last-confirmed events remain visible during offline state, provider outage,
 rate limiting, cursor recovery, or permission loss and are marked stale at the
 smallest actionable connection or calendar scope. A revoked work account never
@@ -306,6 +341,11 @@ Only the privacy-minimal bounded event projection may enter the existing
 owner-and-session-bound browser replica. It uses the same activation marker,
 session fence, cross-account isolation, sign-out, and account-deletion cleanup
 as task data, but is read-only and never enters the task outbox.
+Every projection response and destructive calendar mutation carries one opaque,
+server-ordered `generation:uuid` projection epoch. The replica compares its
+bounded decimal generation numerically, purges older generations, and rejects
+late responses from an equal or older generation so a pre-deselect or
+pre-disconnect read cannot repopulate removed event data.
 
 ### Application, MCP, and account lifecycle
 
@@ -332,14 +372,21 @@ starts a fresh authoritative cohort for every selected connection-calendar
 before clearing its stale state. Disabled alpha billing continues normal
 refresh.
 
-Account deletion cancels renewable billing first, then iterates every Calendar
-connection for revocation, revokes MCP access, removes all integration secrets,
-observations, and projections, handles private file cleanup, and only then
-deletes the Neon identity. Calendar revocation is attempted before local purge,
-but provider unavailability never blocks account deletion or causes Uredan to
-retain Calendar credentials. Only failure of the Calendar local purge or the
-MCP revocation required by ADR 0012 stops deletion with a retryable,
-content-free state; unconfirmed remote Calendar revocation alone does not.
+Account deletion cancels renewable billing first, then acquires one leased,
+owner-scoped deletion claim that blocks new Calendar OAuth transactions and
+connection confirmation. A second request cannot launch duplicate cleanup;
+an expired lease may be taken over safely. Every prepared Calendar subject is
+quarantined before bounded remote workers begin. Those workers share one
+deadline signal and all started refresh, watch-stop, and revocation calls settle
+before local subject uniqueness is released. Uredan then revokes MCP access,
+removes all integration secrets, observations, and projections, handles private
+file cleanup, and only then deletes the Neon identity. A recoverable failure
+before identity deletion clears only the request's deletion claim so the
+existing account can reconnect safely; successful profile deletion cascades
+the claim. Provider unavailability never causes Uredan to retain Calendar
+credentials. Only failure of the Calendar local purge or the MCP revocation
+required by ADR 0012 stops deletion with a retryable, content-free state;
+unconfirmed remote Calendar revocation alone does not.
 
 Logs and analytics exclude OAuth codes, tokens, authorization headers, webhook
 bodies, raw provider responses, Google account/calendar/event identifiers,

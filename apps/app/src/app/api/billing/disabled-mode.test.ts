@@ -1,5 +1,6 @@
 import type * as BillingModule from "@uredan/billing";
 import type * as BillingServerModule from "@uredan/billing/server";
+import type * as CalendarIntegrationServiceModule from "@/lib/calendar-integration-service";
 import type * as PlannerServerModule from "@/lib/planner-server";
 import type * as RateLimitModule from "@/lib/rate-limit";
 import type * as TaskAttachmentStorageModule from "@/lib/task-attachment-storage";
@@ -8,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 
 const billingMocks = vi.hoisted(() => ({
+  beginCalendarConnectionsForAccountDeletion: vi.fn(),
   cancelSubscriptionImmediately: vi.fn(),
+  clearCalendarConnectionsForAccountDeletion: vi.fn(),
   constructStripeEvent: vi.fn(),
   createCheckoutSession: vi.fn(),
   createPortalSession: vi.fn(),
@@ -18,6 +21,7 @@ const billingMocks = vi.hoisted(() => ({
   getAuthSession: vi.fn(),
   getReadablePlannerContext: vi.fn(),
   prepareTaskAttachmentAccountDeletion: vi.fn(),
+  revokeCalendarConnectionsForAccountDeletion: vi.fn(),
   retrieveSubscription: vi.fn()
 }));
 
@@ -42,6 +46,19 @@ vi.mock("@uredan/billing", async (importOriginal) => {
     ...original,
     constructStripeEvent: billingMocks.constructStripeEvent,
     retrieveSubscription: billingMocks.retrieveSubscription
+  };
+});
+
+vi.mock("@/lib/calendar-integration-service", async (importOriginal) => {
+  const original = await importOriginal<typeof CalendarIntegrationServiceModule>();
+  return {
+    ...original,
+    beginCalendarConnectionsForAccountDeletion:
+      billingMocks.beginCalendarConnectionsForAccountDeletion,
+    clearCalendarConnectionsForAccountDeletion:
+      billingMocks.clearCalendarConnectionsForAccountDeletion,
+    revokeCalendarConnectionsForAccountDeletion:
+      billingMocks.revokeCalendarConnectionsForAccountDeletion
   };
 });
 
@@ -113,8 +130,17 @@ describe("disabled billing routes", () => {
     process.env.RATE_LIMIT_SECRET = sessionScopeSecret;
     process.env.VERCEL_ENV = "production";
     billingMocks.enforceRateLimit.mockResolvedValue(undefined);
+    billingMocks.beginCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      claimToken: "11111111-1111-4111-8111-111111111111",
+      claimExpiresAt: new Date("2026-08-09T12:05:00.000Z"),
+      startedAt: new Date("2026-08-09T12:00:00.000Z")
+    });
+    billingMocks.clearCalendarConnectionsForAccountDeletion.mockResolvedValue(true);
     billingMocks.prepareTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
     billingMocks.finalizeTaskAttachmentAccountDeletion.mockResolvedValue(undefined);
+    billingMocks.revokeCalendarConnectionsForAccountDeletion.mockResolvedValue({
+      remoteUnconfirmed: 0
+    });
     billingMocks.getAuthSession.mockResolvedValue({
       user: {
         id: "user-1",

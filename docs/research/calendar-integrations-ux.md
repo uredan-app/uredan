@@ -292,8 +292,8 @@ After connection, keep one Google Calendar provider heading and render a
 repeated account section for every independently authorized Google account. Do
 not repeat a large provider card or add a global account switcher. Each section
 uses the verified email as its heading, then shows the primary-calendar label,
-enabled-calendar count, last-confirmed update, **Choose calendars**, **Sync
-now** only when recovery is useful, **Reconnect** when required, and
+enabled-calendar count, last-confirmed update, **Choose calendars**, **Try sync
+again** only when recovery is useful, **Reconnect** when required, and
 **Disconnect account**. **Add another account** follows the sections. Healthy
 sync remains quiet. Account names and avatars are not requested, and a nickname
 form is not required in v1.
@@ -310,6 +310,13 @@ calendar is also selected through another account, its row explains **Also
 enabled via _account_**; disabling one source may leave the deduplicated event
 visible through the other source.
 
+Selection is bounded to 100 enabled calendars across at most 25 connected
+accounts. The 101st checkbox rolls back with **You can enable up to 100
+calendars.** This explicit capacity bound preserves predictable minute-level
+bounded reconciliation without introducing a recurring setup step or silently
+disabling another calendar. Fifteen-minute freshness is monitored against
+provisioned rollout capacity rather than promised under arbitrary global load.
+
 Connect and **Add another account** open Google's full browser authorization
 flow; Add explicitly invokes Google's account chooser. Cancellation, partial
 consent, callback replay, and provider failure leave every confirmed account
@@ -321,6 +328,13 @@ the provider heading, associates and announces one inline recovery message, and
 starts no sync. Reconnect is bound to its existing issuer and subject; selecting
 another Google account never replaces it and returns a wrong-account recovery
 message to that account section.
+
+Google revocation applies to the project grant, so every local connection purge
+first quarantines the provider-subject HMAC for ten minutes. Connect or
+Reconnect for that subject fails generically during the quarantine and says to
+try again in a few minutes; it never identifies another Uredan owner or adds a
+setup choice. This brief delay is preferred to letting a late revocation from
+the removed connection invalidate a newly stored grant.
 
 Disconnect uses one confirmation because it interrupts an external
 integration. The confirmation names the exact email and says Uredan will remove
@@ -408,7 +422,11 @@ Initial display policy is fixed rather than another setup form:
 - **Needs attention:** scope revoked permission, removed calendar,
   administrator restriction, expired credentials, or exhausted retry to the
   affected account/calendar in plain language and offer the smallest recovery
-  action. A failed work account does not mark a healthy personal account stale.
+  action. After five consecutive transient failures, show **Try sync again**
+  only while the provider is available and the planner is writable; the server
+  also probes automatically after one hour. The action stays inline, announces
+  its pending/result state, retains focus, and is absent when no calendar is
+  enabled. A failed work account does not mark a healthy personal account stale.
 - **Disabled/read-only entitlement:** pause refresh and channel renewal, mark
   last-confirmed events stale, disable Connect, Reconnect, and calendar
   selection, preserve Disconnect, and remove the Timeline projection after 30
@@ -419,6 +437,8 @@ Initial display policy is fixed rather than another setup form:
 - **Disconnected:** after the revocation attempt, purge secrets, cursors,
   channels, selected-calendar state, server projections, and device projections
   in the local transaction even when Google cannot confirm remote revocation.
+  A content-free ten-minute subject quarantine prevents an immediate new grant
+  from racing that uncertain revocation.
 
 Loading external events never replaces or blocks task data. An enabled calendar
 with no events shows one quiet sentence only when the day has no other calendar
@@ -433,6 +453,14 @@ Provider-account identity is validated issuer plus immutable subject, stored as
 an environment-keyed opaque lookup and owned by one Uredan account. Email is
 verified display metadata, never an identity key. A duplicate callback for the
 same owner/provider subject is idempotent and creates no second account section.
+Identity-key rotation retains active and historical keys together: OAuth
+session and provider-subject candidates are matched by exact key version, and a
+confirmed account lazily migrates its opaque hash to the active key under the
+same cross-owner lock. Because Uredan deliberately stores no raw subject, an
+inactive account cannot be rehashed offline. Its historical identity key is
+retained until that account reconnects or disconnects; unexpired OAuth bindings
+and late-revocation quarantines also block retirement. Credential ciphertext is
+different and is deterministically re-encrypted in bounded owner-scoped batches.
 
 Canonical external-resource identity is owner, provider kind/resource
 namespace, external calendar ID, Google event ID, and recurrence-instance
@@ -490,6 +518,13 @@ receives only its requested 28-day Planner range and selected Plan day. It uses
 the same activation marker, session fence, cross-account isolation, range
 eviction, sign-out, and account-deletion cleanup as task data. Cached events are
 read-only and never enter the task mutation outbox.
+
+Calendar event reads, selection changes, and disconnect responses include one
+opaque `generation:uuid` projection epoch. The generation is bounded to 19
+decimal digits and compared numerically. The browser purges on a newer
+generation and rejects equal-generation token conflicts or any older response,
+preventing a late pre-removal read from restoring deselected or disconnected
+events.
 
 Connection setup, Add, calendar selection, reconnect, and per-account disconnect
 are browser account-administration capabilities. Event queries belong to the

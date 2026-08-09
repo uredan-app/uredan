@@ -9,6 +9,7 @@ describe("settings routes", () => {
       "/settings/planning",
       "/settings/appearance",
       "/settings/notifications",
+      "/settings/integrations",
       "/settings/subscription",
       "/settings/ai-access",
       "/settings/account"

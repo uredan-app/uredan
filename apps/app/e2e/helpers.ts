@@ -98,7 +98,7 @@ export function plannerDragStatus(page: Page): Locator {
 }
 
 export function plannerActionStatus(page: Page): Locator {
-  return page.locator('p[role="status"][aria-live="polite"]');
+  return page.locator("[data-planner-action-announcement]");
 }
 
 export function appNotification(page: Page, text?: string | RegExp): Locator {
@@ -108,8 +108,28 @@ export function appNotification(page: Page, text?: string | RegExp): Locator {
 
 export async function gotoPlanner(
   page: Page,
-  options: { failMutations?: boolean; readOnly?: boolean } = {}
+  options: {
+    calendarEvents?: "empty" | "caller-routed";
+    failMutations?: boolean;
+    readOnly?: boolean;
+  } = {}
 ): Promise<void> {
+  if (options.calendarEvents !== "caller-routed") {
+    await page.route("**/api/calendar/events**", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          projectionEpoch: "1:00000000-0000-4000-8000-000000000001",
+          events: []
+        })
+      });
+    });
+  }
   const search = new URLSearchParams({ start: "2026-07-27" });
   if (options.readOnly) search.set("readOnly", "1");
   if (options.failMutations) search.set("failMutations", "1");

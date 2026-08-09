@@ -25,6 +25,7 @@ export const mcpScopes = [
   "tasks:read",
   "tasks:write",
   "tasks:delete",
+  "calendar:read",
   "preferences:read",
   "preferences:write"
 ] as const;
@@ -65,6 +66,7 @@ const scopeLabels: Record<McpScope, string> = {
   "tasks:read": "Read tasks",
   "tasks:write": "Create and change tasks",
   "tasks:delete": "Permanently delete tasks",
+  "calendar:read": "Read calendar events",
   "preferences:read": "Read planner preferences",
   "preferences:write": "Change planner preferences"
 };

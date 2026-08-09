@@ -3,6 +3,7 @@ export const settingsSectionIds = [
   "planning",
   "appearance",
   "notifications",
+  "integrations",
   "subscription",
   "ai-access",
   "account"
@@ -15,6 +16,7 @@ export const settingsSectionLabels: Record<SettingsSectionId, string> = {
   planning: "Planning",
   appearance: "Appearance",
   notifications: "Notifications",
+  integrations: "Integrations",
   subscription: "Subscription",
   "ai-access": "AI access",
   account: "Account"

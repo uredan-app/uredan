@@ -16,18 +16,19 @@ environment-specific OAuth configuration passes validation. The Settings
 
 ## Tools and scopes
 
-| Tool                  | Scope               | Behavior                                                |
-| --------------------- | ------------------- | ------------------------------------------------------- |
-| `tasks_list`          | `tasks:read`        | Braindump and 1–31 local days, bounded opaque paging    |
-| `tasks_get`           | `tasks:read`        | One owned task; foreign and missing both mean not found |
-| `tasks_create`        | `tasks:write`       | Append to a date, Weekly Backlog, or Braindump          |
-| `tasks_update`        | `tasks:write`       | Title, notes, planned minutes, or priority              |
-| `tasks_set_completed` | `tasks:write`       | Set an explicit completion boolean                      |
-| `tasks_move`          | `tasks:write`       | Semantic placement with an optional owned anchor        |
-| `tasks_reorder`       | `tasks:write`       | Reorder in the current list with an owned anchor        |
-| `tasks_delete`        | `tasks:delete`      | Permanently delete one task                             |
-| `preferences_get`     | `preferences:read`  | Saved timezone, color mode, and visual theme            |
-| `preferences_update`  | `preferences:write` | Strict partial update of those preferences              |
+| Tool                   | Scope               | Behavior                                                |
+| ---------------------- | ------------------- | ------------------------------------------------------- |
+| `tasks_list`           | `tasks:read`        | Braindump and 1–31 local days, bounded opaque paging    |
+| `tasks_get`            | `tasks:read`        | One owned task; foreign and missing both mean not found |
+| `tasks_create`         | `tasks:write`       | Append to a date, Weekly Backlog, or Braindump          |
+| `tasks_update`         | `tasks:write`       | Title, notes, planned minutes, or priority              |
+| `tasks_set_completed`  | `tasks:write`       | Set an explicit completion boolean                      |
+| `tasks_move`           | `tasks:write`       | Semantic placement with an optional owned anchor        |
+| `tasks_reorder`        | `tasks:write`       | Reorder in the current list with an owned anchor        |
+| `tasks_delete`         | `tasks:delete`      | Permanently delete one task                             |
+| `calendar_events_list` | `calendar:read`     | Selected read-only events for 1-28 local days           |
+| `preferences_get`      | `preferences:read`  | Saved timezone, color mode, and visual theme            |
+| `preferences_update`   | `preferences:write` | Strict partial update of those preferences              |
 
 Task dates and Weekly Backlog keys are explicit `YYYY-MM-DD` values; backlog
 keys must be Mondays. Tools never accept an owner ID, timezone override, raw
@@ -40,6 +41,10 @@ port. After billing launches, expired trial or subscription data stays
 readable. Preference updates remain available. Every task mutation is
 server-rejected in read-only mode.
 `tasks_delete` is permanently destructive and requires its separate scope.
+`calendar_events_list` is registered only while the Calendar platform gate is
+enabled. It returns the same privacy-minimal, owner-scoped projections as the
+browser and never exposes provider identifiers, attendees, descriptions, or
+credentials. Calendar events remain distinct from Uredan tasks.
 
 ### Versioned personal task tools
 
@@ -102,6 +107,10 @@ third-party OAuth. The server validates token signature, exact issuer and
 resource audience, expiry, client identity, scopes, provider-active state,
 namespaced Uredan owner claim, and the active local grant before constructing an
 application principal.
+
+`calendar:read` must be added to the isolated WorkOS resource before Calendar
+MCP rollout. Existing grants do not receive it implicitly; a client must request
+and the user must approve that scope through a new authorization grant.
 
 Native clients may omit `Origin`; a present origin must exactly match the app
 origin. Only an Authorization-header bearer token is accepted. Production and

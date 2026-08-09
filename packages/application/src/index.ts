@@ -1,4 +1,6 @@
 export {
+  calendarCapabilityIds,
+  calendarCapabilityRegistry,
   capabilityIds,
   capabilityRegistry,
   capabilitySchemaBindings,
@@ -9,6 +11,8 @@ export {
   mcpCapabilityRegistrations,
   taskCapabilityIds,
   taskCapabilityRegistry,
+  type CalendarManifestCapabilityId,
+  type CalendarCapabilityRegistryEntry,
   type CapabilityId,
   type CapabilityDefinition,
   type CapabilityRegistry,
@@ -18,6 +22,23 @@ export {
   type TaskCapabilityRegistryEntry,
   type TaskReadCapabilityId
 } from "./capabilities";
+export {
+  CALENDAR_PROJECTION_UTF8_BYTE_LIMIT,
+  calendarCapabilitySchemasById,
+  calendarEventIntervalSchema,
+  calendarEventProjectionSchema,
+  calendarEventsListInputSchema,
+  calendarEventsListOutputSchema,
+  calendarExternalUrlSchema,
+  calendarProjectionEpochSchema,
+  type CalendarCapabilityId,
+  type CalendarEventInterval,
+  type CalendarEventProjection,
+  type CalendarEventsListInput,
+  type CalendarEventsListOutput
+} from "./calendar/schemas";
+export type { CalendarApplicationPorts, CalendarProjectionPort } from "./calendar/ports";
+export { createCalendarApplication, type CalendarApplication } from "./calendar/service";
 export {
   ApplicationError,
   applicationErrorCodeSchema,

@@ -93,6 +93,15 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
     async assertMigrationsApplied() {
       const [tables] = await queryRows<{
         advancedMutationReceipts: string | null;
+        calendarAccountDeletionFences: string | null;
+        calendarConnectionCalendars: string | null;
+        calendarConnections: string | null;
+        calendarEventObservations: string | null;
+        calendarEvents: string | null;
+        calendarOAuthTransactions: string | null;
+        calendarProviderSubjectQuarantines: string | null;
+        calendarProjectionStates: string | null;
+        calendarWatchChannels: string | null;
         mcpAuditEvents: string | null;
         mcpOAuthGrants: string | null;
         mutationReceipts: string | null;
@@ -116,6 +125,15 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
       }>(
         `select
            to_regclass('public.profiles')::text as "profiles",
+           to_regclass('public.calendar_account_deletion_fences')::text as "calendarAccountDeletionFences",
+           to_regclass('public.calendar_connections')::text as "calendarConnections",
+           to_regclass('public.calendar_connection_calendars')::text as "calendarConnectionCalendars",
+           to_regclass('public.calendar_events')::text as "calendarEvents",
+           to_regclass('public.calendar_event_observations')::text as "calendarEventObservations",
+           to_regclass('public.calendar_watch_channels')::text as "calendarWatchChannels",
+           to_regclass('public.calendar_oauth_transactions')::text as "calendarOAuthTransactions",
+           to_regclass('public.calendar_provider_subject_quarantines')::text as "calendarProviderSubjectQuarantines",
+           to_regclass('public.calendar_projection_states')::text as "calendarProjectionStates",
            to_regclass('public.mcp_oauth_grants')::text as "mcpOAuthGrants",
            to_regclass('public.mcp_audit_events')::text as "mcpAuditEvents",
            to_regclass('public.push_subscriptions')::text as "pushSubscriptions",
@@ -140,6 +158,15 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
 
       if (
         !tables?.profiles ||
+        !tables.calendarAccountDeletionFences ||
+        !tables.calendarConnections ||
+        !tables.calendarConnectionCalendars ||
+        !tables.calendarEvents ||
+        !tables.calendarEventObservations ||
+        !tables.calendarWatchChannels ||
+        !tables.calendarOAuthTransactions ||
+        !tables.calendarProviderSubjectQuarantines ||
+        !tables.calendarProjectionStates ||
         !tables.mcpOAuthGrants ||
         !tables.mcpAuditEvents ||
         !tables.pushSubscriptions ||
@@ -197,6 +224,15 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
       await pool.query(
         `truncate table
            advanced_mutation_receipts,
+           calendar_account_deletion_fences,
+           calendar_provider_subject_quarantines,
+           calendar_oauth_transactions,
+           calendar_projection_states,
+           calendar_watch_channels,
+           calendar_event_observations,
+           calendar_events,
+           calendar_connection_calendars,
+           calendar_connections,
            mcp_audit_events,
            mcp_oauth_grants,
            reminder_push_deliveries,

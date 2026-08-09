@@ -1,0 +1,709 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { APP_URL, expectNoDocumentOverflow, gotoPlanner } from "./helpers";
+
+test.use({ serviceWorkers: "block" });
+
+const calendarEvents = {
+  projectionEpoch: "1:00000000-0000-4000-8000-000000000301",
+  events: [
+    {
+      id: "00000000-0000-4000-8000-000000000201",
+      provider: "google",
+      title: "Partner planning call",
+      visibility: "details",
+      interval: {
+        kind: "timed",
+        startsAt: "2026-07-27T10:00:00.000Z",
+        endsAt: "2026-07-27T11:00:00.000Z",
+        sourceTimezone: "UTC"
+      },
+      source: {
+        calendarLabel: "Work",
+        accountLabel: "work@example.com",
+        availableViaAccounts: 1,
+        externalUrl: "https://calendar.google.com/calendar/event?eid=opaque"
+      },
+      stale: false,
+      lastConfirmedAt: "2026-07-27T09:55:00.000Z"
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000202",
+      provider: "google",
+      title: "Company offsite",
+      visibility: "details",
+      interval: {
+        kind: "all_day",
+        startDate: "2026-07-27",
+        endDateExclusive: "2026-07-28"
+      },
+      source: {
+        calendarLabel: "Work",
+        accountLabel: "work@example.com",
+        availableViaAccounts: 1,
+        externalUrl: null
+      },
+      stale: false,
+      lastConfirmedAt: "2026-07-27T09:55:00.000Z"
+    }
+  ]
+};
+
+const connectedAccounts = {
+  projectionEpoch: "1:00000000-0000-4000-8000-000000000301",
+  enabled: true,
+  available: true,
+  readOnly: false,
+  accounts: [
+    {
+      id: "calendar_account_work",
+      provider: "google_calendar",
+      label: "Google Calendar",
+      email: "work@example.com",
+      primaryCalendarLabel: "Work",
+      enabledCalendarCount: 1,
+      status: "stale",
+      lastConfirmedAt: "2026-07-27T09:55:00.000Z",
+      calendars: [
+        {
+          id: "calendar_work_primary",
+          label: "Work",
+          timeZone: "UTC",
+          primary: true,
+          selected: true,
+          selectable: true,
+          unavailableReason: null,
+          status: "stale",
+          lastConfirmedAt: "2026-07-27T09:55:00.000Z",
+          alsoEnabledByAccountLabels: []
+        },
+        {
+          id: "calendar_work_shared",
+          label: "Shared launches",
+          timeZone: "UTC",
+          primary: false,
+          selected: false,
+          selectable: true,
+          unavailableReason: null,
+          status: "healthy",
+          lastConfirmedAt: null,
+          alsoEnabledByAccountLabels: []
+        }
+      ]
+    },
+    {
+      id: "calendar_account_personal",
+      provider: "google_calendar",
+      label: "Google Calendar",
+      email: "personal@example.com",
+      primaryCalendarLabel: "Personal",
+      enabledCalendarCount: 1,
+      status: "healthy",
+      lastConfirmedAt: "2026-07-27T09:54:00.000Z",
+      calendars: [
+        {
+          id: "calendar_personal_primary",
+          label: "Personal",
+          timeZone: "UTC",
+          primary: true,
+          selected: true,
+          selectable: true,
+          unavailableReason: null,
+          status: "healthy",
+          lastConfirmedAt: "2026-07-27T09:54:00.000Z",
+          alsoEnabledByAccountLabels: []
+        }
+      ]
+    }
+  ]
+};
+
+function calendarAccountSection(page: Page, email: string) {
+  return page.getByRole("heading", { level: 4, name: email }).locator("xpath=ancestor::section[1]");
+}
+
+async function routeCalendarAccounts(page: Page, payload: unknown) {
+  await page.route("**/api/integrations/calendar/accounts", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(payload)
+    });
+  });
+}
+
+const denseCalendarEvents = {
+  projectionEpoch: "3:00000000-0000-4000-8000-000000000303",
+  events: Array.from({ length: 3 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(301 + index).padStart(12, "0")}`,
+    provider: "google",
+    title: `Dense overlap ${index + 1}`,
+    visibility: "details",
+    interval: {
+      kind: "timed",
+      startsAt: "2026-07-27T09:45:00.000Z",
+      endsAt: "2026-07-27T10:00:00.000Z",
+      sourceTimezone: "UTC"
+    },
+    source: {
+      calendarLabel: "Work",
+      accountLabel: "work@example.com",
+      availableViaAccounts: 1,
+      externalUrl: `https://calendar.google.com/calendar/event?eid=dense-${index + 1}`
+    },
+    stale: false,
+    lastConfirmedAt: "2026-07-27T09:40:00.000Z"
+  }))
+};
+
+test("loads calendar events only for Plan or Timeline and renders both variants", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the full and docked calendar overlays."
+  );
+  let calendarSurfaceOpened = false;
+  let requestsBeforeCalendarSurface = 0;
+  let calendarRequestCount = 0;
+  await page.route("**/api/calendar/events**", async (route) => {
+    calendarRequestCount += 1;
+    if (!calendarSurfaceOpened) requestsBeforeCalendarSurface += 1;
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("start")).toBe("2026-07-27");
+    expect(url.searchParams.get("days")).toBe("1");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(calendarEvents)
+    });
+  });
+
+  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  expect(calendarRequestCount).toBe(0);
+
+  calendarSurfaceOpened = true;
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: /Timeline for/ });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-calendar-event-kind="timed"]')).toHaveAccessibleName(
+    /Partner planning call, 10:00 to 11:00, Work · work@example.com/
+  );
+  await expect(panel.locator('[data-calendar-event-kind="all-day"]')).toHaveAccessibleName(
+    /Company offsite, all day, Work · work@example.com/
+  );
+  await expect(panel.locator("[data-timeline-all-day-strip]")).toBeVisible();
+  expect(requestsBeforeCalendarSurface).toBe(0);
+  expect(calendarRequestCount).toBe(1);
+
+  await panel.getByRole("button", { name: "Expand Monday, July 27, 2026 to Plan view" }).click();
+  const fullPlan = page.locator('[data-day-timeline-variant="full"]');
+  await expect(fullPlan).toBeVisible();
+  await expect(fullPlan.locator('[data-calendar-event-kind="timed"]')).toContainText(
+    "Partner planning call"
+  );
+  await expect(fullPlan.locator('[data-calendar-event-kind="all-day"]')).toContainText(
+    "Company offsite"
+  );
+  await expect(fullPlan.locator("[data-timeline-all-day-strip]")).toBeVisible();
+  expect(calendarRequestCount).toBe(1);
+});
+
+test("renders independently managed Google Calendar account rows in Settings", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers repeated account administration rows."
+  );
+  let accountsRequestCount = 0;
+  let retryRequestCount = 0;
+  await page.route("**/api/integrations/calendar/accounts", async (route) => {
+    accountsRequestCount += 1;
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(connectedAccounts)
+    });
+  });
+  await page.route(
+    "**/api/integrations/calendar/accounts/calendar_account_work/retry",
+    async (route) => {
+      retryRequestCount += 1;
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postData()).toBeNull();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          account: { ...connectedAccounts.accounts[0], status: "syncing" }
+        })
+      });
+    }
+  );
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  await expect(page.getByRole("heading", { level: 2, name: "Integrations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "Google Calendar" })).toHaveCount(1);
+  const workHeading = page.getByRole("heading", { level: 4, name: "work@example.com" });
+  const personalHeading = page.getByRole("heading", {
+    level: 4,
+    name: "personal@example.com"
+  });
+  await expect(workHeading).toBeVisible();
+  await expect(personalHeading).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose calendars" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
+
+  const workAccount = workHeading.locator("xpath=ancestor::section[1]");
+  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
+  await expect(workAccount.getByRole("group", { name: "Calendars" })).toBeVisible();
+  await expect(workAccount.getByText("Work (Primary)", { exact: true })).toBeVisible();
+  await expect(workAccount.getByText("Shared launches", { exact: true })).toBeVisible();
+  await expect(workAccount.getByText(/Showing events last confirmed/)).toBeVisible();
+  const retry = workAccount.getByRole("button", { name: "Try sync again" });
+  await retry.click();
+  await expect(page.getByText("Sync queued for work@example.com.")).toBeVisible();
+  const queuedRetry = workAccount.getByRole("button", { name: "Sync queued" });
+  await expect(queuedRetry).toBeFocused();
+  await expect(queuedRetry).toHaveAttribute("aria-disabled", "true");
+  expect(retryRequestCount).toBe(1);
+  expect(accountsRequestCount).toBeGreaterThanOrEqual(1);
+});
+
+test("does not render a held pre-deselect calendar response after the projection advances", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium context covers IndexedDB and BroadcastChannel ordering across tabs."
+  );
+  const oldEpoch = "1:00000000-0000-4000-8000-000000000401";
+  const currentEpoch = "2:00000000-0000-4000-8000-000000000402";
+  let releaseResponse!: () => void;
+  let markRequestStarted!: () => void;
+  const responseReleased = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  const requestStarted = new Promise<void>((resolve) => {
+    markRequestStarted = resolve;
+  });
+  await page.route("**/api/calendar/events**", async (route) => {
+    markRequestStarted();
+    await responseReleased;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        projectionEpoch: oldEpoch,
+        events: [
+          {
+            ...calendarEvents.events[0],
+            title: "Removed private appointment"
+          }
+        ]
+      })
+    });
+  });
+
+  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await requestStarted;
+
+  const settingsPage = await context.newPage();
+  const disabledAccount = {
+    ...connectedAccounts.accounts[0],
+    enabledCalendarCount: 0,
+    status: "healthy",
+    calendars: connectedAccounts.accounts[0]!.calendars.map((calendar) => ({
+      ...calendar,
+      selected: false,
+      status: "healthy"
+    }))
+  };
+  await settingsPage.route("**/api/integrations/calendar/accounts", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...connectedAccounts,
+        projectionEpoch: oldEpoch,
+        accounts: [connectedAccounts.accounts[0]]
+      })
+    });
+  });
+  await settingsPage.route(
+    "**/api/integrations/calendar/accounts/calendar_account_work/calendars",
+    async (route) => {
+      expect(route.request().method()).toBe("PATCH");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ projectionEpoch: currentEpoch, account: disabledAccount })
+      });
+    }
+  );
+  await settingsPage.goto(`${APP_URL}/settings/integrations`);
+  const workAccount = settingsPage
+    .getByRole("heading", { level: 4, name: "work@example.com" })
+    .locator("xpath=ancestor::section[1]");
+  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
+  const primaryCalendar = workAccount.getByRole("checkbox", { name: /Work \(Primary\)/ });
+  await primaryCalendar.uncheck();
+  await expect(primaryCalendar).not.toBeChecked();
+  await expect(settingsPage.getByText("Work disabled for work@example.com.")).toBeVisible();
+
+  releaseResponse();
+  await expect(page.getByText("Removed private appointment")).toHaveCount(0);
+  await expect(
+    page.getByText("Calendar events could not be loaded. Your tasks are unaffected.")
+  ).toBeVisible();
+  await settingsPage.close();
+});
+
+test("returns focus to the initiating action after Connect or Add is cancelled", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop keyboard reference covers both provider-owned cancellation returns."
+  );
+  let accountsPayload: typeof connectedAccounts = { ...connectedAccounts, accounts: [] };
+  await page.route("**/api/integrations/calendar/accounts", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(accountsPayload)
+    });
+  });
+
+  await page.goto(`${APP_URL}/settings/integrations?calendarOutcome=cancelled`);
+  await expect(page.getByText(/connection was cancelled/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Google Calendar" })).toBeFocused();
+
+  accountsPayload = connectedAccounts;
+  await page.goto(`${APP_URL}/settings/integrations?calendarOutcome=cancelled`);
+  await expect(page.getByText(/connection was cancelled/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add another account" })).toBeFocused();
+});
+
+test("returns a generic reconnect callback failure to the affected account action", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop keyboard reference covers account-scoped reconnect recovery."
+  );
+  const reconnectAccount = {
+    ...connectedAccounts.accounts[0]!,
+    status: "reconnect_required" as const,
+    calendars: connectedAccounts.accounts[0]!.calendars.map((calendar) => ({
+      ...calendar,
+      status: "reconnect_required" as const
+    }))
+  };
+  await routeCalendarAccounts(page, {
+    ...connectedAccounts,
+    accounts: [reconnectAccount, connectedAccounts.accounts[1]!]
+  });
+
+  await page.goto(
+    `${APP_URL}/settings/integrations?calendarOutcome=error&account=calendar_account_work`
+  );
+  const workAccount = calendarAccountSection(page, "work@example.com");
+  await expect(
+    page.getByText(
+      "Google Calendar could not reconnect. Existing accounts were not changed. Try again in a few minutes."
+    )
+  ).toBeVisible();
+  await expect(workAccount.getByRole("button", { name: "Reconnect" })).toBeFocused();
+});
+
+test("explains an account with no readable calendars and offers the smallest recovery", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the no-readable-calendar recovery branch."
+  );
+  const noReadableCalendarsAccount = {
+    ...connectedAccounts.accounts[0]!,
+    primaryCalendarLabel: null,
+    enabledCalendarCount: 0,
+    status: "reconnect_required" as const,
+    lastConfirmedAt: null,
+    calendars: []
+  };
+  await routeCalendarAccounts(page, {
+    ...connectedAccounts,
+    accounts: [noReadableCalendarsAccount]
+  });
+
+  await page.goto(
+    `${APP_URL}/settings/integrations?calendarOutcome=connected&account=calendar_account_work`
+  );
+  const workHeading = page.getByRole("heading", { level: 4, name: "work@example.com" });
+  const workAccount = calendarAccountSection(page, "work@example.com");
+  await expect(workHeading).toBeFocused();
+  await expect(
+    workAccount.getByText("No readable calendars are available for this account yet.")
+  ).toBeVisible();
+  await expect(workAccount.getByText("Reconnect this account to refresh the list.")).toBeVisible();
+  await expect(workAccount.getByRole("button", { name: "Reconnect" })).toBeVisible();
+});
+
+test("rolls back a failed calendar choice and keeps recovery focus on its checkbox", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop keyboard reference covers immediate selection rollback."
+  );
+  await routeCalendarAccounts(page, connectedAccounts);
+  await page.route(
+    "**/api/integrations/calendar/accounts/calendar_account_work/calendars",
+    async (route) => {
+      expect(route.request().method()).toBe("PATCH");
+      expect(route.request().postDataJSON()).toEqual({
+        calendarId: "calendar_work_shared",
+        selected: true
+      });
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "provider_error" })
+      });
+    }
+  );
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  const workAccount = calendarAccountSection(page, "work@example.com");
+  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
+  const sharedCalendar = workAccount.getByRole("checkbox", { name: /Shared launches/ });
+  await sharedCalendar.check();
+
+  await expect(sharedCalendar).not.toBeChecked();
+  await expect(sharedCalendar).toBeFocused();
+  await expect(sharedCalendar).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    workAccount.getByText("Shared launches could not be fully updated. Reload and try again.")
+  ).toBeVisible();
+});
+
+test("preserves focus and recovery through disconnect cancellation, failure, and remote uncertainty", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop keyboard reference covers the destructive account journey."
+  );
+  await routeCalendarAccounts(page, connectedAccounts);
+  let disconnectShouldFail = true;
+  await page.route("**/api/integrations/calendar/accounts/calendar_account_work", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    if (disconnectShouldFail) {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "local_cleanup_failed" })
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        projectionEpoch: "2:00000000-0000-4000-8000-000000000302",
+        remoteRevocation: "unconfirmed"
+      })
+    });
+  });
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  const disconnectTrigger = page.getByRole("button", { name: "Disconnect work@example.com" });
+  await disconnectTrigger.click();
+  let dialog = page.getByRole("dialog", { name: "Disconnect work@example.com?" });
+  await dialog.getByRole("button", { name: "Keep connected" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(disconnectTrigger).toBeFocused();
+
+  await disconnectTrigger.click();
+  dialog = page.getByRole("dialog", { name: "Disconnect work@example.com?" });
+  await dialog.getByRole("button", { name: "Disconnect account" }).click();
+  const retry = dialog.getByRole("button", { name: "Try disconnecting again" });
+  await expect(retry).toBeFocused();
+  await expect(page.locator("h4", { hasText: "work@example.com" })).toHaveCount(1);
+
+  disconnectShouldFail = false;
+  await retry.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 4, name: "personal@example.com" })).toBeFocused();
+  const revocationStatus = page
+    .getByRole("status")
+    .filter({ hasText: /Google did not confirm remote revocation/i });
+  await expect(revocationStatus).toContainText("work@example.com");
+  await expect(revocationStatus.getByRole("link", { name: /Google Account/ })).toHaveAttribute(
+    "href",
+    "https://myaccount.google.com/permissions"
+  );
+});
+
+test("keeps Settings and mobile Plan usable at 375 px", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "The 375 px Chromium project is the responsive interaction reference."
+  );
+  const responsiveAccounts = {
+    ...connectedAccounts,
+    accounts: [
+      {
+        ...connectedAccounts.accounts[0]!,
+        email: "calendar-planning-work-account@example.com",
+        primaryCalendarLabel: "Product launches and partner planning",
+        calendars: connectedAccounts.accounts[0]!.calendars.map((calendar, index) => ({
+          ...calendar,
+          label:
+            index === 0
+              ? "Product launches and partner planning"
+              : "Shared launches across product and customer teams"
+        }))
+      },
+      connectedAccounts.accounts[1]!
+    ]
+  };
+  await routeCalendarAccounts(page, responsiveAccounts);
+  await page.route("**/api/calendar/events**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(calendarEvents)
+    });
+  });
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  const workAccount = calendarAccountSection(page, "calendar-planning-work-account@example.com");
+  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
+  await expectNoDocumentOverflow(page);
+
+  const integrationActions = page
+    .getByRole("heading", { level: 2, name: "Integrations" })
+    .locator("xpath=ancestor::section[1]")
+    .getByRole("button");
+  for (const action of await integrationActions.all()) {
+    const box = await action.boundingBox();
+    expect(box, (await action.getAttribute("aria-label")) ?? undefined).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  const add = page.getByRole("button", { name: "Add another account" });
+  const [addBox, addContainerBox] = await Promise.all([
+    add.boundingBox(),
+    add.locator("xpath=parent::*").boundingBox()
+  ]);
+  expect(addBox).not.toBeNull();
+  expect(addContainerBox).not.toBeNull();
+  expect(Math.abs(addBox!.width - addContainerBox!.width)).toBeLessThanOrEqual(1);
+
+  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  const staleSessionNotification = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "This offline capture session is no longer active." });
+  if (await staleSessionNotification.isVisible()) {
+    await staleSessionNotification.getByRole("button", { name: "Dismiss notification" }).click();
+  }
+  await page
+    .locator("[data-mobile-planner-actions]")
+    .getByRole("button", { name: "Plan Monday, July 27, 2026" })
+    .click();
+  const fullPlan = page.locator('[data-day-timeline-variant="full"]');
+  await expect(fullPlan).toBeVisible();
+  await expectNoDocumentOverflow(page);
+  const eventLink = fullPlan.getByRole("link", {
+    name: "Open Partner planning call in Google Calendar"
+  });
+  await eventLink.scrollIntoViewIfNeeded();
+  const eventLinkBox = await eventLink.boundingBox();
+  expect(eventLinkBox).not.toBeNull();
+  expect(eventLinkBox!.width).toBeGreaterThanOrEqual(44);
+  expect(eventLinkBox!.height).toBeGreaterThanOrEqual(44);
+});
+
+test("wraps integration configuration at a 200 percent desktop zoom equivalent", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The Chromium desktop reference verifies the CSS viewport produced by 200 percent zoom."
+  );
+  // A 1280 px browser viewport exposes 640 CSS pixels at 200% browser zoom.
+  await page.setViewportSize({ width: 640, height: 400 });
+  await routeCalendarAccounts(page, connectedAccounts);
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  const workAccount = calendarAccountSection(page, "work@example.com");
+  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
+  await expectNoDocumentOverflow(page);
+  await expect(
+    page.getByText("Show events beside your tasks. Uredan cannot change Google Calendar.")
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
+});
+
+test("keeps dense short-event links fully hit-testable at minimum Timeline zoom", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One Chromium reference covers exact pointer hit testing and task-control z-order."
+  );
+  await page.route("**/api/calendar/events**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(denseCalendarEvents)
+    });
+  });
+
+  await gotoPlanner(page, { calendarEvents: "caller-routed" });
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: /Timeline for/ });
+  await panel.getByRole("button", { name: "Zoom out timeline" }).click();
+  await expect(panel.getByLabel("Timeline zoom 0.75 times")).toHaveText("0.75×");
+
+  const firstEvent = panel.locator('[data-calendar-event-kind="timed"]').first();
+  await firstEvent.scrollIntoViewIfNeeded();
+  await expect(firstEvent).toContainText("Work · work@example.com");
+  const links = panel.getByRole("link", { name: /Open Dense overlap \d in Google Calendar/ });
+  await expect(links).toHaveCount(3);
+  for (const link of await links.all()) {
+    const box = await link.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await link.evaluate((element) => {
+        const rectangle = element.getBoundingClientRect();
+        const center = document.elementFromPoint(
+          rectangle.left + rectangle.width / 2,
+          rectangle.top + rectangle.height / 2
+        );
+        return center?.closest("a") === element;
+      })
+    ).toBe(true);
+  }
+
+  const [linkBox, resizeBox] = await Promise.all([
+    links.first().boundingBox(),
+    panel.getByRole("button", { name: /Resize Review launch notes/ }).boundingBox()
+  ]);
+  expect(linkBox).not.toBeNull();
+  expect(resizeBox).not.toBeNull();
+  const rectanglesOverlap =
+    linkBox!.x < resizeBox!.x + resizeBox!.width &&
+    linkBox!.x + linkBox!.width > resizeBox!.x &&
+    linkBox!.y < resizeBox!.y + resizeBox!.height &&
+    linkBox!.y + linkBox!.height > resizeBox!.y;
+  expect(rectanglesOverlap).toBe(false);
+});

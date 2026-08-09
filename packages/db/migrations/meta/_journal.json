@@ -113,6 +113,13 @@
       "when": 1786271036131,
       "tag": "0015_long_bloodstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1786285684388,
+      "tag": "0016_material_ghost_rider",
+      "breakpoints": true
     }
   ]
 }

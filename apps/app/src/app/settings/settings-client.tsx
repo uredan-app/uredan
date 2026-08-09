@@ -64,6 +64,7 @@ import {
 } from "@uredan/ui";
 import {
   BellIcon,
+  BlocksIcon,
   CheckIcon,
   CircleUserRoundIcon,
   Clock3Icon,
@@ -98,6 +99,10 @@ import {
 } from "@/lib/completion-celebration-preference";
 import { NotificationSettings } from "./notification-settings";
 
+import {
+  CalendarIntegrationsController,
+  type CalendarIntegrationsControllerProps
+} from "./calendar-integrations-controller";
 import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
 import {
@@ -152,6 +157,10 @@ export type SettingsClientProps = {
   timezone: string;
   workingHours: { startMinutes: number; endMinutes: number };
   planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
+  calendarAccess?: Omit<
+    CalendarIntegrationsControllerProps,
+    "timeZone" | "replicaOwnerId" | "replicaSessionBinding"
+  >;
   mcpAccess?: Omit<McpAccessControllerProps, "timeZone">;
   quickAdd: RouteQuickAddProps;
 };
@@ -200,6 +209,12 @@ const settingsSectionDefinitions = [
   { id: "planning", label: settingsSectionLabels.planning, icon: Clock3Icon },
   { id: "appearance", label: settingsSectionLabels.appearance, icon: PaletteIcon },
   { id: "notifications", label: settingsSectionLabels.notifications, icon: BellIcon },
+  {
+    id: "integrations",
+    label: settingsSectionLabels.integrations,
+    icon: BlocksIcon,
+    requiresCalendar: true
+  },
   { id: "subscription", label: settingsSectionLabels.subscription, icon: CreditCardIcon },
   {
     id: "ai-access",
@@ -268,13 +283,17 @@ export function SettingsClient({
   timezone,
   workingHours,
   planningIncrementMinutes,
+  calendarAccess,
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
   const router = useRouter();
   const hasMcpAccess = Boolean(mcpAccess);
+  const hasCalendarAccess = Boolean(calendarAccess);
   const visibleSettingsSections = settingsSectionDefinitions.filter(
-    (section) => !("requiresMcp" in section) || !section.requiresMcp || hasMcpAccess
+    (section) =>
+      (!("requiresMcp" in section) || !section.requiresMcp || hasMcpAccess) &&
+      (!("requiresCalendar" in section) || !section.requiresCalendar || hasCalendarAccess)
   );
   const colorModeRadioName = useId();
   const colorModeDescriptionId = useId();
@@ -754,7 +773,8 @@ export function SettingsClient({
         <header>
           <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage your profile, planning preferences, appearance, plan, and Uredan account.
+            Manage your profile, planning preferences, appearance, integrations, plan, and Uredan
+            account.
           </p>
         </header>
 
@@ -1290,6 +1310,17 @@ export function SettingsClient({
               <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
                 <NotificationSettings readOnly={!quickAdd.canWrite} />
               </section>
+            ) : null}
+
+            {activeSection === "integrations" && calendarAccess ? (
+              <div className="[&>section]:mt-0">
+                <CalendarIntegrationsController
+                  {...calendarAccess}
+                  timeZone={savedTimezone}
+                  replicaOwnerId={user.id}
+                  replicaSessionBinding={replicaSessionBinding}
+                />
+              </div>
             ) : null}
 
             {activeSection === "subscription" ? (

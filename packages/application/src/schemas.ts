@@ -69,7 +69,8 @@ export const applicationScopeSchema = z.enum([
   "tasks:write",
   "tasks:delete",
   "preferences:read",
-  "preferences:write"
+  "preferences:write",
+  "calendar:read"
 ]);
 
 export const applicationScopes = applicationScopeSchema.options;

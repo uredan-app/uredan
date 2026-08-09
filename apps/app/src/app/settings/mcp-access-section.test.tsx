@@ -60,7 +60,7 @@ describe("McpAccessSection", () => {
           {
             id: "grant-secret-identifier",
             clientLabel: "Planning assistant",
-            scopes: ["tasks:read", "preferences:read"],
+            scopes: ["tasks:read", "preferences:read", "calendar:read"],
             connectedAt: "2026-07-28T10:00:00.000Z",
             lastUsedAt: null
           }
@@ -71,6 +71,7 @@ describe("McpAccessSection", () => {
     expect(html).toContain("Planning assistant");
     expect(html).toContain("Read tasks");
     expect(html).toContain("Read planner preferences");
+    expect(html).toContain("Read calendar events");
     expect(html).toContain("Not used yet");
     expect(html).not.toContain("grant-secret-identifier");
   });
