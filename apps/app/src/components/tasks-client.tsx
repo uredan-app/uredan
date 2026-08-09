@@ -53,7 +53,7 @@ import {
   type TaskLibrarySort,
   type TaskLibraryView
 } from "@/lib/task-library-views";
-import { Logo } from "@uredan/brand";
+import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
 import {
   BraindumpPanel,
   BraindumpToggle,
@@ -169,6 +169,7 @@ import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
+import { useThemeRuntime } from "./theme-runtime";
 import { TaskInspector } from "./task-inspector";
 
 type TaskLibraryUrlState = {
@@ -1127,6 +1128,8 @@ export function TasksClient({
   offlineReplicaSessionBinding
 }: TasksClientProps) {
   const router = useRouter();
+  const { appearance, phase } = useThemeRuntime();
+  const logoAppearance = resolveThemeLogoAppearance(appearance.visualTheme, phase);
   const alphaNoticeFocusTargetId = useId();
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
   const [braindumpCollapsed, setBraindumpCollapsed] = useDesktopBraindumpCollapsed();
@@ -5466,7 +5469,7 @@ export function TasksClient({
               title="Planner"
               className="grid size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Logo appearance="auto" timeZone={timeZone} size={30} title="Uredan" />
+              <Logo appearance={logoAppearance} size={30} title="Uredan" />
             </Link>
           </span>
           <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">

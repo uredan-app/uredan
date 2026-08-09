@@ -34,5 +34,7 @@ describe("website appearance persistence", () => {
     expect(script).toContain('"system","light","dark"');
     expect(script).toContain('"neutral","ocean","violet","aurora","ember","time"');
     expect(script).toContain('matchMedia("(prefers-color-scheme: dark)")');
+    expect(script).toContain("data:image/svg+xml");
+    expect(script).toContain("themeFavicons[faviconAppearance]");
   });
 });

@@ -9,8 +9,9 @@ import { PREFERENCE_COOKIE_NAMES } from "@/lib/preference-cookies";
 import {
   Logo,
   normalizeAppearancePreferences,
+  resolveThemeLogoAppearance,
   type AppearancePreferences,
-  type LogoPhase
+  type LogoAppearance
 } from "@uredan/brand";
 import { useEffect, useLayoutEffect, useState } from "react";
 
@@ -179,11 +180,11 @@ function requestedStartDate(today: string): string {
 function OfflinePlannerStatus({
   title,
   description,
-  phase
+  logoAppearance
 }: {
   title: string;
   description: string;
-  phase: LogoPhase;
+  logoAppearance: LogoAppearance;
 }) {
   return (
     <>
@@ -193,7 +194,7 @@ function OfflinePlannerStatus({
         data-uredan-theme-scope
       >
         <section className="w-full max-w-sm rounded-xl border border-border bg-card/95 p-8 text-card-foreground backdrop-blur-sm">
-          <Logo appearance={phase} size={40} title="Uredan" variant="mark" />
+          <Logo appearance={logoAppearance} size={40} title="Uredan" variant="mark" />
           <h1 className="mt-6 text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">{description}</p>
           <a
@@ -210,7 +211,8 @@ function OfflinePlannerStatus({
 
 export function OfflinePlanner() {
   const [state, setState] = useState<OfflinePlannerState>({ phase: "loading" });
-  const { phase, previewAppearance } = useThemeRuntime();
+  const { appearance, phase, previewAppearance } = useThemeRuntime();
+  const logoAppearance = resolveThemeLogoAppearance(appearance.visualTheme, phase);
 
   useLayoutEffect(() => {
     const mirror = readOfflineAppearanceMirror();
@@ -238,7 +240,7 @@ export function OfflinePlanner() {
       <OfflinePlannerStatus
         title="Opening your saved planner…"
         description="Uredan is loading the planner stored on this device."
-        phase={phase}
+        logoAppearance={logoAppearance}
       />
     );
   }
@@ -248,7 +250,7 @@ export function OfflinePlanner() {
       <OfflinePlannerStatus
         title="Your saved planner isn’t available."
         description="Connect once and open the planner before using Uredan offline on this device."
-        phase={phase}
+        logoAppearance={logoAppearance}
       />
     );
   }

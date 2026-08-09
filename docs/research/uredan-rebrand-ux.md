@@ -368,6 +368,11 @@ additional competitor research would not change the decision.
 
 Reviewed: 2026-08-07
 
+The static day SVG accepted here remains the deterministic metadata fallback.
+The 2026-08-09 theme-identity follow-up in
+`docs/research/theme-preferences-ux.md` replaces only the running tab favicon
+after validated appearance state is available.
+
 ### User outcome and frequency
 
 Every browser tab for the authenticated application should show the static

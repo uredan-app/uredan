@@ -2,8 +2,13 @@ import { useId, type SVGProps } from "react";
 
 import { brandTokens } from "./tokens";
 import { getLogoPhase, type LogoPhase } from "./phase";
+import {
+  getLogoGradientStops,
+  type GradientLogoAppearance,
+  type ThemeLogoAppearance
+} from "./theme-identity";
 
-export type LogoAppearance = "auto" | LogoPhase | "mono-black" | "mono-white";
+export type LogoAppearance = "auto" | LogoPhase | ThemeLogoAppearance | "mono-black" | "mono-white";
 
 export interface LogoProps extends Omit<SVGProps<SVGSVGElement>, "children" | "height" | "width"> {
   /**
@@ -45,10 +50,16 @@ const aspectRatios = {
   lockup: 226 / 64
 } as const;
 
-function GradientMark({ instanceId, phase }: { instanceId: string; phase: LogoPhase }) {
-  const stops = brandTokens.gradient[phase];
-  const gradientId = `uredan-${phase}-${instanceId}-gradient`;
-  const shadowId = `uredan-${phase}-${instanceId}-shadow`;
+function GradientMark({
+  appearance,
+  instanceId
+}: {
+  appearance: GradientLogoAppearance;
+  instanceId: string;
+}) {
+  const stops = getLogoGradientStops(appearance);
+  const gradientId = `uredan-${appearance}-${instanceId}-gradient`;
+  const shadowId = `uredan-${appearance}-${instanceId}-shadow`;
 
   return (
     <>
@@ -141,7 +152,7 @@ export function Logo({
       {resolvedAppearance === "mono-black" || resolvedAppearance === "mono-white" ? (
         <MonochromeMark appearance={resolvedAppearance} />
       ) : (
-        <GradientMark instanceId={instanceId} phase={resolvedAppearance} />
+        <GradientMark appearance={resolvedAppearance} instanceId={instanceId} />
       )}
       {variant === "lockup" ? (
         <text

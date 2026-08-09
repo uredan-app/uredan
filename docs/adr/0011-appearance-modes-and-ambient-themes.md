@@ -34,16 +34,21 @@ or an explicit dark surface to light.
 Themes may add a low-chroma, low-opacity ambient gradient to the authenticated
 app canvas and edge-to-edge page backdrop. Ordinary cards, task rows, inputs, menus,
 dialogs, semantic states, and text remain token-driven neutral surfaces.
-Gradients do not carry selection, priority, success, warning, error, or
-destructive meaning. They do not continuously animate.
+Gradients do not carry priority, success, warning, error, or destructive
+meaning. They do not continuously animate. Selection remains a dedicated
+semantic treatment with a structural border and contrasting foreground, but
+its contrast-reviewed surface and border pair follows the selected visual
+theme so selection belongs to the surrounding palette without relying on hue
+alone.
 
 The selected visual theme also supplies one flat, contrast-independent planning
 accent for the fixed Timeline state accepted by ADR 0022. The accent may tint a
 fixed Timeline block and its saved start-time text at low chroma; it is not a
 gradient, and the visible time plus `Fixed` label continue to carry the meaning.
-Automatic blocks and ordinary task-card surfaces remain neutral. Warning, error,
-success, priority, focus, and selection keep their own semantic tokens and are
-never recolored by the planning accent.
+Automatic blocks and ordinary task-card surfaces remain neutral. Warning,
+error, success, priority, and focus keep their own semantic tokens. Selection
+uses its separate theme-paired semantic tokens and is never derived from the
+planning accent.
 
 Preferences live in the existing Settings route and save immediately as
 discrete, reversible choices. They do not add a top-level destination, modal,
@@ -62,7 +67,10 @@ IANA timezone without requesting location access.
 
 Static manifest splash colors and install icons remain deterministic. Runtime
 browser theme color resolves to the current neutral website or app canvas,
-never to a gradient.
+never to a gradient. The runtime browser-tab favicon and rendered Uredan logo
+use the selected theme's identity gradient; Neutral and Time of day retain the
+current phase gradient. This does not alter install icons, social artwork, or
+other static metadata.
 
 The device-stored offline planner uses validated local appearance mirrors and
 its cached saved timezone. Appearance changes remain server-authoritative and
@@ -72,8 +80,9 @@ synchronization queue.
 ## Consequences
 
 - Brand tokens now define paired light/dark neutrals and curated ambient
-  palettes plus a representative flat planning accent for each curated theme,
-  while retaining Stone as the product's neutral family.
+  palettes plus a representative flat planning accent, identity gradient, and
+  accessible selection pair for each curated theme, while retaining Stone as
+  the product's neutral family.
 - Shared UI must use semantic tokens instead of fixed light-only Stone,
   warning, or error utilities where those values would lose contrast.
 - System mode responds to live `prefers-color-scheme` changes. The time theme

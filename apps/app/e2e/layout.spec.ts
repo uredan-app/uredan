@@ -530,10 +530,7 @@ test("mobile website extends its canvas while keeping content in the safe area",
   await expectNoDocumentOverflow(page);
 });
 
-test("app publishes the static brand favicon to browser tabs", async ({
-  page,
-  request
-}, testInfo) => {
+test("app publishes the runtime brand favicon to browser tabs", async ({ page }, testInfo) => {
   test.skip(
     !testInfo.project.name.endsWith("mobile-375"),
     "The root metadata contract needs one mobile reference per browser engine."
@@ -541,17 +538,20 @@ test("app publishes the static brand favicon to browser tabs", async ({
 
   await gotoPlanner(page);
 
-  const favicon = page.locator('link[rel="icon"]');
+  await expect(
+    page.locator('link[rel="icon"]:not([data-uredan-runtime-favicon])').first()
+  ).toBeAttached();
+  const favicon = page.locator("link[data-uredan-runtime-favicon]");
   await expect(favicon).toHaveCount(1);
   await expect(favicon).toHaveAttribute("type", "image/svg+xml");
   await expect(favicon).toHaveAttribute("sizes", "any");
 
   const href = await favicon.getAttribute("href");
   expect(href).toBeTruthy();
-
-  const faviconResponse = await request.get(new URL(href!, APP_URL).toString());
-  expect(faviconResponse.ok()).toBe(true);
-  expect(faviconResponse.headers()["content-type"]).toContain("image/svg+xml");
+  expect(href).toMatch(/^data:image\/svg\+xml,/);
+  const svg = decodeURIComponent(href!.slice(href!.indexOf(",") + 1));
+  expect(svg).toMatch(/data-uredan-gradient="(?:dawn|day|sunset|night)"/);
+  expect(svg).toContain('fill="url(#g)"');
 });
 
 test("app exposes an installable manifest and a private offline planner shell", async ({

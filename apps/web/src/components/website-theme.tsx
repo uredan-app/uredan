@@ -3,12 +3,17 @@
 import {
   colorModes,
   getLogoPhase,
+  Logo,
+  logoPhases,
   millisecondsUntilNextLogoPhase,
   normalizeAppearancePreferences,
   resolveColorMode,
+  resolveThemeLogoAppearance,
+  updateThemeFavicon,
   visualThemes,
   type AppearancePreferences,
   type ColorMode,
+  type LogoProps,
   type LogoPhase,
   type VisualTheme
 } from "@uredan/brand";
@@ -49,6 +54,7 @@ const visualThemeLabels = {
 
 type WebsiteThemeValue = {
   appearance: AppearancePreferences;
+  phase: LogoPhase;
   updateAppearance: <Property extends keyof AppearancePreferences>(
     property: Property,
     value: AppearancePreferences[Property]
@@ -70,13 +76,13 @@ function emitAppearanceChange() {
 }
 
 function appearanceSnapshot() {
-  if (typeof document === "undefined") return "system:neutral";
+  if (typeof document === "undefined") return "system:neutral:day";
   const root = document.documentElement;
-  return `${root.dataset.colorMode ?? "system"}:${root.dataset.visualTheme ?? "neutral"}`;
+  return `${root.dataset.colorMode ?? "system"}:${root.dataset.visualTheme ?? "neutral"}:${root.dataset.logoPhase ?? "day"}`;
 }
 
 function serverAppearanceSnapshot() {
-  return "system:neutral";
+  return "system:neutral:day";
 }
 
 function currentDocumentAppearance(): AppearancePreferences {
@@ -118,6 +124,7 @@ function applyWebsiteAppearance(appearance: AppearancePreferences, at = new Date
   root.dataset.logoPhase = phase;
   root.classList.toggle("dark", resolvedColorMode === "dark");
   root.style.colorScheme = resolvedColorMode;
+  updateThemeFavicon(document, appearance.visualTheme, phase);
   updateBrowserThemeColor(resolvedColorMode);
 }
 
@@ -127,9 +134,14 @@ export function WebsiteThemeRuntime({ children }: { children: ReactNode }) {
     appearanceSnapshot,
     serverAppearanceSnapshot
   );
-  const appearance = useMemo(() => {
-    const [colorMode, visualTheme] = snapshot.split(":");
-    return normalizeAppearancePreferences({ colorMode, visualTheme });
+  const { appearance, phase } = useMemo(() => {
+    const [colorMode, visualTheme, phaseCandidate] = snapshot.split(":");
+    return {
+      appearance: normalizeAppearancePreferences({ colorMode, visualTheme }),
+      phase: logoPhases.includes(phaseCandidate as LogoPhase)
+        ? (phaseCandidate as LogoPhase)
+        : ("day" as const)
+    };
   }, [snapshot]);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
@@ -146,7 +158,10 @@ export function WebsiteThemeRuntime({ children }: { children: ReactNode }) {
     }
 
     const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
-    const refresh = () => applyWebsiteAppearance(currentDocumentAppearance());
+    const refresh = () => {
+      applyWebsiteAppearance(currentDocumentAppearance());
+      emitAppearanceChange();
+    };
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== WEBSITE_APPEARANCE_STORAGE_KEY) return;
       const storedAppearance = parseWebsiteAppearance(event.newValue);
@@ -222,8 +237,8 @@ export function WebsiteThemeRuntime({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ appearance, updateAppearance, persistenceError, statusMessage }),
-    [appearance, persistenceError, statusMessage, updateAppearance]
+    () => ({ appearance, phase, updateAppearance, persistenceError, statusMessage }),
+    [appearance, persistenceError, phase, statusMessage, updateAppearance]
   );
 
   return <WebsiteThemeContext.Provider value={value}>{children}</WebsiteThemeContext.Provider>;
@@ -233,6 +248,11 @@ function useWebsiteTheme() {
   const context = useContext(WebsiteThemeContext);
   if (!context) throw new Error("Website appearance controls require WebsiteThemeRuntime.");
   return context;
+}
+
+export function WebsiteLogo(props: Omit<LogoProps, "appearance" | "at" | "timeZone">) {
+  const { appearance, phase } = useWebsiteTheme();
+  return <Logo {...props} appearance={resolveThemeLogoAppearance(appearance.visualTheme, phase)} />;
 }
 
 export function WebsiteAppearanceControl() {

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { Logo } from "./logo";
 import { logoPhases } from "./phase";
+import { themeLogoAppearances } from "./theme-identity";
 
 const meta = {
   title: "Brand/Logo",
@@ -18,7 +19,16 @@ const meta = {
   argTypes: {
     appearance: {
       control: "select",
-      options: ["auto", "dawn", "day", "sunset", "night", "mono-black", "mono-white"]
+      options: [
+        "auto",
+        "dawn",
+        "day",
+        "sunset",
+        "night",
+        ...themeLogoAppearances,
+        "mono-black",
+        "mono-white"
+      ]
     },
     variant: {
       control: "inline-radio",
@@ -48,6 +58,21 @@ export const PhaseGallery: Story = {
         <figure key={phase} style={{ margin: 0 }}>
           <Logo appearance={phase} size={72} title={`Uredan ${phase}`} />
           <figcaption style={{ marginTop: 8, textTransform: "capitalize" }}>{phase}</figcaption>
+        </figure>
+      ))}
+    </div>
+  )
+};
+
+export const ThemeGallery: Story = {
+  render: () => (
+    <div style={{ display: "flex", gap: 24 }}>
+      {themeLogoAppearances.map((appearance) => (
+        <figure key={appearance} style={{ margin: 0, textAlign: "center" }}>
+          <Logo appearance={appearance} size={72} title={`Uredan ${appearance}`} />
+          <figcaption style={{ marginTop: 8, textTransform: "capitalize" }}>
+            {appearance}
+          </figcaption>
         </figure>
       ))}
     </div>

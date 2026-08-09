@@ -1070,9 +1070,10 @@ Semantic color must remain restrained:
 - Red is reserved for destructive actions and errors.
 - Amber may indicate high priority or trial urgency.
 - Green may confirm success, but completion should not depend on green alone.
-- Selected theme gradients color only the authenticated app or public
-  website's ambient canvas and identity moments. They are not generic
-  selection or button fills.
+- Selected theme gradients color the authenticated app or public website's
+  ambient canvas, runtime favicon, and identity moments. Selection uses a
+  flat, contrast-reviewed surface and border pair from the same theme palette;
+  gradients are not generic selection or button fills.
 - Every theme supplies separate light and dark treatments. `system` resolves
   from the live device preference, while an explicit mode always wins.
 - `time` uses the saved timezone in the authenticated app and the browser's

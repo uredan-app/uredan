@@ -5,6 +5,7 @@ import {
   millisecondsUntilNextLogoPhase,
   normalizeAppearancePreferences,
   resolveColorMode,
+  updateThemeFavicon,
   type AppearancePreferences,
   type LogoPhase
 } from "@uredan/brand";
@@ -62,6 +63,8 @@ function applyDocumentAppearance(
   root.dataset.logoPhase = phase;
   root.classList.toggle("dark", resolvedMode === "dark");
   root.style.colorScheme = resolvedMode;
+
+  updateThemeFavicon(document, appearance.visualTheme, phase);
 
   const browserThemeColor = resolvedMode === "dark" ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
   document

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { Logo } from "./logo";
+import { resolveThemeLogoAppearance } from "./theme-identity";
 import { visualThemes, type ColorMode, type VisualTheme } from "./theme";
 
 const themeLabels = {
@@ -72,7 +73,7 @@ export const ThemeGallery: Story = {
                 }}
               >
                 <Logo
-                  appearance={visualTheme === "time" ? "sunset" : "day"}
+                  appearance={resolveThemeLogoAppearance(visualTheme, "sunset")}
                   size={28}
                   title="Uredan"
                   variant="lockup"
@@ -86,6 +87,18 @@ export const ThemeGallery: Story = {
                 >
                   {colorMode}
                 </span>
+              </div>
+
+              <div
+                style={{
+                  background: "var(--uredan-selection-surface)",
+                  border: "2px solid var(--uredan-selection-border)",
+                  borderRadius: "var(--uredan-radius-md)",
+                  marginTop: 20,
+                  padding: 12
+                }}
+              >
+                Selected task
               </div>
 
               <section

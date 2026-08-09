@@ -19,4 +19,13 @@ export {
   type ColorMode,
   type VisualTheme
 } from "./theme";
+export {
+  getLogoGradientStops,
+  getThemeFaviconDataUrl,
+  resolveThemeLogoAppearance,
+  themeLogoAppearances,
+  updateThemeFavicon,
+  type GradientLogoAppearance,
+  type ThemeLogoAppearance
+} from "./theme-identity";
 export { brandTokens, type BrandTokens } from "./tokens";

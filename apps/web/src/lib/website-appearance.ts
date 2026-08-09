@@ -1,12 +1,22 @@
 import {
   colorModes,
   defaultAppearancePreferences,
+  getThemeFaviconDataUrl,
+  logoPhases,
   normalizeAppearancePreferences,
+  themeLogoAppearances,
   visualThemes,
   type AppearancePreferences
 } from "@uredan/brand";
 
 export const WEBSITE_APPEARANCE_STORAGE_KEY = "uredan.website.appearance";
+
+const websiteThemeFavicons = Object.fromEntries([
+  ...logoPhases.map((phase) => [phase, getThemeFaviconDataUrl("neutral", phase)] as const),
+  ...themeLogoAppearances.map(
+    (visualTheme) => [visualTheme, getThemeFaviconDataUrl(visualTheme, "day")] as const
+  )
+]);
 
 export function parseWebsiteAppearance(value: string | null): AppearancePreferences {
   if (!value) return { ...defaultAppearancePreferences };
@@ -27,6 +37,7 @@ export function getWebsiteAppearanceBootScript(): string {
     const storageKey = ${JSON.stringify(WEBSITE_APPEARANCE_STORAGE_KEY)};
     const colorModes = ${JSON.stringify(colorModes)};
     const visualThemes = ${JSON.stringify(visualThemes)};
+    const themeFavicons = ${JSON.stringify(websiteThemeFavicons)};
     let stored = null;
     try {
       stored = JSON.parse(window.localStorage.getItem(storageKey) || "null");
@@ -44,6 +55,9 @@ export function getWebsiteAppearanceBootScript(): string {
         : hour >= 17 && hour < 21
           ? "sunset"
           : "night";
+    const faviconAppearance = visualTheme === "neutral" || visualTheme === "time"
+      ? phase
+      : visualTheme;
     const root = document.documentElement;
     root.dataset.colorMode = colorMode;
     root.dataset.resolvedColorMode = resolvedColorMode;
@@ -51,5 +65,15 @@ export function getWebsiteAppearanceBootScript(): string {
     root.dataset.logoPhase = phase;
     root.classList.toggle("dark", resolvedColorMode === "dark");
     root.style.colorScheme = resolvedColorMode;
+    let runtimeFavicon = document.querySelector('link[data-uredan-runtime-favicon]');
+    if (!runtimeFavicon) {
+      runtimeFavicon = document.createElement("link");
+      runtimeFavicon.rel = "icon";
+      runtimeFavicon.dataset.uredanRuntimeFavicon = "";
+      document.head.append(runtimeFavicon);
+    }
+    runtimeFavicon.href = themeFavicons[faviconAppearance];
+    runtimeFavicon.type = "image/svg+xml";
+    runtimeFavicon.setAttribute("sizes", "any");
   })();`;
 }

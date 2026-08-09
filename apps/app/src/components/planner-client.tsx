@@ -112,7 +112,7 @@ import {
 import { useSortable } from "@dnd-kit/react/sortable";
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
-import { Logo } from "@uredan/brand";
+import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
 import {
   BraindumpPanel,
   BraindumpToggle,
@@ -2088,6 +2088,7 @@ export function PlannerClient({
     origin?: TaskCompletionOrigin;
   }>({ burst: 0 });
   const plannerAppearance = runtimeAppearance;
+  const logoAppearance = resolveThemeLogoAppearance(plannerAppearance.visualTheme, appearancePhase);
   const usesLiveMutationTransport = mode === "live" || previewMutationFailures;
   const usesReplica = (offlineEnabled ?? mode === "live") && !mutations;
   const usesLocalPersistence = mode === "mock" && !mutations && !usesReplica;
@@ -6596,14 +6597,14 @@ export function PlannerClient({
               className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span className="md:hidden">
-                <Logo appearance={appearancePhase} size={30} title="Uredan" />
+                <Logo appearance={logoAppearance} size={30} title="Uredan" />
               </span>
               <Link
                 href="/planner"
                 title="Planner"
                 className="hidden size-9 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid"
               >
-                <Logo appearance={appearancePhase} size={30} title="Uredan" />
+                <Logo appearance={logoAppearance} size={30} title="Uredan" />
               </Link>
             </span>
 
