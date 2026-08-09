@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { BanIcon, CalendarDaysIcon, CheckIcon, CopyIcon, FolderInputIcon } from "lucide-react";
-import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   ContextMenu,
@@ -91,5 +91,46 @@ export const TaskActions: Story = {
 
     fireEvent.click(copy);
     await expect(copyTask).toHaveBeenCalled();
+  }
+};
+
+export const DarkHighlightedItem: Story = {
+  globals: { colorMode: "dark" },
+  render: () => (
+    <ContextMenu>
+      <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
+        Right-click dark task
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label="Dark task actions">
+        <ContextMenuItem icon={<CopyIcon />}>Copy task</ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger icon={<FolderInputIcon />}>Move task</ContextMenuSubTrigger>
+          <ContextMenuSubContent aria-label="Move task">
+            <ContextMenuItem icon={<CalendarDaysIcon />}>Tomorrow</ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      </ContextMenuContent>
+    </ContextMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const trigger = within(canvasElement).getByText("Right-click dark task");
+    const triggerBounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: triggerBounds.x + triggerBounds.width / 2,
+      clientY: triggerBounds.y + triggerBounds.height / 2
+    });
+
+    const item = await documentBody.findByRole("menuitem", { name: "Copy task" });
+    await userEvent.hover(item);
+    await waitFor(() => expect(item).toHaveAttribute("data-highlighted"));
+    const popup = item.closest<HTMLElement>('[data-slot="context-menu-content"]')!;
+    const highlightedBackground = getComputedStyle(item).backgroundColor;
+    await expect(highlightedBackground).not.toBe(getComputedStyle(popup).backgroundColor);
+
+    const submenu = documentBody.getByRole("menuitem", { name: "Move task" });
+    await userEvent.hover(submenu);
+    await waitFor(() => expect(submenu).toHaveAttribute("data-highlighted"));
+    await expect(getComputedStyle(submenu).backgroundColor).toBe(highlightedBackground);
   }
 };

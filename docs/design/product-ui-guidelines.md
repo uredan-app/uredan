@@ -128,6 +128,112 @@ selected page's content so each settings area has room to expand. Keep Settings
 out of the three-item Braindump, Planner, Tasks mobile navigation; Account
 remains the Settings entry in authenticated header actions.
 
+## Scroll and feedback state refinement UX impact
+
+### User outcome and frequency
+
+People can immediately tell when more task content exists above or below a
+bounded list, see only the scrollbar for the list they are using, distinguish
+notification status without a washed-out surface, and identify the highlighted
+context-menu action in dark mode. These states occur throughout desktop
+planning and whenever action feedback or a task menu appears. Success means the
+visual state belongs to the exact active surface and stays clear in every saved
+appearance.
+
+### Existing journey and regression surface
+
+The existing Planner, Braindump, Timeline, task-menu, and notification journeys
+do not gain a control, destination, modal, focus transition, or step. The
+standard-flow step delta is zero. The regression surface is bounded vertical
+task scrolling, the continuous horizontal Planner rail, touch-native scrolling,
+pointer and keyboard scrollbar access, Base UI context-menu highlighting and
+submenus, Sonner action/error notifications, dark mode, reduced motion, and
+semantic contrast.
+
+### Current pattern evidence
+
+The current shadcn `scroll-fade` utility was reviewed on 2026-08-09. It applies
+a scroll-aware mask to the scrolling element: the bottom edge fades only while
+content remains below, the top edge fades only after content moves above, and
+no-overflow lists stay crisp. This is more accurate than a permanent gradient
+overlay and adapts to every semantic surface without choosing a background
+color. The current shadcn menu pattern uses the semantic `accent` surface for a
+highlighted item. Uredan already applies `data-[highlighted]:bg-accent`, but its
+dark `accent` resolved to the same color as the menu surface, making the state
+invisible. Existing action-notification and context-menu research already
+covers placement, focus, keyboard, touch, and reduced-motion behavior, so
+another product comparison would not change this narrow visual correction.
+
+### Options and rejected alternatives
+
+1. Add fixed top and bottom gradient overlays to every list. Rejected because
+   they remain visible without overflow, need surface-specific colors, and can
+   cover controls or pointer targets.
+2. Keep one application-wide scrollbar activity flag. Rejected because moving
+   the pointer anywhere reveals unrelated nested scrollbars at once.
+3. Add component-specific dark hover colors or arbitrary toast palette values.
+   Rejected because shared semantic tokens already own these states and should
+   remain consistent across themes.
+4. Apply shadcn's scroll-aware fade to bounded task scrollers, track scrollbar
+   activity on the nearest scrolling element, map `accent` to the distinct
+   muted semantic surface, and strengthen toast fills from existing semantic
+   status tokens. Chosen because it corrects each state without changing its
+   interaction contract.
+
+### Recommended integration and before/after steps
+
+Task-list and Timeline scrollers use `scroll-fade` on the element that owns
+vertical overflow. A list at its start shows only a bottom fade when more
+content remains; mid-scroll shows both; the end shows only the top fade. On a
+fine-pointer desktop, hovering a scrollable list reveals only that list's
+scrollbar. Direct scrolling or a scroll key temporarily reveals the same owning
+scroller. The continuous Planner rail retains its independent horizontal
+scrollbar.
+
+Context-menu items and submenu triggers retain their current shadcn
+`data-[highlighted]:bg-accent` composition; `accent` now resolves to a surface
+that is visibly different from the raised menu in dark and light modes.
+Notifications retain their current placement, duration, actions, dismissal,
+and status text while using stronger, fully opaque error, warning, success, and
+information fills derived from the existing semantic pairs.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine pointers get per-scroller hover and activity visibility. Touch
+  and coarse pointers retain native scrollbar behavior and do not gain hover
+  requirements.
+- Keyboard scrolling reveals the nearest owning scroller; focus, menu roving
+  navigation, Escape, submenu traversal, toast hotkeys, and focus return do not
+  change. Menu highlight continues to include foreground contrast and does not
+  communicate meaning by color alone.
+- Fades appear only for real overflow and track the available content above and
+  below. Loading, empty, error, disabled, and read-only lists use the same
+  geometry; a non-overflowing state has no fade.
+- Reduced motion removes scrollbar-color transitions. The CSS mask tracks
+  scroll position without adding transform motion or a JavaScript scroll
+  listener.
+- Toast status remains visible through icon, title, and text in addition to
+  color. Destructive, optimistic rollback, and dismissal semantics do not
+  change.
+- No task, ownership, entitlement, persistence, browser route, application
+  capability, or MCP contract changes.
+
+### Verification plan
+
+- At 1280 px, hover and scroll two separate Planner task lists and assert only
+  the owning list exposes its thumb; verify the horizontal rail stays
+  independent. At 375 px, confirm native scrollbar styling remains untouched.
+- Render dense task/Braindump and Timeline scrollers and verify no-overflow,
+  start, middle, and end fade states without blocking content or controls.
+- In light and dark Storybook states, verify context-menu item and submenu
+  highlights use a different computed background from the popup and preserve
+  pointer/keyboard activation.
+- Verify error, warning, success, information, and action notifications use
+  opaque semantic surfaces with readable text, retain dismissal/action focus,
+  fit at 375 px, and remove transitions under reduced motion.
+- Run format, architecture, MCP, lint, typecheck, shared UI tests and Storybook,
+  focused Planner/theme Playwright coverage, and the app build.
+
 ## Layout and spacing
 
 Use a 4 px base unit and prefer the 8 px rhythm for visible layout:
@@ -262,14 +368,15 @@ Desktop planner:
   content vertically inside its column instead of growing the document.
 - On fine-pointer desktops, render themed app scrollbars with a thin neutral
   thumb, transparent track, rounded ends, and the existing paired semantic
-  border tokens so they remain quiet in both light and dark modes. Fade the
-  thumb in while the app receives pointer movement, scrolling, keyboard scroll
-  input, or direct thumb hover, then fade it away after activity stops. Keep
-  the gutter present and reveal the thumb on pointer approach so direct mouse
-  navigation remains discoverable. Reduced motion changes visibility
-  immediately. Preserve native overlay and auto-hiding behavior on touch
-  devices, native scroll mechanics, and the scrollbar gutter as a
-  pointer-owned navigation surface.
+  border tokens so they remain quiet in both light and dark modes. Reveal only
+  the nearest scroll container while it is hovered, directly scrolled, or
+  receives keyboard scroll input; do not reveal every nested application
+  scrollbar because the pointer moved elsewhere. Fade an activity-only thumb
+  away after scrolling stops, but keep the hovered container available for
+  direct pointer navigation. Reduced motion changes visibility immediately.
+  Preserve native overlay and auto-hiding behavior on touch devices, native
+  scroll mechanics, and each scrollbar gutter as its own pointer-owned
+  navigation surface.
 - On a desktop fine pointer, primary-button drag on non-interactive Weekly
   Backlog or day background directly pans that scroller. Keep the standard
   cursor at rest and show `grabbing` only after the horizontal threshold turns

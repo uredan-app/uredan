@@ -74,6 +74,9 @@ export const Today: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("July 27")).toBeVisible();
+    await expect(canvasElement.querySelector('[data-slot="day-column-content"]')).toHaveClass(
+      "md:scroll-fade"
+    );
     await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
       "45m"
     );

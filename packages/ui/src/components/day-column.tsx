@@ -379,7 +379,7 @@ function DayColumn({
 
       <div
         data-slot="day-column-content"
-        className="flex flex-1 flex-col gap-2 px-1 py-2 md:min-h-0 md:overflow-y-auto"
+        className="flex flex-1 flex-col gap-2 px-1 py-2 md:min-h-0 md:scroll-fade md:overflow-y-auto"
       >
         {onAddTask ? (
           <TaskComposer

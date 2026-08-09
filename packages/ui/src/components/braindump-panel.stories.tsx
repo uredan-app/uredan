@@ -54,6 +54,9 @@ export const Default: Story = {
       "md:bg-background/80",
       "md:backdrop-blur-xl"
     );
+    await expect(canvasElement.querySelector('[data-slot="side-panel-content"]')).toHaveClass(
+      "scroll-fade"
+    );
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-braindump-panel-icon]")).toBeVisible()
     );
