@@ -15,40 +15,67 @@ const SCROLL_KEYS = new Set([
   "PageUp"
 ]);
 
-function closestAppCanvas(target: EventTarget | null): HTMLElement | null {
-  if (target instanceof Element) {
-    return target.closest<HTMLElement>(".uredan-app-canvas");
+function isScrollContainer(element: HTMLElement): boolean {
+  const style = window.getComputedStyle(element);
+  return [style.overflow, style.overflowX, style.overflowY].some((value) =>
+    /^(auto|overlay|scroll)$/.test(value)
+  );
+}
+
+function closestScrollContainer(target: EventTarget | null): HTMLElement | null {
+  let element = target instanceof Element ? target : null;
+  const canvas = element?.closest<HTMLElement>(".uredan-app-canvas") ?? null;
+  if (!canvas) return null;
+
+  while (element && canvas.contains(element)) {
+    if (element instanceof HTMLElement && isScrollContainer(element)) return element;
+    if (element === canvas) break;
+    element = element.parentElement;
   }
-  if (target instanceof Document) {
-    return target.querySelector<HTMLElement>(".uredan-app-canvas");
-  }
-  return null;
+  return isScrollContainer(canvas) ? canvas : null;
 }
 
 function AppScrollbarActivity() {
   useEffect(() => {
     const idleTimers = new Map<HTMLElement, number>();
+    const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    let hoveredScroller: HTMLElement | null = null;
 
-    function showScrollbars(canvas: HTMLElement | null) {
-      if (!canvas) return;
-      canvas.dataset.scrollbarsActive = "true";
-      const currentTimer = idleTimers.get(canvas);
+    function showScrollbars(scroller: HTMLElement | null) {
+      if (!scroller) return;
+      scroller.dataset.scrollbarsActive = "true";
+      const currentTimer = idleTimers.get(scroller);
       if (currentTimer !== undefined) window.clearTimeout(currentTimer);
       idleTimers.set(
-        canvas,
+        scroller,
         window.setTimeout(() => {
-          delete canvas.dataset.scrollbarsActive;
-          idleTimers.delete(canvas);
+          delete scroller.dataset.scrollbarsActive;
+          idleTimers.delete(scroller);
         }, SCROLLBAR_IDLE_DELAY_MS)
       );
     }
 
     function handleActivity(event: Event) {
-      showScrollbars(closestAppCanvas(event.target));
+      showScrollbars(closestScrollContainer(event.target));
+    }
+
+    function handleScrollActivity(event: Event) {
+      if (finePointer.matches) handleActivity(event);
     }
 
     function handlePointerActivity(event: PointerEvent) {
-      if (event.pointerType !== "touch") handleActivity(event);
+      if (!finePointer.matches || event.pointerType === "touch") return;
+      const nextScroller = closestScrollContainer(event.target);
+      if (nextScroller === hoveredScroller) return;
+      if (hoveredScroller) delete hoveredScroller.dataset.scrollbarHovered;
+      hoveredScroller = nextScroller;
+      if (hoveredScroller) hoveredScroller.dataset.scrollbarHovered = "true";
+    }
+
+    function handlePointerExit(event: PointerEvent) {
+      if (event.relatedTarget || !hoveredScroller) return;
+      delete hoveredScroller.dataset.scrollbarHovered;
+      hoveredScroller = null;
     }
 
     function handleKeyActivity(event: KeyboardEvent) {
@@ -56,19 +83,22 @@ function AppScrollbarActivity() {
     }
 
     const passiveCapture = { capture: true, passive: true } as const;
-    document.addEventListener("scroll", handleActivity, passiveCapture);
+    document.addEventListener("scroll", handleScrollActivity, passiveCapture);
     document.addEventListener("pointerdown", handlePointerActivity, passiveCapture);
     document.addEventListener("pointermove", handlePointerActivity, passiveCapture);
+    document.addEventListener("pointerout", handlePointerExit, passiveCapture);
     document.addEventListener("keydown", handleKeyActivity, true);
 
     return () => {
-      document.removeEventListener("scroll", handleActivity, passiveCapture);
+      document.removeEventListener("scroll", handleScrollActivity, passiveCapture);
       document.removeEventListener("pointerdown", handlePointerActivity, passiveCapture);
       document.removeEventListener("pointermove", handlePointerActivity, passiveCapture);
+      document.removeEventListener("pointerout", handlePointerExit, passiveCapture);
       document.removeEventListener("keydown", handleKeyActivity, true);
-      for (const [canvas, timer] of idleTimers) {
+      if (hoveredScroller) delete hoveredScroller.dataset.scrollbarHovered;
+      for (const [scroller, timer] of idleTimers) {
         window.clearTimeout(timer);
-        delete canvas.dataset.scrollbarsActive;
+        delete scroller.dataset.scrollbarsActive;
       }
     };
   }, []);

@@ -87,6 +87,9 @@ export const Default: Story = {
     await expect(dueTimeLabels[0]).toBeVisible();
     await expect(dueTimeLabels[1]).toBeVisible();
     await expect(canvas.getByLabelText("Timeline zoom 1 times")).toHaveTextContent("1×");
+    await expect(canvas.getByRole("region", { name: "24-hour day plan" })).toHaveClass(
+      "scroll-fade"
+    );
     const zoomControls = canvasElement.querySelector<HTMLElement>("[data-timeline-zoom-controls]")!;
     await expect(getComputedStyle(zoomControls).borderTopWidth).toBe("0px");
     await expect(getComputedStyle(zoomControls).backgroundColor).toBe("rgba(0, 0, 0, 0)");

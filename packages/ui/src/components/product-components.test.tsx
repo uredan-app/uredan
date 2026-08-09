@@ -247,7 +247,7 @@ describe("shared product components", () => {
 
     expect(html).toContain('placeholder="Add a task"');
     expect(html).toContain('data-slot="day-column-content"');
-    expect(html).toContain("md:min-h-0 md:overflow-y-auto");
+    expect(html).toContain("md:min-h-0 md:scroll-fade md:overflow-y-auto");
   });
 
   it("uses grammatical Braindump task counts", () => {
@@ -262,6 +262,7 @@ describe("shared product components", () => {
     expect(html).toContain("bg-transparent");
     expect(html).toContain("md:bg-background/80");
     expect(html).toContain("md:backdrop-blur-xl");
+    expect(html).toContain("scroll-fade gap-2 overflow-y-auto");
   });
 
   it("uses one compact layout for shared task stacks", () => {

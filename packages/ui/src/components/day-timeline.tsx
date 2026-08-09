@@ -517,7 +517,7 @@ export function DayTimeline({
           {taskList !== undefined ? (
             <div
               data-day-plan-task-list
-              className="mt-3 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pr-1"
+              className="scroll-fade mt-3 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pr-1"
               aria-label="Tasks in day planning order"
             >
               {taskList}
@@ -525,7 +525,7 @@ export function DayTimeline({
           ) : (
             <TaskList
               as="ol"
-              className="mt-3 min-h-0 overflow-y-auto pr-1"
+              className="scroll-fade mt-3 min-h-0 overflow-y-auto pr-1"
               aria-label="Tasks in day planning order"
             >
               {arrangedTasks.length === 0 ? (
@@ -648,7 +648,7 @@ export function DayTimeline({
             ref={scrollRef}
             role="region"
             tabIndex={0}
-            className="h-full min-h-0 overflow-y-auto outline-none overscroll-contain focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="scroll-fade h-full min-h-0 overflow-y-auto outline-none overscroll-contain focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-label="24-hour day plan"
           >
             <div

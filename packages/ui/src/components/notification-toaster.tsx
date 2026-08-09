@@ -102,19 +102,19 @@ function NotificationToaster({
           "--normal-border": "var(--uredan-border)",
           "--normal-text": "var(--uredan-text-primary)",
           "--error-bg":
-            "color-mix(in srgb, var(--uredan-error-text) 14%, var(--uredan-surface-raised))",
+            "color-mix(in srgb, var(--uredan-error-border) 52%, var(--uredan-surface-raised))",
           "--error-border": "var(--uredan-error-border)",
           "--error-text": "var(--uredan-error-text)",
           "--info-bg":
-            "color-mix(in srgb, var(--uredan-info-text) 14%, var(--uredan-surface-raised))",
+            "color-mix(in srgb, var(--uredan-info-border) 52%, var(--uredan-surface-raised))",
           "--info-border": "var(--uredan-info-border)",
           "--info-text": "var(--uredan-info-text)",
           "--warning-bg":
-            "color-mix(in srgb, var(--uredan-warning-text) 14%, var(--uredan-surface-raised))",
+            "color-mix(in srgb, var(--uredan-warning-border) 52%, var(--uredan-surface-raised))",
           "--warning-border": "var(--uredan-warning-border)",
           "--warning-text": "var(--uredan-warning-text)",
           "--success-bg":
-            "color-mix(in srgb, var(--uredan-success-text) 14%, var(--uredan-surface-raised))",
+            "color-mix(in srgb, var(--uredan-success-border) 52%, var(--uredan-surface-raised))",
           "--success-border": "var(--uredan-success-border)",
           "--success-text": "var(--uredan-success-text)",
           "--border-radius": "var(--radius)",

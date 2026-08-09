@@ -276,7 +276,7 @@ test("dark mode preserves the active mobile day summary contrast", async ({
   expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
 });
 
-test("fades app scrollbars around desktop activity and keeps touch native", async ({
+test("reveals only the active desktop scroller and keeps touch native", async ({
   context,
   page
 }, testInfo) => {
@@ -287,10 +287,17 @@ test("fades app scrollbars around desktop activity and keeps touch native", asyn
 
   await context.addCookies([{ name: "uredan_color_mode", value: "light", url: APP_URL }]);
   await gotoPlanner(page);
-  const scroller = page.locator("[data-planner-scroll-container]");
+  const plannerScroller = page.locator("[data-planner-scroll-container]");
+  const dayScrollers = page.locator('[data-slot="day-column-content"]');
+  const firstDayScroller = page.locator(
+    '[data-task-group="2026-07-27"] [data-slot="day-column-content"]'
+  );
+  const secondDayScroller = page.locator(
+    '[data-task-group="2026-07-28"] [data-slot="day-column-content"]'
+  );
 
-  const scrollbarPaint = () =>
-    scroller.evaluate((element) => {
+  const scrollbarPaint = (locator: typeof plannerScroller) =>
+    locator.evaluate((element) => {
       const style = getComputedStyle(element);
       const thumb = getComputedStyle(element, "::-webkit-scrollbar-thumb");
       const track = getComputedStyle(element, "::-webkit-scrollbar-track");
@@ -302,9 +309,16 @@ test("fades app scrollbars around desktop activity and keeps touch native", asyn
         transitionDuration: thumb.transitionDuration
       };
     });
+  const hoverScrollerBackground = async (locator: typeof plannerScroller) => {
+    const bounds = await locator.boundingBox();
+    expect(bounds).not.toBeNull();
+    await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height - 6, {
+      steps: 3
+    });
+  };
 
   if (testInfo.project.name === "chromium-mobile-375") {
-    expect(await scrollbarPaint()).toMatchObject({
+    expect(await scrollbarPaint(plannerScroller)).toMatchObject({
       color: "auto",
       width: "auto"
     });
@@ -312,9 +326,17 @@ test("fades app scrollbars around desktop activity and keeps touch native", asyn
   }
 
   await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "light");
-  await expect(page.locator(".uredan-app-canvas")).not.toHaveAttribute("data-scrollbars-active");
-  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgba(0, 0, 0, 0)");
-  expect(await scrollbarPaint()).toEqual({
+  expect(await dayScrollers.count()).toBeGreaterThan(1);
+  await expect(firstDayScroller).toHaveClass(/md:scroll-fade/);
+  await expect
+    .poll(() => firstDayScroller.evaluate((element) => getComputedStyle(element).maskImage))
+    .not.toBe("none");
+  await expect(firstDayScroller).not.toHaveAttribute("data-scrollbar-hovered");
+  await expect(secondDayScroller).not.toHaveAttribute("data-scrollbar-hovered");
+  await expect
+    .poll(async () => (await scrollbarPaint(firstDayScroller)).thumb)
+    .toBe("rgba(0, 0, 0, 0)");
+  expect(await scrollbarPaint(firstDayScroller)).toEqual({
     color: "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)",
     width: "thin",
     thumb: "rgba(0, 0, 0, 0)",
@@ -322,39 +344,65 @@ test("fades app scrollbars around desktop activity and keeps touch native", asyn
     transitionDuration: "0.18s"
   });
 
-  const headerBox = await page.getByRole("banner").boundingBox();
-  expect(headerBox).not.toBeNull();
-  await page.mouse.move(headerBox!.x + headerBox!.width / 2, headerBox!.y + 24);
-  await expect(page.locator(".uredan-app-canvas")).toHaveAttribute(
-    "data-scrollbars-active",
-    "true"
-  );
-  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgb(168, 162, 158)");
+  await hoverScrollerBackground(firstDayScroller);
+  expect(
+    await page
+      .locator("[data-scrollbar-hovered]")
+      .evaluateAll((elements) => elements.map((element) => element.getAttribute("data-slot")))
+  ).toEqual(["day-column-content"]);
+  await expect(firstDayScroller).toHaveAttribute("data-scrollbar-hovered", "true");
+  await expect(secondDayScroller).not.toHaveAttribute("data-scrollbar-hovered");
+  await expect(plannerScroller).not.toHaveAttribute("data-scrollbar-hovered");
   await expect
-    .poll(async () => (await scrollbarPaint()).color)
+    .poll(async () => (await scrollbarPaint(firstDayScroller)).thumb)
+    .not.toBe("rgba(0, 0, 0, 0)");
+  await expect
+    .poll(async () => (await scrollbarPaint(secondDayScroller)).thumb)
+    .toBe("rgba(0, 0, 0, 0)");
+  await expect
+    .poll(async () => (await scrollbarPaint(plannerScroller)).thumb)
+    .toBe("rgba(0, 0, 0, 0)");
+
+  await hoverScrollerBackground(secondDayScroller);
+  await expect(firstDayScroller).not.toHaveAttribute("data-scrollbar-hovered");
+  await expect(secondDayScroller).toHaveAttribute("data-scrollbar-hovered", "true");
+  await expect
+    .poll(async () => (await scrollbarPaint(secondDayScroller)).color)
     .toBe("rgb(168, 162, 158) rgba(0, 0, 0, 0)");
-  await expect(page.locator(".uredan-app-canvas")).not.toHaveAttribute("data-scrollbars-active");
-  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgba(0, 0, 0, 0)");
+
+  await page.mouse.move(0, 0);
+  await expect(secondDayScroller).not.toHaveAttribute("data-scrollbar-hovered");
+  await plannerScroller.evaluate((element) =>
+    element.dispatchEvent(new Event("scroll", { bubbles: false }))
+  );
+  await expect(plannerScroller).toHaveAttribute("data-scrollbars-active", "true");
+  await expect
+    .poll(async () => (await scrollbarPaint(plannerScroller)).thumb)
+    .toBe("rgb(168, 162, 158)");
+  await expect(plannerScroller).not.toHaveAttribute("data-scrollbars-active");
+  await expect
+    .poll(async () => (await scrollbarPaint(plannerScroller)).thumb)
+    .toBe("rgba(0, 0, 0, 0)");
 
   await context.addCookies([{ name: "uredan_color_mode", value: "dark", url: APP_URL }]);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "dark");
-  await page.mouse.move(headerBox!.x + headerBox!.width / 2 + 1, headerBox!.y + 24);
-  await expect(page.locator(".uredan-app-canvas")).toHaveAttribute(
-    "data-scrollbars-active",
-    "true"
-  );
-  await expect.poll(async () => (await scrollbarPaint()).thumb).toBe("rgb(120, 113, 108)");
-  expect(await scrollbarPaint()).toEqual({
+  await hoverScrollerBackground(firstDayScroller);
+  await expect(firstDayScroller).toHaveAttribute("data-scrollbar-hovered", "true");
+  await expect
+    .poll(async () => (await scrollbarPaint(firstDayScroller)).thumb)
+    .not.toBe("rgba(0, 0, 0, 0)");
+  expect(await scrollbarPaint(firstDayScroller)).toMatchObject({
     color: "rgb(120, 113, 108) rgba(0, 0, 0, 0)",
     width: "thin",
-    thumb: "rgb(120, 113, 108)",
     track: "rgba(0, 0, 0, 0)",
     transitionDuration: "0.18s"
   });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect.poll(async () => (await scrollbarPaint()).transitionDuration).toBe("0s");
+  await expect
+    .poll(async () => (await scrollbarPaint(firstDayScroller)).transitionDuration)
+    .toBe("0s");
 });
 
 test("sign-in elevation stays neutral in light and dark modes", async ({ page }, testInfo) => {

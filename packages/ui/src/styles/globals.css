@@ -20,7 +20,7 @@
   --secondary-foreground: var(--uredan-text-primary);
   --muted: var(--uredan-surface-muted);
   --muted-foreground: var(--uredan-app-text-secondary);
-  --accent: var(--uredan-surface-subtle);
+  --accent: var(--uredan-surface-muted);
   --accent-foreground: var(--uredan-text-primary);
   --destructive: var(--uredan-destructive);
   --destructive-foreground: var(--uredan-on-destructive);
@@ -126,11 +126,11 @@ body {
 
   :where(
     .uredan-app-canvas[data-scrollbars-active="true"],
-    .uredan-app-canvas[data-scrollbars-active="true"] *,
+    .uredan-app-canvas[data-scrollbar-hovered="true"],
+    .uredan-app-canvas [data-scrollbars-active="true"],
+    .uredan-app-canvas [data-scrollbar-hovered="true"],
     .uredan-app-canvas:focus,
-    .uredan-app-canvas:focus-within,
-    .uredan-app-canvas *:focus,
-    .uredan-app-canvas *:focus-within
+    .uredan-app-canvas :focus
   ) {
     scrollbar-color: var(--border-strong) transparent;
   }
@@ -155,14 +155,20 @@ body {
 
   :where(
     .uredan-app-canvas[data-scrollbars-active="true"],
-    .uredan-app-canvas[data-scrollbars-active="true"] *
+    .uredan-app-canvas[data-scrollbar-hovered="true"],
+    .uredan-app-canvas [data-scrollbars-active="true"],
+    .uredan-app-canvas [data-scrollbar-hovered="true"]
   )::-webkit-scrollbar-thumb,
-  :where(.uredan-app-canvas, .uredan-app-canvas *):focus::-webkit-scrollbar-thumb,
-  :where(.uredan-app-canvas, .uredan-app-canvas *):focus-within::-webkit-scrollbar-thumb {
+  :where(.uredan-app-canvas, .uredan-app-canvas *):focus::-webkit-scrollbar-thumb {
     background-color: var(--border-strong);
   }
 
-  :where(.uredan-app-canvas, .uredan-app-canvas *)::-webkit-scrollbar-thumb:hover {
+  :where(
+      .uredan-app-canvas[data-scrollbars-active="true"],
+      .uredan-app-canvas[data-scrollbar-hovered="true"],
+      .uredan-app-canvas [data-scrollbars-active="true"],
+      .uredan-app-canvas [data-scrollbar-hovered="true"]
+    )::-webkit-scrollbar-thumb:hover {
     background-color: var(--muted-foreground);
   }
 }

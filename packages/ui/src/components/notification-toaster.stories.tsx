@@ -171,6 +171,15 @@ export const DarkTheme: Story = {
       backgroundColor.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/)?.[1] ??
       "1";
     await expect(Number(alpha)).toBe(1);
+    const channels =
+      backgroundColor
+        .match(/[\d.]+/g)
+        ?.slice(0, 3)
+        .map(Number) ?? [];
+    const scale = backgroundColor.startsWith("color(srgb") ? 255 : 1;
+    const chroma =
+      channels.length === 3 ? (Math.max(...channels) - Math.min(...channels)) * scale : 0;
+    await expect(chroma).toBeGreaterThan(24);
   }
 };
 
