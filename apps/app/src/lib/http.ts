@@ -54,7 +54,7 @@ export function assertSameOrigin(request: Request): void {
   }
 }
 
-export function routeError(error: unknown): Response {
+export function routeError(error: unknown, options: { logUnexpected?: boolean } = {}): Response {
   if (error instanceof PlannerAuthenticationError) {
     return Response.json({ error: error.message }, { status: 401 });
   }
@@ -99,8 +99,10 @@ export function routeError(error: unknown): Response {
     return Response.json({ error: "The request was not valid." }, { status: 400 });
   }
 
-  console.error("Uredan request failed", {
-    errorType: error instanceof Error ? error.name : "UnknownError"
-  });
+  if (options.logUnexpected !== false) {
+    console.error("Uredan request failed", {
+      errorType: error instanceof Error ? error.name : "UnknownError"
+    });
+  }
   return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
 }
