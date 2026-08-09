@@ -201,10 +201,11 @@ Before shipping a native package:
 7. Exercise sign-in, trial, purchase, restore, account deletion, offline,
    update, and notification behavior on physical devices.
 
-Web Push reminder support is now an accepted, deployment-gated extension under
-ADR 0014. The service worker handles only privacy-safe generic reminder
-payloads, keeps a bounded delivery-key dedupe store, and opens an owner-scoped
-current-task view. The channel remains disabled until the scheduler,
-configuration, and physical background-delivery gate in `docs/deployment.md`
-passes. Background task sync, native share targets, and generated store
-projects remain outside the MVP until explicitly scoped.
+Web Push reminder support is an accepted extension under ADRs 0014 and 0025.
+The service worker handles only privacy-safe generic reminder payloads, keeps a
+bounded delivery-key dedupe store, and opens an owner-scoped current-task view.
+Production uses the scheduled delivery mode; Preview exposes an isolated
+authorized manual smoke because Vercel does not invoke Preview Cron Jobs.
+Physical background delivery still requires the checks in `docs/deployment.md`.
+Background task sync, native share targets, and generated store projects remain
+outside the MVP until explicitly scoped.

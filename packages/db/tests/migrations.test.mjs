@@ -134,6 +134,25 @@ describe("automatic migration SQL policy", () => {
     }
   });
 
+  it("allows only the ADR 0025 reminder due index on an existing table", () => {
+    expect(() =>
+      validateMigrationStatement(
+        'CREATE INDEX IF NOT EXISTS "task_reminders_due_schedule_idx" ON "task_reminders" USING btree ("status", "resolved_at", "id");',
+        migrationState()
+      )
+    ).not.toThrow();
+
+    for (const sql of [
+      'CREATE INDEX "task_reminders_due_schedule_idx" ON "task_reminders" USING btree ("status", "resolved_at", "id");',
+      'CREATE INDEX IF NOT EXISTS "task_reminders_due_schedule_idx" ON "tasks" USING btree ("status", "resolved_at", "id");',
+      'CREATE INDEX IF NOT EXISTS "task_reminders_due_schedule_idx" ON "task_reminders" USING btree ("owner_id", "status", "resolved_at", "id");',
+      'CREATE INDEX IF NOT EXISTS "another_index" ON "task_reminders" USING btree ("status", "resolved_at", "id");',
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "task_reminders_due_schedule_idx" ON "task_reminders" USING btree ("status", "resolved_at", "id");'
+    ]) {
+      expect(() => validateMigrationStatement(sql, migrationState())).toThrow(MigrationSafetyError);
+    }
+  });
+
   it("rejects multi-action ALTER statements and behavioral CREATE TABLE clauses", () => {
     expect(() =>
       validateMigrationStatement(

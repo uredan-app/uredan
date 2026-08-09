@@ -103,6 +103,7 @@ describe("push subscription route", () => {
     });
     pushRouteMocks.getWebPushAvailability.mockReturnValue({
       available: true,
+      deliveryMode: "scheduled",
       configuration: {
         publicKey: configuredPublicKey,
         privateKey: "server-only-private-key",
@@ -146,7 +147,11 @@ describe("push subscription route", () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ available: true, subscribed: true });
+    await expect(response.json()).resolves.toEqual({
+      available: true,
+      deliveryMode: "scheduled",
+      subscribed: true
+    });
     expect(pushRouteMocks.enforceRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId })
     );
@@ -192,9 +197,17 @@ describe("push subscription route", () => {
     );
 
     expect(current.status).toBe(200);
-    await expect(current.json()).resolves.toEqual({ available: true, subscribed: true });
+    await expect(current.json()).resolves.toEqual({
+      available: true,
+      deliveryMode: "scheduled",
+      subscribed: true
+    });
     expect(rotated.status).toBe(200);
-    await expect(rotated.json()).resolves.toEqual({ available: true, subscribed: false });
+    await expect(rotated.json()).resolves.toEqual({
+      available: true,
+      deliveryMode: "scheduled",
+      subscribed: false
+    });
   });
 
   it("does not let a browser move another owner's endpoint", async () => {

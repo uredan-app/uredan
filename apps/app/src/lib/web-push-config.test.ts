@@ -24,6 +24,7 @@ describe("Web Push deployment gate", () => {
     const environment = configuredEnvironment();
     expect(getWebPushAvailability(environment)).toMatchObject({
       available: true,
+      deliveryMode: "scheduled",
       configuration: { publicKey: environment.WEB_PUSH_VAPID_PUBLIC_KEY }
     });
     expect(
@@ -51,6 +52,40 @@ describe("Web Push deployment gate", () => {
       getWebPushAvailability({
         ...environment,
         WEB_PUSH_VAPID_PRIVATE_KEY: `${environment.WEB_PUSH_VAPID_PRIVATE_KEY}!`
+      })
+    ).toEqual({ available: false });
+  });
+
+  it("allows isolated manual delivery only on Preview", () => {
+    const environment = configuredEnvironment();
+    const preview = {
+      ...environment,
+      VERCEL_ENV: "preview",
+      UREDAN_REMINDER_DELIVERY_MANUAL: "true",
+      UREDAN_REMINDER_DELIVERY_SCHEDULED: "false"
+    };
+
+    expect(getWebPushAvailability(preview)).toMatchObject({
+      available: true,
+      deliveryMode: "manual_preview",
+      configuration: { publicKey: environment.WEB_PUSH_VAPID_PUBLIC_KEY }
+    });
+    expect(
+      getWebPushAvailability({
+        ...preview,
+        UREDAN_REMINDER_DELIVERY_SCHEDULED: "true"
+      })
+    ).toEqual({ available: false });
+    expect(
+      getWebPushAvailability({
+        ...preview,
+        VERCEL_ENV: "production"
+      })
+    ).toEqual({ available: false });
+    expect(
+      getWebPushAvailability({
+        ...environment,
+        VERCEL_ENV: "preview"
       })
     ).toEqual({ available: false });
   });

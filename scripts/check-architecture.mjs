@@ -67,6 +67,16 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
         `${name}: git.deploymentEnabled.main must remain false; automatic main deployments bypass migration-first production releases.`
       );
     }
+    if (
+      name === "apps/app/vercel.json" &&
+      !config.crons?.some(
+        (cron) => cron?.path === "/api/cron/deliver-reminders" && cron?.schedule === "* * * * *"
+      )
+    ) {
+      violations.push(
+        `${name}: reminder delivery must retain its reviewed one-minute Production schedule.`
+      );
+    }
   } catch {
     violations.push(
       `${name}: must contain valid JSON with git.deploymentEnabled.main set to false for migration-first production releases.`
@@ -113,9 +123,9 @@ try {
       `${productionReleaseWorkflowPath}: pending alias recovery must run before the emergency stop and migrations.`
     );
   }
-  if (workflow.match(/steps\.preflight\.outputs\.already_released != 'true'/g)?.length !== 4) {
+  if (workflow.match(/steps\.preflight\.outputs\.already_released != 'true'/g)?.length !== 5) {
     violations.push(
-      `${productionReleaseWorkflowPath}: provenance, policy, migration, and release must all skip a verified replay.`
+      `${productionReleaseWorkflowPath}: provenance, policy, online index preparation, migration, and release must all skip a verified replay.`
     );
   }
 } catch {

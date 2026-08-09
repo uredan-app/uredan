@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-07-29
+Reviewed: 2026-08-09
 
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
@@ -200,6 +200,128 @@ control.
 Provider-neutral capabilities create, update, remove, and read reminder state.
 Push subscription and browser permission are presentation adapters; scheduling
 and timezone rules are shared application behavior.
+
+## Delivery activation extension
+
+### User outcome and frequency
+
+An authenticated user can explicitly enable browser notifications once per
+browser and then receive privacy-safe reminder delivery without keeping Uredan
+open. The existing reminder field remains occasional task metadata; delivery
+adds no step to task capture, planning, due-date editing, or ordinary Settings
+visits. Success means Production claims due reminders once per minute without
+one owner's backlog consuming the complete batch, while Preview supports an
+isolated, explicitly manual delivery smoke without claiming background
+scheduling that the platform does not provide.
+
+### Existing journey and regression surface
+
+The existing journey is unchanged: Account -> Enable notifications -> browser
+permission -> subscribed state, and task details -> Reminder -> saved schedule.
+The standard-flow step delta remains zero. Enabling delivery changes the
+deployment state behind those existing controls; it does not add a prompt,
+modal, destination, setting, or task action.
+
+The adjacent regression surface remains permission denial and recovery,
+unsupported or insecure browser contexts, service-worker readiness, multiple
+browser subscriptions, read-only entitlement, offline Settings, reminder
+edit/cancel/snooze/dismiss transitions, timezone changes, provider retry and
+deduplication, account deletion, and notification click-through to current
+task state. Production currently renders the unavailable deployment state.
+The local mock-auth adapter deliberately keeps Web Push unavailable, and no
+authenticated live browser session was available to this implementation
+worktree before activation; existing component, route, service-worker, and
+browser tests therefore supply the pre-change interaction baseline.
+
+### Current pattern evidence
+
+The accepted Account opt-in and task-detail reminder patterns above remain
+applicable, so additional competitor research would not change the interaction
+choice. The repository already implements the required Settings states,
+privacy-safe service-worker notification, owner-scoped subscription routes,
+and server-authoritative reminder delivery.
+
+Vercel's Cron documentation was revalidated on 2026-08-09. Pro supports a
+one-minute schedule, but Vercel invokes Cron Jobs only for Production
+deployments. Production therefore uses the checked-in one-minute schedule.
+Preview uses separate credentials and a manual authorized invocation for QA;
+its Settings copy must name that limitation, and the ordinary `available`
+state must never imply an automatic Preview scheduler.
+
+### Options and rejected alternatives
+
+1. Enable both rollout flags without a scheduler, query index, or capacity
+   evidence. Rejected because Settings would promise a channel that can strand
+   due reminders.
+2. Reuse Production VAPID, rate-limit, or cron secrets in Preview. Rejected
+   because Preview must not inherit Production authority or credentials.
+3. Add a browser timer or open-tab heartbeat for Preview. Rejected because it
+   contradicts the accepted server-authoritative delivery model.
+4. Use the existing Account opt-in, add an owner-fair server claim and global
+   due-scan index, schedule Production every minute, and expose Preview as an
+   isolated manual-delivery test mode. Selected because it enables the
+   production outcome without adding a user step or misrepresenting platform
+   behavior.
+
+### Recommended integration and before/after steps
+
+Before, both environments return deployment unavailable and the Account action
+is disabled. After, Production returns scheduled availability and the existing
+Enable notifications action registers the current browser. Preview returns
+manual-test availability, keeps the same explicit permission action, and
+states that delivery occurs only when the authorized preview endpoint is
+invoked. A Preview subscription and reminder can then be exercised end to end
+with a synthetic task and a manual cron request.
+
+The Production claim gives each eligible owner one oldest due reminder before
+using spare batch capacity for the remaining oldest rows. The query continues
+to lock and skip already claimed rows and rechecks schedule version before
+delivery. A reviewed global schedule index supports the cross-owner due scan.
+No reminder, subscription, or task schema value changes.
+
+### State, responsive, accessibility, and data contract
+
+- Loading, unsupported, worker-unavailable, permission-denied, offline,
+  read-only, enabled, cleanup-retry, and deployment-paused behavior retain the
+  existing control, adjacent explanation, focus, and 44 px touch target.
+- Preview manual mode uses visible text, not color, tooltip-only disclosure, or
+  a disabled control. Desktop, 375 px, keyboard, touch, reduced-motion, and
+  screen-reader behavior otherwise remain unchanged.
+- Permission is still requested only from the user's Enable action. Setting a
+  reminder never prompts or silently subscribes a browser.
+- Production and Preview use separate VAPID key pairs and cron/rate-limit
+  secrets. Private keys, endpoints, task content, and raw payloads stay out of
+  source control and logs.
+- The server remains authoritative for ownership, entitlement, scheduling,
+  retry, deduplication, snooze, dismiss, and current-state click-through.
+- Rollback sets the applicable mode to disabled and redeploys. Existing
+  reminder rows and browser subscriptions remain removable; a later forward
+  fix may resume only future eligible reminders and never replay missed ones.
+- There is no new destructive operation. Disabling a browser remains direct
+  and does not delete saved reminder data.
+
+### Verification plan
+
+- Unit-test disabled, manual Preview, and scheduled Production availability,
+  including complete environment validation and mismatched VAPID keys.
+- Integration-test one-per-owner first-pass fairness, spare-capacity fill,
+  overlapping `SKIP LOCKED` claims, retry eligibility, and the global due-scan
+  query/index on a disposable database with a top-of-hour synthetic backlog.
+- Retain route tests for authorization, rate limiting, subscription ownership,
+  read-only rejection, privacy-safe payloads, terminal subscription cleanup,
+  and duplicate suppression.
+- Exercise Account at desktop and 375 px for loading, manual Preview copy,
+  scheduled opt-in, denied permission, enabled, offline, read-only, and cleanup
+  recovery. Re-run task reminder add/edit/remove and current-state deep-link
+  coverage.
+- In Preview, use separate credentials, create a synthetic reminder, invoke
+  the authorized endpoint manually, and verify browser display and
+  click-through. Do not treat this as background scheduling evidence.
+- In Production, verify the exact released SHA, registered one-minute cron,
+  environment names without exposing values, successful content-free cron
+  summaries, background delivery with the app closed, permission recovery,
+  click-through, duplicate suppression, expiry cleanup, and service-worker
+  update behavior on supported desktop and installed mobile PWA surfaces.
 
 ## Verification plan
 

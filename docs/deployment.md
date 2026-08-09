@@ -2,19 +2,19 @@
 
 ## Hosting requirement
 
-Uredan is intended to become a commercial SaaS, but the current deployment is a
-non-commercial development environment with billing disabled. A personal
-Vercel Hobby scope may be used only during this phase. Transfer both projects
-to a Vercel Pro or Enterprise scope before accepting payments, inviting a
-public paid cohort, or otherwise launching commercially.
+Uredan is intended to become a commercial SaaS. The current deployment runs on
+Vercel Pro with billing disabled. Keep both projects on a plan that supports
+the checked-in release workflow and the app's one-minute reminder Cron Job
+before accepting payments, inviting a public paid cohort, or otherwise
+launching commercially.
 
 Under [ADR 0015](./adr/0015-unlimited-alpha-access.md), disabled billing grants
 authenticated users full alpha access without a day limit. It still cannot
 initialize Stripe or create paid entitlements. The persisted 72-hour trial
 window becomes authoritative again only when billing switches to `live`.
 
-- Vercel Hobby plan: <https://vercel.com/docs/plans/hobby>
-- Vercel fair-use guidance: <https://vercel.com/docs/limits/fair-use-guidelines>
+- Vercel plans: <https://vercel.com/docs/plans>
+- Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
 
 ## Vercel projects
 
@@ -166,18 +166,19 @@ trusted domains.
 | `NEON_AUTH_BASE_URL`                         | production Auth          | branchable development Auth           |
 | `NEON_AUTH_COOKIE_SECRET`                    | production-only secret   | separate nonproduction secret         |
 | `RATE_LIMIT_SECRET`                          | production-only secret   | separate nonproduction secret         |
-| `CRON_SECRET`                                | production-only secret   | optional test secret                  |
+| `CRON_SECRET`                                | production-only secret   | separate Preview test secret          |
 | `BLOB_READ_WRITE_TOKEN`                      | private production store | separate private nonproduction store  |
 | `UREDAN_AUTH_MODE`                           | `live`                   | `live` for hosted previews            |
 | `UREDAN_BILLING_MODE`                        | `disabled` until Stripe  | `disabled`                            |
 | `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
 | `UREDAN_AI_TASK_SUGGESTIONS_ENABLED`         | `false` until AI gate    | `false` unless isolated test enabled  |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | dedicated production key | separate nonproduction key            |
-| `UREDAN_WEB_PUSH_ENABLED`                    | `false` until push gate  | `false`                               |
-| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `false` until push gate  | `false`                               |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production push gate     | omit                                  |
-| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret   | omit                                  |
-| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI       | omit                                  |
+| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                   | `true`                                |
+| `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                   | `false`                               |
+| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                  | `true`                                |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key           | separate Preview key                  |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret   | separate Preview secret               |
+| `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI       | Uredan contact URI                    |
 | `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                     | `true` only after branch verification |
 | Stripe variables                             | omit until billing setup | never use live values                 |
 | both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs    | public canonical URLs                 |
@@ -237,36 +238,36 @@ rollback: the existing manual task controls and stored data remain unchanged.
 ### Reminder delivery rollout gate
 
 Reminder rules and delivery state may be deployed before Web Push, but the
-notification channel stays unavailable unless both
-`UREDAN_WEB_PUSH_ENABLED=true` and
-`UREDAN_REMINDER_DELIVERY_SCHEDULED=true` are present with `CRON_SECRET` and a
-separate `RATE_LIMIT_SECRET`, both at least 32 characters, and a valid matching
-VAPID key pair. Generate a dedicated pair locally with
-`pnpm push:keys`; never copy the private key into Preview or logs. Rotation is
-a delivery migration: turn both flags off, replace the pair, deploy, and let
-each browser explicitly enable notifications again. Subscriptions record the
-public key they were created with, so stale-key subscriptions never count as
-available delivery channels.
+notification channel stays unavailable unless `UREDAN_WEB_PUSH_ENABLED=true`
+and exactly one delivery mode is active. Production uses
+`UREDAN_REMINDER_DELIVERY_SCHEDULED=true`; Preview uses
+`UREDAN_REMINDER_DELIVERY_MANUAL=true` and must not set the scheduled flag.
+Both modes require `CRON_SECRET` and a separate `RATE_LIMIT_SECRET`, each at
+least 32 characters, plus a valid matching VAPID key pair and contact subject.
+Generate dedicated, environment-specific pairs with `pnpm push:keys`; never
+copy a private key between Preview and Production or into logs. Rotation is a
+delivery migration: disable the relevant mode, replace the pair, deploy, and
+let each browser explicitly enable notifications again. Subscriptions record
+the public key they were created with, so stale-key subscriptions never count
+as available delivery channels.
 
-The authorized endpoint is `GET /api/cron/deliver-reminders`. It must be
-invoked once per minute with `Authorization: Bearer $CRON_SECRET`; it claims at
-most ten due reminders per invocation and retries failed browser handoffs only
-within one hour. The authenticated scheduler rate limit allows three times the
-nominal cadence so provider retries or overlapping invocations do not block the
-next minute. The repository's currently permitted Vercel Hobby scope does
-not support a one-minute Cron Job, so `apps/app/vercel.json` deliberately does
-not register this schedule. Activating delivery requires an accepted move to a
-Vercel plan that supports the cadence or a separately operated HTTPS scheduler,
-followed by setting the scheduling flag. A daily Hobby cron is not an
-acceptable substitute for a reminder channel.
+The authorized endpoint is `GET /api/cron/deliver-reminders`. In Production,
+`apps/app/vercel.json` registers it once per minute and Vercel supplies
+`Authorization: Bearer $CRON_SECRET`; each invocation claims at most ten due
+reminders and retries failed browser handoffs only within one hour. The
+authenticated scheduler rate limit allows three times the nominal cadence so
+provider retries or overlapping invocations do not block the next minute.
+Vercel does not invoke Cron Jobs for Preview deployments, so Preview delivery
+is an explicit authorized manual smoke and the Settings UI says so. Preview is
+not evidence of automatic background cadence.
 
-The current batch of ten and oldest-first global claim are implementation
-limits, not production capacity evidence. Before either rollout flag is
-enabled, load-test the expected top-of-hour burst, establish an owner-fair
-claim quota or durable queue, and add a reviewed global due-scan index through
-the migration policy. The existing owner-first schedule index does not cover
-the scheduler's global claim query. Keep both flags false until those capacity,
-fairness, and query-plan gates are complete.
+The batch remains bounded at ten. Its first pass claims at most one oldest due
+reminder per owner, then fills spare capacity with the remaining globally
+oldest eligible reminders. `task_reminders_due_schedule_idx` covers the global
+scan. Production prepares that exact index concurrently before the ordinary
+hash-verified migration records it; disposable CI and isolated Preview
+databases create it transactionally. ADR 0025 records the fairness,
+query-plan, rollback, and environment-isolation decisions.
 
 Subscription endpoints are restricted to the browser push-service hosts
 documented by
@@ -290,7 +291,7 @@ notification; the UI states this explicitly.
 
 `GET /api/cron/purge-import-previews` is a direct internal operation protected
 by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
-once per day for the current Hobby deployment. Each invocation removes a
+once per day. Each invocation removes a
 bounded, deterministic oldest-first set of expired `preview_ready` staging
 rows and returns content-free counts only. Repeated and overlapping
 invocations are safe; committing, committed, cancelled, and unexpired batches
@@ -299,9 +300,8 @@ are not purged.
 Commit eligibility still ends at each batch's stored expiry. Physical staging
 deletion is asynchronous: owner-scoped import preview/status access also
 performs opportunistic cleanup, while the scheduled sweep normally observes
-the rest on its next successful daily invocation. Vercel documents that Hobby
-daily jobs may run at any point within the scheduled hour, and an unsuccessful
-run or bounded backlog can delay cleanup further, so this is deliberately not
+the rest on its next successful daily invocation. An unsuccessful run or
+bounded backlog can delay cleanup further, so this is deliberately not
 described as exact 24-hour deletion. Do not log the route request, staged row
 payloads, source identifiers, filenames, titles, notes, labels, or checklist
 content from application code.
@@ -345,12 +345,16 @@ automatic path allows:
 
 - new public enums and tables;
 - constraints and indexes only for a table created in that migration;
-- nullable columns without defaults or constraints on an existing table.
+- nullable columns without defaults or constraints on an existing table; and
+- the exact ADR 0025 `task_reminders_due_schedule_idx` definition with
+  `IF NOT EXISTS`, after Production's online preparation verifies or creates
+  that index concurrently.
 
 It rejects destructive DDL, data changes, schema drift masking, managed Auth
-targets, edited applied migrations, existing-table indexes, non-null/defaulted
-columns, and nontransactional operations. A migration outside that subset
-needs a separately accepted online-migration ADR; do not bypass the checker.
+targets, edited applied migrations, every other existing-table index,
+non-null/defaulted columns, and nontransactional operations. A migration
+outside that subset needs a separately accepted online-migration ADR; do not
+bypass the checker.
 
 `pnpm db:check` also compares `packages/db/src/schema.ts` with the latest
 checked-in Drizzle snapshot on a temporary migration-tree copy. Migration SQL
@@ -381,7 +385,9 @@ Keep automatic Git deployment from `main` disabled in both project
 
 1. reconcile any unfinished release ledger before evaluating the release stop
    or current commit's CI state;
-2. re-run the migration policy and apply the locked, hash-verified chain;
+2. prepare and verify the exact reminder due-scan index online under the
+   migration advisory lock, then re-run the migration policy and apply the
+   locked, hash-verified chain;
 3. record both currently promoted Vercel deployments;
 4. create exact-SHA app and website Production builds with
    `vercel deploy --prod --skip-domain`;

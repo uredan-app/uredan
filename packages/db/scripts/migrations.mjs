@@ -300,14 +300,23 @@ function validateCreateType(tokens, state, location) {
 
 function validateCreateIndex(tokens, state, location) {
   let index = 1;
-  if (isKeyword(tokens[index], "UNIQUE")) index += 1;
+  const unique = isKeyword(tokens[index], "UNIQUE");
+  if (unique) index += 1;
   if (!isKeyword(tokens[index], "INDEX")) {
     safetyError(location, "unsupported CREATE statement.");
   }
   index += 1;
 
-  if (isKeyword(tokens[index], "CONCURRENTLY") || isKeyword(tokens[index], "IF")) {
-    safetyError(location, "nontransactional or drift-masking indexes are not allowed.");
+  if (isKeyword(tokens[index], "CONCURRENTLY")) {
+    safetyError(location, "nontransactional indexes are not allowed in the Drizzle chain.");
+  }
+  let ifNotExists = false;
+  if (isKeyword(tokens[index], "IF")) {
+    if (!isKeyword(tokens[index + 1], "NOT") || !isKeyword(tokens[index + 2], "EXISTS")) {
+      safetyError(location, "unsupported conditional index statement.");
+    }
+    ifNotExists = true;
+    index += 3;
   }
 
   const indexName = identifierAt(tokens, index, location);
@@ -321,10 +330,35 @@ function validateCreateIndex(tokens, state, location) {
   const table = identifierAt(tokens, index + 1, location);
   requirePublicTarget(table, location);
   if (!state.createdTables.has(table.key)) {
+    const tail = tokens.slice(table.nextIndex);
+    const reviewedReminderDueIndex =
+      !unique &&
+      ifNotExists &&
+      indexName.key === "public.task_reminders_due_schedule_idx" &&
+      table.key === "public.task_reminders" &&
+      tail.length === 9 &&
+      isKeyword(tail[0], "USING") &&
+      isKeyword(tail[1], "BTREE") &&
+      tail[2]?.kind === "symbol" &&
+      tail[2].value === "(" &&
+      identifierValue(tail[3]) === "status" &&
+      tail[4]?.kind === "symbol" &&
+      tail[4].value === "," &&
+      identifierValue(tail[5]) === "resolved_at" &&
+      tail[6]?.kind === "symbol" &&
+      tail[6].value === "," &&
+      identifierValue(tail[7]) === "id" &&
+      tail[8]?.kind === "symbol" &&
+      tail[8].value === ")";
+    if (reviewedReminderDueIndex) return;
     safetyError(
       location,
       "indexes on existing tables require a separately designed online migration."
     );
+  }
+
+  if (ifNotExists) {
+    safetyError(location, "drift-masking indexes are not allowed for newly created tables.");
   }
 
   rejectTopLevelCommas(tokens, table.nextIndex, location);

@@ -6,7 +6,8 @@
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
   [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md) and
-  [ADR 0023](./0023-ai-assisted-task-suggestions.md)
+  [ADR 0023](./0023-ai-assisted-task-suggestions.md) and
+  [ADR 0025](./0025-reminder-delivery-production-rollout.md)
 
 ## Context
 
@@ -158,9 +159,9 @@ bounded **Snooze** actions. Dismiss records that the delivered reminder was
 acknowledged and schedules nothing else. Snooze creates one new exact reminder
 schedule in the saved timezone with a new version and delivery key; it never
 reuses an accepted delivery receipt or bypasses the normal scheduler. These
-actions do not weaken the production delivery gate:
-`UREDAN_WEB_PUSH_ENABLED` and `UREDAN_REMINDER_DELIVERY_SCHEDULED` remain disabled
-until the existing bounded reliable-delivery rollout evidence is accepted.
+actions do not weaken the production delivery gate. ADR 0025 defines the
+separate scheduled Production and manual Preview delivery modes and the
+remaining physical-device evidence required after activation.
 
 ### One-level checklists
 
