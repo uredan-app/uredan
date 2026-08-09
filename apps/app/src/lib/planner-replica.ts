@@ -729,6 +729,7 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       labelIds: task.labels.map(({ id }) => id),
       recurrenceStatus: task.recurrenceStatus,
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
+      recurrencePreviewTemplate: task.recurrencePreviewTemplate,
       reminder: task.reminder,
       attachmentPreview: task.attachmentPreview ?? null
     };
@@ -962,6 +963,7 @@ export class PlannerReplica {
       }),
       recurrenceStatus: task.recurrenceStatus ?? null,
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
+      recurrencePreviewTemplate: task.recurrencePreviewTemplate,
       reminder: task.reminder ?? null,
       revision: "0",
       createdAt: at,

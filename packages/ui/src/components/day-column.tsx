@@ -1,17 +1,43 @@
 "use client";
 
-import { CalendarPlusIcon, ChevronDownIcon, Repeat2Icon } from "lucide-react";
+import {
+  BellIcon,
+  CalendarPlusIcon,
+  ChevronDownIcon,
+  Clock3Icon,
+  ListChecksIcon,
+  Repeat2Icon
+} from "lucide-react";
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { EmptyState } from "./empty-state";
-import { TaskCard, type TaskCardTask } from "./task-card";
+import { taskCardSurfaceClassName, TaskCard, type TaskCardTask } from "./task-card";
 import { TaskComposer, type TaskComposerListOption, type TaskComposerProps } from "./task-composer";
 import type { TaskDayOption } from "./task-day-picker";
-import type { TaskLabelOption } from "./task-label-picker";
+import {
+  LabelColorIcon,
+  type TaskLabelColorToken,
+  type TaskLabelOption
+} from "./task-label-picker";
+import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
 import { TaskList } from "./task-list";
-import { formatPlannedDuration } from "./task-property-controls";
+import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
+
+export type PlannedRepeatPreview = {
+  key: string;
+  title: string;
+  notes?: string | null;
+  plannedMinutes?: number | null;
+  priority: TaskCardTask["priority"];
+  listName?: string | null;
+  listIcon?: TaskListIconName | null;
+  labels?: Array<{ name: string; colorToken: TaskLabelColorToken }>;
+  checklistTotal?: number;
+  reminderLabel?: string | null;
+  reminderTimeZone?: string | null;
+};
 
 export type DayColumnProps = {
   dateLabel: string;
@@ -22,7 +48,7 @@ export type DayColumnProps = {
   remainingMinutes?: number | null;
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
-  plannedRepeatPreviews?: Array<{ key: string; title: string }>;
+  plannedRepeatPreviews?: PlannedRepeatPreview[];
   children?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
@@ -58,13 +84,112 @@ function calculateRemainingMinutes(tasks: TaskCardTask[]): number {
   );
 }
 
+function calculatePlannedRepeatMinutes(previews: PlannedRepeatPreview[]): number {
+  return previews.reduce((total, preview) => total + (preview.plannedMinutes ?? 0), 0);
+}
+
+const previewPriorityLabels = {
+  low: "Low priority",
+  medium: "Medium priority",
+  high: "High priority"
+} as const;
+
+function plannedRepeatAccessibleLabel(preview: PlannedRepeatPreview): string {
+  const metadata = [
+    "Planned repeat",
+    preview.plannedMinutes ? formatPlannedDuration(preview.plannedMinutes, "long") : null,
+    preview.priority === "none" ? null : previewPriorityLabels[preview.priority],
+    preview.listName ? `List ${preview.listName}` : null,
+    preview.reminderLabel
+      ? `Reminder ${preview.reminderLabel}${preview.reminderTimeZone ? ` ${preview.reminderTimeZone}` : ""}`
+      : null,
+    preview.checklistTotal ? `0 of ${preview.checklistTotal} checklist items` : null,
+    preview.labels?.length ? `Labels ${preview.labels.map(({ name }) => name).join(", ")}` : null
+  ].filter(Boolean);
+  return `${preview.title}. ${metadata.join(". ")}`;
+}
+
+function PlannedRepeatProjection({ preview }: { preview: PlannedRepeatPreview }) {
+  return (
+    <div
+      data-slot="planned-repeat-preview"
+      role="note"
+      aria-label={plannedRepeatAccessibleLabel(preview)}
+      className={cn(
+        taskCardSurfaceClassName,
+        "border-dashed border-border bg-muted/35 text-muted-foreground shadow-sm hover:border-border hover:shadow-sm"
+      )}
+    >
+      <div className="flex w-full min-w-0 items-start gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col px-1 py-3 sm:py-2">
+          <span className="block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5 text-foreground/80">
+            {preview.title}
+          </span>
+          {preview.notes ? (
+            <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
+              {preview.notes}
+            </span>
+          ) : null}
+        </div>
+        {preview.plannedMinutes ? (
+          <span className="mt-1 inline-flex shrink-0 items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
+            <Clock3Icon className="size-3" aria-hidden="true" />
+            {formatPlannedDuration(preview.plannedMinutes)}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-h-11 w-full min-w-0 items-start gap-0.5 sm:min-h-9">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 px-1 pb-2 text-[0.6875rem] text-muted-foreground">
+          <span className="inline-flex items-center gap-1 font-medium">
+            <Repeat2Icon className="size-3.5" aria-hidden="true" />
+            Planned repeat
+          </span>
+          {preview.priority !== "none" ? (
+            <TaskPriorityIndicator priority={preview.priority} className="text-muted-foreground" />
+          ) : null}
+          {preview.listName ? (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <TaskListIcon icon={preview.listIcon} className="size-3" />
+              <span className="truncate">{preview.listName}</span>
+            </span>
+          ) : null}
+          {preview.reminderLabel ? (
+            <span className="inline-flex items-center gap-1">
+              <BellIcon className="size-3" aria-hidden="true" />
+              {preview.reminderLabel}
+            </span>
+          ) : null}
+          {preview.checklistTotal ? (
+            <span className="inline-flex items-center gap-1">
+              <ListChecksIcon className="size-3" aria-hidden="true" />
+              0/{preview.checklistTotal}
+            </span>
+          ) : null}
+          {preview.labels?.slice(0, 2).map(({ name, colorToken }) => (
+            <span key={name} className="inline-flex min-w-0 items-center gap-1">
+              <LabelColorIcon colorToken={colorToken} />
+              <span className="truncate">{name}</span>
+            </span>
+          ))}
+          {(preview.labels?.length ?? 0) > 2 ? (
+            <span aria-label={`${preview.labels!.length - 2} more labels`}>
+              +{preview.labels!.length - 2}
+            </span>
+          ) : null}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function DayColumn({
   dateLabel,
   dateSubLabel,
   dateAccessibleLabel = dateLabel,
   destinationId = dateLabel,
   tasks,
-  remainingMinutes = calculateRemainingMinutes(tasks),
+  remainingMinutes,
   headerAction,
   renderTask,
   plannedRepeatPreviews = [],
@@ -88,13 +213,18 @@ function DayColumn({
   const swipeOriginRef = useRef<SwipeOrigin | null>(null);
   const swipeEnabled = Boolean(onSwipePrevious || onSwipeNext);
   const [completedOpen, setCompletedOpen] = useState(true);
+  const resolvedRemainingMinutes =
+    remainingMinutes === undefined
+      ? calculateRemainingMinutes(tasks) + calculatePlannedRepeatMinutes(plannedRepeatPreviews)
+      : remainingMinutes;
   const activeTasks = tasks
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => !task.completed);
   const completedTasks = tasks
     .map((task, index) => ({ task, index }))
     .filter(({ task }) => task.completed);
-  const showPlannedTime = remainingMinutes === null || remainingMinutes > 0 || !isPast;
+  const showPlannedTime =
+    resolvedRemainingMinutes === null || resolvedRemainingMinutes > 0 || !isPast;
   const renderEntry = ({ task, index }: { task: TaskCardTask; index: number }) =>
     renderTask ? (
       renderTask(task, index)
@@ -216,12 +346,14 @@ function DayColumn({
               data-slot="day-column-planned-time"
               className="hidden text-xs tabular-nums text-muted-foreground md:inline"
               aria-label={
-                remainingMinutes === null
+                resolvedRemainingMinutes === null
                   ? "Planned time unavailable"
-                  : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
+                  : `${formatPlannedDuration(resolvedRemainingMinutes, "long")} remaining planned time`
               }
             >
-              {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+              {resolvedRemainingMinutes === null
+                ? "—"
+                : formatPlannedDuration(resolvedRemainingMinutes)}
             </span>
           ) : null}
         </div>
@@ -268,21 +400,7 @@ function DayColumn({
         {plannedRepeatPreviews.length > 0 ? (
           <div data-slot="planned-repeat-previews" className="grid gap-1.5">
             {plannedRepeatPreviews.map((preview) => (
-              <div
-                key={preview.key}
-                data-slot="planned-repeat-preview"
-                role="note"
-                aria-label={`${preview.title}, planned repeat`}
-                className="flex min-w-0 items-start gap-2 rounded-lg border border-dashed border-border bg-muted/35 px-3 py-2.5 text-muted-foreground"
-              >
-                <Repeat2Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="break-words text-sm leading-5 text-foreground/75">
-                    {preview.title}
-                  </p>
-                  <p className="text-xs leading-4">Planned repeat</p>
-                </div>
-              </div>
+              <PlannedRepeatProjection key={preview.key} preview={preview} />
             ))}
           </div>
         ) : null}
@@ -291,4 +409,4 @@ function DayColumn({
   );
 }
 
-export { DayColumn, calculateRemainingMinutes };
+export { DayColumn, calculatePlannedRepeatMinutes, calculateRemainingMinutes };

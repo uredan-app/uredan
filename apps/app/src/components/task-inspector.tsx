@@ -89,6 +89,7 @@ type TaskInspectorProps = {
         | "labelIds"
         | "recurrenceStatus"
         | "recurrenceFutureDates"
+        | "recurrencePreviewTemplate"
         | "reminder"
         | "attachmentPreview"
       >

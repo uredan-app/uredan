@@ -50,6 +50,25 @@ const syncTaskReminderSchema = z
     status: z.enum(["scheduled", "suspended"])
   })
   .strict();
+const syncRecurrencePreviewTemplateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500),
+    notes: nullableNotesSchema,
+    plannedMinutes: nullableMinutesSchema,
+    priority: taskPrioritySchema,
+    listId: z.uuid().nullable(),
+    labelIds: z.array(z.uuid()).max(100),
+    checklistTotal: z.number().int().min(0).max(100),
+    reminder: z
+      .object({
+        dayOffsetFromAnchor: z.number().int().min(-365).max(365),
+        localTime: dueTimeSchema,
+        timezone: z.string().trim().min(1).max(100)
+      })
+      .strict()
+      .nullable()
+  })
+  .strict();
 const syncTaskAttachmentPreviewSchema = z
   .object({
     id: z.uuid(),
@@ -135,6 +154,7 @@ const syncTaskObjectSchema = z
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
     recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
     recurrenceFutureDates: z.array(dateOnlySchema).max(28).optional(),
+    recurrencePreviewTemplate: syncRecurrencePreviewTemplateSchema.optional(),
     reminder: syncTaskReminderSchema.nullable().default(null),
     attachmentPreview: syncTaskAttachmentPreviewSchema.nullable().optional(),
     revision: revisionSchema,

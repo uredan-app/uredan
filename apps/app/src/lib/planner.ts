@@ -9,6 +9,49 @@ export type PlannerTaskReminder = {
   status: "scheduled" | "suspended";
 };
 
+export type PlannerRecurrencePreviewTemplate = {
+  title: string;
+  notes: string | null;
+  plannedMinutes: number | null;
+  priority: TaskPriority;
+  listId: string | null;
+  labelIds: string[];
+  checklistTotal: number;
+  reminder: {
+    dayOffsetFromAnchor: number;
+    localTime: string;
+    timezone: string;
+  } | null;
+};
+
+export function plannerRecurrencePreviewTemplate(series: {
+  timezone: string;
+  template: {
+    title: string;
+    notes: string | null;
+    plannedMinutes: number | null;
+    priority: TaskPriority;
+    organization: { kind: "braindump" } | { kind: "list"; listId: string };
+    labelIds: string[];
+    checklistTitles: string[];
+    reminder: { dayOffsetFromAnchor: number; localTime: string } | null;
+  };
+}): PlannerRecurrencePreviewTemplate {
+  return {
+    title: series.template.title,
+    notes: series.template.notes,
+    plannedMinutes: series.template.plannedMinutes,
+    priority: series.template.priority,
+    listId:
+      series.template.organization.kind === "list" ? series.template.organization.listId : null,
+    labelIds: series.template.labelIds,
+    checklistTotal: series.template.checklistTitles.length,
+    reminder: series.template.reminder
+      ? { ...series.template.reminder, timezone: series.timezone }
+      : null
+  };
+}
+
 export interface PlannerTask {
   id: string;
   title: string;
@@ -32,6 +75,7 @@ export interface PlannerTask {
   labelIds?: string[];
   recurrenceStatus?: "active" | "paused" | null;
   recurrenceFutureDates?: string[];
+  recurrencePreviewTemplate?: PlannerRecurrencePreviewTemplate;
   reminder?: PlannerTaskReminder | null;
   attachmentPreview?: {
     id: string;

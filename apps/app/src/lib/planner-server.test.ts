@@ -258,6 +258,7 @@ describe("planner entitlement clock", () => {
       {
         taskId,
         status: "active",
+        timezone: "Europe/Zagreb",
         anchorKind: "planned_date",
         rule: {
           kind: "weekly",
@@ -265,6 +266,16 @@ describe("planner entitlement clock", () => {
           weekdays: [1, 3],
           endsOn: null,
           occurrenceCount: 4
+        },
+        template: {
+          title: "Prepare launch",
+          notes: "Confirm the checklist",
+          plannedMinutes: 45,
+          priority: "high",
+          organization: { kind: "list", listId: "01980000-0000-7000-8000-000000000501" },
+          labelIds: ["01980000-0000-7000-8000-000000000601"],
+          checklistTitles: ["Review", "Ship"],
+          reminder: { dayOffsetFromAnchor: -1, localTime: "09:30" }
         },
         currentOccurrence: {
           id: taskId,
@@ -285,6 +296,20 @@ describe("planner entitlement clock", () => {
       "2026-08-03",
       "2026-08-05"
     ]);
+    expect(page.tasks[0]?.recurrencePreviewTemplate).toEqual({
+      title: "Prepare launch",
+      notes: "Confirm the checklist",
+      plannedMinutes: 45,
+      priority: "high",
+      listId: "01980000-0000-7000-8000-000000000501",
+      labelIds: ["01980000-0000-7000-8000-000000000601"],
+      checklistTotal: 2,
+      reminder: {
+        dayOffsetFromAnchor: -1,
+        localTime: "09:30",
+        timezone: "Europe/Zagreb"
+      }
+    });
     expect(repositoryMocks.getRecurrencePreviewSources).toHaveBeenCalledWith(ownerId, [taskId]);
   });
 

@@ -1,4 +1,8 @@
-import type { PlannerTask } from "./planner";
+import {
+  plannerRecurrencePreviewTemplate,
+  type PlannerRecurrencePreviewTemplate,
+  type PlannerTask
+} from "./planner";
 import { readTaskSystemJson } from "./task-system-request";
 
 export type TaskSystemTaskPayload = {
@@ -22,6 +26,7 @@ export type TaskSystemTaskPayload = {
   labels?: { id: string; name: string }[];
   recurrenceStatus?: "active" | "paused" | null;
   recurrenceFutureDates?: string[];
+  recurrencePreviewTemplate?: PlannerRecurrencePreviewTemplate;
   reminder?: {
     localDate: string;
     localTime: string;
@@ -66,6 +71,9 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     ...(task.recurrenceFutureDates === undefined
       ? {}
       : { recurrenceFutureDates: task.recurrenceFutureDates }),
+    ...(task.recurrencePreviewTemplate === undefined
+      ? {}
+      : { recurrencePreviewTemplate: task.recurrencePreviewTemplate }),
     ...("reminder" in task ? { reminder: task.reminder } : {}),
     ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
     ...(task.deletedAt ? { trashed: true } : {})
@@ -76,6 +84,17 @@ type RecurrenceSeriesPayload = {
   id: string;
   version: number;
   status: "active" | "paused" | "stopped";
+  timezone: string;
+  template: {
+    title: string;
+    notes: string | null;
+    plannedMinutes: number | null;
+    priority: PlannerTask["priority"];
+    organization: { kind: "braindump" } | { kind: "list"; listId: string };
+    labelIds: string[];
+    checklistTitles: string[];
+    reminder: { dayOffsetFromAnchor: number; localTime: string } | null;
+  };
   currentOccurrence: {
     id: string;
     sequence: number;
@@ -169,7 +188,8 @@ export async function transitionRecurringTask(
       nextTask = {
         ...nextTask,
         recurrenceStatus: result.series.status,
-        recurrenceFutureDates: result.futureDates
+        recurrenceFutureDates: result.futureDates,
+        recurrencePreviewTemplate: plannerRecurrencePreviewTemplate(result.series)
       };
     }
   }

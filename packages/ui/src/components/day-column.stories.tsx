@@ -137,14 +137,26 @@ export const PlannedRepeatPreviews: Story = {
     plannedRepeatPreviews: [
       {
         key: "morning-review-2026-07-28",
-        title: "Prepare the weekly review with a deliberately long title that wraps"
+        title: "Prepare the weekly review with a deliberately long title that wraps",
+        notes: "Bring the metrics and decisions",
+        plannedMinutes: 45,
+        priority: "high",
+        listName: "Work",
+        listIcon: "briefcase",
+        labels: [
+          { name: "Focus", colorToken: "blue" },
+          { name: "Review", colorToken: "violet" }
+        ],
+        checklistTotal: 3,
+        reminderLabel: "Jul 28 · 09:00",
+        reminderTimeZone: "Europe/Zagreb"
       }
     ]
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const preview = canvas.getByRole("note", {
-      name: "Prepare the weekly review with a deliberately long title that wraps, planned repeat"
+      name: /Prepare the weekly review.*Planned repeat.*45 minutes.*High priority.*List Work.*Reminder Jul 28.*0 of 3 checklist items.*Labels Focus, Review/
     });
 
     await expect(preview).toBeVisible();
@@ -152,7 +164,9 @@ export const PlannedRepeatPreviews: Story = {
     await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
     await expect(canvas.getByText("Planned repeat")).toBeVisible();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
-    await expect(canvas.getByLabelText("0 minutes remaining planned time")).toHaveTextContent("0m");
+    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
+      "45m"
+    );
     firePointerSwipe(preview, { x: 260, y: 220 }, { x: 180, y: 220 });
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
   }

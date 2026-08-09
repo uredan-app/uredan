@@ -10,7 +10,7 @@ import {
 } from "./alpha-banner";
 import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
 import { Button } from "./button";
-import { calculateRemainingMinutes, DayColumn } from "./day-column";
+import { calculatePlannedRepeatMinutes, calculateRemainingMinutes, DayColumn } from "./day-column";
 import { EmptyState } from "./empty-state";
 import { getPlanBillingSummary } from "./pricing-card";
 import { formatTaskStartTime, getTaskMetadata, TaskCard, type TaskCardTask } from "./task-card";
@@ -100,6 +100,36 @@ describe("shared product components", () => {
         { ...task, id: "task-3", plannedMinutes: null }
       ])
     ).toBe(45);
+  });
+
+  it("renders full planned-repeat metadata and includes its duration in capacity", () => {
+    const previews = [
+      {
+        key: "task-1:2026-07-28",
+        title: "Prepare weekly review",
+        notes: "Bring the metrics",
+        plannedMinutes: 45,
+        priority: "high" as const,
+        listName: "Work",
+        labels: [{ name: "Focus", colorToken: "blue" as const }],
+        checklistTotal: 2,
+        reminderLabel: "Jul 28 · 09:00",
+        reminderTimeZone: "Europe/Zagreb"
+      }
+    ];
+    const html = renderToStaticMarkup(
+      <DayColumn dateLabel="Tomorrow" tasks={[]} plannedRepeatPreviews={previews} />
+    );
+
+    expect(calculatePlannedRepeatMinutes(previews)).toBe(45);
+    expect(html).toContain('aria-label="45 minutes remaining planned time"');
+    expect(html).toContain("Planned repeat");
+    expect(html).toContain("Bring the metrics");
+    expect(html).toContain("Work");
+    expect(html).toContain("Jul 28 · 09:00");
+    expect(html).toContain("0/2");
+    expect(html).toContain("Focus");
+    expect(html).not.toContain("data-task-completion");
   });
 
   it("shows compact remaining planned time in loaded desktop day headers", () => {

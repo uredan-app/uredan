@@ -82,8 +82,20 @@ describe("task-system client mapping", () => {
             id: seriesId,
             version: 2,
             status: "active",
+            timezone: "Europe/Zagreb",
+            template: {
+              title: task.title,
+              notes: task.notes,
+              plannedMinutes: 45,
+              priority: "high",
+              organization: { kind: "list", listId: "55555555-5555-4555-8555-555555555555" },
+              labelIds: ["22222222-2222-4222-8222-222222222222"],
+              checklistTitles: ["Review", "Ship"],
+              reminder: { dayOffsetFromAnchor: -1, localTime: "09:30" }
+            },
             currentOccurrence: { id: nextTaskId, sequence: 2, anchorDate: "2026-07-30" }
-          }
+          },
+          futureDates: ["2026-07-31"]
         })
       )
       .mockResolvedValueOnce(
@@ -108,7 +120,21 @@ describe("task-system client mapping", () => {
         handled: true,
         nextTask: {
           id: nextTaskId,
-          recurrenceStatus: "active"
+          recurrenceStatus: "active",
+          recurrencePreviewTemplate: {
+            title: task.title,
+            notes: task.notes,
+            plannedMinutes: 45,
+            priority: "high",
+            listId: "55555555-5555-4555-8555-555555555555",
+            labelIds: ["22222222-2222-4222-8222-222222222222"],
+            checklistTotal: 2,
+            reminder: {
+              dayOffsetFromAnchor: -1,
+              localTime: "09:30",
+              timezone: "Europe/Zagreb"
+            }
+          }
         }
       });
       expect(fetchMock).toHaveBeenCalledTimes(3);
