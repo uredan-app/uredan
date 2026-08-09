@@ -216,6 +216,12 @@ palette, sync gradients, celebratory recurrence motion, or notification
 illustrations. The logo masters and time-adaptive identity remain unchanged;
 label tokens never appear in the logo.
 
+List-scoped labels accepted by
+[ADR 0026](../adr/0026-list-scoped-task-labels.md) use the same named tag glyph,
+eight-token allowlist, text hierarchy, and contrast rules as global labels.
+Scope is communicated by the List name and picker grouping, never by a new
+color family or color alone.
+
 Quick Add may expose existing labels inside its optional details region. Label
 selection uses the same neutral checkbox and text treatment as task details;
 an optional colored tag glyph remains subordinate to the visible label name. It does

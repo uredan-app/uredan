@@ -7,7 +7,8 @@
 - Partially superseded by:
   [ADR 0021](./0021-compact-task-label-actions-and-color-cues.md) and
   [ADR 0023](./0023-ai-assisted-task-suggestions.md) and
-  [ADR 0025](./0025-reminder-delivery-production-rollout.md)
+  [ADR 0025](./0025-reminder-delivery-production-rollout.md) and
+  [ADR 0026](./0026-list-scoped-task-labels.md)
 
 ## Context
 

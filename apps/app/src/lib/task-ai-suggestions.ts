@@ -18,7 +18,10 @@ const LABELS_SCHEMA = z
 const GROUPING_TITLE_SCHEMA = z.object({ title: z.string().trim().min(1).max(240) }).strict();
 
 type TaskAiSuggestionDependencies = {
-  listActiveLabels(ownerId: string): Promise<readonly { id: string; name: string }[]>;
+  listActiveLabels(
+    ownerId: string,
+    listId?: string
+  ): Promise<readonly { id: string; name: string }[]>;
 };
 
 export function isAiTaskSuggestionsEnabled(): boolean {

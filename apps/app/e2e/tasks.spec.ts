@@ -832,6 +832,57 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
 });
 
+test("creates and restores a label that belongs only to the task's List", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover the List-label journey."
+  );
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Client launch");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await selectTaskView(page, "All");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await selectTask(page, "Review launch notes");
+  await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
+  await page.getByRole("option", { name: "Client launch" }).click();
+  await selectTaskView(page, "Client launch");
+
+  await page.getByRole("button", { name: "View details for Review launch notes" }).click();
+  const inspector = page.locator("[data-task-inspector]");
+  const labelsField = inspector.getByRole("button", {
+    name: "Labels for Review launch notes: No labels"
+  });
+  await labelsField.click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("combobox", { name: "Label scope" }).click();
+  await page.getByRole("option", { name: "Only in Client launch" }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Client follow-up");
+  await page.getByRole("button", { name: "Create and apply" }).click();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Labels for Review launch notes: Client follow-up"
+    })
+  ).toBeVisible();
+
+  const taskList = inspector.getByRole("combobox", { name: "Task List" });
+  await taskList.click();
+  await page.getByRole("option", { name: "No list" }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Labels for Review launch notes: No labels" })
+  ).toBeVisible();
+  await taskList.click();
+  await page.getByRole("option", { name: "Client launch" }).click();
+  await expect(
+    inspector.getByRole("button", {
+      name: "Labels for Review launch notes: Client follow-up"
+    })
+  ).toBeVisible();
+});
+
 test("creates a colored label, assigns it from a task card, and preserves its lifecycle", async ({
   page
 }, testInfo) => {

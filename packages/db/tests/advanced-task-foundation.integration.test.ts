@@ -1665,6 +1665,95 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(labels.countActiveTaskAssignments(ownerId, label.id)).resolves.toBe(0);
   });
 
+  it("keeps List labels applicable only in their owning List and restores dormant assignments", async () => {
+    const tasksRepository = createTaskRepository(harness.database);
+    const lists = createTaskListRepository(harness.database);
+    const labels = createTaskLabelRepository(harness.database);
+    const firstList = await lists.create(ownerId, { name: "Client launch" });
+    const secondList = await lists.create(ownerId, { name: "Operations" });
+    const task = await tasksRepository.create(ownerId, { title: "Confirm approval" });
+    const [organized] = await lists.assignTasks(
+      ownerId,
+      { taskIds: [task.id], listId: firstList.id },
+      { expectedVersions: { [task.id]: task.version } }
+    );
+    if (!organized) throw new Error("Expected the task to be organized.");
+
+    const globalLabel = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000011",
+      name: "Waiting",
+      expectedCount: 0
+    });
+    await expect(
+      labels.create(ownerId, {
+        id: "61000000-0000-4000-8000-000000000013",
+        listId: firstList.id,
+        name: " waiting ",
+        expectedCount: 0
+      })
+    ).rejects.toThrow("already exists");
+    const scopedLabel = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000012",
+      listId: firstList.id,
+      name: "Client follow-up",
+      colorToken: "teal",
+      expectedCount: 0
+    });
+    const globalAssignment = await labels.setTaskLabels(ownerId, task.id, {
+      expectedTaskVersion: organized.version,
+      labelIds: [globalLabel.id]
+    });
+    const scopedAssignment = await labels.setTaskLabels(
+      ownerId,
+      task.id,
+      {
+        expectedTaskVersion: globalAssignment.taskVersion,
+        labelIds: [scopedLabel.id]
+      },
+      { listId: firstList.id }
+    );
+    await expect(labels.listForTasks(ownerId, [task.id])).resolves.toMatchObject([
+      { taskId: task.id, label: { id: scopedLabel.id, listId: firstList.id } },
+      { taskId: task.id, label: { id: globalLabel.id, listId: null } }
+    ]);
+
+    const [movedAway] = await lists.assignTasks(
+      ownerId,
+      { taskIds: [task.id], listId: secondList.id },
+      { expectedVersions: { [task.id]: scopedAssignment.taskVersion } }
+    );
+    if (!movedAway) throw new Error("Expected the task to move.");
+    await expect(labels.listForTasks(ownerId, [task.id])).resolves.toMatchObject([
+      { taskId: task.id, label: { id: globalLabel.id } }
+    ]);
+    await expect(
+      labels.getForTask(ownerId, task.id, { listId: firstList.id })
+    ).resolves.toMatchObject([{ id: scopedLabel.id }]);
+    await expect(
+      labels.setTaskLabels(
+        ownerId,
+        task.id,
+        { expectedTaskVersion: movedAway.version, labelIds: [] },
+        { listId: firstList.id }
+      )
+    ).rejects.toThrow("belongs to that List");
+
+    await lists.assignTasks(
+      ownerId,
+      { taskIds: [task.id], listId: firstList.id },
+      { expectedVersions: { [task.id]: movedAway.version } }
+    );
+    await expect(labels.listForTasks(ownerId, [task.id])).resolves.toHaveLength(2);
+    await lists.remove(ownerId, firstList.id, {
+      expectedVersion: firstList.version,
+      unassignTasks: true
+    });
+    await expect(labels.getById(ownerId, scopedLabel.id)).resolves.toBeNull();
+    await expect(labels.listForTasks(ownerId, [task.id])).resolves.toMatchObject([
+      { taskId: task.id, label: { id: globalLabel.id } }
+    ]);
+  });
+
   it("versions checklist snapshots, case-insensitive labels, and validated saved views", async () => {
     const tasksRepository = createTaskRepository(harness.database);
     const checklist = createTaskChecklistRepository(harness.database);

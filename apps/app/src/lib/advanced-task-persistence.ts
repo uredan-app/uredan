@@ -273,6 +273,16 @@ function canonicalLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.Label
   });
 }
 
+function canonicalListLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.ListLabel {
+  if (label.listId === null) {
+    throw new ApplicationError("UNAVAILABLE", "The List label could not be resolved.");
+  }
+  return taskAdvancedLabelsAndSavedViews.listLabelSchema.parse({
+    ...canonicalLabel(label),
+    listId: label.listId
+  });
+}
+
 function canonicalChecklist(
   items: readonly { id: string; title: string; completed: boolean; version: number }[]
 ): taskAdvancedChecklists.ChecklistItem[] {
@@ -1524,6 +1534,121 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async listListLabels(ownerId, input) {
+      const list = await repositories().lists.getById(ownerId, input.listId);
+      if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+      return (
+        await repositories().labels.list(ownerId, {
+          archived: input.archived,
+          listId: input.listId
+        })
+      ).map(canonicalListLabel);
+    },
+
+    async getTaskListLabels(ownerId, input) {
+      const [task, list] = await Promise.all([
+        repositories().tasks.getById(ownerId, input.taskId),
+        repositories().lists.getById(ownerId, input.listId)
+      ]);
+      if (!task || !list) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (task.listId !== input.listId) {
+        throw new ApplicationError("CONFLICT", "The task belongs to another List.");
+      }
+      return {
+        taskId: input.taskId,
+        taskVersion: task.version,
+        labels: (
+          await repositories().labels.getForTask(ownerId, input.taskId, {
+            listId: input.listId
+          })
+        ).map(canonicalListLabel)
+      };
+    },
+
+    async applyListLabel(ownerId, listId, command) {
+      const list = await repositories().lists.getById(ownerId, listId);
+      if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+      if (list.archivedAt !== null) {
+        throw new ApplicationError("CONFLICT", "Restore the List before changing its labels.");
+      }
+      const current = (await repositories().labels.list(ownerId, { archived: "all", listId })).map(
+        canonicalListLabel
+      );
+      requireDomainResult(
+        taskAdvancedLabelsAndSavedViews.applyListLabelCommand(listId, current, command)
+      );
+      const persisted =
+        command.kind === "create"
+          ? await repositories().labels.create(ownerId, {
+              id: command.id,
+              listId,
+              name: command.name,
+              colorToken: command.colorToken,
+              expectedCount: command.expectedCount
+            })
+          : command.kind === "rename"
+            ? await repositories().labels.rename(
+                ownerId,
+                command.labelId,
+                command.name,
+                command.expectedVersion
+              )
+            : command.kind === "set_color"
+              ? await repositories().labels.setColor(
+                  ownerId,
+                  command.labelId,
+                  command.colorToken,
+                  command.expectedVersion
+                )
+              : await repositories().labels.setArchived(
+                  ownerId,
+                  command.labelId,
+                  command.kind === "archive",
+                  command.expectedVersion
+                );
+      if (persisted.listId !== listId) {
+        throw new ApplicationError("NOT_FOUND", "The List label was not found.");
+      }
+      return canonicalListLabel(persisted);
+    },
+
+    async assignListLabels(ownerId, input) {
+      const persisted = await repositories().labels.setTaskLabels(
+        ownerId,
+        input.taskId,
+        {
+          expectedTaskVersion: input.expectedTaskVersion,
+          labelIds: input.labelIds
+        },
+        { listId: input.listId }
+      );
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        labels: persisted.labels.map(canonicalListLabel)
+      };
+    },
+
+    async removeListLabel(ownerId, input) {
+      const current = (
+        await repositories().labels.list(ownerId, {
+          archived: "all",
+          listId: input.listId
+        })
+      ).map(canonicalListLabel);
+      requireDomainResult(
+        taskAdvancedLabelsAndSavedViews.validateListLabelRemoval(input.listId, current, input)
+      );
+      const removed = await repositories().labels.remove(ownerId, input.labelId, {
+        expectedVersion: input.expectedVersion
+      });
+      return {
+        labelId: removed.labelId,
+        removed: true,
+        version: removed.version
+      };
+    },
+
     async listSavedViews(ownerId, input) {
       return (await repositories().savedViews.list(ownerId, input)).map(canonicalSavedView);
     },
@@ -2081,7 +2206,10 @@ export function advancedMutationResources(
   if ("taskId" in output && "taskVersion" in output) {
     return [
       {
-        kind: operation === "labels.assign" ? "task_labels" : "task_checklist",
+        kind:
+          operation === "labels.assign" || operation === "list_labels.assign"
+            ? "task_labels"
+            : "task_checklist",
         id: String(output.taskId),
         version: Number(output.taskVersion)
       }
@@ -2213,6 +2341,29 @@ export async function replayAdvancedTaskMutation(input: {
     case "labels.assign":
       return input.port.getTaskLabels(input.ownerId, String(payload.taskId));
     case "labels.remove":
+      return {
+        labelId: String(payload.labelId),
+        removed: true,
+        version: Number(payload.expectedVersion)
+      };
+    case "list_labels.apply": {
+      const command = recordValue(payload.command);
+      const labelId = String(command.kind === "create" ? command.id : command.labelId);
+      const label = (
+        await input.port.listListLabels(input.ownerId, {
+          listId: String(payload.listId),
+          archived: "all"
+        })
+      ).find(({ id }) => id === labelId);
+      if (!label) throw new ApplicationError("NOT_FOUND", "The List label was not found.");
+      return { label };
+    }
+    case "list_labels.assign":
+      return input.port.getTaskListLabels(input.ownerId, {
+        taskId: String(payload.taskId),
+        listId: String(payload.listId)
+      });
+    case "list_labels.remove":
       return {
         labelId: String(payload.labelId),
         removed: true,

@@ -623,11 +623,18 @@ export function createBrowserTaskApplication(
     suggestions:
       authority?.suggestions ??
       createAiTaskSuggestionPort({
-        async listActiveLabels(ownerId) {
+        async listActiveLabels(ownerId, listId) {
           assertOwner(ownerId);
-          return (
-            await activeRepositories.taskLabelRepository.list(ownerId, { archived: false })
-          ).map(({ id, name }) => ({ id, name }));
+          const catalogs = await Promise.all([
+            activeRepositories.taskLabelRepository.list(ownerId, { archived: false }),
+            listId
+              ? activeRepositories.taskLabelRepository.list(ownerId, {
+                  archived: false,
+                  listId
+                })
+              : Promise.resolve([])
+          ]);
+          return catalogs.flat().map(({ id, name }) => ({ id, name }));
         }
       }),
     attachments: {

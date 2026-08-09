@@ -12,6 +12,8 @@ import {
   labelCommandSchema,
   labelSchema,
   labelsSchema,
+  listLabelSchema,
+  listLabelsSchema,
   removeLabelInputSchema,
   removeLabelOutputSchema,
   savedTaskViewCommandSchema,
@@ -304,6 +306,29 @@ const assignLabelsOutputSchema = z
   })
   .strict();
 
+const listListLabelsInputSchema = z
+  .object({
+    listId: z.uuid(),
+    archived: z.union([z.boolean(), z.literal("all")]).default(false)
+  })
+  .strict();
+const listListLabelsOutputSchema = z.object({ labels: listLabelsSchema }).strict();
+const getTaskListLabelsInputSchema = z.object({ taskId: taskIdSchema, listId: z.uuid() }).strict();
+const getTaskListLabelsOutputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    labels: z.array(listLabelSchema).max(100)
+  })
+  .strict();
+const applyListLabelInputSchema = z
+  .object({ listId: z.uuid(), command: labelCommandSchema })
+  .strict();
+const applyListLabelOutputSchema = z.object({ label: listLabelSchema }).strict();
+const assignListLabelsInputSchema = assignLabelsInputSchema.extend({ listId: z.uuid() }).strict();
+const assignListLabelsOutputSchema = getTaskListLabelsOutputSchema;
+const removeListLabelInputSchema = removeLabelInputSchema.extend({ listId: z.uuid() }).strict();
+
 const listSavedViewsInputSchema = z
   .object({
     archived: z.union([z.boolean(), z.literal("all")]).default(false)
@@ -473,6 +498,26 @@ export const advancedCapabilitySchemasById = {
     input: removeLabelInputSchema,
     output: removeLabelOutputSchema
   },
+  "list_labels.list": {
+    input: listListLabelsInputSchema,
+    output: listListLabelsOutputSchema
+  },
+  "list_labels.get_for_task": {
+    input: getTaskListLabelsInputSchema,
+    output: getTaskListLabelsOutputSchema
+  },
+  "list_labels.apply": {
+    input: applyListLabelInputSchema,
+    output: applyListLabelOutputSchema
+  },
+  "list_labels.assign": {
+    input: assignListLabelsInputSchema,
+    output: assignListLabelsOutputSchema
+  },
+  "list_labels.remove": {
+    input: removeListLabelInputSchema,
+    output: removeLabelOutputSchema
+  },
   "saved_views.list": {
     input: listSavedViewsInputSchema,
     output: listSavedViewsOutputSchema
@@ -510,6 +555,8 @@ export type AdvancedTaskReadCapabilityId =
   | "checklists.get"
   | "labels.list"
   | "labels.get_for_task"
+  | "list_labels.list"
+  | "list_labels.get_for_task"
   | "saved_views.list"
   | "imports.status";
 export type AdvancedTaskMutationCapabilityId = Exclude<
@@ -520,9 +567,11 @@ export type AdvancedTaskMutationCapabilityId = Exclude<
 export {
   applyChecklistInputSchema,
   applyLabelInputSchema,
+  applyListLabelInputSchema,
   applyRecurrenceInputSchema,
   applySavedViewInputSchema,
   assignLabelsInputSchema,
+  assignListLabelsInputSchema,
   cancelImportInputSchema,
   cancelReminderInputSchema,
   commitImportInputSchema,
@@ -531,11 +580,14 @@ export {
   groupTasksAsChecklistInputSchema,
   getReminderInputSchema,
   getTaskLabelsInputSchema,
+  getTaskListLabelsInputSchema,
   importBatchInputSchema,
   listLabelsInputSchema,
+  listListLabelsInputSchema,
   listSavedViewsInputSchema,
   previewImportInputSchema,
   removeLabelInputSchema,
+  removeListLabelInputSchema,
   rollbackImportInputSchema,
   snoozeReminderInputSchema,
   dismissReminderInputSchema

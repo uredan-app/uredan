@@ -836,6 +836,7 @@ export const taskLabels = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
+    listId: uuid("list_id"),
     name: text("name").notNull(),
     normalizedName: text("normalized_name").notNull(),
     colorToken: text("color_token").$type<AdvancedLabelColorToken>().notNull().default("stone"),

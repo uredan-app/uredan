@@ -1064,6 +1064,20 @@ criterion is editable through the Tasks filter surface and executed by the
 same canonical query capability. Do not add a free-form query language,
 arbitrary colors, color-only state, inheritance, or nesting.
 
+Labels may be global or scoped to exactly one user List under
+[ADR 0026](../adr/0026-list-scoped-task-labels.md). For a task with an active
+List, keep the existing picker and group **Global labels** before the current
+List's named labels. A task with no List exposes only global choices. Creating
+from task details adds a visible scope choice between **Available everywhere**
+and **Only in _List name_**; selecting a List never applies a label
+automatically. Moving to another List hides the prior List's assignments rather
+than deleting them, so returning restores the prior classification. List-label
+catalogs, assignment, rendering, suggestions, and queries remain
+server-authoritative and never expose another List's local vocabulary.
+When offline, cached applicable List labels may remain visible but their
+checkboxes and scoped creation choice are disabled with a concise reconnect
+message. Global-label changes retain the existing durable replica behavior.
+
 Archive and restore remain direct and reversible. Permanent label deletion is
 available only from Archived labels, names the label in a destructive
 confirmation, and returns focus to the next archived item, previous item, then

@@ -15,6 +15,7 @@ const taskId = "22222222-2222-4222-8222-222222222222";
 const entityId = "33333333-3333-4333-8333-333333333333";
 const nextTaskId = "44444444-4444-4444-8444-444444444444";
 const idempotencyKey = "55555555-5555-4555-8555-555555555555";
+const listId = "66666666-6666-4666-8666-666666666666";
 
 const principal = createMcpPrincipal(ownerId, ["tasks:read", "tasks:write"], "test-client");
 
@@ -115,6 +116,11 @@ describe("advanced capability contracts", () => {
       "labels.apply",
       "labels.assign",
       "labels.remove",
+      "list_labels.list",
+      "list_labels.get_for_task",
+      "list_labels.apply",
+      "list_labels.assign",
+      "list_labels.remove",
       "saved_views.list",
       "saved_views.apply",
       "imports.preview",
@@ -147,6 +153,13 @@ describe("advanced capability contracts", () => {
         operation: "DELETE"
       },
       mcp: { tool: "labels_remove", scope: "tasks:delete" }
+    });
+    expect(getCapability("list_labels.assign")).toMatchObject({
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "list_labels_assign", scope: "tasks:write" }
     });
   });
 
@@ -408,6 +421,38 @@ describe("advanced capability contracts", () => {
       idempotencyKey,
       labelId: entityId,
       expectedVersion: 2
+    });
+  });
+
+  it("dispatches List-label reads and assignments through the scoped capability", async () => {
+    const listLabel = { ...label, listId };
+    const listListLabels = vi.fn().mockResolvedValue([listLabel]);
+    const assignListLabels = vi.fn().mockResolvedValue({
+      taskId,
+      taskVersion: 8,
+      labels: [listLabel]
+    });
+    const { application } = createHarness({ listListLabels, assignListLabels });
+
+    await expect(
+      application.listListLabels(principal, { listId, archived: false })
+    ).resolves.toEqual({ labels: [listLabel] });
+    await expect(
+      application.assignListLabels(principal, {
+        taskId,
+        listId,
+        expectedTaskVersion: 7,
+        idempotencyKey,
+        labelIds: [entityId]
+      })
+    ).resolves.toEqual({ taskId, taskVersion: 8, labels: [listLabel] });
+    expect(listListLabels).toHaveBeenCalledWith(ownerId, { listId, archived: false });
+    expect(assignListLabels).toHaveBeenCalledWith(ownerId, {
+      taskId,
+      listId,
+      expectedTaskVersion: 7,
+      idempotencyKey,
+      labelIds: [entityId]
     });
   });
 

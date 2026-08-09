@@ -524,6 +524,7 @@ function TaskComposer({
             <TaskLabelPickerPopover
               taskTitle="new task"
               labels={labelOptions}
+              list={selectedList ? { id: selectedList.id, name: selectedList.name } : null}
               selectedIds={labelIds}
               loading={labelsLoading}
               pending={false}

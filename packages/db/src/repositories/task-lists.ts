@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "../client";
 import {
   taskDue,
+  taskLabels,
   taskLists,
   taskOrganization,
   taskRecurrenceSeries,
@@ -641,6 +642,37 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
               sql`${taskRecurrenceSeries.template}->'organization'->>'listId' = ${listId}`
             )
           );
+
+        const scopedLabels = await taskDatabase
+          .select({ id: taskLabels.id })
+          .from(taskLabels)
+          .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.listId, listId)))
+          .for("update");
+        for (const { id: labelId } of scopedLabels) {
+          await taskDatabase
+            .update(taskRecurrenceSeries)
+            .set({
+              template: sql`jsonb_set(
+                ${taskRecurrenceSeries.template},
+                '{labelIds}',
+                (${taskRecurrenceSeries.template}->'labelIds') - ${labelId}::text,
+                true
+              )`,
+              version: sql`${taskRecurrenceSeries.version} + 1`,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskRecurrenceSeries.ownerId, ownerId),
+                sql`jsonb_exists(${taskRecurrenceSeries.template}->'labelIds', ${labelId})`
+              )
+            );
+        }
+        if (scopedLabels.length > 0) {
+          await taskDatabase
+            .delete(taskLabels)
+            .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.listId, listId)));
+        }
 
         const [removed] = await taskDatabase
           .delete(taskLists)

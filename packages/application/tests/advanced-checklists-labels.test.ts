@@ -7,10 +7,12 @@ import {
 } from "../src/tasks/advanced/checklists";
 import {
   applyLabelCommand,
+  applyListLabelCommand,
   applySavedTaskViewCommand,
   inspectSavedTaskViewReferences,
   savedTaskViewDefinitionSchema,
-  validateLabelRemoval
+  validateLabelRemoval,
+  validateListLabelRemoval
 } from "../src/tasks/advanced/labels-saved-views";
 
 const firstId = "11111111-1111-4111-8111-111111111111";
@@ -247,6 +249,49 @@ describe("advanced label domain", () => {
         expectedVersion: 3
       })
     ).toMatchObject({ ok: true, value: { id: firstId, colorToken: "violet" } });
+  });
+
+  it("keeps List-label catalogs scoped and validates removal in the same List", () => {
+    const created = applyListLabelCommand(listId, [], {
+      kind: "create",
+      expectedCount: 0,
+      idempotencyKey: "list-label-command-0001",
+      id: firstId,
+      name: "Client follow-up",
+      colorToken: "teal"
+    });
+    expect(created).toMatchObject({
+      ok: true,
+      value: {
+        label: { id: firstId, listId, name: "Client follow-up", colorToken: "teal" }
+      }
+    });
+    if (!created.ok) throw new Error("Expected List-label creation success.");
+
+    expect(
+      applyListLabelCommand(missingListId, created.value.labels, {
+        kind: "set_color",
+        idempotencyKey: "list-label-command-0002",
+        labelId: firstId,
+        expectedVersion: 1,
+        colorToken: "blue"
+      })
+    ).toMatchObject({ ok: false, error: { code: "INVALID_STATE" } });
+
+    const archived = applyListLabelCommand(listId, created.value.labels, {
+      kind: "archive",
+      idempotencyKey: "list-label-command-0003",
+      labelId: firstId,
+      expectedVersion: 1
+    });
+    if (!archived.ok) throw new Error("Expected List-label archive success.");
+    expect(
+      validateListLabelRemoval(listId, archived.value.labels, {
+        idempotencyKey: "list-label-command-0004",
+        labelId: firstId,
+        expectedVersion: 2
+      })
+    ).toMatchObject({ ok: true, value: { id: firstId, listId } });
   });
 });
 

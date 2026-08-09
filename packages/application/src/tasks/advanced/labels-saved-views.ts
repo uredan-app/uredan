@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { taskQueryFilterSchema } from "../schemas";
+import { taskListIdSchema, taskQueryFilterSchema } from "../schemas";
 import {
   advancedEntityIdSchema,
   domainFailure,
@@ -56,6 +56,33 @@ export const labelsSchema = z
       context.addIssue({
         code: "custom",
         message: "Label names must be unique without regard to case."
+      });
+    }
+  });
+
+export const listLabelSchema = labelSchema
+  .extend({
+    listId: taskListIdSchema
+  })
+  .strict();
+
+export const listLabelsSchema = z
+  .array(listLabelSchema)
+  .max(500)
+  .superRefine((labels, context) => {
+    if (!uniqueValues(labels.map(({ id }) => id))) {
+      context.addIssue({ code: "custom", message: "List-label IDs must be unique." });
+    }
+    if (!uniqueValues(labels.map(({ normalizedName }) => normalizedName))) {
+      context.addIssue({
+        code: "custom",
+        message: "List-label names must be unique without regard to case."
+      });
+    }
+    if (new Set(labels.map(({ listId }) => listId)).size > 1) {
+      context.addIssue({
+        code: "custom",
+        message: "A List-label catalog must belong to exactly one List."
       });
     }
   });
@@ -116,6 +143,7 @@ export const removeLabelOutputSchema = z
   .strict();
 
 export type Label = z.output<typeof labelSchema>;
+export type ListLabel = z.output<typeof listLabelSchema>;
 export type LabelCommand = z.output<typeof labelCommandSchema>;
 
 export type LabelTransition = Readonly<{
@@ -216,6 +244,34 @@ export function applyLabelCommand(
   return domainSuccess({ labels: labelsSchema.parse(next), label, event });
 }
 
+export type ListLabelTransition = Readonly<{
+  labels: readonly ListLabel[];
+  label: ListLabel;
+  event: LabelTransition["event"];
+}>;
+
+export function applyListLabelCommand(
+  listIdValue: unknown,
+  labelsValue: unknown,
+  commandValue: unknown
+): AdvancedDomainResult<ListLabelTransition> {
+  const listId = taskListIdSchema.parse(listIdValue);
+  const labels = listLabelsSchema.parse(labelsValue);
+  if (labels.some((label) => label.listId !== listId)) {
+    return domainFailure("INVALID_STATE", "The List-label catalog belongs to another List.");
+  }
+  const result = applyLabelCommand(
+    labels.map(({ listId: _listId, ...label }) => label),
+    commandValue
+  );
+  if (!result.ok) return result;
+  return domainSuccess({
+    labels: listLabelsSchema.parse(result.value.labels.map((label) => ({ ...label, listId }))),
+    label: listLabelSchema.parse({ ...result.value.label, listId }),
+    event: result.value.event
+  });
+}
+
 export function validateLabelRemoval(
   labelsValue: unknown,
   inputValue: unknown
@@ -231,6 +287,23 @@ export function validateLabelRemoval(
     return domainFailure("INVALID_STATE", "Archive the label before permanently deleting it.");
   }
   return domainSuccess(current);
+}
+
+export function validateListLabelRemoval(
+  listIdValue: unknown,
+  labelsValue: unknown,
+  inputValue: unknown
+): AdvancedDomainResult<ListLabel> {
+  const listId = taskListIdSchema.parse(listIdValue);
+  const labels = listLabelsSchema.parse(labelsValue);
+  if (labels.some((label) => label.listId !== listId)) {
+    return domainFailure("INVALID_STATE", "The List-label catalog belongs to another List.");
+  }
+  const result = validateLabelRemoval(
+    labels.map(({ listId: _listId, ...label }) => label),
+    inputValue
+  );
+  return result.ok ? domainSuccess(listLabelSchema.parse({ ...result.value, listId })) : result;
 }
 
 export const savedTaskViewBaseSchema = z.enum([

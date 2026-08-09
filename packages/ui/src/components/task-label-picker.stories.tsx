@@ -93,7 +93,69 @@ export const Create: Story = {
     await expect(colorTrigger).not.toHaveTextContent("Rose");
     await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Home");
     await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
-    await expect(args.onCreate).toHaveBeenCalledWith("Home", "rose");
+    await expect(args.onCreate).toHaveBeenCalledWith("Home", "rose", null);
+  }
+};
+
+export const ListScoped: Story = {
+  args: {
+    labels: [
+      ...labels,
+      {
+        id: "list-label-1",
+        listId: "list-1",
+        name: "Client follow-up",
+        version: 1,
+        colorToken: "teal"
+      }
+    ],
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: ["list-label-1"]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(canvas.getByText("Global labels")).toBeVisible();
+    await expect(canvas.getByText("Client launch labels")).toBeVisible();
+    await expect(canvas.getByRole("checkbox", { name: "Apply Client follow-up" })).toBeChecked();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    await userEvent.click(canvas.getByRole("combobox", { name: "Label scope" }));
+    await userEvent.click(body.getByRole("option", { name: "Only in Client launch" }));
+    await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Approval");
+    await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
+    await expect(args.onCreate).toHaveBeenCalledWith("Approval", "stone", "list-1");
+  }
+};
+
+export const ListScopedOffline: Story = {
+  args: {
+    labels: [
+      ...labels,
+      {
+        id: "list-label-1",
+        listId: "list-1",
+        name: "Client follow-up",
+        version: 1,
+        colorToken: "teal"
+      }
+    ],
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: [],
+    listLabelsOffline: true
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("checkbox", { name: "Apply Deep work" })).toBeEnabled();
+    await expect(canvas.getByRole("checkbox", { name: "Apply Client follow-up" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await expect(
+      canvas.getByText(
+        "Connect to the internet to change Client launch labels. Global labels remain available offline."
+      )
+    ).toBeVisible();
   }
 };
 

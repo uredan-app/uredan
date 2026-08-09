@@ -1082,6 +1082,106 @@
       "exemption": null
     },
     {
+      "id": "list_labels.list",
+      "description": "List active, archived, or all labels owned by one List.",
+      "application": "list_labels.list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "list_labels.list.input.v1",
+      "outputSchema": "list_labels.list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "list_labels_list",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "list_labels.get_for_task",
+      "description": "Read the current-List labels assigned to one task before a versioned update.",
+      "application": "list_labels.get_for_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "list_labels.get_for_task.input.v1",
+      "outputSchema": "list_labels.get_for_task.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "list_labels_get_for_task",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "list_labels.apply",
+      "description": "Create, rename, recolor, archive, or restore a label owned by one List.",
+      "application": "list_labels.apply",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "list_labels.apply.input.v1",
+      "outputSchema": "list_labels.apply.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/lists/[listId]/labels/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "list_labels_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "list_labels.assign",
+      "description": "Replace the labels from a task's current List using its exact version.",
+      "application": "list_labels.assign",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "list_labels.assign.input.v1",
+      "outputSchema": "list_labels.assign.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "list_labels_assign",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "list_labels.remove",
+      "description": "Permanently remove an archived List label without deleting its tasks.",
+      "application": "list_labels.remove",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "list_labels.remove.input.v1",
+      "outputSchema": "list_labels.remove.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/list-labels/[labelId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "list_labels_remove",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
       "id": "saved_views.list",
       "description": "List active, archived, or all validated saved task views.",
       "application": "saved_views.list",

@@ -4,6 +4,8 @@
 - Date: 2026-08-03
 - Partially supersedes:
   [ADR 0014](./0014-advanced-personal-task-workflows.md)
+- Partially superseded by:
+  [ADR 0026](./0026-list-scoped-task-labels.md)
 - Extends: [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md)
 
 ## Context
