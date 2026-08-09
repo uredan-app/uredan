@@ -9,6 +9,7 @@ export * from "./components/calendar";
 export * from "./components/checkbox";
 export * from "./components/context-menu";
 export * from "./components/day-column";
+export * from "./components/day-time-breakdown";
 export * from "./components/day-timeline";
 export * from "./components/dialog";
 export * from "./components/dropdown-menu";

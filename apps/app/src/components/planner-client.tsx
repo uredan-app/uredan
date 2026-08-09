@@ -133,6 +133,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
   DayColumn,
+  DayTimeBreakdown,
   DayTimeline,
   DismissibleAlphaBanner,
   Dialog,
@@ -182,6 +183,7 @@ import {
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
   type BraindumpCompletedStatus,
+  type DayTimeBreakdownItem,
   type TaskLabelOption,
   type TaskCardTask,
   type TaskCompletionOrigin,
@@ -677,6 +679,36 @@ function taskCardProjection(
       : null,
     reminderStatus: task.reminder?.status ?? null,
     reminderTimeZone: task.reminder?.timezone ?? null
+  };
+}
+
+function dayTimeBreakdownItemProjection(
+  task: PlannerTask,
+  list?: QuickAddListOption,
+  labelsById?: ReadonlyMap<string, TaskLabelOption>
+): DayTimeBreakdownItem {
+  const labels = (task.labels ?? []).map((name, index) => {
+    const labelId = task.labelIds?.[index];
+    const colorToken = labelId ? labelsById?.get(labelId)?.colorToken : undefined;
+    return colorToken ? { name, colorToken } : { name };
+  });
+
+  return {
+    ...(task.plannedMinutes === undefined ? {} : { plannedMinutes: task.plannedMinutes }),
+    completed: task.completed,
+    priority: task.priority,
+    ...(list ? { listName: list.name } : {}),
+    ...(labels.length > 0 ? { labels } : {})
+  };
+}
+
+function plannedRepeatTimeBreakdownItem(preview: PlannedRepeatPreview): DayTimeBreakdownItem {
+  return {
+    ...(preview.plannedMinutes == null ? {} : { plannedMinutes: preview.plannedMinutes }),
+    completed: false,
+    priority: preview.priority,
+    ...(preview.listName ? { listName: preview.listName } : {}),
+    ...(preview.labels?.length ? { labels: preview.labels } : {})
   };
 }
 
@@ -6200,6 +6232,25 @@ export function PlannerClient({
     }
     return previews;
   }, [groups, listsById, quickAddLabelsById, today]);
+  const dayTimeBreakdownItemsByDate = useMemo(
+    () =>
+      Object.fromEntries(
+        dates.map((date) => [
+          date,
+          [
+            ...(groups[date] ?? []).map((task) =>
+              dayTimeBreakdownItemProjection(
+                task,
+                listsById.get(task.listId ?? ""),
+                quickAddLabelsById
+              )
+            ),
+            ...(plannedRepeatPreviewsByDate[date] ?? []).map(plannedRepeatTimeBreakdownItem)
+          ]
+        ])
+      ) as Record<string, DayTimeBreakdownItem[]>,
+    [dates, groups, listsById, plannedRepeatPreviewsByDate, quickAddLabelsById]
+  );
   const selectedTimelineTasks = useMemo(
     () =>
       (groups[selectedDate] ?? []).map((task) => {
@@ -7031,45 +7082,58 @@ export function PlannerClient({
               {mobileDates.map((date) => {
                 const active = !showWeeklyBacklog && date === selectedDate;
                 const dateLoaded = mode !== "live" || loadedDates.has(date);
+                const dayTasks = groups[date] ?? [];
+                const dayPreviews = plannedRepeatPreviewsByDate[date] ?? [];
                 const remainingMinutes = dateLoaded
-                  ? calculateRemainingMinutes(groups[date] ?? []) +
-                    calculatePlannedRepeatMinutes(plannedRepeatPreviewsByDate[date] ?? [])
+                  ? calculateRemainingMinutes(dayTasks) + calculatePlannedRepeatMinutes(dayPreviews)
                   : null;
+                const timeBreakdownItems = dateLoaded
+                  ? (dayTimeBreakdownItemsByDate[date] ?? [])
+                  : [];
                 return (
-                  <button
+                  <div
                     key={date}
-                    type="button"
-                    data-mobile-planner-date={date}
-                    aria-label={dateLabels[date] ?? date}
-                    aria-description={
-                      remainingMinutes === null
-                        ? "Planned time loading"
-                        : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
-                    }
-                    aria-current={active ? "date" : undefined}
-                    onClick={() => {
-                      selectPlannerDate(date);
-                    }}
                     className={cn(
-                      "min-w-[5.25rem] snap-start rounded-lg px-3 py-2.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                      "flex min-w-28 snap-start items-stretch rounded-lg transition-colors motion-reduce:transition-none",
                       active
                         ? "bg-primary text-primary-foreground"
-                        : "bg-transparent text-muted-foreground hover:bg-accent"
+                        : "bg-transparent text-muted-foreground"
                     )}
                   >
-                    <span className="block text-xs font-semibold">
-                      {getPlannerDayLabel(date, today)}
-                    </span>
-                    <span
-                      aria-hidden="true"
+                    <button
+                      type="button"
+                      data-mobile-planner-date={date}
+                      aria-label={dateLabels[date] ?? date}
+                      aria-current={active ? "date" : undefined}
+                      onClick={() => {
+                        selectPlannerDate(date);
+                      }}
                       className={cn(
-                        "mt-0.5 block text-[0.6875rem] tabular-nums",
-                        active ? "text-primary-foreground/75" : "text-muted-foreground"
+                        "min-h-11 min-w-0 flex-1 rounded-l-lg px-2 text-center text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                        active
+                          ? "hover:bg-primary/90"
+                          : "hover:bg-accent hover:text-accent-foreground"
                       )}
                     >
-                      {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
-                    </span>
-                  </button>
+                      {getPlannerDayLabel(date, today)}
+                    </button>
+                    <DayTimeBreakdown
+                      dateLabel={dateLabels[date] ?? date}
+                      items={timeBreakdownItems}
+                      totalMinutes={remainingMinutes}
+                      align="center"
+                      triggerClassName={cn(
+                        "size-11 shrink-0 rounded-l-none rounded-r-lg text-[0.6875rem]",
+                        active
+                          ? "text-primary-foreground/80 hover:bg-primary/90 hover:text-primary-foreground"
+                          : "text-muted-foreground"
+                      )}
+                      unavailableClassName={cn(
+                        "size-11 shrink-0 rounded-r-lg text-[0.6875rem]",
+                        active ? "text-primary-foreground/80" : "text-muted-foreground"
+                      )}
+                    />
+                  </div>
                 );
               })}
             </div>
@@ -7277,6 +7341,9 @@ export function PlannerClient({
                               tasks={dayTasks}
                               plannedRepeatPreviews={
                                 dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
+                              }
+                              timeBreakdownItems={
+                                dateLoaded ? (dayTimeBreakdownItemsByDate[date] ?? []) : []
                               }
                               remainingMinutes={
                                 dateLoaded
