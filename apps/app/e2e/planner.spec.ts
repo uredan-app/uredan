@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { createDemoTasks, type PlannerTask } from "../src/lib/planner";
 import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../src/lib/weekly-review";
 import {
   APP_URL,
@@ -3571,6 +3572,113 @@ test("does not start a pointer drag from task-card controls", async ({ page }, t
     await page.mouse.up();
     await expect(page.getByRole("dialog", { name: /^Task details for/ })).toHaveCount(0);
   }
+});
+
+test("keeps dense-list pointer dragging free of catastrophic main-thread stalls", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Chromium Long Tasks provide one deterministic desktop performance guard."
+  );
+
+  const date = "2026-07-27";
+  const denseTasks: PlannerTask[] = [
+    ...createDemoTasks(date),
+    ...Array.from({ length: 118 }, (_, index) => ({
+      id: `drag-density-${String(index + 1).padStart(3, "0")}`,
+      title: `Dense drag task ${String(index + 1).padStart(3, "0")}`,
+      plannedMinutes: 15,
+      priority: "none" as const,
+      listId: "demo-planning",
+      plannedDate: date,
+      backlogWeekStart: null,
+      completed: false,
+      rolloverCount: 0,
+      sortKey: (index + 3) * 1024
+    }))
+  ];
+
+  await page.addInitScript(
+    ({ tasks }) => {
+      window.localStorage.setItem("uredan:planner:v1:uredan-local-user", JSON.stringify(tasks));
+    },
+    { tasks: denseTasks }
+  );
+  await gotoPlanner(page, { failMutations: true });
+
+  const todayTasks = page.locator(
+    `[data-task-group="${date}"] [data-task-id]:not([aria-hidden="true"])`
+  );
+  await expect(todayTasks).toHaveCount(120);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+  });
+
+  expect(
+    await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask"))
+  ).toBe(true);
+  await page.evaluate(() => {
+    const marker = document.createElement("span");
+    marker.id = "uredan-drag-long-task-probe";
+    marker.hidden = true;
+
+    const durations: number[] = [];
+    const observer = new PerformanceObserver((list) => {
+      durations.push(...list.getEntries().map((entry) => entry.duration));
+    });
+    marker.addEventListener(
+      "uredan-stop-drag-probe",
+      () => {
+        durations.push(...observer.takeRecords().map((entry) => entry.duration));
+        observer.disconnect();
+        marker.dataset.longestTaskMs = String(Math.max(0, ...durations));
+      },
+      { once: true }
+    );
+    document.body.append(marker);
+    observer.observe({ type: "longtask" });
+  });
+
+  const source = plannerTask(page, "demo-focus", date);
+  const destination = page.locator('[data-task-group="2026-07-28"]');
+  const destinationBox = await destination.boundingBox();
+  expect(destinationBox).not.toBeNull();
+
+  const start = await nonInteractiveTaskCardPoint(page, source);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8);
+  await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width * 0.2,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 24 }
+  );
+  await expect(destination).toHaveAttribute("data-drop-target", "true");
+
+  // Capture deferred React and sensor work, not only the activation event.
+  await page.waitForTimeout(1_500);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(plannerDragStatus(page)).toHaveText("Move cancelled.");
+
+  const longestTaskMs = await page.evaluate(() => {
+    const marker = document.querySelector<HTMLElement>("#uredan-drag-long-task-probe");
+    if (!marker) throw new Error("Drag performance probe is missing.");
+    marker.dispatchEvent(new Event("uredan-stop-drag-probe"));
+    const result = Number(marker.dataset.longestTaskMs);
+    marker.remove();
+    return result;
+  });
+
+  expect(
+    longestTaskMs,
+    `Dense pointer dragging blocked the main thread for ${Math.round(longestTaskMs)}ms.`
+  ).toBeLessThan(1_000);
 });
 
 test("reorders the first task to the end from empty space through a card-height insertion gap", async ({
