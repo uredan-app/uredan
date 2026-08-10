@@ -5,34 +5,19 @@ import { DayTimeBreakdown, type DayTimeBreakdownItem } from "./day-time-breakdow
 
 const items = [
   {
-    plannedMinutes: 60,
-    priority: "high",
-    listName: "Work",
-    labels: [
-      { name: "Focus", colorToken: "blue" },
-      { name: "Client", colorToken: "violet" }
-    ]
+    plannedMinutes: 60
   },
   {
-    plannedMinutes: 30,
-    priority: "medium",
-    listName: "Work",
-    labels: [{ name: "Focus", colorToken: "blue" }]
+    plannedMinutes: 30
   },
   {
-    plannedMinutes: 45,
-    priority: "low",
-    listName: "Personal",
-    labels: []
+    plannedMinutes: 45
   },
   {
     plannedMinutes: 20,
-    priority: "high",
-    listName: "Work",
-    labels: [{ name: "Done", colorToken: "green" }],
     completed: true
   },
-  { plannedMinutes: null, priority: "none", listName: null, labels: [] }
+  { plannedMinutes: null }
 ] satisfies DayTimeBreakdownItem[];
 
 const meta = {
@@ -58,22 +43,34 @@ export const Default: Story = {
     });
 
     await userEvent.hover(trigger);
-    await waitFor(() => expect(body.getByRole("dialog", { name: "Time breakdown" })).toBeVisible());
-    const hoverDialog = body.getByRole("dialog", { name: "Time breakdown" });
-    const lists = within(within(hoverDialog).getByRole("region", { name: "Lists" }));
-    await expect(lists.getByText("Work")).toBeVisible();
-    await expect(lists.getByText("2 tasks · 1h 30m", { exact: true })).toBeVisible();
-    await expect(lists.getByText("1 task · 0m", { exact: true })).toBeVisible();
-    await expect(within(hoverDialog).getByText("Focus")).toBeVisible();
-    await expect(within(hoverDialog).getByText("Client")).toBeVisible();
-    await expect(within(hoverDialog).getByText("No labels")).toBeVisible();
-    await expect(within(hoverDialog).getByText("High priority")).toBeVisible();
-    await expect(within(hoverDialog).queryByText("Done")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(body.getByRole("dialog", { name: "Task completion" })).toBeVisible()
+    );
+    const hoverDialog = body.getByRole("dialog", { name: "Task completion" });
+    const completion = within(within(hoverDialog).getByRole("region", { name: "Completion" }));
+    await expect(completion.getByText("Completed")).toBeVisible();
+    await expect(completion.getByText("1 task · 20m", { exact: true })).toBeVisible();
+    await expect(completion.getByText("Remaining")).toBeVisible();
+    await expect(completion.getByText("4 tasks · 2h 15m", { exact: true })).toBeVisible();
+    await expect(within(hoverDialog).getByText(/1 of 5 tasks completed/)).toBeVisible();
+    await expect(
+      completion
+        .getByText("Completed")
+        .closest("li")
+        ?.querySelector('[data-segment-bar="completed"]')
+    ).toHaveAttribute("style", "width: 20%;");
+    await expect(
+      completion
+        .getByText("Remaining")
+        .closest("li")
+        ?.querySelector('[data-segment-bar="remaining"]')
+    ).toHaveAttribute("style", "width: 80%;");
+    await expect(within(hoverDialog).queryByText("Lists")).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Escape}");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
-    await expect(body.getByRole("dialog", { name: "Time breakdown" })).toBeVisible();
+    await expect(body.getByRole("dialog", { name: "Task completion" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
   }
@@ -83,10 +80,7 @@ export const WithoutDurations: Story = {
   args: {
     items: [
       {
-        plannedMinutes: null,
-        priority: "none",
-        listName: "Someday",
-        labels: [{ name: "Waiting", colorToken: "stone" }]
+        plannedMinutes: null
       }
     ]
   },
@@ -94,11 +88,36 @@ export const WithoutDurations: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
-    const dialog = body.getByRole("dialog", { name: "Time breakdown" });
-    await expect(within(dialog).getAllByText("1 task · 0m", { exact: true })).toHaveLength(3);
+    const dialog = body.getByRole("dialog", { name: "Task completion" });
+    await waitFor(() => expect(dialog).toBeVisible());
+    await expect(within(dialog).getByText("0 tasks · 0m", { exact: true })).toBeVisible();
+    await expect(within(dialog).getByText("1 task · 0m", { exact: true })).toBeVisible();
     await expect(
-      within(dialog).queryByText("No remaining planned time for this day.")
+      within(dialog).queryByText("No tasks to summarize for this day.")
     ).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+  }
+};
+
+export const CompletedOnly: Story = {
+  args: {
+    items: [
+      {
+        plannedMinutes: 30,
+        completed: true
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
+    const dialog = body.getByRole("dialog", { name: "Task completion" });
+    await waitFor(() => expect(dialog).toBeVisible());
+    await expect(within(dialog).getByText("1 task · 30m", { exact: true })).toBeVisible();
+    await expect(within(dialog).getByText("0 tasks · 0m", { exact: true })).toBeVisible();
+    await expect(within(dialog).getByText(/1 of 1 task completed/)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   }
 };
 
@@ -109,8 +128,9 @@ export const Empty: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "0 minutes remaining planned time" }));
     await waitFor(() =>
-      expect(body.getByText("No remaining planned time for this day.")).toBeVisible()
+      expect(body.getByText("No tasks to summarize for this day.")).toBeVisible()
     );
+    await userEvent.keyboard("{Escape}");
   }
 };
 
@@ -134,7 +154,7 @@ export const NarrowTouchTarget: Story = {
       </>
     ),
     triggerAriaLabel: "Monday, July 27, 2026",
-    triggerAriaDescription: "2 hours 15 minutes remaining planned time. Show time breakdown",
+    triggerAriaDescription: "2 hours 15 minutes remaining planned time. Show task completion",
     triggerAriaCurrent: "date",
     openOnHover: false,
     triggerClassName: "min-h-11 min-w-28 flex-col bg-primary px-2 text-primary-foreground"
@@ -156,7 +176,7 @@ export const NarrowTouchTarget: Story = {
     await userEvent.click(trigger);
     await waitFor(() =>
       expect(
-        within(canvasElement.ownerDocument.body).getByRole("dialog", { name: "Time breakdown" })
+        within(canvasElement.ownerDocument.body).getByRole("dialog", { name: "Task completion" })
       ).toBeVisible()
     );
     await userEvent.keyboard("{Escape}");

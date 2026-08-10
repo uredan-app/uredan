@@ -341,16 +341,18 @@ Desktop planner:
   month-and-day label such as `August 1`. The full date remains accessible.
 - Show the sum of incomplete planned time at the right edge of every loaded
   desktop Backlog and current or future day header, including `0m` when the
-  loaded list is empty. Omit a past day's total only when it is `0m`; keep a
-  positive past-day total visible so unfinished planned work is not hidden.
-  Use the same compact hours-and-minutes formatting as the mobile planning
-  strip; loading or failed lists show a quiet unavailable value instead of a
-  false zero. Hovering or activating an available total opens its anchored
-  breakdown by List, Label, and Priority. Every segment pairs remaining planned
-  time with its incomplete task count; an incomplete task without a duration
-  contributes to the count and a zero-minute segment without fabricating an
-  estimate. Completed tasks are excluded, and multi-label tasks appear once in
-  each assigned label segment.
+  loaded list is empty. Keep a past day's `0m` total visible when that day has
+  task projections so completed-only days remain inspectable; omit it only
+  when the past day has no tasks. Keep a positive past-day total visible so
+  unfinished planned work is not hidden. Use the same compact
+  hours-and-minutes formatting as the mobile planning strip; loading or failed
+  lists show a quiet unavailable value instead of a false zero. Hovering or
+  activating an available total opens its anchored task-completion breakdown.
+  Show Completed and Remaining with both task count and planned time. Task
+  count drives each visible proportion, while planned time remains supporting
+  metadata. Include completed tasks, and let tasks without a duration
+  contribute to the count while showing `0m` rather than fabricating an
+  estimate.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. In the authenticated desktop header, keep the Uredan mark
   as an independent Planner link and place a separate icon-only Inbox toggle
@@ -434,7 +436,7 @@ Mobile planner:
   minutes, such as `1h`, `1h 10m`, or `6h 45m`. Do not repeat the selected date
   or its total in a second header above the task list. Each unselected day is
   one button that selects that date. The selected day's same date-and-total
-  button instead opens its anchored List, Label, and Priority breakdown; do not
+  button instead opens its anchored task-completion breakdown; do not
   add a second adjacent duration trigger. Tapping an unselected date selects it
   without also opening the breakdown, so every activation has one outcome.
 - A horizontal swipe that begins on non-interactive empty day space moves one

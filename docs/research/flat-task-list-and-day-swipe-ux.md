@@ -1043,3 +1043,92 @@ collision handling, focus return, and reduced-motion behavior.
   counts. Re-run component tests, Planner accessibility, mobile strip, Plan/Add,
   formatting, architecture, MCP parity, lint, typecheck, Storybook, production
   builds, and focused Chromium coverage.
+
+### Completion breakdown revision
+
+Reviewed: 2026-08-10
+
+#### User outcome and frequency
+
+A user inspecting a day can understand how much of that day's work is complete
+versus still remaining. This is a frequent progress check at the same desktop
+total and selected mobile date entry points. Success means Completed and
+Remaining include every loaded task, task counts communicate the proportion,
+and planned time remains useful supporting context even when some tasks have no
+estimate.
+
+#### Existing journey and regression surface
+
+The shipped disclosure groups only incomplete tasks by List, Label, and
+Priority. Those overlapping metadata groups explain task organization, but they
+do not directly answer what portion of the day's tasks is complete. The trigger
+already displays remaining planned time, so the disclosure can correct its
+content without adding a route, destination, recurring step, or control.
+
+Before: activate a desktop total or selected mobile date -> compare incomplete
+work across three metadata sections. After: activate the same control -> compare
+Completed and Remaining task counts with their planned time. The step count is
+unchanged.
+
+Adjacent regressions are remaining-time totals, completed-task visibility,
+undurationed tasks, completed-only past dates, planned recurrence previews,
+mobile selection semantics, desktop hover, focus return, loading and failed
+days, empty days, narrow collision handling, and document overflow.
+
+#### Current pattern evidence and options
+
+This corrects the information hierarchy inside the accepted anchored
+disclosure, so no new external workflow research is required. The existing
+Base UI popover remains the least disruptive surface and preserves touch,
+keyboard, dismissal, focus-return, collision, and reduced-motion behavior.
+
+1. Keep List, Label, and Priority and merely include completed tasks. Rejected
+   because overlapping groups still do not present one legible completion
+   proportion.
+2. Nest Completed and Remaining inside every metadata group. Rejected because
+   it repeats the same status comparison and makes a compact daily disclosure
+   dense.
+3. Replace the metadata sections with one Completion section containing
+   Completed and Remaining. Chosen because it directly answers progress with
+   two mutually exclusive rows and leaves task organization to its existing
+   task surfaces.
+
+#### State, responsive, accessibility, and data contract
+
+- **Content and proportion:** when a day has tasks, show both Completed and
+  Remaining, including a zero-count row. Use each status's task count divided
+  by all task projections for bar width. Show visible singular or plural task
+  counts and summed planned time beside every row; bar width and color are not
+  the only meaning.
+- **Duration and previews:** a task without an estimate still contributes to
+  its status count and contributes `0m` to planned time. Planned recurrence
+  previews remain Remaining. The trigger continues to show remaining planned
+  time rather than total scheduled time.
+- **Responsive, touch, keyboard, focus, and motion:** desktop totals retain
+  hover and activation. The selected mobile date remains the single minimum
+  44 px trigger. Enter, Space, Escape, outside dismissal, focus return,
+  collision handling, and reduced-motion behavior do not change.
+- **Loading, error, empty, disabled, and read-only:** unavailable days remain
+  non-interactive. A day with no task projections shows a no-tasks explanation.
+  A completed-only past day retains an available `0m` trigger and shows zero
+  Remaining. Read-only users can inspect the derived result.
+- **Rollback and destructive behavior:** not applicable. The disclosure is
+  derived presentation with no request, mutation, optimism, persistence, or
+  destructive action.
+- **Data and parity:** ownership, entitlement, date storage, routes, schema,
+  application capabilities, and MCP contracts do not change.
+
+#### Verification plan
+
+- Unit-test mixed, completed-only, remaining-only, and undurationed task
+  projections, including count-based proportions and planned-time sums.
+- Update Storybook interaction coverage for the two status rows, singular and
+  plural counts, zero-minute tasks, empty data, mobile touch size, Escape, and
+  focus return.
+- At 375 px, verify the selected Today/date trigger opens completion progress,
+  another date selects before it opens, completed tasks are included, and
+  there is no horizontal overflow.
+- At 1280 px, verify desktop hover and click, exact Completed and Remaining
+  counts and durations, and a completed-only past date's `0m` trigger. Re-run
+  component tests, Planner accessibility, formatting, architecture, MCP parity,
+  lint, typecheck, Storybook, production builds, and focused Chromium coverage.
