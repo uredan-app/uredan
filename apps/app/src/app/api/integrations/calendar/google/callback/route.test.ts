@@ -48,7 +48,7 @@ describe("Google Calendar OAuth callback route", () => {
   it("binds the callback to the authenticated owner/session and redirects with content-free outcome", async () => {
     const response = await GET(
       new Request(
-        "https://app.uredan.test/api/integrations/calendar/google/callback?state=opaque_state&code=opaque_code"
+        "https://app.uredan.test/api/integrations/calendar/google/callback?iss=https%3A%2F%2Faccounts.google.com&state=opaque_state&code=opaque_code"
       )
     );
     expect(response.status).toBe(303);
@@ -68,14 +68,21 @@ describe("Google Calendar OAuth callback route", () => {
     });
   });
 
-  it("rejects ambiguous callback values without dispatching OAuth completion", async () => {
-    const response = await GET(
-      new Request(
-        "https://app.uredan.test/api/integrations/calendar/google/callback?state=one&state=two&code=code"
-      )
-    );
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("calendarOutcome=error");
-    expect(callbackMocks.completeAuthorization).not.toHaveBeenCalled();
-  });
+  it.each([
+    "state=one&state=two&code=code",
+    "iss=https%3A%2F%2Faccounts.google.com&iss=https%3A%2F%2Faccounts.google.com&state=state&code=code",
+    "iss=https%3A%2F%2Fevil.example&state=state&code=code",
+    "state=state&code=code",
+    "iss=https%3A%2F%2Faccounts.google.com&state=state&code=code&unexpected=value"
+  ])(
+    "rejects an invalid callback query without dispatching OAuth completion: %s",
+    async (query) => {
+      const response = await GET(
+        new Request(`https://app.uredan.test/api/integrations/calendar/google/callback?${query}`)
+      );
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toContain("calendarOutcome=error");
+      expect(callbackMocks.completeAuthorization).not.toHaveBeenCalled();
+    }
+  );
 });

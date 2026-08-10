@@ -310,6 +310,30 @@ projection, MCP, and reduced-motion behavior are unchanged.
   approved, merge through the protected release, and repeat authenticated
   desktop, 375 px, keyboard, callback, cleanup, health, and rollback smoke.
 
+#### Production callback compatibility correction
+
+Google's OpenID Connect reference was revalidated on 2026-08-10 after the
+first production consent return. Google now always includes the RFC 9207
+authorization-response issuer parameter, `iss=https://accounts.google.com`.
+The original callback boundary rejected that documented parameter before it
+could consume the owner-and-session-bound OAuth transaction, so the user
+returned to the existing inline connection error even after approving the
+correct read-only scopes.
+
+The least-disruptive correction accepts exactly one `iss` value and requires
+that exact Google issuer. Unknown, missing, duplicate, or substituted issuer
+parameters still fail closed before token exchange. State, owner, session,
+PKCE, nonce, granted-scope, ID-token, and provider-subject validation remain
+unchanged. The standard flow remains Settings -> Connect -> Google consent ->
+connected account, with zero added steps, controls, focus transitions, or
+responsive changes. Cancellation, callback failure, read-only, unavailable,
+rollback, and recovery states retain their accepted behavior.
+
+Verification covers the documented issuer response, missing/duplicate/wrong
+issuer rejection, ambiguous state rejection, and unknown-parameter rejection;
+then repeats the real production consent return and confirms the primary
+calendar's initial sync without logging or inspecting event content.
+
 ## Options and rejected alternatives
 
 ### 1. Full two-way calendar client
