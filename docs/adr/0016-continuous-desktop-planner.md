@@ -2,8 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-07-31
-- Amended: 2026-08-07 (bounded desktop Today alignment and mounted-week
-  Backlog disclosure)
+- Amended: 2026-08-10 (bounded desktop Today alignment, mounted-week Backlog
+  disclosure, and empty-disclosure behavior)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -69,6 +69,16 @@ canonical Backlog list in place for creation, inspection, movement, and
 ordering. Collapsing restores the compact boundary without moving or copying
 tasks into a day. Mobile retains its fixed Backlog segment for the selected
 week, and the first range Backlog retains its complete column.
+
+Once a later week's Backlog has loaded with no task projections, its compact
+`0m` boundary remains informational instead of expanding into a complete empty
+column. The boundary becomes a disclosure as soon as that Backlog contains a
+task. Loading and failed boundaries remain expandable so their canonical
+loading or recovery state is reachable. If an already expanded Backlog becomes
+empty, it stays open until the user collapses it so task-move focus and an
+in-progress composer are not removed unexpectedly. That collapse focuses the
+informational boundary programmatically without adding it to the ordinary tab
+order.
 
 Every desktop day header shows a relative name (`Today`, `Tomorrow`, or the
 weekday) with a quieter month-and-day label underneath. Its accessible name

@@ -378,3 +378,111 @@ changing the bounded range or persisted task data.
   Backlog, 375 px overflow, 768/1280/1440 layouts, reduced motion, formatting,
   architecture, MCP parity, lint, typecheck, Storybook, build, and focused
   Chromium/WebKit Planner coverage.
+
+## Narrow follow-up: keep an empty desktop Backlog compact
+
+Reviewed: 2026-08-10
+
+### User outcome and frequency
+
+A desktop user scanning later mounted weeks should not open a full Backlog
+column when that week has no tasks. This is a routine boundary-scan interaction.
+Success means a loaded empty Backlog stays compact, communicates `0m`, and
+becomes expandable without navigation as soon as a task is placed there.
+
+### Existing journey and regression surface
+
+The current following-week boundary is a disclosure even when its loaded task
+group is empty. Activating it adds one step and replaces the compact boundary
+with a full column containing only the composer and empty guidance. The
+accepted range-start Backlog and mobile selected-week Backlog remain complete
+creation surfaces and are not disclosure transitions.
+
+The standard non-empty flow remains scan boundary -> expand -> use Backlog, so
+its step delta is zero. The empty flow changes from scan -> expand an empty
+column to scan the `0m` boundary with no unavailable action, removing one
+unproductive step. Adjacent regressions are non-empty expansion, keyboard focus
+transfer and return, task placement into the empty week, loading/error recovery,
+read-only visibility, range recycling, desktop-width touch targets, and mobile
+Backlog selection.
+
+The repository's Chromium 1280 px browser baseline was run on August 10, 2026
+and confirmed that an empty following-week Backlog currently expands and
+focuses its collapse action. The accepted August 7 Sunsama and Todoist evidence
+in the preceding section still applies: both justify a separate contextual
+reservoir, but neither requires an actionable empty disclosure. This is a
+narrow state correction to that exact Uredan pattern, so further external
+workflow research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. **Keep expanding the empty Backlog.** Rejected by the requested behavior and
+   because it interrupts day scanning with a full column that has no work.
+2. **Hide the empty boundary entirely.** Rejected because the relative week,
+   Backlog ownership, and truthful `0m` summary help users read the rail.
+3. **Render a disabled disclosure button.** Rejected because it looks like an
+   action while native disabled behavior removes its ordinary focus and offers
+   no useful outcome.
+4. **Render the loaded empty boundary as compact information, then restore the
+   existing disclosure when a task arrives.** Chosen because it removes the
+   no-op expansion without adding a control, step, modal, or persisted state.
+
+### Recommended integration and before/after steps
+
+When a later week's canonical Backlog has loaded with zero task projections,
+render the existing compact relative-week, Backlog, and `0m` content without a
+button, disclosure state, hover treatment, or chevron. Moving or creating a
+task into that week makes the same boundary use the existing labelled
+disclosure. Loading and failed boundaries remain expandable so users can reach
+the full status or retry guidance.
+
+Do not automatically close an already expanded Backlog if its last task moves
+or disappears. The user may still be working in its composer, and the initiating
+task mutation owns focus recovery. Once the user collapses that now-empty
+column, it returns to the non-actionable compact boundary and cannot be opened
+again until a task arrives. Focus the informational boundary programmatically
+after that collapse without adding it to the ordinary tab order.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop and tablet rail:** the empty boundary keeps the same compact width,
+  week label, Backlog label, and `0m`; the day rail order and scroll anchor do
+  not change.
+- **Mobile and touch:** mobile's fixed Backlog segment remains selectable even
+  when empty because it is the accepted selected-week creation surface.
+  Desktop-width touch layouts receive the same informational empty boundary and
+  existing 44 px disclosure target when tasks exist.
+- **Keyboard and focus:** loaded empty boundaries add no unavailable focus stop.
+  Non-empty Enter/Space expansion, focus transfer to Collapse, and focus return
+  remain unchanged. An open column is not automatically removed when it becomes
+  empty; explicitly collapsing it returns programmatic focus to the
+  informational boundary.
+- **Loading and error:** an unknown or failed task group remains expandable so
+  the canonical loading or recovery message is available. Only a successfully
+  loaded zero-task group is informational.
+- **Disabled and read-only:** task presence, not write entitlement, controls
+  disclosure availability. A non-empty read-only Backlog remains inspectable.
+- **Reduced motion:** no motion is added; compact/expanded state changes remain
+  immediate.
+- **Empty, rollback, and destructive behavior:** no task mutation or destructive
+  action is added. Optimistic placement can make the boundary actionable, and a
+  failed move returns it to the empty informational state through the existing
+  rollback.
+- **Data and parity:** this is presentation-only. Placement, ordering,
+  ownership, browser capabilities, MCP schemas, persistence, and server
+  authority do not change.
+
+### Verification plan
+
+- In the 1280 px Planner, assert the loaded following-week `0m` boundary is
+  visible but has no Show Backlog action, disclosure state, hover action, or
+  expanded region.
+- Move an existing task into that week's Backlog, assert the disclosure appears,
+  expand it with the keyboard, verify the matching canonical task and collapse
+  focus, move the last task away without automatically closing the column, then
+  collapse and verify focus returns to the informational boundary without
+  restoring an expansion action.
+- Retain existing loading/error/read-only, task ordering, Today alignment,
+  recycling, pointer panning, mobile Backlog, accessibility, reduced-motion,
+  formatting, architecture, MCP, lint, typecheck, build, and focused browser
+  coverage.
