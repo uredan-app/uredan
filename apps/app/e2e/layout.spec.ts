@@ -590,6 +590,10 @@ test("mobile planner opts into and clears the device safe area", async ({ page }
     "content",
     /viewport-fit=cover/
   );
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute(
+    "content",
+    "black-translucent"
+  );
 
   const header = page.locator("header").first();
   await expect(header).toHaveCSS("padding-top", "24px");

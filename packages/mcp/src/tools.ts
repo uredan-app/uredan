@@ -201,6 +201,7 @@ const taskApplicationDispatch: Record<
   "tasks.group_as_checklist": (application, principal, input) =>
     application.groupTasksAsChecklist(principal, input),
   "labels.list": (application, principal, input) => application.listLabels(principal, input),
+  "labels.reorder": (application, principal, input) => application.reorderLabels(principal, input),
   "labels.get_for_task": (application, principal, input) =>
     application.getTaskLabels(principal, input),
   "labels.apply": (application, principal, input) => application.applyLabel(principal, input),
@@ -286,6 +287,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "checklists.apply": "Apply checklist command",
   "tasks.group_as_checklist": "Group tasks as checklist",
   "labels.list": "List labels",
+  "labels.reorder": "Reorder labels",
   "labels.get_for_task": "Get task labels",
   "labels.apply": "Apply label command",
   "labels.assign": "Assign task labels",

@@ -121,7 +121,7 @@ export const ListScoped: Story = {
 
     await userEvent.click(canvas.getByRole("button", { name: "Create" }));
     await userEvent.click(canvas.getByRole("combobox", { name: "Label scope" }));
-    await userEvent.click(body.getByRole("option", { name: "Only in Client launch" }));
+    await userEvent.click(await body.findByRole("option", { name: "Only in Client launch" }));
     await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Approval");
     await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
     await expect(args.onCreate).toHaveBeenCalledWith("Approval", "stone", "list-1");

@@ -70,6 +70,7 @@ test("stages clipboard images in task capture and keeps the Files library centra
   const photosCategory = categoryGroup.getByRole("button", { name: "Photos", exact: true });
   const filesCategory = categoryGroup.getByRole("button", { name: "Files", exact: true });
   const filters = libraryContent.getByRole("button", { name: /^Filters/ });
+  const more = libraryContent.getByRole("button", { name: "More task view actions" });
   await expect(photosCategory).toHaveAttribute("aria-pressed", "true");
   const [groupBox, photosBox, filesBox, filtersBox] = await Promise.all([
     categoryGroup.boundingBox(),
@@ -82,6 +83,11 @@ test("stages clipboard images in task capture and keeps the Files library centra
     expect(box).not.toBeNull();
     expect(box!.height).toBeCloseTo(expectedControlHeight, 0);
   }
+  await expect(filters).toHaveCSS("border-top-width", "0px");
+  await expect(more).toHaveCSS("border-top-width", "0px");
+  expect(
+    await filters.evaluate((element) => element.nextElementSibling?.getAttribute("aria-label"))
+  ).toBe("More task view actions");
   await expect(libraryContent.getByRole("heading", { name: "No photos attached" })).toBeVisible();
   await filesCategory.click();
   await expect(libraryContent.getByRole("heading", { name: "No files attached" })).toBeVisible();
@@ -117,6 +123,28 @@ async function clickNonInteractiveTaskCardSpace(page: Page, details: Locator) {
   expect(interactive).toBe(false);
 
   await page.mouse.click(point.x, point.y);
+}
+
+async function dragTaskLibraryNavigationItem(source: Locator, target: Locator) {
+  await source.evaluate(
+    (sourceElement, targetElement) => {
+      if (!(targetElement instanceof HTMLElement)) throw new Error("Missing drag target.");
+      const transfer = new DataTransfer();
+      sourceElement.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+      targetElement.dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+      targetElement.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+      sourceElement.dispatchEvent(
+        new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+    },
+    await target.elementHandle()
+  );
 }
 
 async function selectTask(page: Page, name: string) {
@@ -249,6 +277,41 @@ test("keeps the desktop Braindump familiar and the New List editor anchored", as
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
   await expect(createList).toBeFocused();
+});
+
+test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Desktop sidebar drag ordering needs one fine-pointer reference."
+  );
+  await gotoTasks(page);
+
+  for (const name of ["First List", "Second List"]) {
+    await page.getByRole("button", { name: "Create a List" }).click();
+    await page.getByRole("textbox", { name: "List name" }).fill(name);
+    await page.getByRole("button", { name: "Create List" }).click();
+  }
+  const navigation = page.getByRole("navigation", { name: "Task views" });
+  const listRows = navigation.locator('[data-task-library-reorder-item^="list:"]');
+  await expect(listRows).toHaveCount(2);
+  await expect(listRows.nth(0)).toContainText("First List");
+  await expect(listRows.nth(0)).toHaveAttribute("draggable", "true");
+  await dragTaskLibraryNavigationItem(listRows.nth(0), listRows.nth(1));
+  await expect(listRows.nth(0)).toContainText("Second List");
+  await expect(listRows.nth(1)).toContainText("First List");
+
+  for (const name of ["First label", "Second label"]) {
+    await page.getByRole("button", { name: "Create a label" }).click();
+    await page.getByRole("textbox", { name: "Label name" }).fill(name);
+    await page.getByRole("button", { name: "Create label", exact: true }).click();
+  }
+  const labelRows = navigation.locator('[data-task-library-reorder-item^="label:"]');
+  await expect(labelRows).toHaveCount(2);
+  await expect(labelRows.nth(0)).toContainText("First label");
+  await expect(labelRows.nth(0)).toHaveAttribute("draggable", "true");
+  await dragTaskLibraryNavigationItem(labelRows.nth(0), labelRows.nth(1));
+  await expect(labelRows.nth(0)).toContainText("Second label");
+  await expect(labelRows.nth(1)).toContainText("First label");
 });
 
 test("shares the header Braindump toggle across Tasks and Planner without reserving space", async ({
@@ -563,6 +626,12 @@ test("activates Tasks batch selection from native modifiers and right-click", as
     page.getByRole("menu", { name: "Actions for Book the dentist appointment" })
   ).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  const singleMenu = page.getByRole("menu", {
+    name: "Actions for Book the dentist appointment"
+  });
+  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+    await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
+  }
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await firstBraindumpTask.click({ modifiers: ["Meta"] });
@@ -714,7 +783,14 @@ test("offers immediate Trash undo and restores focus to the task", async ({ page
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
-  await page.getByRole("button", { name: "Move Review launch notes to Trash" }).click();
+  await expect(page.getByRole("button", { name: "Move Review launch notes to Trash" })).toHaveCount(
+    0
+  );
+  await page.getByRole("button", { name: "View details for Review launch notes" }).click();
+  await page
+    .getByRole("dialog", { name: "Task details for Review launch notes" })
+    .getByRole("button", { name: "Move to Trash" })
+    .click();
   const undoStatus = page.getByText("Moved “Review launch notes” to Trash.").locator("..");
   await undoStatus.getByRole("button", { name: "Undo" }).click();
 
@@ -729,8 +805,15 @@ test("keeps Trash completion read-only and requires the exact title for permanen
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
 
+  await expect(
+    page.getByRole("button", { name: "Move Shape the day before it shapes you to Trash" })
+  ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Move Shape the day before it shapes you to Trash" })
+    .getByRole("button", { name: "View details for Shape the day before it shapes you" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await selectTaskView(page, "Trash");
   await expect(

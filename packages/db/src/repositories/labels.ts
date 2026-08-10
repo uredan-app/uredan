@@ -56,6 +56,30 @@ const assignLabelsInputSchema = z
   })
   .strict();
 
+const reorderLabelsInputSchema = z
+  .object({
+    labelIds: z
+      .array(advancedEntityIdSchema)
+      .min(1)
+      .max(500)
+      .refine((values) => new Set(values).size === values.length),
+    expectedVersions: z.record(advancedEntityIdSchema, advancedEntityVersionSchema)
+  })
+  .strict()
+  .superRefine((input, context) => {
+    const expectedIds = Object.keys(input.expectedVersions);
+    if (
+      expectedIds.length !== input.labelIds.length ||
+      input.labelIds.some((labelId) => !(labelId in input.expectedVersions))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the label IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+  });
+
 const taskIdSetSchema = z
   .array(advancedEntityIdSchema)
   .max(100)
@@ -126,7 +150,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
                 : isNull(taskLabels.archivedAt)
           )
         )
-        .orderBy(asc(taskLabels.normalizedName), asc(taskLabels.id));
+        .orderBy(asc(taskLabels.sortKey), asc(taskLabels.normalizedName), asc(taskLabels.id));
     },
 
     async getById(ownerId: string, labelId: string): Promise<TaskLabel | null> {
@@ -181,6 +205,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           name: taskLabels.name,
           normalizedName: taskLabels.normalizedName,
           colorToken: taskLabels.colorToken,
+          sortKey: taskLabels.sortKey,
           archivedAt: taskLabels.archivedAt,
           version: taskLabels.version,
           createdAt: taskLabels.createdAt,
@@ -201,7 +226,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             labelScopeCondition(options.listId)
           )
         )
-        .orderBy(asc(taskLabels.normalizedName), asc(taskLabels.id));
+        .orderBy(asc(taskLabels.sortKey), asc(taskLabels.normalizedName), asc(taskLabels.id));
     },
 
     async listForTasks(ownerId: string, taskIdsValue: string[]): Promise<TaskLabelForTask[]> {
@@ -217,6 +242,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           name: taskLabels.name,
           normalizedName: taskLabels.normalizedName,
           colorToken: taskLabels.colorToken,
+          sortKey: taskLabels.sortKey,
           archivedAt: taskLabels.archivedAt,
           version: taskLabels.version,
           createdAt: taskLabels.createdAt,
@@ -246,6 +272,7 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         )
         .orderBy(
           asc(taskLabelAssignments.taskId),
+          asc(taskLabels.sortKey),
           asc(taskLabels.normalizedName),
           asc(taskLabels.id)
         );
@@ -379,6 +406,72 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           .returning();
         if (!created) throw new AdvancedEntityConflictError("The label could not be created.");
         return created;
+      });
+    },
+
+    async reorder(
+      ownerId: string,
+      inputValue: z.input<typeof reorderLabelsInputSchema>
+    ): Promise<TaskLabel[]> {
+      const input = reorderLabelsInputSchema.parse(inputValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const current = await transaction
+          .select()
+          .from(taskLabels)
+          .where(
+            and(
+              eq(taskLabels.ownerId, ownerId),
+              isNull(taskLabels.listId),
+              isNull(taskLabels.archivedAt)
+            )
+          )
+          .orderBy(asc(taskLabels.sortKey), asc(taskLabels.normalizedName), asc(taskLabels.id))
+          .for("update");
+        const currentById = new Map(current.map((label) => [label.id, label]));
+        if (
+          current.length !== input.labelIds.length ||
+          input.labelIds.some((labelId) => !currentById.has(labelId))
+        ) {
+          throw new AdvancedEntityConflictError("The active label set changed.");
+        }
+        for (const labelId of input.labelIds) {
+          const label = currentById.get(labelId)!;
+          const expectedVersion = input.expectedVersions[labelId];
+          if (expectedVersion !== label.version) {
+            throw new AdvancedEntityVersionConflictError(
+              "label",
+              expectedVersion ?? 0,
+              label.version
+            );
+          }
+        }
+
+        const now = new Date();
+        const reordered: TaskLabel[] = [];
+        for (const [index, labelId] of input.labelIds.entries()) {
+          const currentLabel = currentById.get(labelId)!;
+          const [updated] = await transaction
+            .update(taskLabels)
+            .set({
+              sortKey: (index + 1) * 1024,
+              version: currentLabel.version + 1,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                eq(taskLabels.id, labelId),
+                eq(taskLabels.version, currentLabel.version)
+              )
+            )
+            .returning();
+          if (!updated) {
+            throw new AdvancedEntityConflictError("A label changed during reorder.");
+          }
+          reordered.push(updated);
+        }
+        return reordered;
       });
     },
 

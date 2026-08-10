@@ -80,6 +80,7 @@ const applicationMethodByCapability = {
   "checklists.apply": "applyChecklist",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
   "labels.list": "listLabels",
+  "labels.reorder": "reorderLabels",
   "labels.get_for_task": "getTaskLabels",
   "labels.apply": "applyLabel",
   "labels.assign": "assignLabels",
