@@ -3227,6 +3227,7 @@ test("de-emphasizes completed and past Planner cards until interaction", async (
   const task = plannerTask(page, "demo-focus", "2026-07-27");
   await task.getByRole("button", { name: "Complete: Shape the day before it shapes you" }).click();
   const completedCard = task.locator('[data-slot="task-card"]');
+  const completedTitle = completedCard.locator('[data-slot="task-card-title"]');
   const reopen = task.getByRole("button", { name: "Reopen: Shape the day before it shapes you" });
   const completedState = reopen.locator('[data-task-completion-state="completed"]');
 
@@ -3234,7 +3235,8 @@ test("de-emphasizes completed and past Planner cards until interaction", async (
     "border-top-width",
     "0px"
   );
-  await expect(completedCard).toHaveCSS("opacity", "0.7");
+  await expect(completedCard).toHaveCSS("opacity", "0.9");
+  await expect(completedTitle).toHaveCSS("text-decoration-line", "none");
   await expect(completedState).toHaveCSS("background-color", /rgba?\([^)]+\)/);
   await completedCard.hover();
   await expect(completedCard).toHaveCSS("opacity", "1");

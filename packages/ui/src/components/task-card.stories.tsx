@@ -142,17 +142,43 @@ export const Completed: Story = {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
     const reopen = canvas.getByRole("button", { name: `Reopen: ${task.title}` });
+    const title = canvas.getByText(task.title);
     const completionState = reopen.querySelector<HTMLElement>(
       '[data-task-completion-state="completed"]'
     )!;
 
     await expect(reopen).toBeVisible();
-    await expect(card).toHaveAttribute("data-deemphasized", "true");
-    await expect(getComputedStyle(card).opacity).toBe("0.7");
+    await expect(card).toHaveAttribute("data-completed", "true");
+    await expect(card).not.toHaveAttribute("data-deemphasized");
+    await expect(getComputedStyle(card).opacity).toBe("0.9");
+    await expect(getComputedStyle(title).textDecorationLine).toBe("none");
     await expect(completionState).toHaveClass("bg-success", "text-background");
 
     reopen.focus();
     await waitFor(() => expect(getComputedStyle(card).opacity).toBe("1"));
+  }
+};
+
+export const CompletedNarrowLongTitle: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    task: {
+      ...task,
+      title: "Prepare the unusually detailed completed review with every decision recorded",
+      completed: true,
+      priority: "none"
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const title = canvas.getByText(
+      "Prepare the unusually detailed completed review with every decision recorded"
+    );
+
+    await expect(getComputedStyle(card).opacity).toBe("0.9");
+    await expect(getComputedStyle(title).textDecorationLine).toBe("none");
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }
 };
 
