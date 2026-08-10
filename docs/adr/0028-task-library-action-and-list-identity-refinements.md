@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-08-10
+- Partially superseded by:
+  [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and

@@ -5,6 +5,7 @@ import { taskLibraryPageCount } from "@/lib/task-library-views";
 
 import {
   archivedLabelFocusAfterRemoval,
+  exactLabelVersions,
   exactListVersions,
   exactTaskVersions,
   parseHiddenSmartViews,
@@ -202,6 +203,15 @@ describe("Task Library lifecycle helpers", () => {
         { id: secondLabelId, version: 3 }
       ])
     ).toEqual({ [firstLabelId]: 7, [secondLabelId]: 3 });
+  });
+
+  it("maps every active label version to the strict reorder record", () => {
+    expect(
+      exactLabelVersions([
+        { id: firstLabelId, version: 4 },
+        { id: secondLabelId, version: 9 }
+      ])
+    ).toEqual({ [firstLabelId]: 4, [secondLabelId]: 9 });
   });
 
   it("keeps archived List projections task-read-only without disabling ordinary Lists", () => {

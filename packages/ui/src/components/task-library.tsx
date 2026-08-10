@@ -1,7 +1,15 @@
 "use client";
 
 import { AlertCircleIcon, ListFilterIcon, LoaderCircleIcon, SearchIcon } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState
+} from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -32,6 +40,10 @@ export type TaskLibraryNavigationSection = {
   label: string;
   items: TaskLibraryNavigationItem[];
   action?: ReactNode | ((surface: TaskLibraryActionSurface) => ReactNode);
+  reorder?: {
+    disabled?: boolean;
+    onReorder: (itemIds: string[]) => void | Promise<void>;
+  };
 };
 
 export type TaskLibraryProps = {
@@ -49,6 +61,7 @@ export type TaskLibraryProps = {
   onFiltersOpenChange: (open: boolean) => void;
   activeFilterCount?: number;
   actions?: ReactNode;
+  overflowAction?: ReactNode;
   resultCount?: number;
   resultUnit?: {
     singular: string;
@@ -86,6 +99,7 @@ function TaskLibrary({
   onFiltersOpenChange,
   activeFilterCount = 0,
   actions,
+  overflowAction,
   resultCount,
   resultUnit = { singular: "task", plural: "tasks" },
   loading = false,
@@ -106,6 +120,9 @@ function TaskLibrary({
   const filtersRef = useRef<HTMLDivElement>(null);
   const filtersTriggerRef = useRef<HTMLButtonElement>(null);
   const previousFiltersOpenRef = useRef(filtersOpen);
+  const draggedNavigationItemRef = useRef<{ itemId: string; sectionId: string } | null>(null);
+  const [dragOverNavigationItemId, setDragOverNavigationItemId] = useState<string | null>(null);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState("");
 
   useEffect(() => {
     if (
@@ -129,6 +146,40 @@ function TaskLibrary({
     surface: TaskLibraryActionSurface
   ) {
     return typeof action === "function" ? action(surface) : action;
+  }
+
+  function beginNavigationDrag(
+    event: DragEvent<HTMLButtonElement>,
+    sectionId: string,
+    itemId: string
+  ) {
+    draggedNavigationItemRef.current = { sectionId, itemId };
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", itemId);
+  }
+
+  function finishNavigationDrop(
+    event: DragEvent<HTMLButtonElement>,
+    section: TaskLibraryNavigationSection,
+    targetItemId: string
+  ) {
+    event.preventDefault();
+    const dragged = draggedNavigationItemRef.current;
+    draggedNavigationItemRef.current = null;
+    setDragOverNavigationItemId(null);
+    if (!dragged || dragged.sectionId !== section.id || dragged.itemId === targetItemId) return;
+
+    const sourceIndex = section.items.findIndex(({ id }) => id === dragged.itemId);
+    const targetIndex = section.items.findIndex(({ id }) => id === targetItemId);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+    const nextItems = [...section.items];
+    const [movedItem] = nextItems.splice(sourceIndex, 1);
+    if (!movedItem) return;
+    nextItems.splice(targetIndex, 0, movedItem);
+    void section.reorder?.onReorder(nextItems.map(({ id }) => id));
+    setReorderAnnouncement(
+      `${movedItem.label} moved to position ${targetIndex + 1} of ${nextItems.length} in ${section.label}.`
+    );
   }
 
   const selectedItem = sections
@@ -164,10 +215,40 @@ function TaskLibrary({
                   <li key={item.id}>
                     <button
                       type="button"
+                      draggable={Boolean(section.reorder && !section.reorder.disabled)}
+                      data-task-library-reorder-item={
+                        section.reorder && !section.reorder.disabled ? item.id : undefined
+                      }
                       aria-current={selectedId === item.id ? "page" : undefined}
+                      title={
+                        section.reorder && !section.reorder.disabled
+                          ? `Open ${item.label}. Drag to reorder within ${section.label}.`
+                          : undefined
+                      }
                       onClick={() => onSelectedIdChange(item.id)}
+                      onDragStart={(event) => beginNavigationDrag(event, section.id, item.id)}
+                      onDragOver={(event) => {
+                        if (draggedNavigationItemRef.current?.sectionId !== section.id) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        setDragOverNavigationItemId(item.id);
+                      }}
+                      onDragLeave={() => {
+                        setDragOverNavigationItemId((current) =>
+                          current === item.id ? null : current
+                        );
+                      }}
+                      onDrop={(event) => finishNavigationDrop(event, section, item.id)}
+                      onDragEnd={() => {
+                        draggedNavigationItemRef.current = null;
+                        setDragOverNavigationItemId(null);
+                      }}
                       className={cn(
                         "flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+                        section.reorder &&
+                          !section.reorder.disabled &&
+                          "cursor-grab active:cursor-grabbing",
+                        dragOverNavigationItemId === item.id && "ring-2 ring-inset ring-ring",
                         selectedId === item.id && "bg-accent font-medium text-accent-foreground"
                       )}
                     >
@@ -190,6 +271,9 @@ function TaskLibrary({
               </ul>
             </div>
           ))}
+          <p className="sr-only" role="status" aria-live="polite">
+            {reorderAnnouncement}
+          </p>
         </nav>
       </aside>
 
@@ -210,9 +294,13 @@ function TaskLibrary({
               <Button
                 ref={filtersTriggerRef}
                 type="button"
-                size="sm"
-                variant={filtersOpen ? "secondary" : "outline"}
-                className="max-sm:px-0"
+                size="icon-sm"
+                variant="ghost"
+                data-active={filtersOpen || activeFilterCount > 0 || undefined}
+                className={cn(
+                  "relative size-11 border-0 md:size-8",
+                  (filtersOpen || activeFilterCount > 0) && "bg-accent text-accent-foreground"
+                )}
                 aria-label={
                   activeFilterCount > 0
                     ? `Filters, ${activeFilterCount} active ${activeFilterCount === 1 ? "criterion" : "criteria"}`
@@ -221,14 +309,14 @@ function TaskLibrary({
                 aria-expanded={filtersOpen}
                 aria-controls={filtersId}
                 onClick={() => onFiltersOpenChange(!filtersOpen)}
+                title="Filters"
               >
                 <ListFilterIcon aria-hidden="true" />
-                <span className="max-sm:hidden">Filters</span>
                 {activeFilterCount > 0 ? (
                   <>
                     <span
                       aria-hidden="true"
-                      className="rounded-full bg-foreground/10 px-1.5 text-[0.6875rem] tabular-nums max-sm:hidden"
+                      className="absolute -right-0.5 -top-0.5 grid min-h-3.5 min-w-3.5 place-items-center rounded-full bg-primary px-0.5 text-[0.5625rem] leading-none text-primary-foreground tabular-nums"
                     >
                       {activeFilterCount}
                     </span>
@@ -239,6 +327,7 @@ function TaskLibrary({
                   </>
                 ) : null}
               </Button>
+              {overflowAction}
             </div>
           </div>
 

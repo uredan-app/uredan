@@ -112,6 +112,7 @@ describe("advanced capability contracts", () => {
       "checklists.apply",
       "tasks.group_as_checklist",
       "labels.list",
+      "labels.reorder",
       "labels.get_for_task",
       "labels.apply",
       "labels.assign",
@@ -145,6 +146,14 @@ describe("advanced capability contracts", () => {
     expect(getCapability("labels.assign").browser).toMatchObject({
       entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
       operation: "PUT"
+    });
+    expect(getCapability("labels.reorder")).toMatchObject({
+      mode: "write",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/labels/reorder/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "labels_reorder", scope: "tasks:write" }
     });
     expect(getCapability("labels.remove")).toMatchObject({
       mode: "delete",
@@ -394,6 +403,30 @@ describe("advanced capability contracts", () => {
       labels: [label]
     });
     expect(prepare).toHaveBeenCalledWith(principal, "tasks:read");
+  });
+
+  it("dispatches an exact label order as one idempotent write", async () => {
+    const reordered = [
+      { ...label, id: nextTaskId, name: "Home", normalizedName: "home", version: 3 },
+      { ...label, version: 2 }
+    ];
+    const reorderLabels = vi.fn().mockResolvedValue(reordered);
+    const { application, prepare, executeIdempotently } = createHarness({ reorderLabels });
+    const input = {
+      idempotencyKey,
+      labelIds: [nextTaskId, entityId],
+      expectedVersions: { [nextTaskId]: 2, [entityId]: 1 }
+    };
+
+    await expect(application.reorderLabels(principal, input)).resolves.toEqual({
+      labels: reordered
+    });
+    expect(prepare).toHaveBeenCalledWith(principal, "tasks:write");
+    expect(reorderLabels).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "labels.reorder", idempotencyKey }),
+      expect.any(Function)
+    );
   });
 
   it("requires delete scope for archived label removal", async () => {

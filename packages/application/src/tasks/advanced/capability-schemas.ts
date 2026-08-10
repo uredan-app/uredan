@@ -274,6 +274,33 @@ const listLabelsInputSchema = z
   })
   .strict();
 const listLabelsOutputSchema = z.object({ labels: labelsSchema }).strict();
+const reorderLabelsInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    labelIds: z
+      .array(advancedEntityIdSchema)
+      .min(1)
+      .max(500)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Label IDs must be unique."
+      }),
+    expectedVersions: z.record(advancedEntityIdSchema, entityVersionSchema)
+  })
+  .strict()
+  .superRefine((input, context) => {
+    const expectedIds = Object.keys(input.expectedVersions);
+    if (
+      expectedIds.length !== input.labelIds.length ||
+      input.labelIds.some((labelId) => !(labelId in input.expectedVersions))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the label IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+  });
+const reorderLabelsOutputSchema = z.object({ labels: labelsSchema }).strict();
 const getTaskLabelsInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const getTaskLabelsOutputSchema = z
   .object({
@@ -481,6 +508,10 @@ export const advancedCapabilitySchemasById = {
   "labels.list": {
     input: listLabelsInputSchema,
     output: listLabelsOutputSchema
+  },
+  "labels.reorder": {
+    input: reorderLabelsInputSchema,
+    output: reorderLabelsOutputSchema
   },
   "labels.get_for_task": {
     input: getTaskLabelsInputSchema,

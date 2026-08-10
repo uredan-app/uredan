@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { BookmarkPlusIcon, ListPlusIcon, PlusIcon } from "lucide-react";
+import { BookmarkPlusIcon, EllipsisIcon, ListPlusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import { Button } from "./button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
@@ -12,6 +12,9 @@ import {
   type TaskLibraryNavigationSection,
   type TaskLibraryProps
 } from "./task-library";
+
+const reorderLists = fn();
+const reorderLabels = fn();
 
 const sections: TaskLibraryNavigationSection[] = [
   {
@@ -45,6 +48,7 @@ const sections: TaskLibraryNavigationSection[] = [
       { id: "list:work", label: "Work", count: 9 },
       { id: "list:home", label: "Home", count: 4 }
     ],
+    reorder: { onReorder: reorderLists },
     action: (
       <Button type="button" variant="ghost" size="sm" aria-label="Create a List">
         <ListPlusIcon />
@@ -62,6 +66,7 @@ const sections: TaskLibraryNavigationSection[] = [
         visual: <LabelColorIcon colorToken="rose" />
       }
     ],
+    reorder: { onReorder: reorderLabels },
     action: (
       <Button type="button" variant="ghost" size="sm" aria-label="Create a label">
         <PlusIcon />
@@ -154,6 +159,11 @@ const meta = {
     ),
     resultCount: 2,
     actions: <Button size="sm">New task</Button>,
+    overflowAction: (
+      <Button variant="ghost" size="icon-sm" aria-label="More task view actions">
+        <EllipsisIcon />
+      </Button>
+    ),
     hasResults: true,
     hasMore: true,
     onLoadMore: fn(),
@@ -188,9 +198,20 @@ export const Default: Story = {
     ).toBeInTheDocument();
     await expect(canvas.getByRole("button", { name: "Create a List" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Create a label" })).toBeVisible();
+    const workList = canvas.getByRole("button", { name: "Work 9" });
+    const homeList = canvas.getByRole("button", { name: "Home 4" });
+    await expect(workList).toHaveAttribute("draggable", "true");
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(workList, { dataTransfer });
+    fireEvent.dragOver(homeList, { dataTransfer });
+    fireEvent.drop(homeList, { dataTransfer });
+    await expect(reorderLists).toHaveBeenCalledWith(["braindump", "list:home", "list:work"]);
 
     await expect(canvas.queryByRole("searchbox", { name: "Search tasks" })).not.toBeInTheDocument();
     const filters = canvas.getByRole("button", { name: "Filters" });
+    await expect(filters.nextElementSibling).toBe(
+      canvas.getByRole("button", { name: "More task view actions" })
+    );
     await userEvent.click(filters);
     await expect(args.onFiltersOpenChange).toHaveBeenCalledWith(true);
     await expect(filters).toHaveAttribute("aria-expanded", "true");

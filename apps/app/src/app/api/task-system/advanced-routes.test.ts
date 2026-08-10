@@ -26,6 +26,7 @@ const routeMocks = vi.hoisted(() => {
     previewImport: vi.fn(),
     removeLabel: vi.fn(),
     removeListLabel: vi.fn(),
+    reorderLabels: vi.fn(),
     rollbackImport: vi.fn(),
     setReminder: vi.fn(),
     snoozeReminder: vi.fn()
@@ -62,6 +63,7 @@ import {
   PUT as assignListLabels
 } from "./tasks/[taskId]/list-labels/route";
 import { GET as listLabels, POST as applyLabel } from "./labels/route";
+import { PUT as reorderLabels } from "./labels/reorder/route";
 import { DELETE as removeLabel } from "./labels/[labelId]/route";
 import { DELETE as removeListLabel } from "./list-labels/[labelId]/route";
 import { GET as listListLabels, POST as applyListLabel } from "./lists/[listId]/labels/route";
@@ -225,6 +227,13 @@ describe("advanced task-system routes", () => {
     expect(routeMocks.application.applyLabel).toHaveBeenCalledWith(principal, {
       command: { kind: "create" }
     });
+    const reorderBody = {
+      idempotencyKey: "77777777-7777-4777-8777-777777777777",
+      labelIds: [labelId],
+      expectedVersions: { [labelId]: 2 }
+    };
+    await reorderLabels(request("/api/task-system/labels/reorder", "PUT", reorderBody));
+    expect(routeMocks.application.reorderLabels).toHaveBeenCalledWith(principal, reorderBody);
     await getTaskLabels(request(`/api/task-system/tasks/${taskId}/labels`), taskContext);
     await assignLabels(
       request(`/api/task-system/tasks/${taskId}/labels`, "PUT", {

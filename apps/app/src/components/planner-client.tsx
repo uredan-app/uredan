@@ -292,6 +292,7 @@ function minutesInTimeZone(timeZone: string, instant = new Date()): number {
 
 type TaskDragData = {
   taskId: string;
+  taskIds: string[];
   title: string;
   group: string;
   dimension: TaskDragDimension;
@@ -832,6 +833,10 @@ function taskDragData(value: unknown): TaskDragData | null {
   const candidate = value as Partial<TaskDragData>;
   if (
     typeof candidate.taskId !== "string" ||
+    !Array.isArray(candidate.taskIds) ||
+    candidate.taskIds.length === 0 ||
+    candidate.taskIds.some((taskId) => typeof taskId !== "string") ||
+    !candidate.taskIds.includes(candidate.taskId) ||
     typeof candidate.title !== "string" ||
     typeof candidate.group !== "string" ||
     (candidate.dimension !== "organization" && candidate.dimension !== "planning")
@@ -947,6 +952,58 @@ function moveTaskGroups(
       group,
       tasks.map((task) => taskByViewId.get(task.id) ?? task)
     ])
+  );
+}
+
+export function placeTaskBlockInGroup(
+  groups: TaskGroups,
+  taskIds: readonly string[],
+  destinationGroup: string,
+  requestedIndex?: number
+): TaskGroups {
+  const selectedIds = new Set(taskIds);
+  const orderedTasks = flattenTaskGroups(groups).filter((task) => selectedIds.has(task.id));
+  if (orderedTasks.length !== selectedIds.size) return groups;
+
+  const next = Object.fromEntries(
+    Object.entries(groups).map(([group, tasks]) => [
+      group,
+      tasks.filter((task) => !selectedIds.has(task.id))
+    ])
+  ) as TaskGroups;
+  const destination = next[destinationGroup] ?? [];
+  const insertionIndex = Math.max(
+    0,
+    Math.min(requestedIndex ?? destination.length, destination.length)
+  );
+  next[destinationGroup] = [
+    ...destination.slice(0, insertionIndex),
+    ...orderedTasks.map((task) => ({ ...task, ...placementForGroup(destinationGroup) })),
+    ...destination.slice(insertionIndex)
+  ];
+  return next;
+}
+
+export function moveTaskGroupBlock(
+  groups: TaskGroups,
+  event: DragOverEvent | DragEndEvent,
+  data: TaskDragData
+): TaskGroups {
+  if (data.taskIds.length <= 1) return moveTaskGroups(groups, event, data);
+  const primaryMoved = moveTaskGroups(groups, event, data);
+  const destinationGroup = findTaskGroup(primaryMoved, data.taskId, data.dimension, data.group);
+  const destination = primaryMoved[destinationGroup] ?? [];
+  const primaryIndex = destination.findIndex((task) => task.id === data.taskId);
+  if (primaryIndex < 0) return groups;
+  const selectedIds = new Set(data.taskIds);
+  const selectedBeforePrimary = destination
+    .slice(0, primaryIndex)
+    .filter((task) => selectedIds.has(task.id)).length;
+  return placeTaskBlockInGroup(
+    groups,
+    data.taskIds,
+    destinationGroup,
+    primaryIndex - selectedBeforePrimary
   );
 }
 
@@ -1549,6 +1606,7 @@ type SortableTaskProps = {
   deemphasized?: boolean;
   selected: boolean;
   bulkSelected: boolean;
+  selectionTaskIds: readonly string[];
   contextMenuEnabled: boolean;
   contextSelectionCount: number;
   contextSelectionAllCompleted: boolean;
@@ -1605,6 +1663,7 @@ function SortableTask({
   deemphasized = false,
   selected,
   bulkSelected,
+  selectionTaskIds,
   contextMenuEnabled,
   contextSelectionCount,
   contextSelectionAllCompleted,
@@ -1641,7 +1700,7 @@ function SortableTask({
   renderRecurrenceControl
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
-  const dragDisabled = readOnly || selected || placementPending;
+  const dragDisabled = readOnly || placementPending || (selected && !bulkSelected);
   const inlinePropertiesDisabled = readOnly || selected;
   const dueLabel = task.dueDate ? format(parseISO(task.dueDate), "MMM d") : null;
   const dueState = task.dueDate
@@ -1683,6 +1742,7 @@ function SortableTask({
     disabled: dragDisabled,
     data: {
       taskId: task.id,
+      taskIds: bulkSelected ? [...selectionTaskIds] : [task.id],
       title: task.title,
       group,
       dimension
@@ -1945,133 +2005,113 @@ function SortableTask({
             Copy as plain text
           </ContextMenuItem>
           <ContextMenuSeparator />
-          {multipleTasksSelected ? (
-            <>
-              <ContextMenuLabel>Properties</ContextMenuLabel>
-              <ContextMenuSub>
-                <ContextMenuSubTrigger icon={<FolderInputIcon />} disabled={readOnly}>
-                  List
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent aria-label="Assign List">
-                  <ContextMenuItem
-                    icon={<TaskListIcon variant="none" />}
-                    disabled={readOnly}
-                    onClick={() => void onAssignSelectionList(null)}
-                  >
-                    No list
-                  </ContextMenuItem>
-                  {listOptions.map((listOption) => (
-                    <ContextMenuItem
-                      key={listOption.id}
-                      icon={
-                        <TaskListIcon icon={listOption.icon} colorToken={listOption.colorToken} />
-                      }
-                      disabled={readOnly}
-                      onClick={() => void onAssignSelectionList(listOption.id)}
-                    >
-                      {listOption.name}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-              <ContextMenuSub>
-                <ContextMenuSubTrigger
-                  icon={<TagIcon />}
-                  disabled={readOnly || labelsLoading || labelsOffline || labelOptions.length === 0}
-                >
-                  Label
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent aria-label="Add label">
-                  {labelOptions.map((labelOption) => (
-                    <ContextMenuItem
-                      key={labelOption.id}
-                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
-                      disabled={readOnly || labelsLoading || labelsOffline}
-                      onClick={() => void onAddSelectionLabel(labelOption)}
-                    >
-                      {labelOption.name}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-              <ContextMenuSub>
-                <ContextMenuSubTrigger icon={<FlagIcon />} disabled={readOnly}>
-                  Priority
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent aria-label="Set priority">
-                  {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
-                    <ContextMenuItem
-                      key={priorityOption.value}
-                      icon={<TaskPriorityIndicator priority={priorityOption.value} decorative />}
-                      disabled={readOnly}
-                      onClick={() => void onSetSelectionPriority(priorityOption.value)}
-                    >
-                      {priorityOption.label}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-              <ContextMenuSub>
-                <ContextMenuSubTrigger
-                  icon={<CalendarDaysIcon />}
-                  disabled={readOnly || placementPending}
-                >
-                  Plan
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent aria-label="Set planned date">
-                  {dayOptions.map((option) => (
-                    <ContextMenuItem
-                      key={option.value ?? "none"}
-                      icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
-                      disabled={readOnly || placementPending}
-                      onClick={() => void onMoveSelection(option.value)}
-                    >
-                      {option.label}
-                      {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
-                      {option.label === "Next week’s backlog" ? (
-                        <ContextMenuShortcut keys={["B"]} />
-                      ) : null}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-              <ContextMenuSub>
-                <ContextMenuSubTrigger icon={<CalendarClockIcon />} disabled={readOnly}>
-                  Due date
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent aria-label="Set due date">
-                  {dueOptions.map((option) => (
-                    <ContextMenuItem
-                      key={option.value ?? "none"}
-                      icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
-                      disabled={readOnly}
-                      onClick={() => void onSetSelectionDue(option.value)}
-                    >
-                      {option.label}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-            </>
-          ) : (
-            <>
-              <ContextMenuLabel>Plan</ContextMenuLabel>
-              {dayOptions.map((option) => (
+          <>
+            <ContextMenuLabel>Properties</ContextMenuLabel>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<FolderInputIcon />} disabled={readOnly}>
+                List
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Assign List">
                 <ContextMenuItem
-                  key={option.value ?? "none"}
-                  icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
-                  disabled={readOnly || placementPending}
-                  onClick={() => void onMoveSelection(option.value)}
+                  icon={<TaskListIcon variant="none" />}
+                  disabled={readOnly}
+                  onClick={() => void onAssignSelectionList(null)}
                 >
-                  {option.label}
-                  {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
-                  {option.label === "Next week’s backlog" ? (
-                    <ContextMenuShortcut keys={["B"]} />
-                  ) : null}
+                  No list
                 </ContextMenuItem>
-              ))}
-            </>
-          )}
+                {listOptions.map((listOption) => (
+                  <ContextMenuItem
+                    key={listOption.id}
+                    icon={
+                      <TaskListIcon icon={listOption.icon} colorToken={listOption.colorToken} />
+                    }
+                    disabled={readOnly}
+                    onClick={() => void onAssignSelectionList(listOption.id)}
+                  >
+                    {listOption.name}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger
+                icon={<TagIcon />}
+                disabled={readOnly || labelsLoading || labelsOffline || labelOptions.length === 0}
+              >
+                Label
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Add label">
+                {labelOptions.map((labelOption) => (
+                  <ContextMenuItem
+                    key={labelOption.id}
+                    icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                    disabled={readOnly || labelsLoading || labelsOffline}
+                    onClick={() => void onAddSelectionLabel(labelOption)}
+                  >
+                    {labelOption.name}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<FlagIcon />} disabled={readOnly}>
+                Priority
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set priority">
+                {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
+                  <ContextMenuItem
+                    key={priorityOption.value}
+                    icon={<TaskPriorityIndicator priority={priorityOption.value} decorative />}
+                    disabled={readOnly}
+                    onClick={() => void onSetSelectionPriority(priorityOption.value)}
+                  >
+                    {priorityOption.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger
+                icon={<CalendarDaysIcon />}
+                disabled={readOnly || placementPending}
+              >
+                Plan
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set planned date">
+                {dayOptions.map((option) => (
+                  <ContextMenuItem
+                    key={option.value ?? "none"}
+                    icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+                    disabled={readOnly || placementPending}
+                    onClick={() => void onMoveSelection(option.value)}
+                  >
+                    {option.label}
+                    {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+                    {option.label === "Next week’s backlog" ? (
+                      <ContextMenuShortcut keys={["B"]} />
+                    ) : null}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<CalendarClockIcon />} disabled={readOnly}>
+                Due date
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set due date">
+                {dueOptions.map((option) => (
+                  <ContextMenuItem
+                    key={option.value ?? "none"}
+                    icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
+                    disabled={readOnly}
+                    onClick={() => void onSetSelectionDue(option.value)}
+                  >
+                    {option.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          </>
         </ContextMenuContent>
       </ContextMenu>
       {isDragging ? (
@@ -3845,10 +3885,44 @@ export function PlannerClient({
 
   async function moveSelectedTasks(destination: string | null) {
     const selectedTasks = selectedTasksInVisibleOrder();
-    for (const task of selectedTasks) {
-      if (taskGroup(currentTask(task)) !== (destination ?? BRAINDUMP_GROUP)) {
-        await moveTaskToGroup(task, destination);
+    if (selectedTasks.length === 0 || !ensureWritable()) return;
+    if (!requireCompletePlannerRangeForPlacement()) return;
+    const destinationGroup = destination ?? BRAINDUMP_GROUP;
+    if (!acquirePlacementLock()) {
+      setNotice("Another task move is still saving. Try again when it finishes.");
+      return;
+    }
+
+    try {
+      if (!(await loadDestinationGroup(destinationGroup))) {
+        setNotice("The destination could not be loaded. Try again.");
+        return;
       }
+      const previous = groupsRef.current;
+      const taskIds = selectedTasks.map(({ id }) => id);
+      const sourceGroups = Object.entries(previous)
+        .filter(([, tasks]) => tasks.some((task) => taskIds.includes(task.id)))
+        .map(([group]) => group);
+      const destinationIndex = (previous[destinationGroup] ?? []).filter(
+        (task) => !taskIds.includes(task.id)
+      ).length;
+      const finalGroups = normalizeMovedGroups(
+        placeTaskBlockInGroup(previous, taskIds, destinationGroup, destinationIndex)
+      );
+      const moved = await persistReorder(
+        toReorderLists(finalGroups, [...sourceGroups, destinationGroup]),
+        `Moved ${selectedTasks.length} ${selectedTasks.length === 1 ? "task" : "tasks"} to ${taskGroupLabel(destinationGroup)}.`,
+        "The selected tasks were not moved. Newer planner changes were kept.",
+        {
+          lockHeld: true,
+          taskId: taskIds[0],
+          taskIds,
+          announceSuccess: true
+        }
+      );
+      if (moved) clearTaskSelection();
+    } finally {
+      releasePlacementLock();
     }
   }
 
@@ -5341,6 +5415,7 @@ export function PlannerClient({
       optimistic?: boolean;
       lockHeld?: boolean;
       taskId?: string;
+      taskIds?: readonly string[];
       announceSuccess?: boolean;
       notifyFailure?: boolean;
     } = {}
@@ -5400,22 +5475,27 @@ export function PlannerClient({
             taskIds: list.taskIds.map(resolveTaskId)
           }));
           if (usesReplica) {
-            const movedTaskId = options.taskId ? resolveTaskId(options.taskId) : null;
-            const destination = movedTaskId
-              ? resolvedLists.find((list) => list.taskIds.includes(movedTaskId))
+            const movedTaskIds = (options.taskIds ?? (options.taskId ? [options.taskId] : [])).map(
+              resolveTaskId
+            );
+            const destination = movedTaskIds.length
+              ? resolvedLists.find((list) => movedTaskIds.every((id) => list.taskIds.includes(id)))
               : undefined;
-            if (!movedTaskId || !destination) {
-              throw new Error("The moved task could not be placed.");
+            if (movedTaskIds.length === 0 || !destination) {
+              throw new Error("The moved tasks could not be placed.");
             }
-            await currentReplica().place(movedTaskId, {
-              ...placementForGroup(
-                destination.plannedDate ??
-                  (destination.backlogWeekStart
-                    ? weeklyBacklogGroup(destination.backlogWeekStart)
-                    : BRAINDUMP_GROUP)
-              ),
-              index: destination.taskIds.indexOf(movedTaskId)
-            });
+            const destinationPlacement = placementForGroup(
+              destination.plannedDate ??
+                (destination.backlogWeekStart
+                  ? weeklyBacklogGroup(destination.backlogWeekStart)
+                  : BRAINDUMP_GROUP)
+            );
+            for (const movedTaskId of movedTaskIds) {
+              await currentReplica().place(movedTaskId, {
+                ...destinationPlacement,
+                index: destination.taskIds.indexOf(movedTaskId)
+              });
+            }
             return undefined;
           }
           const taskById = new Map(
@@ -5721,7 +5801,13 @@ export function PlannerClient({
     dragSnapshotRef.current = groupsRef.current;
     setDragGroups(groupsRef.current);
     const data = taskDragData(event.operation.source?.data);
-    if (data) setDragAnnouncement(`Picked up ${data.title}.`);
+    if (data) {
+      setDragAnnouncement(
+        data.taskIds.length > 1
+          ? `Picked up ${data.taskIds.length} selected tasks.`
+          : `Picked up ${data.title}.`
+      );
+    }
   }
 
   function handleDragOver(event: DragOverEvent) {
@@ -5738,13 +5824,15 @@ export function PlannerClient({
     const timelineTarget = timelineDropData(event.operation.target.data);
     if (timelineTarget) {
       setDragAnnouncement(
-        `${data.title}, schedule at ${formatTimelineTime(timelineTarget.timelineStartMinutes)}.`
+        data.taskIds.length > 1
+          ? "Selected tasks can move between Planner lists, but exact Timeline scheduling remains single-task."
+          : `${data.title}, schedule at ${formatTimelineTime(timelineTarget.timelineStartMinutes)}.`
       );
       return;
     }
     const dimension = taskDragDimensionForOperation(event, data);
     const next = normalizeMovedGroups(
-      moveTaskGroups(dragSnapshotRef.current ?? groupsRef.current, event, data),
+      moveTaskGroupBlock(dragSnapshotRef.current ?? groupsRef.current, event, data),
       dimension
     );
     const task = findTask(next, data.taskId);
@@ -5752,9 +5840,11 @@ export function PlannerClient({
     const group = findTaskGroup(next, data.taskId, dimension, data.group);
     const position = (next[group]?.findIndex((candidate) => candidate.id === task.id) ?? 0) + 1;
     setDragAnnouncement(
-      `${task.title}, ${taskGroupLabel(group, dimension)}, position ${position} of ${
-        next[group]?.length ?? 1
-      }.`
+      data.taskIds.length > 1
+        ? `${data.taskIds.length} tasks, ${taskGroupLabel(group, dimension)}, starting at position ${position}.`
+        : `${task.title}, ${taskGroupLabel(group, dimension)}, position ${position} of ${
+            next[group]?.length ?? 1
+          }.`
     );
   }
 
@@ -5787,6 +5877,12 @@ export function PlannerClient({
     const timelineTarget = timelineDropData(event.operation.target?.data);
     if (timelineTarget) {
       setDragGroups(null);
+      if (data.taskIds.length > 1) {
+        setDragAnnouncement(
+          "Move cancelled. Exact Timeline scheduling is available for one task at a time."
+        );
+        return;
+      }
       setDragAnnouncement("");
       void setTimelineStart(
         sourceId,
@@ -5797,7 +5893,7 @@ export function PlannerClient({
     }
     const dimension = taskDragDimensionForOperation(event, data);
     const finalGroups = normalizeMovedGroups(
-      addEmptyDateGroups(moveTaskGroups(previous, event, data), dates),
+      addEmptyDateGroups(moveTaskGroupBlock(previous, event, data), dates),
       dimension
     );
     const sourceProjection = previous[data.group]?.find((candidate) => candidate.id === sourceId);
@@ -5818,15 +5914,21 @@ export function PlannerClient({
       return;
     }
 
-    const lists = toReorderLists(finalGroups, [sourceGroup, destinationGroup]);
+    const sourceGroups = Object.entries(previous)
+      .filter(([, tasks]) => tasks.some((task) => data.taskIds.includes(task.id)))
+      .map(([group]) => group);
+    const lists = toReorderLists(finalGroups, [...sourceGroups, sourceGroup, destinationGroup]);
     void persistReorder(
       lists,
-      movedTask
-        ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup, dimension)}.`
-        : "Task moved.",
+      data.taskIds.length > 1
+        ? `Moved ${data.taskIds.length} tasks to ${taskGroupLabel(destinationGroup, dimension)}.`
+        : movedTask
+          ? `Moved ${movedTask.title} to ${taskGroupLabel(destinationGroup, dimension)}.`
+          : "Task moved.",
       "Your latest planner changes were kept. Try again.",
       {
         taskId: sourceId,
+        taskIds: data.taskIds,
         announceSuccess: true
       }
     );
@@ -6416,6 +6518,7 @@ export function PlannerClient({
   const selectedVisibleTasks = flattenTaskGroups(groups).filter((task) =>
     selectedTaskIds.has(task.id)
   );
+  const selectedVisibleTaskIds = selectedVisibleTasks.map(({ id }) => id);
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
@@ -6570,6 +6673,7 @@ export function PlannerClient({
                 readOnly={readOnly || !selectedPlannerGroupLoaded}
                 selected={activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id)}
                 bulkSelected={selectedTaskIds.has(task.id)}
+                selectionTaskIds={selectedVisibleTaskIds}
                 contextMenuEnabled={desktopFinePointer}
                 contextSelectionCount={selectedTaskIds.size}
                 contextSelectionAllCompleted={contextSelectionAllCompleted}
@@ -6905,6 +7009,7 @@ export function PlannerClient({
             activeInspectedTask?.id === plannerTask.id || selectedTaskIds.has(plannerTask.id)
           }
           bulkSelected={selectedTaskIds.has(plannerTask.id)}
+          selectionTaskIds={selectedVisibleTaskIds}
           contextMenuEnabled={desktopFinePointer}
           contextSelectionCount={selectedTaskIds.size}
           contextSelectionAllCompleted={contextSelectionAllCompleted}
@@ -7098,6 +7203,7 @@ export function PlannerClient({
                   readOnly={readOnly || !loaded}
                   selected={activeInspectedTask?.id === task.id || selectedTaskIds.has(task.id)}
                   bulkSelected={selectedTaskIds.has(task.id)}
+                  selectionTaskIds={selectedVisibleTaskIds}
                   contextMenuEnabled={desktopFinePointer}
                   contextSelectionCount={selectedTaskIds.size}
                   contextSelectionAllCompleted={contextSelectionAllCompleted}
@@ -7866,6 +7972,7 @@ export function PlannerClient({
                                       selectedTaskIds.has(task.id)
                                     }
                                     bulkSelected={selectedTaskIds.has(task.id)}
+                                    selectionTaskIds={selectedVisibleTaskIds}
                                     contextMenuEnabled={desktopFinePointer}
                                     contextSelectionCount={selectedTaskIds.size}
                                     contextSelectionAllCompleted={contextSelectionAllCompleted}

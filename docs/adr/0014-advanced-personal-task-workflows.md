@@ -11,7 +11,8 @@
   [ADR 0025](./0025-reminder-delivery-production-rollout.md) and
   [ADR 0026](./0026-list-scoped-task-labels.md) and
   [ADR 0027](./0027-read-only-calendar-integrations.md) and
-  [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md)
+  [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md) and
+  [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md)
 
 ## Context
 

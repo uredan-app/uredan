@@ -485,9 +485,12 @@ Authenticated navigation and Tasks:
   destinations.
 - Keep **Files** and task selection visible in the task-result action cluster.
   Put **Import tasks** and the selected List or saved-view maintenance actions
-  in one labelled overflow menu rendered last. Preserve the existing direct,
-  Undo, or named-confirmation boundary of each action when it moves into the
-  menu.
+  in one labelled overflow menu rendered last. Render the icon-only Filters
+  control immediately before that overflow. Both use the quiet borderless
+  treatment with complete accessible names, hover labels, and the shared focus
+  ring; expanded Filters keeps a selected semantic surface. Preserve the
+  existing direct, Undo, or named-confirmation boundary of each action when it
+  moves into the menu.
 - A predefined smart view may be hidden from navigation through that overflow.
   Store this as a versioned device-local presentation preference, keep direct
   URLs valid, and expose a named restore action for every hidden view in the
@@ -506,6 +509,11 @@ Authenticated navigation and Tasks:
 - Search matches titles and notes. Use explicit Load more with stable cursor
   ordering rather than infinite scrolling. Manual order is available only
   where one stable destination owns that order.
+- Active Lists and global labels are stable owner-managed sidebar orders. On
+  desktop, dragging their complete named row reorders them directly without a
+  permanent grip. Keep Move up/down in the selected view overflow as the
+  keyboard and no-pointer equivalent. Mobile keeps the labelled selector and
+  must not depend on drag.
 
 Task stacks:
 
@@ -780,11 +788,15 @@ Clipboard actions are presentation-only. Mutating actions remain disabled for
 read-only rows and use the existing optimistic, server-authoritative task
 paths. Do not enable the context menu's long-press behavior below 768 px;
 mobile keeps the visible ellipsis and normal tap behavior. Context-menu
-selection must also disable ambiguous drag and inline property editing until
-selection is cleared, while keeping the same controls, padding, and control
-slots rendered. A primary click on non-interactive Planner background clears
-the current task selection before retaining its normal stationary-click or
-drag-pan behavior.
+selection disables inline property editing until selection is cleared, while
+keeping the same controls, padding, and control slots rendered. Dragging any
+selected Planner card or focusing its card-sized keyboard Move control treats
+the selected tasks as one ordered payload: retain their relative visible order,
+move them as one contiguous block, and persist every affected source and
+destination through the existing atomic reorder. Exact Timeline scheduling
+stays single-task-only. A primary click on non-interactive Planner background
+clears the current task selection before retaining its normal stationary-click
+or drag-pan behavior.
 
 Desktop day labels display the relative day or weekday with a quiet month and
 day underneath. On mobile, the weekday strip owns both the selected-day
