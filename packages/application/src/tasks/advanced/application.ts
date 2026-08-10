@@ -82,6 +82,7 @@ export type AdvancedTaskApplicationPort = {
     input: SchemaInput<"tasks.group_as_checklist">
   ): Promise<SchemaOutput<"tasks.group_as_checklist">>;
   listLabels(ownerId: string, input: SchemaInput<"labels.list">): Promise<readonly Label[]>;
+  reorderLabels(ownerId: string, input: SchemaInput<"labels.reorder">): Promise<readonly Label[]>;
   getTaskLabels(
     ownerId: string,
     taskId: string
@@ -379,6 +380,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
       return read("labels.list", principal, input, async (port, ownerId, parsed) => ({
         labels: await port.listLabels(ownerId, parsed)
       }));
+    },
+
+    reorderLabels(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.reorder",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          labels: await port.reorderLabels(ownerId, parsed)
+        })
+      );
     },
 
     getTaskLabels(principal: ApplicationPrincipal, input: unknown) {

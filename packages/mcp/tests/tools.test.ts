@@ -218,6 +218,7 @@ describe("MCP tool enforcement", () => {
     expect(callbacks.has("tasks_list")).toBe(true);
     expect(callbacks.has("tasks_list_v2")).toBe(true);
     expect(callbacks.has("labels_list")).toBe(true);
+    expect(callbacks.has("labels_reorder")).toBe(true);
 
     for (const id of taskCapabilityIds) {
       const capability = taskCapabilityRegistry[id];

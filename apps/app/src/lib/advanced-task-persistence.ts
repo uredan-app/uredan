@@ -1458,6 +1458,10 @@ export function createAdvancedTaskPersistencePort(
       return (await repositories().labels.list(ownerId, input)).map(canonicalLabel);
     },
 
+    async reorderLabels(ownerId, input) {
+      return (await repositories().labels.reorder(ownerId, input)).map(canonicalLabel);
+    },
+
     async getTaskLabels(ownerId, taskId) {
       const [task, labels] = await Promise.all([
         repositories().tasks.getById(ownerId, taskId),
@@ -2243,6 +2247,16 @@ export function advancedMutationResources(
       }
     ];
   }
+  if ("labels" in output && Array.isArray(output.labels)) {
+    return output.labels.map((value) => {
+      const label = recordValue(value);
+      return {
+        kind: "label_order",
+        id: String(label.id),
+        version: Number(label.version)
+      };
+    });
+  }
   if ("view" in output) {
     const view = recordValue(output.view);
     return [
@@ -2340,6 +2354,10 @@ export async function replayAdvancedTaskMutation(input: {
     }
     case "labels.assign":
       return input.port.getTaskLabels(input.ownerId, String(payload.taskId));
+    case "labels.reorder":
+      return {
+        labels: await input.port.listLabels(input.ownerId, { archived: false })
+      };
     case "labels.remove":
       return {
         labelId: String(payload.labelId),

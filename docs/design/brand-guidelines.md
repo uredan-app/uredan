@@ -155,6 +155,12 @@ runtime tab favicon follows the same selected identity gradient as the rendered
 logo. Install splash surfaces, checked-in fallback icons, and installable icons
 stay deterministic and use the static light/day treatment.
 
+The authenticated app paints its canvas edge to edge under supported browser
+and installed-app chrome. Installed iOS uses a translucent status bar together
+with `viewport-fit=cover`; interactive headers, navigation, dialogs, and controls
+remain protected by the platform safe-area insets. Edge-to-edge treatment never
+authorizes a gradient browser theme color or controls beneath an unsafe area.
+
 Gradients are reserved for the logo, selected identity moments, small accents,
 and the authenticated app or public website's curated ambient canvas. Do not
 use gradient body text, gradient-filled controls, gradients inside task cards

@@ -275,6 +275,9 @@ test("uses native desktop selection and copies the task context as Markdown", as
       )
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+    await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
+  }
   await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   await expect(firstArticle).toHaveAttribute("data-selected", "true");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -3743,6 +3746,48 @@ test("moves a task across days with a pointer drag", async ({ page }, testInfo) 
     "Moved Shape the day before it shapes you to Tuesday, July 28, 2026."
   );
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+});
+
+test("moves selected tasks across days as one ordered pointer-drag block", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers selected block placement and its atomic announcement."
+  );
+  await gotoPlanner(page);
+
+  const first = plannerTask(page, "demo-focus", "2026-07-27");
+  const second = plannerTask(page, "demo-review", "2026-07-27");
+  for (const task of [first, second]) {
+    const point = await nonInteractiveTaskCardPoint(page, task);
+    await page.keyboard.down("Meta");
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.up("Meta");
+  }
+  await expect(first.getByRole("article")).toHaveAttribute("data-selected", "true");
+  await expect(second.getByRole("article")).toHaveAttribute("data-selected", "true");
+
+  const destination = page.locator('[data-task-group="2026-07-28"]');
+  const destinationBox = await destination.boundingBox();
+  expect(destinationBox).not.toBeNull();
+  const start = await nonInteractiveTaskCardPoint(page, first);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(
+    destinationBox!.x + destinationBox!.width * 0.2,
+    destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
+    { steps: 16 }
+  );
+  await expect(plannerDragStatus(page)).toContainText(
+    "2 tasks, Tuesday, July 28, 2026, starting at position"
+  );
+  await page.mouse.up();
+
+  await expect(plannerActionStatus(page)).toHaveText("Moved 2 tasks to Tuesday, July 28, 2026.");
+  await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
+  await expect(plannerTask(page, "demo-review", "2026-07-28")).toBeVisible();
 });
 
 test("plans a Braindump task into a day with a pointer drag", async ({ page }, testInfo) => {

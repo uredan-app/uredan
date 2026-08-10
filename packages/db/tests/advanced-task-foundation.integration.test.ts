@@ -1665,6 +1665,55 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(labels.countActiveTaskAssignments(ownerId, label.id)).resolves.toBe(0);
   });
 
+  it("persists one exact active global-label order and rejects stale versions", async () => {
+    const labels = createTaskLabelRepository(harness.database);
+    const first = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000081",
+      name: "Alpha",
+      expectedCount: 0
+    });
+    const second = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000082",
+      name: "Beta",
+      expectedCount: 1
+    });
+    const third = await labels.create(ownerId, {
+      id: "61000000-0000-4000-8000-000000000083",
+      name: "Gamma",
+      expectedCount: 2
+    });
+
+    const reordered = await labels.reorder(ownerId, {
+      labelIds: [third.id, first.id, second.id],
+      expectedVersions: {
+        [first.id]: first.version,
+        [second.id]: second.version,
+        [third.id]: third.version
+      }
+    });
+
+    expect(reordered.map(({ id, sortKey, version }) => ({ id, sortKey, version }))).toEqual([
+      { id: third.id, sortKey: 1024, version: 2 },
+      { id: first.id, sortKey: 2048, version: 2 },
+      { id: second.id, sortKey: 3072, version: 2 }
+    ]);
+    await expect(labels.list(ownerId)).resolves.toMatchObject([
+      { id: third.id },
+      { id: first.id },
+      { id: second.id }
+    ]);
+    await expect(
+      labels.reorder(ownerId, {
+        labelIds: [first.id, second.id, third.id],
+        expectedVersions: {
+          [first.id]: first.version,
+          [second.id]: second.version,
+          [third.id]: third.version
+        }
+      })
+    ).rejects.toBeInstanceOf(AdvancedEntityVersionConflictError);
+  });
+
   it("keeps List labels applicable only in their owning List and restores dormant assignments", async () => {
     const tasksRepository = createTaskRepository(harness.database);
     const lists = createTaskListRepository(harness.database);

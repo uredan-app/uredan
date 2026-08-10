@@ -1122,6 +1122,26 @@
       "exemption": null
     },
     {
+      "id": "labels.reorder",
+      "description": "Persist the exact owner label order using optimistic concurrency.",
+      "application": "labels.reorder",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.reorder.input.v1",
+      "outputSchema": "labels.reorder.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/labels/reorder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "labels_reorder",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.get_for_task",
       "description": "Read the labels assigned to one task before a versioned update.",
       "application": "labels.get_for_task",

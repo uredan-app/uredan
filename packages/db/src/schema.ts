@@ -841,6 +841,7 @@ export const taskLabels = pgTable(
     name: text("name").notNull(),
     normalizedName: text("normalized_name").notNull(),
     colorToken: text("color_token").$type<AdvancedLabelColorToken>().notNull().default("stone"),
+    sortKey: integer("sort_key"),
     archivedAt: timestamp("archived_at", {
       withTimezone: true,
       mode: "date"
