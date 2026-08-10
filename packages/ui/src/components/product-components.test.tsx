@@ -30,94 +30,62 @@ const task: TaskCardTask = {
 };
 
 describe("shared product components", () => {
-  it("groups incomplete task counts and planned time by list, overlapping labels, and priority", () => {
+  it("aggregates completed and remaining task counts with their planned time", () => {
     const breakdown = calculateDayTimeBreakdown([
       {
-        plannedMinutes: 60,
-        priority: "high",
-        listName: "Work",
-        labels: [
-          { name: "Focus", colorToken: "blue" },
-          { name: "Client", colorToken: "violet" }
-        ]
+        plannedMinutes: 60
       },
       {
-        plannedMinutes: 30,
-        priority: "medium",
-        listName: "Work",
-        labels: [{ name: "Focus", colorToken: "blue" }]
+        plannedMinutes: 30
       },
       {
-        plannedMinutes: 45,
-        priority: "low",
-        listName: null,
-        labels: []
+        plannedMinutes: 45
       },
       {
         plannedMinutes: 20,
-        priority: "high",
-        listName: "Work",
-        labels: [{ name: "Done", colorToken: "green" }],
         completed: true
       },
-      { plannedMinutes: null, priority: "none", listName: null }
+      { plannedMinutes: null }
     ]);
 
-    expect({ totalMinutes: breakdown.totalMinutes, totalCount: breakdown.totalCount }).toEqual({
-      totalMinutes: 135,
-      totalCount: 4
+    expect(breakdown).toMatchObject({
+      totalMinutes: 155,
+      totalCount: 5,
+      completedMinutes: 20,
+      completedCount: 1,
+      remainingMinutes: 135,
+      remainingCount: 4
     });
-    expect(breakdown.lists.map(({ label, minutes, count }) => [label, minutes, count])).toEqual([
-      ["Work", 90, 2],
-      ["No list", 45, 2]
-    ]);
-    expect(breakdown.labels.map(({ label, minutes, count }) => [label, minutes, count])).toEqual([
-      ["Focus", 90, 2],
-      ["Client", 60, 1],
-      ["No labels", 45, 2]
-    ]);
-    expect(
-      breakdown.priorities.map(({ label, minutes, count }) => [label, minutes, count])
-    ).toEqual([
-      ["High priority", 60, 1],
-      ["Medium priority", 30, 1],
-      ["Low priority", 45, 1],
-      ["No priority", 0, 1]
+    expect(breakdown.segments).toEqual([
+      { key: "completed", label: "Completed", minutes: 20, count: 1 },
+      { key: "remaining", label: "Remaining", minutes: 135, count: 4 }
     ]);
   });
 
-  it("keeps undurationed tasks in zero-minute segments and deduplicates their labels", () => {
+  it("counts undurationed and completed tasks without fabricating planned time", () => {
     const breakdown = calculateDayTimeBreakdown([
       {
-        plannedMinutes: null,
-        priority: "none",
-        listName: "Someday",
-        labels: [{ name: "Waiting" }, { name: " Waiting " }]
+        plannedMinutes: null
       },
-      {
-        priority: "none",
-        listName: "Someday",
-        labels: []
-      },
+      {},
       {
         plannedMinutes: 30,
-        priority: "high",
-        listName: "Done",
-        labels: [{ name: "Finished" }],
         completed: true
       }
     ]);
 
-    expect({ totalMinutes: breakdown.totalMinutes, totalCount: breakdown.totalCount }).toEqual({
-      totalMinutes: 0,
-      totalCount: 2
+    expect(breakdown).toMatchObject({
+      totalMinutes: 30,
+      totalCount: 3,
+      completedMinutes: 30,
+      completedCount: 1,
+      remainingMinutes: 0,
+      remainingCount: 2
     });
-    expect(breakdown.lists).toMatchObject([{ label: "Someday", minutes: 0, count: 2 }]);
-    expect(breakdown.labels).toMatchObject([
-      { label: "No labels", minutes: 0, count: 1 },
-      { label: "Waiting", minutes: 0, count: 1 }
+    expect(breakdown.segments).toEqual([
+      { key: "completed", label: "Completed", minutes: 30, count: 1 },
+      { key: "remaining", label: "Remaining", minutes: 0, count: 2 }
     ]);
-    expect(breakdown.priorities).toMatchObject([{ label: "No priority", minutes: 0, count: 2 }]);
   });
 
   it("uses an icon button accessible name as its hover title", () => {
@@ -235,6 +203,9 @@ describe("shared product components", () => {
     const pastLoaded = renderToStaticMarkup(
       <DayColumn dateLabel="Yesterday" tasks={[task]} isPast />
     );
+    const pastCompleted = renderToStaticMarkup(
+      <DayColumn dateLabel="Yesterday" tasks={[{ ...task, completed: true }]} isPast />
+    );
     const pastUnavailable = renderToStaticMarkup(
       <DayColumn dateLabel="Yesterday" tasks={[]} remainingMinutes={null} isPast />
     );
@@ -245,7 +216,9 @@ describe("shared product components", () => {
     expect(empty).toContain(">0m</button>");
     expect(pastEmpty).not.toContain('data-slot="day-column-planned-time"');
     expect(pastLoaded).toContain('aria-label="45 minutes remaining planned time"');
-    expect(pastLoaded).toContain(">45m</span>");
+    expect(pastLoaded).toContain(">45m</button>");
+    expect(pastCompleted).toContain('aria-label="0 minutes remaining planned time"');
+    expect(pastCompleted).toContain(">0m</button>");
     expect(pastUnavailable).toContain('aria-label="Planned time unavailable"');
     expect(pastUnavailable).toContain(">—</span>");
   });
