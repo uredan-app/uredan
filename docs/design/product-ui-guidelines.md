@@ -347,12 +347,13 @@ Desktop planner:
   unfinished planned work is not hidden. Use the same compact
   hours-and-minutes formatting as the mobile planning strip; loading or failed
   lists show a quiet unavailable value instead of a false zero. Hovering or
-  activating an available total opens its anchored task-completion breakdown.
-  Show Completed and Remaining with both task count and planned time. Task
-  count drives each visible proportion, while planned time remains supporting
-  metadata. Include completed tasks, and let tasks without a duration
-  contribute to the count while showing `0m` rather than fabricating an
-  estimate.
+  activating an available total opens its anchored task-progress breakdown.
+  Start with one overall progress bar whose fill is completed task count over
+  all task projections. Follow it with Lists, Labels, and Priority sections;
+  every row pairs its own completed-over-total count and count-based progress
+  bar with remaining planned time. Include completed tasks in each matching
+  segment. A task without a duration still contributes to the applicable
+  progress counts while adding `0m` rather than a fabricated estimate.
 - Braindump is a pinned 320 px left rail on wide viewports and a dedicated
   mobile destination. In the authenticated desktop header, keep the Uredan mark
   as an independent Planner link and place a separate icon-only Inbox toggle
@@ -436,7 +437,7 @@ Mobile planner:
   minutes, such as `1h`, `1h 10m`, or `6h 45m`. Do not repeat the selected date
   or its total in a second header above the task list. Each unselected day is
   one button that selects that date. The selected day's same date-and-total
-  button instead opens its anchored task-completion breakdown; do not
+  button instead opens its anchored task-progress breakdown; do not
   add a second adjacent duration trigger. Tapping an unselected date selects it
   without also opening the breakdown, so every activation has one outcome.
 - A horizontal swipe that begins on non-interactive empty day space moves one

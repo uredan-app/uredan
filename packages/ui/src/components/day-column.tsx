@@ -233,11 +233,20 @@ function DayColumn({
   const resolvedTimeBreakdownItems = timeBreakdownItems ?? [
     ...tasks.map((task) => ({
       plannedMinutes: task.plannedMinutes,
-      completed: task.completed
+      completed: task.completed,
+      priority: task.priority,
+      listName: task.listName,
+      labels: task.labels?.map((name, index) => {
+        const colorToken = task.labelColorTokens?.[index];
+        return colorToken ? { name, colorToken } : { name };
+      })
     })),
     ...plannedRepeatPreviews.map((preview) => ({
       plannedMinutes: preview.plannedMinutes,
-      completed: false
+      completed: false,
+      priority: preview.priority,
+      listName: preview.listName,
+      labels: preview.labels
     }))
   ];
   const activeTasks = tasks

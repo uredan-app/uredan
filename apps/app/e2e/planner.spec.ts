@@ -1640,7 +1640,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   await expect(backlog).toBeInViewport();
 });
 
-test("reveals each day's task completion from the selected mobile date", async ({
+test("reveals each day's task progress from the selected mobile date", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -1675,18 +1675,30 @@ test("reveals each day's task completion from the selected mobile date", async (
     ).toHaveCount(0);
 
     await monday.click();
-    const mondayDialog = page.getByRole("dialog", { name: "Task completion" });
+    const mondayDialog = page.getByRole("dialog", { name: "Task progress" });
     await expect(mondayDialog).toContainText(
-      "Monday, July 27, 2026 · 1 of 3 tasks completed · 45 minutes remaining planned time"
+      "Monday, July 27, 2026 · 45 minutes remaining planned time"
     );
-    const mondayCompletion = mondayDialog.getByRole("region", { name: "Completion" });
-    await expect(mondayCompletion.locator('[data-segment="completed"]')).toContainText(
-      "Completed1 task · 25m"
+    await expect(mondayDialog.getByRole("region", { name: "Overall progress" })).toContainText(
+      "1 of 3 tasks completed45m remaining"
     );
-    await expect(mondayCompletion.locator('[data-segment="remaining"]')).toContainText(
-      "Remaining2 tasks · 45m"
+    const mondayLists = mondayDialog.getByRole("region", { name: "Lists" });
+    await expect(mondayLists.locator('[data-segment="Planning"]')).toContainText(
+      "Planning1/2 completed45m remaining"
     );
-    await expect(mondayDialog.getByText("Lists", { exact: true })).toHaveCount(0);
+    await expect(mondayLists.locator('[data-segment="No list"]')).toContainText(
+      "No list0/1 completed0m remaining"
+    );
+    await expect(
+      mondayDialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+    ).toContainText("No labels1/3 completed45m remaining");
+    const mondayPriority = mondayDialog.getByRole("region", { name: "Priority" });
+    await expect(mondayPriority.locator('[data-segment="high"]')).toContainText(
+      "High priority0/1 completed45m remaining"
+    );
+    await expect(mondayPriority.locator('[data-segment="medium"]')).toContainText(
+      "Medium priority1/1 completed0m remaining"
+    );
     await page.keyboard.press("Escape");
     await expect(monday).toBeFocused();
 
@@ -1694,20 +1706,25 @@ test("reveals each day's task completion from the selected mobile date", async (
     await expect(tuesday).toHaveAttribute("aria-current", "date");
     await expect(monday).not.toHaveAttribute("aria-current", "date");
     await page.waitForTimeout(300);
-    await expect(page.getByRole("dialog", { name: "Task completion" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Task progress" })).toHaveCount(0);
 
     await tuesday.click();
-    const dialog = page.getByRole("dialog", { name: "Task completion" });
+    const dialog = page.getByRole("dialog", { name: "Task progress" });
     await expect(dialog).toContainText(
-      "Tuesday, July 28, 2026 · 0 of 1 task completed · 30 minutes remaining planned time"
+      "Tuesday, July 28, 2026 · 30 minutes remaining planned time"
     );
-    const tuesdayCompletion = dialog.getByRole("region", { name: "Completion" });
-    await expect(tuesdayCompletion.locator('[data-segment="completed"]')).toContainText(
-      "Completed0 tasks · 0m"
+    await expect(dialog.getByRole("region", { name: "Overall progress" })).toContainText(
+      "0 of 1 task completed30m remaining"
     );
-    await expect(tuesdayCompletion.locator('[data-segment="remaining"]')).toContainText(
-      "Remaining1 task · 30m"
-    );
+    await expect(
+      dialog.getByRole("region", { name: "Lists" }).locator('[data-segment="Planning"]')
+    ).toContainText("Planning0/1 completed30m remaining");
+    await expect(
+      dialog.getByRole("region", { name: "Priority" }).locator('[data-segment="low"]')
+    ).toContainText("Low priority0/1 completed30m remaining");
+    await expect(
+      dialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+    ).toContainText("No labels0/1 completed30m remaining");
     await page.keyboard.press("Escape");
     await expect(tuesday).toBeFocused();
     await expectNoDocumentOverflow(page);
@@ -1718,18 +1735,24 @@ test("reveals each day's task completion from the selected mobile date", async (
     .locator('[data-task-group="2026-07-27"]')
     .getByRole("button", { name: "45 minutes remaining planned time" });
   await mondayTotal.hover();
-  const dialog = page.getByRole("dialog", { name: "Task completion" });
-  await expect(dialog).toContainText(
-    "Monday, July 27, 2026 · 1 of 3 tasks completed · 45 minutes remaining planned time"
+  const dialog = page.getByRole("dialog", { name: "Task progress" });
+  await expect(dialog).toContainText("Monday, July 27, 2026 · 45 minutes remaining planned time");
+  await expect(dialog.getByRole("region", { name: "Overall progress" })).toContainText(
+    "1 of 3 tasks completed45m remaining"
   );
-  const completion = dialog.getByRole("region", { name: "Completion" });
-  await expect(completion.locator('[data-segment="completed"]')).toContainText(
-    "Completed1 task · 25m"
+  await expect(
+    dialog.getByRole("region", { name: "Lists" }).locator('[data-segment="Planning"]')
+  ).toContainText("Planning1/2 completed45m remaining");
+  await expect(
+    dialog.getByRole("region", { name: "Labels" }).locator('[data-segment="No labels"]')
+  ).toContainText("No labels1/3 completed45m remaining");
+  const priority = dialog.getByRole("region", { name: "Priority" });
+  await expect(priority.locator('[data-segment="high"]')).toContainText(
+    "High priority0/1 completed45m remaining"
   );
-  await expect(completion.locator('[data-segment="remaining"]')).toContainText(
-    "Remaining2 tasks · 45m"
+  await expect(priority.locator('[data-segment="medium"]')).toContainText(
+    "Medium priority1/1 completed0m remaining"
   );
-  await expect(dialog.getByText("Priority", { exact: true })).toHaveCount(0);
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
