@@ -7,6 +7,7 @@ import {
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
 const acceptedCallbackKeys = new Set([
+  "iss",
   "state",
   "code",
   "error",
@@ -20,8 +21,11 @@ const acceptedCallbackKeys = new Set([
 
 function callbackQuery(request: Request) {
   const search = new URL(request.url).searchParams;
+  const issuers = search.getAll("iss");
   if (
     [...search.keys()].some((key) => !acceptedCallbackKeys.has(key)) ||
+    issuers.length !== 1 ||
+    issuers[0] !== "https://accounts.google.com" ||
     search.getAll("state").length !== 1 ||
     search.getAll("code").length > 1 ||
     search.getAll("error").length > 1 ||
