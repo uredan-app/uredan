@@ -191,6 +191,85 @@ research would not change those established product conventions.
 - Re-run UI unit, Storybook accessibility, application type/lint, production
   build, and focused recurrence browser checks.
 
+### Selected-weekday control repair (2026-08-10)
+
+#### User outcome and frequency
+
+When defining an occasional selected-weekdays repeat, the user can see which
+days are selected, change the set without losing their place in task details,
+and save the exact schedule they chose. Success means every weekday has an
+immediate visible and programmatic selection state and the resulting Planner
+forecast follows only the saved days.
+
+#### Existing journey and regression surface
+
+The supplied authenticated Edge capture and current `TaskRecurrenceControl`,
+Storybook, Planner end-to-end, task-details, and recurrence-scheduler paths were
+inspected. The standard flow remains **Add/Edit repeat** -> choose **Selected
+weekdays** -> toggle days -> **Add/Save repeat**. The current weekday surface
+renders each visible day as a label around a visually hidden Base UI checkbox.
+The visible label has no selected treatment, while focus moves to a one-pixel
+off-screen control inside the task-details scroll container. That composition
+can move the editor out of view and does not give the pointer-facing control one
+unambiguous activation path. Existing coverage selects the weekly pattern but
+never changes an individual weekday, so it proves neither the submitted array
+nor its scheduled forecast.
+
+Adjacent regressions are the daily/monthly/yearly editors, weekly empty-set
+validation, save/cancel/Escape focus return, the card-level repeat popover,
+desktop and full-screen mobile task-details scrolling, read-only/offline/pending
+states, recurrence forecast dates, and the one-active-occurrence contract. The
+standard-flow step delta is zero.
+
+#### Current pattern evidence and options
+
+The accepted Todoist, Things, and Microsoft To Do evidence above still governs
+this exact Repeat editor. Uredan's existing grouped filter and task-property
+choices already use real buttons with `aria-pressed` plus a distinct selected
+variant. New competitor research would not change the insertion point or data
+contract.
+
+1. Add selected CSS to the labels while retaining hidden checkboxes. Rejected
+   because the off-screen focus target and ambiguous nested activation remain.
+2. Expose ordinary checkboxes beside weekday names. Rejected because it changes
+   the compact established weekday-button presentation without improving the
+   schedule model.
+3. Use one in-flow toggle button per weekday with `aria-pressed` and the shared
+   selected button treatment. Chosen because visible state, focus, pointer,
+   touch, and keyboard activation all belong to the same element while the
+   existing weekday-array draft remains unchanged.
+
+#### Recommended integration and state contract
+
+- Keep the seven buttons in the existing wrapping fieldset. Selected days use
+  the shared secondary surface; unselected days use the outline treatment.
+  `aria-pressed` exposes the same state without relying on color.
+- Pointer, touch, Enter, and Space toggle exactly one day and leave focus on
+  that visible button. Toggling a visible day does not change the enclosing
+  task-details or repeat-popover scroll position.
+- Desktop retains compact controls. Mobile keeps 44 px effective targets and
+  wraps without horizontal overflow. Reduced motion does not apply because no
+  animation is added.
+- Loading, pending, read-only, and offline disable the same visible buttons.
+  An empty set keeps the current inline error and disabled Save action. Cancel
+  and Escape discard the draft and return focus as before; a failed save keeps
+  the attempted set for retry.
+- No server, schema, ownership, entitlement, capability, MCP, recurrence-rule,
+  or scheduler change is required. The saved sorted weekday array remains the
+  server-authoritative input.
+
+#### Verification plan
+
+- Extend the shared Storybook interaction to toggle several weekdays, assert
+  visible and `aria-pressed` states, and verify the exact sorted array submitted
+  on save.
+- Extend the Planner details journey on desktop and 375 px mobile to assert
+  stable internal scroll position while toggling, then verify that the planned
+  repeat forecast appears only on the chosen weekday.
+- Re-run shared UI type/lint/tests and Storybook accessibility/build, focused
+  recurrence application tests, Planner browser coverage, required repository
+  gates, and the app build.
+
 ### Planned-occurrence previews (2026-08-09)
 
 #### User outcome and frequency

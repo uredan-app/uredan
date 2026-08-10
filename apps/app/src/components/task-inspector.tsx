@@ -658,7 +658,10 @@ function TaskInspector({
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4">
+      <div
+        data-task-inspector-scroll
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4"
+      >
         <div className="space-y-2">
           <label htmlFor={titleId} className="text-sm font-medium">
             Task

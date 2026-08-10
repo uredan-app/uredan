@@ -12,7 +12,6 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
-import { Checkbox } from "./checkbox";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
@@ -392,25 +391,28 @@ function TaskRecurrenceControl({
                 {weekdays.map((weekday) => {
                   const selected = draft.weekdays.includes(weekday.value);
                   return (
-                    <label
+                    <Button
                       key={weekday.value}
-                      className="flex min-h-10 min-w-12 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border px-2 text-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
-                    >
-                      <Checkbox
-                        checked={selected}
-                        disabled={disabled}
-                        className="sr-only"
-                        onCheckedChange={(checked) =>
-                          setDraft((current) => ({
+                      type="button"
+                      size="sm"
+                      variant={selected ? "secondary" : "outline"}
+                      aria-pressed={selected}
+                      disabled={disabled}
+                      className="min-w-12 px-2 text-xs"
+                      onClick={() =>
+                        setDraft((current) => {
+                          const currentlySelected = current.weekdays.includes(weekday.value);
+                          return {
                             ...current,
-                            weekdays: checked
-                              ? [...new Set([...current.weekdays, weekday.value])]
-                              : current.weekdays.filter((value) => value !== weekday.value)
-                          }))
-                        }
-                      />
+                            weekdays: currentlySelected
+                              ? current.weekdays.filter((value) => value !== weekday.value)
+                              : [...new Set([...current.weekdays, weekday.value])]
+                          };
+                        })
+                      }
+                    >
                       {weekday.label}
-                    </label>
+                    </Button>
                   );
                 })}
               </div>
