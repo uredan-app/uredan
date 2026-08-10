@@ -10,13 +10,16 @@ import {
   exactTaskVersions,
   parseHiddenSmartViews,
   serializeHiddenSmartViews,
+  loadEveryTaskPage,
   loadTaskPageWindow,
+  mergeTasksInStableOrder,
   mergeUniqueTasks,
   removeLabelAssignmentFromTask,
   resolveLoadedTaskPageCount,
   resolveListTaskScope,
   savedViewDefinition,
   taskLibraryGroups,
+  taskLibraryQueryParameters,
   taskLibraryTaskReadOnly,
   taskLibraryUrl,
   urlStateFromSavedView
@@ -75,6 +78,9 @@ describe("Tasks saved-view URL adapter", () => {
     });
     expect(taskLibraryUrl("important", state, 3)).toBe(
       `/tasks/important?query=launch&priority=high&priority=medium&list=${firstLabelId}&placement=backlog&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=before&dueDate=2026-08-10&completion=completed&label=${firstLabelId}&label=${secondLabelId}&labelMatch=all&sort=due_asc&pages=3`
+    );
+    expect(taskLibraryQueryParameters("important", state).toString()).toBe(
+      `view=important&limit=50&query=launch&priority=high&priority=medium&list=${firstLabelId}&placement=backlog&due=upcoming&plannedOp=between&plannedDate=2026-08-01&plannedThrough=2026-08-07&dueDateOp=before&dueDate=2026-08-10&completion=completed&label=${firstLabelId}&label=${secondLabelId}&labelMatch=all&sort=due_asc`
     );
   });
 
@@ -404,6 +410,79 @@ describe("Task Library lifecycle helpers", () => {
         recurrenceStatus: "active"
       }
     ]);
+  });
+
+  it("updates existing task records without changing the order of surviving cards", () => {
+    const first = task(firstLabelId, { title: "First" });
+    const second = task(secondLabelId, { title: "Second" });
+    const third = task("33333333-3333-4333-8333-333333333333", { title: "Third" });
+
+    expect(
+      mergeTasksInStableOrder(
+        [first, second, third],
+        [{ ...second, title: "Updated second", version: 2 }],
+        "prepend"
+      ).map(({ id, title }) => [id, title])
+    ).toEqual([
+      [first.id, "First"],
+      [second.id, "Updated second"],
+      [third.id, "Third"]
+    ]);
+  });
+
+  it("reconciles replica membership while preserving survivors and prepending only new tasks", () => {
+    const first = task(firstLabelId);
+    const removed = task(secondLabelId);
+    const surviving = task("33333333-3333-4333-8333-333333333333");
+    const added = task("44444444-4444-4444-8444-444444444444");
+
+    expect(
+      mergeTasksInStableOrder(
+        [first, removed, surviving],
+        [surviving, added, first],
+        "prepend",
+        true
+      ).map(({ id }) => id)
+    ).toEqual([added.id, first.id, surviving.id]);
+  });
+
+  it("loads every filtered cursor page and rejects results above the safety ceiling", async () => {
+    const payload = (id: string) => ({
+      id,
+      title: id,
+      notes: null,
+      plannedMinutes: null,
+      priority: "none" as const,
+      plannedDate: null,
+      backlogWeekStart: null,
+      completedAt: null,
+      rolloverCount: 0,
+      sortKey: 1024,
+      version: 1,
+      listId: null,
+      organizationSortKey: 1024,
+      dueDate: null,
+      dueTime: null,
+      labels: []
+    });
+    const request = async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "https://app.uredan.example");
+      return url.searchParams.get("cursor") === "next"
+        ? Response.json({ tasks: [payload(secondLabelId)], nextCursor: null, total: 2 })
+        : Response.json({ tasks: [payload(firstLabelId)], nextCursor: "next", total: 2 });
+    };
+
+    await expect(
+      loadEveryTaskPage(new URLSearchParams({ view: "all" }), request, 10_000)
+    ).resolves.toMatchObject([{ id: firstLabelId }, { id: secondLabelId }]);
+    await expect(
+      loadEveryTaskPage(
+        new URLSearchParams({ view: "all" }),
+        async () =>
+          Response.json({ tasks: [payload(firstLabelId)], nextCursor: null, total: 10_001 }),
+        10_000
+      )
+    ).rejects.toThrow("Select all supports up to 10,000 tasks");
   });
 
   it("keeps explicit query-metadata clears from authoritative responses", () => {

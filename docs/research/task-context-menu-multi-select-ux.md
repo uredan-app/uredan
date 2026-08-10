@@ -396,3 +396,106 @@ disabled icon actions, 375 px touch behavior, focus return, and reduced motion.
 - Re-run 375 px task journeys, selection/context menus, completion rollback,
   details/focus, accessibility, format, architecture, MCP, lint, typecheck,
   unit, Storybook, app build, and focused Playwright coverage.
+
+## 2026-08-10 filtered selection, inline List, and stable-order follow-up
+
+### User outcome, frequency, and insertion point
+
+A user organizing a filtered Tasks result can select the whole result set even
+when pagination has not rendered every row, assign a List from an existing
+desktop Braindump card, and trust that unaffected cards will not jump when a
+task is created, updated, removed, or reconciled after loading. Filtered batch
+selection is occasional; Braindump triage and stable scanning happen throughout
+the day. The insertion points are the active selection toolbar and the existing
+TaskCard property row. Standard creation, details, filtering, and pagination
+gain no recurring step.
+
+The 1280 px mock Tasks selection journey was run on 2026-08-10 before this
+follow-up and passed. Code tracing also confirmed that the server query already
+uses deterministic view-specific order plus an ID tie-breaker. The defect is in
+client reconciliation: an acknowledged existing record can be removed and
+appended, and a replica snapshot can replace the visible ordered array during a
+background request.
+
+### Current-pattern evidence and options
+
+The accepted Todoist and Linear evidence above was revalidated for this exact
+selection pattern. Todoist keeps batch selection scoped to the current filtered
+list; Linear separates visible-row modifier selection from an explicit select-
+all command. Uredan already has cursor-safe query pagination, bounded cursor
+reads, a compact TaskCard List slot, and an explicit selection mode, so another
+product comparison would not change the integration point.
+
+1. Select only rendered rows and relabel the action. Rejected because it does
+   not satisfy selecting every filtered task and makes selection depend on how
+   often **Load more** was used.
+2. Send only filters to each batch mutation. Rejected because existing browser
+   and MCP mutations deliberately use exact task IDs and versions; silently
+   changing that authority would broaden capability contracts.
+3. Resolve every cursor page for the exact current query, keep the rows mounted,
+   then select the returned IDs in query order. Chosen because it reuses the
+   read capability, exact-version mutation contracts, and bounded batch limit.
+4. Add a Braindump-only List button or open details. Rejected because TaskCard
+   already owns a reusable List slot and details adds an unnecessary step.
+5. Re-sort the complete client collection after every mutation. Rejected
+   because partial task payloads cannot reproduce every server timestamp sort
+   and would still make loading state visible as movement.
+6. Merge acknowledged records in place, reconcile replica snapshots against
+   the current query order, prepend only genuinely new matching records, and
+   remove only missing records. Chosen because surviving IDs remain stable
+   while server replacements remain the canonical query order.
+
+### Step delta and state contract
+
+- **Filtered selection:** **Select -> Select all filtered tasks** adds one
+  explicit action. The current selection remains visible while pages resolve;
+  the button reads **Selecting...** and disables duplicate requests. Success
+  selects the full exact result and announces its count. A request error keeps
+  the prior selection, restores the command, and reports that no additional
+  tasks were selected. An empty result has no selection entry point. Results
+  above 10,000 are rejected before mutation.
+- **Keyboard and focus:** the command is a normal focusable toolbar button.
+  Command/Ctrl+A continues selecting currently rendered rows only after
+  selection is active, preserving the accepted browser/text-editing boundary.
+  Focus stays on the command after success or error; Escape and Cancel clear
+  selection. Batch actions use resolved query order rather than DOM presence.
+- **Pointer, touch, and responsive:** desktop Braindump reveals an unset List
+  control on card hover or focus. The existing labelled Select control and
+  44 px effective touch targets remain available on coarse pointers; no hover-
+  only mobile dependency or new long-press behavior is introduced.
+- **Loading, disabled, read-only, and offline:** selection resolution does not
+  replace content with a spinner. The command and property mutation disable
+  while their operation is pending. Read-only views do not enter selection or
+  mutate List membership. Mock mode selects its complete local filtered result;
+  live selection needs the existing query endpoint. Offline task property
+  changes keep the durable replica path.
+- **Error, rollback, and destructive behavior:** failed selection adds no IDs;
+  failed List assignment uses the existing conflict reconciliation and leaves
+  the task in its prior position. Selection and List assignment are reversible;
+  no destructive action is added. Removing a task closes its gap without
+  changing the order of survivors.
+- **Accessibility and reduced motion:** the List trigger names the task and
+  current List, and the select-all button and live status announce progress and
+  result counts. Hover is supplemental to focus. No animation is added, so
+  reduced-motion behavior is unchanged.
+- **Data, security, and MCP:** select-all is presentation orchestration over the
+  existing owner-scoped Tasks query. List assignment reuses the existing
+  provider-neutral application capability and MCP contract. No owner ID, task
+  schema, mutation input, or capability registry entry changes.
+
+### Whole-journey verification plan
+
+- Unit-test cursor aggregation, duplicate-page rejection, the 10,000-task
+  ceiling, metadata-preserving in-place replacement, new-record insertion, and
+  survivor ordering after removal.
+- Browser-test selection with a filtered result count larger than the first
+  page, pending and failure preservation, exact count, batch action follow-up,
+  Cancel/Escape, and the unchanged visible-row Command/Ctrl+A behavior.
+- Browser-test a desktop Braindump card with no List at rest, hover/focus
+  reveal, List assignment, persistent row position after acknowledgement, and
+  details opening. Re-run the 375 px Tasks journey for reachable List access.
+- Re-run task creation/removal and loaded-window refresh journeys to assert the
+  relative order of surviving IDs throughout loading and rollback.
+- Run format, architecture, MCP, lint, typecheck, focused unit/component tests,
+  Storybook accessibility/interactions, app build, and affected Playwright
+  projects.
