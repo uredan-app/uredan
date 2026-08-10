@@ -301,6 +301,15 @@ with custom-alert capacity may additionally alert on repeated HTTP `5xx`
 responses for `/api/cron/sync-calendar-integrations`; this is defense in depth,
 not a substitute for the error-level health event.
 
+An unsuccessful OAuth callback records one content-free
+`calendar_authorization_failed` event with only the bounded setup phase, the
+allowlisted provider or lifecycle failure class, and whether the connection was
+already persisted. It never includes an owner or connection identifier, account
+label, authorization code, token, query parameter, provider body, or raw error
+message. Use this event to distinguish client-secret/token-exchange failures
+from discovery, persistence, and post-persistence setup failures during a
+cohort smoke; do not broaden it into account-level telemetry.
+
 Five consecutive transient calendar failures open the affected circuit for one
 hour before an automatic half-open probe; a writable user may schedule an
 earlier account-scoped probe with **Try sync again**. Monitor open circuits and

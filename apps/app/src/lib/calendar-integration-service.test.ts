@@ -575,6 +575,48 @@ describe("calendar integration lifecycle service", () => {
     expect(google.exchange).not.toHaveBeenCalled();
   });
 
+  it("reports only a bounded authorization phase and failure class", async () => {
+    const repo = oauthRepository({ existing: null });
+    const rawProviderMessage = "secret token response details";
+    const google = provider({
+      exchange: vi.fn(async () => {
+        throw new GoogleCalendarProviderError("invalid_grant", rawProviderMessage);
+      })
+    });
+    const reportAuthorizationFailure = vi.fn();
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment,
+      now: () => now,
+      provider: google,
+      reportAuthorizationFailure,
+      ownerAccess: async () => ({ canWrite: true, timeZone: "Europe/Zagreb" })
+    });
+    const authorization = await service.beginAuthorization({
+      ownerId,
+      sessionId: "session",
+      returnTo: "/settings/integrations",
+      canWrite: true
+    });
+
+    await expect(
+      service.completeAuthorization({
+        ownerId,
+        sessionId: "session",
+        state: authorization.searchParams.get("state")!,
+        code: "code"
+      })
+    ).resolves.toEqual({ kind: "error", accountId: null });
+
+    expect(reportAuthorizationFailure).toHaveBeenCalledWith({
+      event: "calendar_authorization_failed",
+      phase: "token_exchange",
+      reason: "invalid_grant",
+      connectionPersisted: false
+    });
+    expect(JSON.stringify(reportAuthorizationFailure.mock.calls)).not.toContain(rawProviderMessage);
+  });
+
   it.each<[string, Error]>([
     ["subject lookup outage", new Error("lookup unavailable")],
     ["concurrent ownership winner", new CalendarConnectionOwnershipConflictError()],
