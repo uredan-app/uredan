@@ -449,9 +449,11 @@ and reduced motion.
   inward leading-edge probe and updates only the inspector context. No focus or
   announcement fires for passive scroll tracking. Existing week/Today controls
   continue to select and align their explicit date.
-- The Completed disclosure loses its top border. Completed cards and every card
-  or Add task composer in a day before Today render at reduced opacity, then
-  return to full opacity on pointer hover or keyboard focus.
+- The Completed disclosure loses its top border. Under the later treatment in
+  [ADR 0030](../adr/0030-completed-task-visual-treatment.md), completed cards
+  render at 90% opacity while every active card or Add task composer in a day
+  before Today retains 70% opacity. Both return to full opacity on pointer
+  hover or keyboard focus.
 - A completed task's Reopen control keeps the same 44 px target and accessible
   name but shows a green filled circle with a contrasting checkmark.
 
@@ -462,8 +464,9 @@ and reduced motion.
   the same leading-day result. Mobile retains selected-day Plan/Done and swipe.
 - **Focus and keyboard:** passive scrolling never moves focus. Hover and
   `focus-within` both restore opacity, so keyboard users receive the same local
-  emphasis. Completion remains named Complete/Reopen and uses strike-through
-  plus shape in addition to green.
+  emphasis. Completion remains named Complete/Reopen and uses the filled
+  checked control plus the completed card/group state in addition to green;
+  ADR 0030 removes the title strike.
 - **Loading, empty, read-only, error, rollback, and destructive:** the combined
   panel keeps the existing stable scale and empty/read-only/pending/error
   behavior. Opacity does not disable controls. No destructive or rollback path

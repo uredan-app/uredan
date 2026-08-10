@@ -1169,3 +1169,85 @@ manager instead of rediscovering it through the document.
 - Run formatting, architecture, MCP parity, lint, typecheck, unit tests,
   Storybook checks/build, the app build, and focused desktop/mobile Planner
   browser suites.
+
+## Narrow follow-up: legible completed-task treatment
+
+Reviewed: 2026-08-10
+
+### User outcome and frequency
+
+A user can scan completed task titles without reading through a strike, while
+completed work remains slightly quieter than active work. Completed cards are
+reviewed frequently in Planner, Braindump, Plan, and Tasks. Success means the
+shared card keeps normal title decoration and reduces opacity by exactly 10%
+at rest. There is no new entry point, action, focus transition, or standard-flow
+step.
+
+### Existing journey and regression surface
+
+The shared `TaskCard`, its completed Storybook state and static contract, the
+Planner completed-card browser journey, ADR 0017, ADR 0020, and the product UI
+guidelines were revalidated. Completion currently applies a title strike and
+70% card opacity, then restores full opacity on hover, `focus-within`, or
+selection. The filled checked Reopen control, accessible Reopen name, completed
+card state, and Completed grouping already communicate completion without the
+strike.
+
+The regression surface is active and completed titles, Planner/Braindump/Plan/
+Tasks consistency, earlier-day de-emphasis, selected cards, hover and keyboard
+focus restoration, read-only cards, long titles, metadata contrast, narrow
+layouts, and reduced motion.
+
+### Current pattern evidence
+
+The accepted compact-card pattern already keeps completed work legible but
+quieter and restores full opacity during interaction. The explicit product
+decision changes only the strength of that existing presentation. It does not
+introduce a workflow or alter information hierarchy, so additional external
+product research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Keep the strike and increase opacity. Rejected because the title remains
+   unnecessarily harder to scan.
+2. Remove the strike and keep 70% opacity. Rejected because the requested 10%
+   reduction is 90% opacity and retains more metadata contrast.
+3. Remove the strike, render completed cards at 90% opacity, and retain the
+   existing full-opacity hover, focus, and selection states. Chosen because it
+   preserves the established structural completion cues and interaction
+   feedback with no new surface or step.
+
+### Recommended integration and before/after steps
+
+Before and after, a user activates the same completion control and may reopen
+the task through the same control. The title loses only its strike decoration;
+the shared completed card changes from 70% to 90% opacity at rest. Active
+earlier-day cards and composers keep their separate 70% de-emphasis. Standard
+flow step delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, touch, keyboard, read-only, long-title, and narrow
+  layouts use the same shared presentation. Hover, `focus-within`, and selected
+  cards restore full opacity; reduced motion removes only the existing opacity
+  transition.
+- The filled checked Reopen control and completed grouping/state keep
+  completion structural and labelled instead of depending on green alone.
+- Loading, empty, error, disabled, optimistic rollback, and destructive
+  behavior do not change because this presentation appears only after the
+  existing task state is available.
+- Task persistence, versions, ownership, entitlement, schemas, browser
+  capabilities, and MCP contracts do not change.
+
+### Verification plan
+
+- Static shared-component coverage asserts that a completed title has no
+  `line-through`, the card owns the 90% completed treatment, earlier-day
+  de-emphasis remains 70%, and hover/focus/selection restore full opacity.
+- Storybook checks the completed state at desktop and narrow widths, including
+  the filled Reopen control and unstruck long-title rendering.
+- Focused Planner browser coverage completes a task and verifies computed 90%
+  rest opacity, normal text decoration, full-opacity hover/focus, and unchanged
+  earlier-day active-card/composer de-emphasis.
+- Re-run shared UI tests, accessibility, formatting, architecture, MCP parity,
+  lint, typecheck, Storybook, the app build, and focused Planner browser checks.

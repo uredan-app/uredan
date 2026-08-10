@@ -470,7 +470,10 @@ describe("shared product components", () => {
     expect(active).toContain('data-task-completion-state="active"');
     expect(completed).toContain('data-task-completion-state="completed"');
     expect(completed).toContain("bg-success text-background");
-    expect(completed).toContain('data-deemphasized="true"');
+    expect(completed).toContain('data-completed="true"');
+    expect(completed).not.toContain('data-deemphasized="true"');
+    expect(completed).toContain("data-[completed]:opacity-90");
+    expect(completed).not.toContain("line-through");
     expect(completed).not.toContain("data-[completed]:bg-muted");
     expect(active).not.toContain('role="checkbox"');
   });

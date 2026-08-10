@@ -183,10 +183,7 @@ function TaskCard({
       ) : null}
       <span
         data-slot="task-card-title"
-        className={cn(
-          "block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5",
-          task.completed && "text-muted-foreground line-through"
-        )}
+        className="block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5"
       >
         {task.title}
       </span>
@@ -202,7 +199,7 @@ function TaskCard({
     <article
       data-slot="task-card"
       data-completed={task.completed || undefined}
-      data-deemphasized={task.completed || deemphasized || undefined}
+      data-deemphasized={(!task.completed && deemphasized) || undefined}
       data-selected={selected || undefined}
       onClick={(event) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -220,7 +217,7 @@ function TaskCard({
       }}
       className={cn(
         taskCardSurfaceClassName,
-        "data-[deemphasized]:opacity-70 data-[deemphasized]:[&_.text-muted-foreground]:text-foreground data-[deemphasized]:hover:opacity-100 data-[deemphasized]:focus-within:opacity-100 data-[selected]:border-selection-border data-[selected]:bg-selection-surface data-[selected]:opacity-100 data-[selected]:shadow-[0_0_0_1px_var(--ring)] data-[selected]:[&_.text-muted-foreground]:text-foreground",
+        "data-[completed]:opacity-90 data-[completed]:[&_.text-muted-foreground]:text-foreground data-[completed]:hover:opacity-100 data-[completed]:focus-within:opacity-100 data-[deemphasized]:opacity-70 data-[deemphasized]:[&_.text-muted-foreground]:text-foreground data-[deemphasized]:hover:opacity-100 data-[deemphasized]:focus-within:opacity-100 data-[selected]:border-selection-border data-[selected]:bg-selection-surface data-[selected]:opacity-100 data-[selected]:shadow-[0_0_0_1px_var(--ring)] data-[selected]:[&_.text-muted-foreground]:text-foreground",
         className
       )}
     >
