@@ -58,11 +58,35 @@ export const Empty: Story = {
     await userEvent.click(repeatPattern);
     await expect(repeatPattern).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(screen.getByRole("option", { name: "Selected weekdays" }));
+    const monday = canvas.getByRole("button", { name: "Mon" });
+    const tuesday = canvas.getByRole("button", { name: "Tue" });
+    const wednesday = canvas.getByRole("button", { name: "Wed" });
+    const thursday = canvas.getByRole("button", { name: "Thu" });
+    const friday = canvas.getByRole("button", { name: "Fri" });
+    const saturday = canvas.getByRole("button", { name: "Sat" });
+    const sunday = canvas.getByRole("button", { name: "Sun" });
+    await expect(monday).toHaveAttribute("aria-pressed", "true");
+    await expect(tuesday).toHaveAttribute("aria-pressed", "true");
+    await expect(wednesday).toHaveAttribute("aria-pressed", "true");
+    await expect(thursday).toHaveAttribute("aria-pressed", "true");
+    await expect(friday).toHaveAttribute("aria-pressed", "true");
+    await expect(saturday).toHaveAttribute("aria-pressed", "false");
+    await expect(sunday).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(monday);
+    await userEvent.click(wednesday);
+    await userEvent.click(friday);
+    await userEvent.tab();
+    await expect(canvasElement.ownerDocument.activeElement).toBe(saturday);
+    await userEvent.keyboard(" ");
+    await expect(monday).toHaveAttribute("aria-pressed", "false");
+    await expect(wednesday).toHaveAttribute("aria-pressed", "false");
+    await expect(friday).toHaveAttribute("aria-pressed", "false");
+    await expect(saturday).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(canvas.getByRole("button", { name: "Add repeat" }));
     await expect(args.onSave).toHaveBeenCalledWith("planned_date", {
       kind: "weekly",
       interval: 1,
-      weekdays: [1, 2, 3, 4, 5],
+      weekdays: [2, 4, 6],
       endsOn: null,
       occurrenceCount: null
     });

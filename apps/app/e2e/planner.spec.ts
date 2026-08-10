@@ -2521,6 +2521,32 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
 
   await repeatPattern.click();
   await page.getByRole("option", { name: "Selected weekdays" }).click();
+  const detailsScroller = inspector.locator("[data-task-inspector-scroll]");
+  const monday = inspector.getByRole("button", { name: "Mon", exact: true });
+  const tuesday = inspector.getByRole("button", { name: "Tue", exact: true });
+  const wednesday = inspector.getByRole("button", { name: "Wed", exact: true });
+  const thursday = inspector.getByRole("button", { name: "Thu", exact: true });
+  const friday = inspector.getByRole("button", { name: "Fri", exact: true });
+  await expect(monday).toHaveAttribute("aria-pressed", "true");
+  await expect(tuesday).toHaveAttribute("aria-pressed", "true");
+  await expect(wednesday).toHaveAttribute("aria-pressed", "true");
+  await expect(thursday).toHaveAttribute("aria-pressed", "true");
+  await expect(friday).toHaveAttribute("aria-pressed", "true");
+  const scrollTopBeforeWeekdayChanges = await detailsScroller.evaluate(
+    (element) => element.scrollTop
+  );
+  await monday.click();
+  await wednesday.click();
+  await thursday.click();
+  await friday.click();
+  await expect(monday).toHaveAttribute("aria-pressed", "false");
+  await expect(tuesday).toHaveAttribute("aria-pressed", "true");
+  await expect(wednesday).toHaveAttribute("aria-pressed", "false");
+  await expect(thursday).toHaveAttribute("aria-pressed", "false");
+  await expect(friday).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .poll(() => detailsScroller.evaluate((element) => element.scrollTop))
+    .toBe(scrollTopBeforeWeekdayChanges);
   await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
   await expect(
     inspector.getByText("Every week · One task at a time", { exact: true })
@@ -2543,11 +2569,18 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
     await expect(
       page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
     ).toContainText("1h 15m");
+    await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+    await expect(
+      page.locator('[data-task-group="2026-07-29"] [data-slot="planned-repeat-preview"]')
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Monday, July 27, 2026", exact: true }).click();
   } else {
     await expect(tomorrowDay.getByLabel("1 hour 15 minutes remaining planned time")).toHaveText(
       "1h 15m"
     );
+    await expect(
+      page.locator('[data-task-group="2026-07-29"] [data-slot="planned-repeat-preview"]')
+    ).toHaveCount(0);
   }
   const repeatTrigger = page.getByRole("button", {
     name: "Repeat for Shape the day before it shapes you: Repeating task"
