@@ -328,6 +328,20 @@ export type CalendarIntegrationServiceOptions = {
   provider?: ProviderOperations;
   ownerAccess?: (ownerId: string, now: Date) => Promise<OwnerAccess>;
   accountDeletionRemoteBudgetMs?: number;
+  reportAuthorizationFailure?: (failure: CalendarAuthorizationFailure) => void;
+};
+
+export type CalendarAuthorizationFailure = {
+  event: "calendar_authorization_failed";
+  phase:
+    | "token_exchange"
+    | "identity_validation"
+    | "calendar_discovery"
+    | "connection_persistence"
+    | "calendar_setup";
+  reason:
+    GoogleCalendarProviderError["code"] | "connection_limit" | "ownership_conflict" | "unexpected";
+  connectionPersisted: boolean;
 };
 
 type OAuthPayload = {
@@ -410,6 +424,13 @@ function activeIdentityHash(candidates: readonly CalendarIdentityHash[]): Calend
   const active = candidates[0];
   if (!active) throw new Error("The active calendar identity key is unavailable.");
   return active;
+}
+
+function authorizationFailureReason(error: unknown): CalendarAuthorizationFailure["reason"] {
+  if (error instanceof GoogleCalendarProviderError) return error.code;
+  if (error instanceof CalendarConnectionOwnershipConflictError) return "ownership_conflict";
+  if (error instanceof CalendarConnectionLimitError) return "connection_limit";
+  return "unexpected";
 }
 
 function containsIdentityHash(
@@ -575,6 +596,11 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
   const clock = options.now ?? (() => new Date());
   const ownerAccess = options.ownerAccess ?? defaultOwnerAccess;
   const environment = options.environment ?? process.env;
+  const reportAuthorizationFailure =
+    options.reportAuthorizationFailure ??
+    ((failure: CalendarAuthorizationFailure) => {
+      if (process.env.NODE_ENV !== "test") console.warn(failure.event, failure);
+    });
 
   function configuration() {
     return resolveCalendarIntegrationConfig(environment);
@@ -826,6 +852,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
 
     let grant: GoogleCalendarTokenGrant | null = null;
     let persistedConnectionId: string | null = null;
+    let authorizationPhase: CalendarAuthorizationFailure["phase"] = "token_exchange";
     try {
       const payload = transactionPayload(transaction, config);
       grant =
@@ -853,6 +880,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
               nonce: payload.nonce,
               now: clock()
             });
+      authorizationPhase = "identity_validation";
       if (!grant.refreshToken)
         throw new GoogleCalendarProviderError("invalid_grant", "Offline access missing.");
       const subjectIdentities = calendarProviderSubjectHashCandidates(
@@ -885,6 +913,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
           return { kind: "error", accountId: null };
         }
       }
+      authorizationPhase = "calendar_discovery";
       const calendars =
         google.mode === "mock" && !options.provider
           ? [
@@ -899,6 +928,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
               }
             ]
           : await provider.calendars({ accessToken: grant.accessToken });
+      authorizationPhase = "connection_persistence";
       const connectionId =
         transaction.expectedConnectionId ?? existing?.id ?? payload.proposedConnectionId;
       const secret = encryptCalendarSecret(
@@ -921,6 +951,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
         now: clock()
       });
       persistedConnectionId = confirmed.connection.id;
+      authorizationPhase = "calendar_setup";
       const previousCalendars = await repository.listCalendars(
         input.ownerId,
         confirmed.connection.id
@@ -993,6 +1024,12 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
         accountId: confirmed.connection.id
       };
     } catch (error) {
+      reportAuthorizationFailure({
+        event: "calendar_authorization_failed",
+        phase: authorizationPhase,
+        reason: authorizationFailureReason(error),
+        connectionPersisted: persistedConnectionId !== null
+      });
       if (persistedConnectionId) {
         try {
           await repository.markConnectionHealth(input.ownerId, persistedConnectionId, {
