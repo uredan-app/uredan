@@ -2076,7 +2076,8 @@ describePostgres("calendar integration persistence", () => {
         firstConnectionId,
         "primary@example.com",
         incrementalCohortId,
-        [{ externalEventId: "excluded", instanceKey: "single" }]
+        [{ externalEventId: "excluded", instanceKey: "single" }],
+        incrementalAt
       )
     ).resolves.toBe(1);
     await repository.completeSyncCohort(ownerId, firstConnectionId, "primary@example.com", {
@@ -2119,7 +2120,7 @@ describePostgres("calendar integration persistence", () => {
     const firstClaim = left ?? right;
     expect(firstClaim).not.toBeNull();
     expect([left, right].filter(Boolean)).toHaveLength(1);
-    await expect(repository.isCalendarOwnerDeletionInProgress(ownerId)).resolves.toBe(true);
+    await expect(repository.isCalendarOwnerDeletionInProgress(ownerId, now)).resolves.toBe(true);
     await expect(
       repository.createOAuthTransaction(ownerId, {
         id: oauthTransactionId,
