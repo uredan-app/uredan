@@ -283,6 +283,9 @@ export interface CalendarLifecycleRepository {
     ownerId: string,
     input: Parameters<CalendarIntegrationRepository["purgeOwner"]>[1]
   ): Promise<number>;
+  getOperationalHealth(
+    input?: Parameters<CalendarIntegrationRepository["getOperationalHealth"]>[0]
+  ): ReturnType<CalendarIntegrationRepository["getOperationalHealth"]>;
   pruneRetainedData(
     input?: Parameters<CalendarIntegrationRepository["pruneRetainedData"]>[0]
   ): ReturnType<CalendarIntegrationRepository["pruneRetainedData"]>;
@@ -1802,6 +1805,10 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     };
   }
 
+  async function operationalHealth() {
+    return repository.getOperationalHealth({ now: clock() });
+  }
+
   async function keyRetirement() {
     const maintenanceResult = await maintenance();
     if (!maintenanceResult.keyRotation.configured) return maintenanceResult;
@@ -1831,6 +1838,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     keyRetirement,
     maintenance,
     notification,
+    operationalHealth,
     rediscoverConnections,
     renewWatches,
     retryConnection,

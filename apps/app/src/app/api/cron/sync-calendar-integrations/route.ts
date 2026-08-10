@@ -9,6 +9,29 @@ export const maxDuration = 60;
 
 type KeyRetirementScope = "all" | "credential" | "identity";
 
+const DUE_BACKLOG_ALERT_SECONDS = 15 * 60;
+const FRESHNESS_ALERT_SECONDS = 30 * 60;
+const INITIAL_SYNC_ALERT_SECONDS = 30 * 60;
+const RETENTION_BACKLOG_ALERT_SECONDS = 5 * 60;
+
+type CalendarCronResults = {
+  discovery: { failed: number };
+  sync: { failed: number };
+  watches: { failed: number };
+  maintenance: {
+    retention: {
+      oldestStaleSourceAgeSeconds: number | null;
+    };
+  };
+  operational: {
+    oldestDueAgeSeconds: number | null;
+    oldestUnconfirmedAgeSeconds: number | null;
+    p95FreshnessAgeSeconds: number | null;
+    openCircuits: number;
+    storageLimitedSources: number;
+  };
+};
+
 function authorized(request: Request): boolean {
   const configured = process.env.CRON_SECRET;
   const supplied = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/)?.[1];
@@ -27,6 +50,31 @@ function retirementReady(value: unknown, scope: KeyRetirementScope): boolean {
   return Boolean(
     domain && typeof domain === "object" && (domain as { ready?: unknown }).ready === true
   );
+}
+
+function calendarCronAlertReasons(results: CalendarCronResults): string[] {
+  const reasons: string[] = [];
+  if (results.discovery.failed > 0) reasons.push("discovery_failures");
+  if (results.sync.failed > 0) reasons.push("sync_failures");
+  if (results.watches.failed > 0) reasons.push("watch_renewal_failures");
+  if ((results.operational.oldestDueAgeSeconds ?? 0) > DUE_BACKLOG_ALERT_SECONDS) {
+    reasons.push("due_backlog");
+  }
+  if ((results.operational.p95FreshnessAgeSeconds ?? 0) > FRESHNESS_ALERT_SECONDS) {
+    reasons.push("freshness_slo");
+  }
+  if ((results.operational.oldestUnconfirmedAgeSeconds ?? 0) > INITIAL_SYNC_ALERT_SECONDS) {
+    reasons.push("initial_sync_backlog");
+  }
+  if (results.operational.openCircuits > 0) reasons.push("open_circuits");
+  if (results.operational.storageLimitedSources > 0) reasons.push("storage_limit");
+  if (
+    (results.maintenance.retention.oldestStaleSourceAgeSeconds ?? 0) >
+    RETENTION_BACKLOG_ALERT_SECONDS
+  ) {
+    reasons.push("retention_backlog");
+  }
+  return reasons;
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -72,7 +120,24 @@ export async function GET(request: Request): Promise<Response> {
       service.renewWatches(2),
       maintenancePromise
     ]);
-    return noStoreCalendarResponse(Response.json({ discovery, sync, watches, maintenance }));
+    const operational = await service.operationalHealth();
+    const results = { discovery, sync, watches, maintenance, operational };
+    const reasons = calendarCronAlertReasons(results);
+    const health = { healthy: reasons.length === 0, reasons };
+    const log = {
+      event: "calendar_integration_cron_health",
+      ...health,
+      discovery,
+      sync,
+      watches,
+      retention: maintenance.retention,
+      operational
+    };
+    if (health.healthy) console.info("calendar_integration_cron_health", log);
+    else console.error("calendar_integration_cron_health", log);
+    return noStoreCalendarResponse(
+      Response.json({ ...results, health }, { status: health.healthy ? 200 : 503 })
+    );
   } catch (error) {
     return calendarRouteError(error);
   }

@@ -203,6 +203,20 @@ function repository(
     prepareDisconnect: vi.fn(async () => null),
     purgeConnection: vi.fn(async () => false),
     purgeOwner: vi.fn(async () => 0),
+    getOperationalHealth: vi.fn(async () => ({
+      selectedSources: 0,
+      dueSources: 0,
+      oldestDueAgeSeconds: null,
+      unconfirmedSources: 0,
+      oldestUnconfirmedAgeSeconds: null,
+      p50FreshnessAgeSeconds: null,
+      p95FreshnessAgeSeconds: null,
+      openCircuits: 0,
+      staleSources: 0,
+      reconnectRequiredSources: 0,
+      unavailableSources: 0,
+      storageLimitedSources: 0
+    })),
     pruneRetainedData: vi.fn(),
     ...overrides
   } as CalendarLifecycleRepository;
@@ -311,6 +325,34 @@ const grant: GoogleCalendarTokenGrant = {
 
 describe("calendar integration lifecycle service", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("returns only aggregate operational health from the lifecycle repository", async () => {
+    const getOperationalHealth = vi.fn(async () => ({
+      selectedSources: 4,
+      dueSources: 2,
+      oldestDueAgeSeconds: 901,
+      unconfirmedSources: 1,
+      oldestUnconfirmedAgeSeconds: 1_801,
+      p50FreshnessAgeSeconds: 300,
+      p95FreshnessAgeSeconds: 1_900,
+      openCircuits: 1,
+      staleSources: 1,
+      reconnectRequiredSources: 0,
+      unavailableSources: 1,
+      storageLimitedSources: 0
+    }));
+    const service = createCalendarIntegrationService({
+      repository: repository({ getOperationalHealth }),
+      now: () => now
+    });
+
+    await expect(service.operationalHealth()).resolves.toMatchObject({
+      selectedSources: 4,
+      p95FreshnessAgeSeconds: 1_900,
+      openCircuits: 1
+    });
+    expect(getOperationalHealth).toHaveBeenCalledWith({ now });
+  });
 
   it("keeps full key inventory off minute maintenance and reserves it for the deployment gate", async () => {
     const repo = repository({

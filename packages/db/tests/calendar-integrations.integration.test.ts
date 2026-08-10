@@ -66,6 +66,77 @@ describePostgres("calendar integration persistence", () => {
     }
   });
 
+  it("reports bounded aggregate operational health without owner or provider identifiers", async () => {
+    const repository = createCalendarTestRepository();
+    await repository.confirmConnection(ownerId, {
+      id: firstConnectionId,
+      provider: "google",
+      providerSubjectHash: "0a".repeat(32),
+      accountLabel: "health@example.com",
+      grantedScopes: ["openid", "email"],
+      secret,
+      now
+    });
+    await repository.replaceCalendars(
+      ownerId,
+      firstConnectionId,
+      [
+        {
+          externalCalendarId: "health@example.com",
+          label: "Health",
+          timezone: "Europe/Zagreb",
+          accessRole: "owner",
+          primary: true
+        }
+      ],
+      now
+    );
+
+    const initialAt = new Date(now.getTime() + 31 * 60_000);
+    await expect(repository.getOperationalHealth({ now: initialAt })).resolves.toMatchObject({
+      selectedSources: 1,
+      dueSources: 1,
+      oldestDueAgeSeconds: 1_860,
+      unconfirmedSources: 1,
+      oldestUnconfirmedAgeSeconds: 1_860,
+      p50FreshnessAgeSeconds: null,
+      p95FreshnessAgeSeconds: null,
+      openCircuits: 0
+    });
+
+    await harness.queryRows(
+      `update calendar_connection_calendars
+          set status = 'unavailable',
+              status_reason = 'sync_failed',
+              retry_count = 5,
+              last_confirmed_at = $1,
+              next_sync_at = $2
+        where owner_id = $3::uuid
+          and connection_id = $4::uuid`,
+      [
+        new Date(now.getTime() + 15 * 60_000),
+        new Date(now.getTime() + 30 * 60_000),
+        ownerId,
+        firstConnectionId
+      ]
+    );
+    const observedAt = new Date(now.getTime() + 45 * 60_000);
+    await expect(repository.getOperationalHealth({ now: observedAt })).resolves.toEqual({
+      selectedSources: 1,
+      dueSources: 1,
+      oldestDueAgeSeconds: 900,
+      unconfirmedSources: 0,
+      oldestUnconfirmedAgeSeconds: null,
+      p50FreshnessAgeSeconds: 1_800,
+      p95FreshnessAgeSeconds: 1_800,
+      openCircuits: 1,
+      staleSources: 0,
+      reconnectRequiredSources: 0,
+      unavailableSources: 1,
+      storageLimitedSources: 0
+    });
+  });
+
   it("isolates provider subjects by owner and consumes OAuth state once", async () => {
     const repository = createCalendarTestRepository();
     await expect(repository.getCalendarProjectionEpoch(ownerId)).resolves.toBe(
