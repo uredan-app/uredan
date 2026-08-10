@@ -112,6 +112,31 @@ export const Default: Story = {
   }
 };
 
+export const WrappedTitle: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" }) as HTMLTextAreaElement;
+    const initialHeight = title.getBoundingClientRect().height;
+    const longTitle =
+      "Prepare the detailed handoff notes for the launch review with every remaining decision and owner included before tomorrow morning";
+
+    await userEvent.type(title, longTitle);
+    await waitFor(() =>
+      expect(title.getBoundingClientRect().height).toBeGreaterThan(initialHeight)
+    );
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+    await userEvent.keyboard("{Enter}");
+
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: longTitle }),
+      expect.any(Object),
+      []
+    );
+    await expect(title).toHaveValue("");
+  }
+};
+
 export const ProgressiveDetails: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);

@@ -31,6 +31,7 @@ import {
   type TaskAttachmentDraft,
   type TaskDayOption,
   type TaskLabelOption,
+  type TaskListColorToken,
   type TaskListIconName
 } from "@uredan/ui";
 import {
@@ -64,7 +65,12 @@ type TaskInspectorProps = {
   ownerId?: string | null;
   dayOptions: TaskDayOption[];
   dueDayOptions: TaskDayOption[];
-  listOptions: Array<{ id: string; name: string; icon: TaskListIconName | null }>;
+  listOptions: Array<{
+    id: string;
+    name: string;
+    icon: TaskListIconName | null;
+    colorToken?: TaskListColorToken | null;
+  }>;
   readOnly: boolean;
   planningDisabled?: boolean;
   planningDisabledReason?: string;
@@ -895,7 +901,7 @@ function TaskInspector({
               <SelectValue>
                 {selectedList ? (
                   <span className="flex min-w-0 items-center gap-2">
-                    <TaskListIcon icon={selectedList.icon} />
+                    <TaskListIcon icon={selectedList.icon} colorToken={selectedList.colorToken} />
                     <span className="truncate">{selectedList.name}</span>
                   </span>
                 ) : draft.listId === null ? (
@@ -917,7 +923,7 @@ function TaskInspector({
                 {listOptions.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={list.icon} />
+                      <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                       {list.name}
                     </span>
                   </SelectItem>

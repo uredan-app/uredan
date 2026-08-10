@@ -2584,7 +2584,8 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
     name: /Shape the day before it shapes you.*Planned repeat.*45 minutes.*High priority.*List Planning/
   });
   await expect(plannedRepeat).toBeVisible();
-  await expect(plannedRepeat).toContainText("Planned repeat");
+  await expect(plannedRepeat.getByTitle("Planned repeat")).toBeVisible();
+  await expect(plannedRepeat.getByText("Planned repeat", { exact: true })).toHaveCount(0);
   await expect(plannedRepeat).toContainText("45m");
   await expect(plannedRepeat).toContainText("Planning");
   await expect(plannedRepeat.locator("button, a, input, [data-task-id]")).toHaveCount(0);

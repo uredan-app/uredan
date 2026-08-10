@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   application: {
-    archiveListV2: vi.fn(),
+    archiveListV3: vi.fn(),
     assignOrganization: vi.fn(),
-    createListV2: vi.fn(),
-    listListsV2: vi.fn(),
+    createListV3: vi.fn(),
+    listListsV3: vi.fn(),
     removeList: vi.fn(),
-    reorderListsV2: vi.fn(),
-    restoreListV2: vi.fn(),
-    updateListV2: vi.fn()
+    reorderListsV3: vi.fn(),
+    restoreListV3: vi.fn(),
+    updateListV3: vi.fn()
   },
   getReadableBrowserTaskApplication: vi.fn(),
   prepareBrowserTaskApplicationMutation: vi.fn(),
@@ -64,20 +64,20 @@ describe("remaining strict task-system route contracts", () => {
     vi.clearAllMocks();
     routeMocks.getReadableBrowserTaskApplication.mockResolvedValue(browser);
     routeMocks.prepareBrowserTaskApplicationMutation.mockResolvedValue(browser);
-    routeMocks.application.listListsV2.mockResolvedValue({
-      lists: [{ id: listId, name: "Work", icon: "briefcase", version: 2 }]
+    routeMocks.application.listListsV3.mockResolvedValue({
+      lists: [{ id: listId, name: "Work", icon: "briefcase", colorToken: "blue", version: 2 }]
     });
-    routeMocks.application.createListV2.mockResolvedValue({
-      list: { id: listId, name: "Work", icon: null, version: 1 }
+    routeMocks.application.createListV3.mockResolvedValue({
+      list: { id: listId, name: "Work", icon: null, colorToken: "teal", version: 1 }
     });
-    routeMocks.application.updateListV2.mockResolvedValue({
-      list: { id: listId, name: "Renamed", icon: "plane", version: 3 }
+    routeMocks.application.updateListV3.mockResolvedValue({
+      list: { id: listId, name: "Renamed", icon: "plane", colorToken: "rose", version: 3 }
     });
-    routeMocks.application.archiveListV2.mockResolvedValue({
-      list: { id: listId, name: "Work", icon: "briefcase", version: 3 }
+    routeMocks.application.archiveListV3.mockResolvedValue({
+      list: { id: listId, name: "Work", icon: "briefcase", colorToken: "blue", version: 3 }
     });
-    routeMocks.application.restoreListV2.mockResolvedValue({
-      list: { id: listId, name: "Work", icon: "briefcase", version: 3 }
+    routeMocks.application.restoreListV3.mockResolvedValue({
+      list: { id: listId, name: "Work", icon: "briefcase", colorToken: "blue", version: 3 }
     });
     routeMocks.application.removeList.mockResolvedValue({
       removed: true,
@@ -85,8 +85,8 @@ describe("remaining strict task-system route contracts", () => {
       version: 2,
       unassignedTaskCount: 1
     });
-    routeMocks.application.reorderListsV2.mockResolvedValue({
-      lists: [{ id: listId, name: "Work", icon: "briefcase", version: 3 }]
+    routeMocks.application.reorderListsV3.mockResolvedValue({
+      lists: [{ id: listId, name: "Work", icon: "briefcase", colorToken: "blue", version: 3 }]
     });
     routeMocks.application.assignOrganization.mockResolvedValue({
       tasks: [{ id: taskId, version: 3 }]
@@ -98,34 +98,40 @@ describe("remaining strict task-system route contracts", () => {
       new Request("https://app.uredan.example/api/task-system/lists?archived=true")
     );
     expect(readResponse.status).toBe(200);
-    expect(routeMocks.application.listListsV2).toHaveBeenCalledTimes(1);
-    expect(routeMocks.application.listListsV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.listListsV3).toHaveBeenCalledTimes(1);
+    expect(routeMocks.application.listListsV3).toHaveBeenCalledWith(principal, {
       archived: true
     });
     await expect(readResponse.json()).resolves.toEqual({
-      lists: [{ id: listId, name: "Work", icon: "briefcase", version: 2 }]
+      lists: [{ id: listId, name: "Work", icon: "briefcase", colorToken: "blue", version: 2 }]
     });
 
     const createResponse = await createList(
-      request("lists", "POST", { mutationId, name: "Work", icon: null })
+      request("lists", "POST", {
+        mutationId,
+        name: "Work",
+        icon: null,
+        colorToken: "teal"
+      })
     );
     expect(createResponse.status).toBe(201);
-    expect(routeMocks.application.createListV2).toHaveBeenCalledTimes(1);
-    expect(routeMocks.application.createListV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.createListV3).toHaveBeenCalledTimes(1);
+    expect(routeMocks.application.createListV3).toHaveBeenCalledWith(principal, {
       mutationId,
       name: "Work",
-      icon: null
+      icon: null,
+      colorToken: "teal"
     });
   });
 
   it.each([
     {
-      body: { action: "rename", name: "Renamed", icon: "plane" },
-      method: "updateListV2",
-      mapped: { name: "Renamed", icon: "plane" }
+      body: { action: "rename", name: "Renamed", icon: "plane", colorToken: "rose" },
+      method: "updateListV3",
+      mapped: { name: "Renamed", icon: "plane", colorToken: "rose" }
     },
-    { body: { action: "archive" }, method: "archiveListV2", mapped: {} },
-    { body: { action: "restore" }, method: "restoreListV2", mapped: {} }
+    { body: { action: "archive" }, method: "archiveListV3", mapped: {} },
+    { body: { action: "restore" }, method: "restoreListV3", mapped: {} }
   ])(
     "maps List $body.action through the canonical application",
     async ({ body, method, mapped }) => {
@@ -192,8 +198,8 @@ describe("remaining strict task-system route contracts", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(routeMocks.application.reorderListsV2).toHaveBeenCalledTimes(1);
-    expect(routeMocks.application.reorderListsV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.reorderListsV3).toHaveBeenCalledTimes(1);
+    expect(routeMocks.application.reorderListsV3).toHaveBeenCalledWith(principal, {
       mutationId,
       listIds: [listId],
       expectedVersions

@@ -23,7 +23,7 @@ import { cn } from "../lib/utils";
 import type { TaskPriority } from "./task-card";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskList } from "./task-list";
-import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskPriorityIndicator } from "./task-property-controls";
 
 const BASE_HOUR_HEIGHT = 96;
@@ -52,6 +52,7 @@ export type DayTimelineTask = {
   priority?: TaskPriority;
   listName?: string | null;
   listIcon?: TaskListIconName | null;
+  listColorToken?: TaskListColorToken | null;
   labels?: string[];
   labelColorTokens?: TaskLabelColorToken[];
 };
@@ -174,7 +175,7 @@ function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
       ) : null}
       {task.listName ? (
         <span className="inline-flex min-w-0 items-center gap-1">
-          <TaskListIcon icon={task.listIcon} className="size-3" />
+          <TaskListIcon icon={task.listIcon} colorToken={task.listColorToken} className="size-3" />
           <span className="max-w-24 truncate">{task.listName}</span>
         </span>
       ) : null}

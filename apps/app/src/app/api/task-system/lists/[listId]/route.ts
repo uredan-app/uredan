@@ -18,20 +18,21 @@ export async function PATCH(request: Request, routeContext: RouteContext): Promi
     const listId = z.uuid().parse(rawListId);
     const result =
       input.action === "rename"
-        ? await browser.application.updateListV2(browser.principal, {
+        ? await browser.application.updateListV3(browser.principal, {
             mutationId: input.mutationId,
             listId,
             expectedVersion: input.expectedVersion,
             name: input.name,
-            icon: input.icon
+            icon: input.icon,
+            colorToken: input.colorToken
           })
         : input.action === "archive"
-          ? await browser.application.archiveListV2(browser.principal, {
+          ? await browser.application.archiveListV3(browser.principal, {
               mutationId: input.mutationId,
               listId,
               expectedVersion: input.expectedVersion
             })
-          : await browser.application.restoreListV2(browser.principal, {
+          : await browser.application.restoreListV3(browser.principal, {
               mutationId: input.mutationId,
               listId,
               expectedVersion: input.expectedVersion

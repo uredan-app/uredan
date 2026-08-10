@@ -80,6 +80,12 @@ import {
   DialogHeader,
   DialogTitle,
   DismissibleAlphaBanner,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   Input,
   InlineError,
@@ -124,6 +130,7 @@ import {
   type TaskLabelOption,
   type TaskLibraryActionSurface,
   type TaskLibraryNavigationSection,
+  type TaskListColorToken,
   type TaskListIconName,
   type TaskAttachmentDraft
 } from "@uredan/ui";
@@ -141,6 +148,8 @@ import {
   CheckIcon,
   CopyIcon,
   EllipsisIcon,
+  EyeIcon,
+  EyeOffIcon,
   FolderInputIcon,
   FlagIcon,
   FileTextIcon,
@@ -256,6 +265,7 @@ export type TaskLibraryList = {
   id: string;
   name: string;
   icon: TaskListIconName | null;
+  colorToken: TaskListColorToken | null;
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -440,14 +450,51 @@ export type TaskLibraryGroup = {
   tasks: PlannerTask[];
 };
 
-const SMART_VIEW_ITEMS = [
+export const SMART_VIEW_ITEMS = [
   { id: "today", label: "Today" },
   { id: "upcoming", label: "Upcoming" },
   { id: "all", label: "All" },
   { id: "important", label: "Important" },
   { id: "overdue", label: "Overdue" },
   { id: "completed", label: "Completed" }
-];
+] as const;
+
+export type PredefinedSmartViewId = (typeof SMART_VIEW_ITEMS)[number]["id"];
+
+export function isPredefinedSmartViewId(value: string): value is PredefinedSmartViewId {
+  return SMART_VIEW_ITEMS.some(({ id }) => id === value);
+}
+
+export const HIDDEN_SMART_VIEWS_STORAGE_KEY = "uredan:tasks:hidden-smart-views:v1";
+
+export function parseHiddenSmartViews(value: string | null): Set<PredefinedSmartViewId> {
+  if (!value) return new Set();
+  try {
+    const parsed = JSON.parse(value) as { version?: unknown; ids?: unknown };
+    if (parsed.version !== 1 || !Array.isArray(parsed.ids)) return new Set();
+    const validIds = new Set<string>(SMART_VIEW_ITEMS.map(({ id }) => id));
+    return new Set(
+      parsed.ids.filter(
+        (id): id is PredefinedSmartViewId => typeof id === "string" && validIds.has(id)
+      )
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function serializeHiddenSmartViews(ids: ReadonlySet<PredefinedSmartViewId>): string {
+  return JSON.stringify({
+    version: 1,
+    ids: SMART_VIEW_ITEMS.flatMap(({ id }) => (ids.has(id) ? [id] : []))
+  });
+}
+
+export function exactListVersions(
+  lists: ReadonlyArray<Pick<TaskLibraryList, "id" | "version">>
+): Record<string, number> {
+  return Object.fromEntries(lists.map(({ id, version }) => [id, version]));
+}
 
 const VIEW_COPY: Record<
   (typeof TASK_LIBRARY_VIEWS)[number],
@@ -1143,6 +1190,7 @@ export function TasksClient({
   } = productShell;
   const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
   const managementTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const taskLibraryOverflowTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoredTaskFocusRef = useRef<string | null>(null);
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
   const inspectorFocusSnapshotRef = useRef<BackgroundRefreshFocusSnapshot | null>(null);
@@ -1262,10 +1310,12 @@ export function TasksClient({
   );
   const [listName, setListName] = useState("");
   const [listIcon, setListIcon] = useState<TaskListIconName | null>(null);
+  const [listColorToken, setListColorToken] = useState<TaskListColorToken | null>(null);
   const [listSaving, setListSaving] = useState(false);
   const [listRenameOpen, setListRenameOpen] = useState(false);
   const [listRename, setListRename] = useState("");
   const [listRenameIcon, setListRenameIcon] = useState<TaskListIconName | null>(null);
+  const [listRenameColorToken, setListRenameColorToken] = useState<TaskListColorToken | null>(null);
   const [listUndo, setListUndo] = useState<ListUndo | null>(null);
   const [labelComposerOpen, setLabelComposerOpen] = useState(false);
   const [labelName, setLabelName] = useState("");
@@ -1314,6 +1364,19 @@ export function TasksClient({
     title: string;
   } | null>(null);
   const [trashUndo, setTrashUndo] = useState<PlannerTask | null>(null);
+  const [hiddenSmartViews, setHiddenSmartViews] = useState<Set<PredefinedSmartViewId>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    try {
+      setHiddenSmartViews(
+        parseHiddenSmartViews(window.localStorage.getItem(HIDDEN_SMART_VIEWS_STORAGE_KEY))
+      );
+    } catch {
+      // The default visible navigation remains available when storage is unavailable.
+    }
+  }, []);
 
   function closeManagementEditors(restoreFocus = true) {
     setListComposerSurface(null);
@@ -2819,6 +2882,33 @@ export function TasksClient({
     pushLibraryUrl(taskLibraryUrl(nextView, currentUrlState({ savedViewId: null })));
   }
 
+  function updateSmartViewVisibility(viewId: PredefinedSmartViewId, hidden: boolean) {
+    const nextHidden = new Set(hiddenSmartViews);
+    if (hidden) nextHidden.add(viewId);
+    else nextHidden.delete(viewId);
+    setHiddenSmartViews(nextHidden);
+    try {
+      window.localStorage.setItem(
+        HIDDEN_SMART_VIEWS_STORAGE_KEY,
+        serializeHiddenSmartViews(nextHidden)
+      );
+    } catch {
+      // The in-memory presentation preference remains usable when storage is unavailable.
+    }
+
+    if (hidden && selectedSavedView === undefined && selectedView === viewId) {
+      const nextVisibleSmartView = SMART_VIEW_ITEMS.find(({ id }) => !nextHidden.has(id));
+      const fallback = nextVisibleSmartView
+        ? nextVisibleSmartView.id
+        : activeSavedViews[0]
+          ? `saved:${activeSavedViews[0].id}`
+          : activeLists[0]
+            ? `list:${activeLists[0].id}`
+            : "archived";
+      navigateToView(fallback);
+    }
+  }
+
   function submitSearch(nextQuery: string) {
     setQuery(nextQuery);
     setActiveSavedViewId(null);
@@ -2948,6 +3038,7 @@ export function TasksClient({
           id: createMutationId(),
           name,
           icon: listIcon,
+          colorToken: listColorToken,
           sortKey: (lists.at(-1)?.sortKey ?? 0) + 1024,
           archivedAt: null,
           version: 1
@@ -2959,7 +3050,12 @@ export function TasksClient({
           await fetch("/api/task-system/lists", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ mutationId: createMutationId(), name, icon: listIcon })
+            body: JSON.stringify({
+              mutationId: createMutationId(),
+              name,
+              icon: listIcon,
+              colorToken: listColorToken
+            })
           })
         );
         setLists((current) => [...current, list]);
@@ -2967,6 +3063,7 @@ export function TasksClient({
       }
       setListName("");
       setListIcon(null);
+      setListColorToken(null);
       closeManagementEditors();
     } catch (saveError) {
       setManagementError(
@@ -2987,7 +3084,11 @@ export function TasksClient({
   async function mutateList(
     list: TaskLibraryList,
     action: "rename" | "archive" | "restore",
-    update?: { name: string; icon: TaskListIconName | null }
+    update?: {
+      name: string;
+      icon: TaskListIconName | null;
+      colorToken: TaskListColorToken | null;
+    }
   ): Promise<TaskLibraryList> {
     if (readOnly) throw new Error("Lists are read-only.");
     if (mode === "mock") {
@@ -2995,6 +3096,7 @@ export function TasksClient({
         ...list,
         name: action === "rename" && update ? update.name : list.name,
         icon: action === "rename" && update ? update.icon : list.icon,
+        colorToken: action === "rename" && update ? update.colorToken : list.colorToken,
         archivedAt:
           action === "archive"
             ? new Date().toISOString()
@@ -3029,7 +3131,11 @@ export function TasksClient({
     if (!selectedList || !name || listSaving || readOnly) return;
     setListSaving(true);
     try {
-      await mutateList(selectedList, "rename", { name, icon: listRenameIcon });
+      await mutateList(selectedList, "rename", {
+        name,
+        icon: listRenameIcon,
+        colorToken: listRenameColorToken
+      });
       closeManagementEditors();
       setError(null);
     } catch (renameError) {
@@ -3100,6 +3206,7 @@ export function TasksClient({
                     mutationId: createMutationId(),
                     name: listUndo.list.name,
                     icon: listUndo.list.icon,
+                    colorToken: listUndo.list.colorToken,
                     listId: listUndo.list.id,
                     restoreMutationId: listUndo.restoreMutationId,
                     sortKey: listUndo.list.sortKey
@@ -3152,10 +3259,7 @@ export function TasksClient({
             body: JSON.stringify({
               mutationId: createMutationId(),
               listIds: nextOrder.map((list) => list.id),
-              expectedVersions: activeLists.map((list) => ({
-                id: list.id,
-                version: list.version
-              }))
+              expectedVersions: exactListVersions(activeLists)
             })
           })
         );
@@ -5099,140 +5203,323 @@ export function TasksClient({
     );
   }
 
+  function renderTaskContextMenuContent(task: PlannerTask, contextMutationDisabled: boolean) {
+    const selected = selectedTaskIds.has(task.id);
+    const contextTaskCount = selected ? selectedTaskIds.size : 1;
+    const multipleTasksSelected = contextTaskCount > 1;
+    return (
+      <ContextMenuContent
+        aria-label={`Actions for ${multipleTasksSelected ? `${contextTaskCount} selected tasks` : task.title}`}
+      >
+        <ContextMenuLabel className="max-w-72 truncate">
+          {multipleTasksSelected ? `${contextTaskCount} tasks selected` : task.title}
+        </ContextMenuLabel>
+        {!multipleTasksSelected ? (
+          <ContextMenuItem icon={<FileTextIcon />} onClick={() => handleTaskActivation(task)}>
+            Open details
+          </ContextMenuItem>
+        ) : null}
+        {multipleTasksSelected ? (
+          <ContextMenuItem
+            icon={<ListChecksIcon />}
+            disabled={contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online}
+            onClick={openGroupingDialog}
+          >
+            Group as checklist
+          </ContextMenuItem>
+        ) : null}
+        <ContextMenuItem
+          icon={<CheckIcon />}
+          disabled={contextMutationDisabled}
+          onClick={() => void toggleSelectedTasksCompletion()}
+        >
+          {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
+          <ContextMenuShortcut keys={["E"]} />
+        </ContextMenuItem>
+        <ContextMenuItem icon={<CopyIcon />} onClick={() => void copySelectedTasks("markdown")}>
+          Copy as Markdown
+          <ContextMenuShortcut keys={["mod", "C"]} />
+        </ContextMenuItem>
+        <ContextMenuItem icon={<CopyIcon />} onClick={() => void copySelectedTasks("plain")}>
+          Copy as plain text
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        {multipleTasksSelected ? (
+          <>
+            <ContextMenuLabel>Properties</ContextMenuLabel>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<FolderInputIcon />} disabled={contextMutationDisabled}>
+                List
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Assign List">
+                <ContextMenuItem
+                  icon={<TaskListIcon variant="none" />}
+                  disabled={contextMutationDisabled}
+                  onClick={() => void assignSelectedTasks(null)}
+                >
+                  No list
+                </ContextMenuItem>
+                {activeLists.map((listOption) => (
+                  <ContextMenuItem
+                    key={listOption.id}
+                    icon={
+                      <TaskListIcon icon={listOption.icon} colorToken={listOption.colorToken} />
+                    }
+                    disabled={contextMutationDisabled}
+                    onClick={() => void assignSelectedTasks(listOption.id)}
+                  >
+                    {listOption.name}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger
+                icon={<TagIcon />}
+                disabled={contextMutationDisabled || metadataLoading || activeLabels.length === 0}
+              >
+                Label
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Add label">
+                {activeLabels.map((labelOption) => (
+                  <ContextMenuItem
+                    key={labelOption.id}
+                    icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
+                    disabled={contextMutationDisabled || metadataLoading}
+                    onClick={() => void addLabelToSelectedTasks(labelOption.id)}
+                  >
+                    {labelOption.name}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<FlagIcon />} disabled={contextMutationDisabled}>
+                Priority
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set priority">
+                {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
+                  <ContextMenuItem
+                    key={priorityOption.value}
+                    icon={<TaskPriorityIndicator priority={priorityOption.value} decorative />}
+                    disabled={contextMutationDisabled}
+                    onClick={() => void setPriorityForSelectedTasks(priorityOption.value)}
+                  >
+                    {priorityOption.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger icon={<CalendarDaysIcon />} disabled={contextMutationDisabled}>
+                Plan
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set planned date">
+                {planningOptions.map((option) => (
+                  <ContextMenuItem
+                    key={option.value ?? "none"}
+                    icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+                    disabled={contextMutationDisabled}
+                    onClick={() => void moveSelectedTasks(option.value)}
+                  >
+                    {option.label}
+                    {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger
+                icon={<CalendarClockIcon />}
+                disabled={contextMutationDisabled}
+              >
+                Due date
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent aria-label="Set due date">
+                {dueOptions.map((option) => (
+                  <ContextMenuItem
+                    key={option.value ?? "none"}
+                    icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
+                    disabled={contextMutationDisabled}
+                    onClick={() => void setDueDateForSelectedTasks(option.value)}
+                  >
+                    {option.label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          </>
+        ) : (
+          <>
+            <ContextMenuLabel>Plan</ContextMenuLabel>
+            {planningOptions.map((option) => (
+              <ContextMenuItem
+                key={option.value ?? "none"}
+                icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+                disabled={contextMutationDisabled}
+                onClick={() => void moveSelectedTasks(option.value)}
+              >
+                {option.label}
+                {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+              </ContextMenuItem>
+            ))}
+          </>
+        )}
+      </ContextMenuContent>
+    );
+  }
+
   function renderDesktopBraindumpTask(task: TaskCardTask) {
     const plannerTask = task as PlannerTask;
     const due = taskDueLabel(plannerTask, today);
     const list = lists.find((candidate) => candidate.id === plannerTask.listId);
     const selected = selectedTaskIds.has(plannerTask.id);
     const taskCardReadOnly = readOnly || taskSelectionMode;
+    const contextMutationDisabled =
+      taskViewReadOnly || pendingTaskId === plannerTask.id || batchSaving;
     return (
-      <div
-        key={plannerTask.id}
-        data-desktop-braindump-task={plannerTask.id}
-        data-task-selection-id={plannerTask.id}
-      >
-        <TaskCard
-          task={{
-            ...plannerTask,
-            listName: list?.name ?? null,
-            listIcon: list?.icon ?? null,
-            dueLabel: due?.label ?? null,
-            dueState: due?.state ?? null,
-            labelColorTokens: plannerTask.labelIds?.map(
-              (labelId) => allLabelsById.get(labelId)?.colorToken ?? "stone"
-            ),
-            reminderLabel: plannerTask.reminder
-              ? `${format(parseISO(plannerTask.reminder.localDate), "MMM d")} · ${plannerTask.reminder.localTime}`
-              : null,
-            reminderStatus: plannerTask.reminder?.status ?? null,
-            reminderTimeZone: plannerTask.reminder?.timezone ?? null
+      <div key={plannerTask.id} data-desktop-braindump-task={plannerTask.id}>
+        <ContextMenu
+          disabled={!desktopFinePointer}
+          onOpenChange={(open) => {
+            if (open) handleTaskContextMenuOpen(plannerTask);
           }}
-          selected={selected || activeInspectedTask?.id === plannerTask.id}
-          showPlannedStart
-          readOnly={taskCardReadOnly}
-          durationControl={
-            taskCardReadOnly ? undefined : (
-              <TaskDurationPicker
-                value={plannerTask.plannedMinutes ?? null}
-                taskTitle={plannerTask.title}
-                onSuggest={
-                  aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
-                    ? () => suggestDuration(plannerTask)
-                    : undefined
-                }
-                onSelect={(plannedMinutes) =>
-                  updateInspectedTask(plannerTask, { plannedMinutes }, false)
-                }
-              />
-            )
-          }
-          priorityControl={
-            taskCardReadOnly ? undefined : (
-              <TaskPriorityPicker
-                value={plannerTask.priority}
-                taskTitle={plannerTask.title}
-                onSelect={(priority) => updateInspectedTask(plannerTask, { priority }, false)}
-              />
-            )
-          }
-          dueControl={
-            taskCardReadOnly ? undefined : (
-              <TaskDayPicker
-                value={plannerTask.dueDate ?? null}
-                options={dueOptions}
-                trigger="icon"
-                triggerText={due?.label ?? null}
-                triggerLabel={`Due date for ${plannerTask.title}: ${plannerTask.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(plannerTask.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
-                title="Due date"
-                customDateLabel="Choose a due date"
-                selectionErrorMessage="Due date could not be changed. Try again."
-                className={
-                  due?.state === "overdue"
-                    ? "gap-1 px-2 text-error-foreground"
-                    : due?.state === "today"
-                      ? "gap-1 px-2 text-warning-foreground"
-                      : "gap-1 px-2 text-muted-foreground"
-                }
-                onSelect={(dueDate) =>
-                  setInspectedTaskDue(
-                    plannerTask,
-                    dueDate,
-                    dueDate ? (plannerTask.dueTime ?? null) : null,
-                    false
-                  )
-                }
-              />
-            )
-          }
-          labelControl={
-            taskCardReadOnly ? undefined : (
-              <TaskLabelPickerPopover
-                taskTitle={plannerTask.title}
-                labels={allActiveLabels}
-                list={list ? { id: list.id, name: list.name } : null}
-                selectedIds={plannerTask.labelIds ?? []}
-                loading={metadataLoading}
-                offline={mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled}
-                listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
-                allowCreate={false}
-                onSuggest={
-                  aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
-                    ? () => suggestLabels(plannerTask)
-                    : undefined
-                }
-                onToggle={(option, isSelected) => {
-                  const label = allLabelsById.get(option.id);
-                  if (!label) {
-                    return Promise.reject(new Error("That label is no longer available."));
-                  }
-                  return toggleTaskCardLabel(plannerTask, label, isSelected, false);
-                }}
-              />
-            )
-          }
-          recurrenceControl={
-            taskCardReadOnly || !plannerTask.recurrenceStatus
-              ? undefined
-              : renderTaskRecurrenceControl(plannerTask, false)
-          }
-          planningControl={
-            taskCardReadOnly ? undefined : (
-              <TaskDayPicker
-                value={null}
-                options={planningOptions}
-                trigger="icon"
-                triggerIcon={<EllipsisIcon aria-hidden="true" />}
-                triggerLabel={`More actions for ${plannerTask.title}. Change planned date`}
-                title="Plan task"
-                onSelect={(destination) => moveInspectedTask(plannerTask, destination, false)}
-              />
-            )
-          }
-          onEdit={(_, event) => handleTaskActivation(plannerTask, event)}
-          onToggle={(selectedTask) => {
-            void mutateTask(plannerTask, "complete", { completed: !selectedTask.completed }, false);
-          }}
-        />
+        >
+          <ContextMenuTrigger
+            render={<div data-task-selection-id={plannerTask.id} className="min-w-0" />}
+          >
+            <TaskCard
+              task={{
+                ...plannerTask,
+                listName: list?.name ?? null,
+                listIcon: list?.icon ?? null,
+                listColorToken: list?.colorToken ?? null,
+                dueLabel: due?.label ?? null,
+                dueState: due?.state ?? null,
+                labelColorTokens: plannerTask.labelIds?.map(
+                  (labelId) => allLabelsById.get(labelId)?.colorToken ?? "stone"
+                ),
+                reminderLabel: plannerTask.reminder
+                  ? `${format(parseISO(plannerTask.reminder.localDate), "MMM d")} · ${plannerTask.reminder.localTime}`
+                  : null,
+                reminderStatus: plannerTask.reminder?.status ?? null,
+                reminderTimeZone: plannerTask.reminder?.timezone ?? null
+              }}
+              selected={selected || activeInspectedTask?.id === plannerTask.id}
+              showPlannedStart
+              readOnly={taskCardReadOnly}
+              keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
+              durationControl={
+                taskCardReadOnly ? undefined : (
+                  <TaskDurationPicker
+                    value={plannerTask.plannedMinutes ?? null}
+                    taskTitle={plannerTask.title}
+                    onSuggest={
+                      aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
+                        ? () => suggestDuration(plannerTask)
+                        : undefined
+                    }
+                    onSelect={(plannedMinutes) =>
+                      updateInspectedTask(plannerTask, { plannedMinutes }, false)
+                    }
+                  />
+                )
+              }
+              priorityControl={
+                taskCardReadOnly ? undefined : (
+                  <TaskPriorityPicker
+                    value={plannerTask.priority}
+                    taskTitle={plannerTask.title}
+                    onSelect={(priority) => updateInspectedTask(plannerTask, { priority }, false)}
+                  />
+                )
+              }
+              dueControl={
+                taskCardReadOnly ? undefined : (
+                  <TaskDayPicker
+                    value={plannerTask.dueDate ?? null}
+                    options={dueOptions}
+                    trigger="icon"
+                    triggerText={due?.label ?? null}
+                    triggerLabel={`Due date for ${plannerTask.title}: ${plannerTask.dueDate ? `${due?.state === "overdue" ? "Overdue" : due?.state === "today" ? "Due today" : "Due"}, ${format(parseISO(plannerTask.dueDate), "EEEE, MMMM d, yyyy")}` : "Not set"}`}
+                    title="Due date"
+                    customDateLabel="Choose a due date"
+                    selectionErrorMessage="Due date could not be changed. Try again."
+                    className={
+                      due?.state === "overdue"
+                        ? "gap-1 px-2 text-error-foreground"
+                        : due?.state === "today"
+                          ? "gap-1 px-2 text-warning-foreground"
+                          : "gap-1 px-2 text-muted-foreground"
+                    }
+                    onSelect={(dueDate) =>
+                      setInspectedTaskDue(
+                        plannerTask,
+                        dueDate,
+                        dueDate ? (plannerTask.dueTime ?? null) : null,
+                        false
+                      )
+                    }
+                  />
+                )
+              }
+              labelControl={
+                taskCardReadOnly ? undefined : (
+                  <TaskLabelPickerPopover
+                    taskTitle={plannerTask.title}
+                    labels={allActiveLabels}
+                    list={list ? { id: list.id, name: list.name } : null}
+                    selectedIds={plannerTask.labelIds ?? []}
+                    loading={metadataLoading}
+                    offline={mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled}
+                    listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                    allowCreate={false}
+                    onSuggest={
+                      aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
+                        ? () => suggestLabels(plannerTask)
+                        : undefined
+                    }
+                    onToggle={(option, isSelected) => {
+                      const label = allLabelsById.get(option.id);
+                      if (!label) {
+                        return Promise.reject(new Error("That label is no longer available."));
+                      }
+                      return toggleTaskCardLabel(plannerTask, label, isSelected, false);
+                    }}
+                  />
+                )
+              }
+              recurrenceControl={
+                taskCardReadOnly || !plannerTask.recurrenceStatus
+                  ? undefined
+                  : renderTaskRecurrenceControl(plannerTask, false)
+              }
+              planningControl={
+                taskCardReadOnly ? undefined : (
+                  <TaskDayPicker
+                    value={null}
+                    options={planningOptions}
+                    trigger="icon"
+                    triggerIcon={<EllipsisIcon aria-hidden="true" />}
+                    triggerLabel={`More actions for ${plannerTask.title}. Change planned date`}
+                    title="Plan task"
+                    onSelect={(destination) => moveInspectedTask(plannerTask, destination, false)}
+                  />
+                )
+              }
+              onEdit={(_, event) => handleTaskActivation(plannerTask, event)}
+              onToggle={(selectedTask) => {
+                void mutateTask(
+                  plannerTask,
+                  "complete",
+                  { completed: !selectedTask.completed },
+                  false
+                );
+              }}
+            />
+          </ContextMenuTrigger>
+          {renderTaskContextMenuContent(plannerTask, contextMutationDisabled)}
+        </ContextMenu>
       </div>
     );
   }
@@ -5248,6 +5535,7 @@ export function TasksClient({
           closeManagementEditors(false);
           setListName("");
           setListIcon(null);
+          setListColorToken(null);
           setListComposerSurface(surface);
         } else if (listComposerSurface === surface) {
           closeManagementEditors();
@@ -5301,7 +5589,7 @@ export function TasksClient({
             >
               <SelectTrigger className="w-full">
                 <SelectValue className="inline-flex items-center gap-2">
-                  <TaskListIcon icon={listIcon} />
+                  <TaskListIcon icon={listIcon} colorToken={listColorToken} />
                   {taskListIconOptions.find(({ value }) => value === listIcon)?.label ?? "List"}
                 </SelectValue>
               </SelectTrigger>
@@ -5309,8 +5597,37 @@ export function TasksClient({
                 {taskListIconOptions.map((option) => (
                   <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={option.value} />
+                      <TaskListIcon icon={option.value} colorToken={listColorToken} />
                       {option.value === null ? "Default List" : option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Icon color
+            <Select
+              value={listColorToken ?? "stone"}
+              disabled={listSaving}
+              onValueChange={(value) => {
+                if (isTaskLabelColorToken(value)) {
+                  setListColorToken(value === "stone" ? null : value);
+                }
+              }}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue className="inline-flex items-center gap-2">
+                  <TaskListIcon icon={listIcon} colorToken={listColorToken} />
+                  {TASK_LABEL_COLOR_NAMES[listColorToken ?? "stone"]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                  <SelectItem key={colorToken} value={colorToken}>
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={listIcon} colorToken={colorToken} />
+                      {TASK_LABEL_COLOR_NAMES[colorToken]}
                     </span>
                   </SelectItem>
                 ))}
@@ -5334,75 +5651,6 @@ export function TasksClient({
         </form>
       </PopoverContent>
     </Popover>
-  );
-  const listActions = (
-    <div className="flex shrink-0 items-center gap-1">
-      {selectedList && !selectedList.archivedAt ? (
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Edit ${selectedList.name}`}
-            disabled={readOnly || listSaving}
-            onClick={(event) => {
-              openManagementEditor(event.currentTarget, () => {
-                setListRename(selectedList.name);
-                setListRenameIcon(selectedList.icon);
-                setListRenameOpen(true);
-              });
-            }}
-          >
-            <PencilIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Move ${selectedList.name} up`}
-            disabled={readOnly || listSaving || selectedListIndex <= 0}
-            onClick={() => void moveSelectedList(-1)}
-          >
-            <ArrowUpIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Move ${selectedList.name} down`}
-            disabled={
-              readOnly ||
-              listSaving ||
-              selectedListIndex < 0 ||
-              selectedListIndex >= activeLists.length - 1
-            }
-            onClick={() => void moveSelectedList(1)}
-          >
-            <ArrowDownIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Archive ${selectedList.name}`}
-            disabled={readOnly || listSaving}
-            onClick={() => void archiveSelectedList()}
-          >
-            <ArchiveIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Remove ${selectedList.name}`}
-            disabled={destructiveChangesDisabled}
-            onClick={() => void prepareSelectedListRemoval()}
-          >
-            <Trash2Icon />
-          </Button>
-        </>
-      ) : null}
-    </div>
   );
   const selectedSavedViewIndex = selectedSavedView
     ? activeSavedViews.findIndex((view) => view.id === selectedSavedView.id)
@@ -5503,64 +5751,11 @@ export function TasksClient({
       <span className="md:hidden">Save view</span>
     </Button>
   );
-  const savedViewActions = selectedSavedView ? (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Rename ${selectedSavedView.name}`}
-        disabled={savedViewChangesDisabled}
-        onClick={(event) => {
-          openManagementEditor(event.currentTarget, () => {
-            setSavedViewRename(selectedSavedView.name);
-            setSavedViewRenameOpen(true);
-          });
-        }}
-      >
-        <PencilIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Move ${selectedSavedView.name} up`}
-        disabled={savedViewChangesDisabled || selectedSavedViewIndex <= 0}
-        onClick={() => void moveSelectedSavedView(-1)}
-      >
-        <ArrowUpIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Move ${selectedSavedView.name} down`}
-        disabled={
-          savedViewChangesDisabled ||
-          selectedSavedViewIndex < 0 ||
-          selectedSavedViewIndex >= activeSavedViews.length - 1
-        }
-        onClick={() => void moveSelectedSavedView(1)}
-      >
-        <ArrowDownIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Archive ${selectedSavedView.name}`}
-        disabled={savedViewChangesDisabled}
-        onClick={() => void archiveSelectedSavedView()}
-      >
-        <ArchiveIcon />
-      </Button>
-    </div>
-  ) : null;
   const sections: TaskLibraryNavigationSection[] = [
     {
       id: "smart",
       label: "Smart views",
-      items: SMART_VIEW_ITEMS
+      items: SMART_VIEW_ITEMS.filter(({ id }) => !hiddenSmartViews.has(id))
     },
     {
       id: "saved",
@@ -5577,7 +5772,7 @@ export function TasksClient({
       items: activeLists.map((list) => ({
         id: `list:${list.id}`,
         label: list.name,
-        visual: <TaskListIcon icon={list.icon} />
+        visual: <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
       })),
       action: listCreateAction
     },
@@ -5607,6 +5802,16 @@ export function TasksClient({
   ].filter((task) => selectedTaskIds.has(task.id));
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
+  const selectedPredefinedSmartView =
+    activeSavedViewId === null && !selectedLabel && isPredefinedSmartViewId(selectedView)
+      ? SMART_VIEW_ITEMS.find(({ id }) => id === selectedView)
+      : undefined;
+  const hiddenSmartViewsToRestore = SMART_VIEW_ITEMS.filter(
+    ({ id }) => hiddenSmartViews.has(id) && id !== selectedPredefinedSmartView?.id
+  );
+  const hasSelectedViewMaintenance = Boolean(
+    (selectedList && !selectedList.archivedAt) || selectedSavedView || selectedPredefinedSmartView
+  );
   const taskLibraryActions = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
       <Button
@@ -5619,10 +5824,6 @@ export function TasksClient({
         <PaperclipIcon />
         Files
       </Button>
-      <Link href="/tasks/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        <UploadIcon />
-        Import tasks
-      </Link>
       {selectedView !== "archived" &&
       selectedView !== "trash" &&
       !taskViewReadOnly &&
@@ -5657,7 +5858,7 @@ export function TasksClient({
                 {activeLists.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={list.icon} />
+                      <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                       {list.name}
                     </span>
                   </SelectItem>
@@ -5722,9 +5923,154 @@ export function TasksClient({
           </Button>
         )
       ) : null}
-      {savedViewActions}
       {labelActions}
-      {listActions}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          ref={taskLibraryOverflowTriggerRef}
+          className={buttonVariants({ variant: "outline", size: "icon-sm" })}
+          aria-label="More task view actions"
+        >
+          <EllipsisIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {selectedList && !selectedList.archivedAt ? (
+            <>
+              <DropdownMenuLabel>{selectedList.name}</DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={readOnly || listSaving}
+                onClick={() => {
+                  const trigger = taskLibraryOverflowTriggerRef.current;
+                  if (!trigger) return;
+                  openManagementEditor(trigger, () => {
+                    setListRename(selectedList.name);
+                    setListRenameIcon(selectedList.icon);
+                    setListRenameColorToken(selectedList.colorToken);
+                    setListRenameOpen(true);
+                  });
+                }}
+              >
+                <PencilIcon />
+                Edit List
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={readOnly || listSaving || selectedListIndex <= 0}
+                onClick={() => void moveSelectedList(-1)}
+              >
+                <ArrowUpIcon />
+                Move up
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={
+                  readOnly ||
+                  listSaving ||
+                  selectedListIndex < 0 ||
+                  selectedListIndex >= activeLists.length - 1
+                }
+                onClick={() => void moveSelectedList(1)}
+              >
+                <ArrowDownIcon />
+                Move down
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={readOnly || listSaving}
+                onClick={() => void archiveSelectedList()}
+              >
+                <ArchiveIcon />
+                Archive List
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={destructiveChangesDisabled}
+                onClick={() => void prepareSelectedListRemoval()}
+              >
+                <Trash2Icon />
+                Delete List
+              </DropdownMenuItem>
+            </>
+          ) : null}
+          {selectedSavedView ? (
+            <>
+              <DropdownMenuLabel>{selectedSavedView.name}</DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={savedViewChangesDisabled}
+                onClick={() => {
+                  const trigger = taskLibraryOverflowTriggerRef.current;
+                  if (!trigger) return;
+                  openManagementEditor(trigger, () => {
+                    setSavedViewRename(selectedSavedView.name);
+                    setSavedViewRenameOpen(true);
+                  });
+                }}
+              >
+                <PencilIcon />
+                Rename saved view
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={savedViewChangesDisabled || selectedSavedViewIndex <= 0}
+                onClick={() => void moveSelectedSavedView(-1)}
+              >
+                <ArrowUpIcon />
+                Move up
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={
+                  savedViewChangesDisabled ||
+                  selectedSavedViewIndex < 0 ||
+                  selectedSavedViewIndex >= activeSavedViews.length - 1
+                }
+                onClick={() => void moveSelectedSavedView(1)}
+              >
+                <ArrowDownIcon />
+                Move down
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={savedViewChangesDisabled}
+                onClick={() => void archiveSelectedSavedView()}
+              >
+                <ArchiveIcon />
+                Archive saved view
+              </DropdownMenuItem>
+            </>
+          ) : null}
+          {selectedPredefinedSmartView ? (
+            <DropdownMenuItem
+              onClick={() =>
+                updateSmartViewVisibility(
+                  selectedPredefinedSmartView.id,
+                  !hiddenSmartViews.has(selectedPredefinedSmartView.id)
+                )
+              }
+            >
+              {hiddenSmartViews.has(selectedPredefinedSmartView.id) ? <EyeIcon /> : <EyeOffIcon />}
+              {hiddenSmartViews.has(selectedPredefinedSmartView.id)
+                ? `Show ${selectedPredefinedSmartView.label}`
+                : `Hide ${selectedPredefinedSmartView.label}`}
+            </DropdownMenuItem>
+          ) : null}
+          {hiddenSmartViewsToRestore.length > 0 ? (
+            <>
+              {hasSelectedViewMaintenance ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuLabel>Hidden smart views</DropdownMenuLabel>
+              {hiddenSmartViewsToRestore.map((item) => (
+                <DropdownMenuItem
+                  key={item.id}
+                  onClick={() => updateSmartViewVisibility(item.id, false)}
+                >
+                  <EyeIcon />
+                  Show {item.label}
+                </DropdownMenuItem>
+              ))}
+            </>
+          ) : null}
+          {hasSelectedViewMaintenance || hiddenSmartViewsToRestore.length > 0 ? (
+            <DropdownMenuSeparator />
+          ) : null}
+          <DropdownMenuItem onClick={() => router.push("/tasks/import")}>
+            <UploadIcon />
+            Import tasks
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 
@@ -5799,7 +6145,12 @@ export function TasksClient({
             onFollowUpsChange={setQuickAddFollowUps}
             listOptions={lists
               .filter((list) => !list.archivedAt)
-              .map((list) => ({ id: list.id, name: list.name, icon: list.icon }))}
+              .map((list) => ({
+                id: list.id,
+                name: list.name,
+                icon: list.icon,
+                colorToken: list.colorToken
+              }))}
             labelOptions={activeLabels}
             labelsLoading={metadataLoading}
             planningOptions={planningOptions}
@@ -5883,7 +6234,7 @@ export function TasksClient({
             >
               <SelectTrigger className="w-full">
                 <SelectValue className="inline-flex items-center gap-2">
-                  <TaskListIcon icon={listRenameIcon} />
+                  <TaskListIcon icon={listRenameIcon} colorToken={listRenameColorToken} />
                   {taskListIconOptions.find(({ value }) => value === listRenameIcon)?.label ??
                     "List"}
                 </SelectValue>
@@ -5892,8 +6243,37 @@ export function TasksClient({
                 {taskListIconOptions.map((option) => (
                   <SelectItem key={option.value ?? "default"} value={option.value ?? "__default__"}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={option.value} />
+                      <TaskListIcon icon={option.value} colorToken={listRenameColorToken} />
                       {option.value === null ? "Default List" : option.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+            Icon color
+            <Select
+              value={listRenameColorToken ?? "stone"}
+              disabled={listSaving}
+              onValueChange={(value) => {
+                if (isTaskLabelColorToken(value)) {
+                  setListRenameColorToken(value === "stone" ? null : value);
+                }
+              }}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue className="inline-flex items-center gap-2">
+                  <TaskListIcon icon={listRenameIcon} colorToken={listRenameColorToken} />
+                  {TASK_LABEL_COLOR_NAMES[listRenameColorToken ?? "stone"]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                  <SelectItem key={colorToken} value={colorToken}>
+                    <span className="flex items-center gap-2">
+                      <TaskListIcon icon={listRenameIcon} colorToken={colorToken} />
+                      {TASK_LABEL_COLOR_NAMES[colorToken]}
                     </span>
                   </SelectItem>
                 ))}
@@ -6446,7 +6826,12 @@ export function TasksClient({
                 taskCreationDrafts.setContextualOperation(BRAINDUMP_GROUP, operation)
               }
               composerDraftStorageError={taskCreationDrafts.storageError}
-              composerListOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
+              composerListOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
+                id,
+                name,
+                icon,
+                colorToken
+              }))}
               composerLabelOptions={activeLabels}
               composerLabelsLoading={metadataLoading}
               composerMetadataOffline={
@@ -6707,7 +7092,7 @@ export function TasksClient({
                                   });
                                 }}
                               />
-                              <TaskListIcon icon={list.icon} />
+                              <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                               <span className="min-w-0 truncate">{list.name}</span>
                             </label>
                           ))
@@ -6724,7 +7109,9 @@ export function TasksClient({
                                 className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
                               >
                                 <Checkbox checked disabled aria-label="Unavailable List filter" />
-                                {list ? <TaskListIcon icon={list.icon} /> : null}
+                                {list ? (
+                                  <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                                ) : null}
                                 {list ? `${list.name} (archived)` : "Unavailable List"}
                               </label>
                             );
@@ -7095,7 +7482,7 @@ export function TasksClient({
                       className="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2"
                     >
                       <span className="flex min-w-0 items-center gap-2 truncate text-sm font-medium">
-                        <TaskListIcon icon={list.icon} />
+                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                         <span className="truncate">{list.name}</span>
                       </span>
                       <div className="flex shrink-0 items-center gap-1">
@@ -7325,6 +7712,7 @@ export function TasksClient({
                                       ...task,
                                       listName: list?.name ?? null,
                                       listIcon: list?.icon ?? null,
+                                      listColorToken: list?.colorToken ?? null,
                                       dueLabel: due?.label ?? null,
                                       dueState: due?.state ?? null,
                                       labels: task.labels,
@@ -7552,7 +7940,12 @@ export function TasksClient({
                                           {activeLists.map((listOption) => (
                                             <ContextMenuItem
                                               key={listOption.id}
-                                              icon={<TaskListIcon icon={listOption.icon} />}
+                                              icon={
+                                                <TaskListIcon
+                                                  icon={listOption.icon}
+                                                  colorToken={listOption.colorToken}
+                                                />
+                                              }
                                               disabled={contextMutationDisabled}
                                               onClick={() =>
                                                 void assignSelectedTasks(listOption.id)
@@ -7801,7 +8194,12 @@ export function TasksClient({
                 ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
                 dayOptions={planningOptions}
                 dueDayOptions={dueOptions}
-                listOptions={activeLists.map(({ id, name, icon }) => ({ id, name, icon }))}
+                listOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
+                  id,
+                  name,
+                  icon,
+                  colorToken
+                }))}
                 readOnly={taskViewReadOnly || selectedView === "trash"}
                 onSuggestDuration={
                   aiTaskSuggestionsEnabled &&

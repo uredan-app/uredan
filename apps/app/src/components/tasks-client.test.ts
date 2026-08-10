@@ -5,7 +5,10 @@ import { taskLibraryPageCount } from "@/lib/task-library-views";
 
 import {
   archivedLabelFocusAfterRemoval,
+  exactListVersions,
   exactTaskVersions,
+  parseHiddenSmartViews,
+  serializeHiddenSmartViews,
   loadTaskPageWindow,
   mergeUniqueTasks,
   removeLabelAssignmentFromTask,
@@ -181,6 +184,26 @@ function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
 }
 
 describe("Task Library lifecycle helpers", () => {
+  it("serializes only known hidden Smart Views in stable navigation order", () => {
+    expect(parseHiddenSmartViews(null)).toEqual(new Set());
+    expect(parseHiddenSmartViews("not-json")).toEqual(new Set());
+    expect(
+      parseHiddenSmartViews(JSON.stringify({ version: 1, ids: ["completed", "missing", "today"] }))
+    ).toEqual(new Set(["completed", "today"]));
+    expect(serializeHiddenSmartViews(new Set(["completed", "today"]))).toBe(
+      JSON.stringify({ version: 1, ids: ["today", "completed"] })
+    );
+  });
+
+  it("maps every active List version to the strict reorder record", () => {
+    expect(
+      exactListVersions([
+        { id: firstLabelId, version: 7 },
+        { id: secondLabelId, version: 3 }
+      ])
+    ).toEqual({ [firstLabelId]: 7, [secondLabelId]: 3 });
+  });
+
   it("keeps archived List projections task-read-only without disabling ordinary Lists", () => {
     const lists = [
       { id: firstLabelId, archivedAt: "2026-08-10T08:00:00.000Z" },

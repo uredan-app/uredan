@@ -1,0 +1,1 @@
+ALTER TABLE "task_lists" ADD COLUMN "color_token" text;

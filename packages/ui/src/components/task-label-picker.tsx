@@ -25,7 +25,7 @@ export const TASK_LABEL_COLOR_TOKENS = [
 
 export type TaskLabelColorToken = (typeof TASK_LABEL_COLOR_TOKENS)[number];
 
-const colorTokenClassNames: Record<TaskLabelColorToken, string> = {
+export const TASK_LABEL_COLOR_CLASS_NAMES: Record<TaskLabelColorToken, string> = {
   stone: "text-[var(--uredan-label-stone)]",
   blue: "text-[var(--uredan-label-blue)]",
   teal: "text-[var(--uredan-label-teal)]",
@@ -64,7 +64,7 @@ function LabelColorIcon({
       data-label-color={colorToken}
       data-label-indicator="tag"
       strokeWidth={2.5}
-      className={cn("size-3 shrink-0", colorTokenClassNames[colorToken], className)}
+      className={cn("size-3 shrink-0", TASK_LABEL_COLOR_CLASS_NAMES[colorToken], className)}
     />
   );
 }

@@ -9,7 +9,9 @@ Decision: [ADR 0013](../adr/0013-personal-task-system-and-navigation.md)
 Extended by:
 [labels and saved views](./labels-saved-views-ux.md) and
 [task import](./task-import-ux.md) under
-[ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
+[ADR 0014](../adr/0014-advanced-personal-task-workflows.md), and
+[Tasks view action and List identity](./tasks-view-action-polish-ux.md) under
+[ADR 0028](../adr/0028-task-library-action-and-list-identity-refinements.md)
 
 ## User outcome and frequency
 

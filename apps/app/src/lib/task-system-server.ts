@@ -30,7 +30,11 @@ import {
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
-import { taskListIconSchema, taskQueryFilterSchema } from "@uredan/application";
+import {
+  taskListColorTokenSchema,
+  taskListIconSchema,
+  taskQueryFilterSchema
+} from "@uredan/application";
 import { z } from "zod";
 
 import {
@@ -87,6 +91,7 @@ export const createListMutationSchema = z
     mutationId: mutationIdSchema,
     name: listNameSchema,
     icon: taskListIconSchema.nullable().optional().default(null),
+    colorToken: taskListColorTokenSchema.nullable().optional().default(null),
     listId: z.uuid().optional(),
     restoreMutationId: mutationIdSchema.optional(),
     sortKey: z.number().finite().optional()
@@ -116,7 +121,8 @@ export const listMutationSchema = z.discriminatedUnion("action", [
       action: z.literal("rename"),
       expectedVersion: listVersionSchema,
       name: listNameSchema,
-      icon: taskListIconSchema.nullable()
+      icon: taskListIconSchema.nullable(),
+      colorToken: taskListColorTokenSchema.nullable()
     })
     .strict(),
   z
@@ -716,12 +722,13 @@ export async function createTaskList(
   return executeTaskSystemMutation({
     context,
     mutationId: input.mutationId,
-    operation: "lists.create",
-    payload: { name: input.name, icon: input.icon },
+    operation: "lists.create_v3",
+    payload: { name: input.name, icon: input.icon, colorToken: input.colorToken },
     async execute({ taskListRepository }) {
       const list = await taskListRepository.create(context.ownerId, {
         name: input.name,
-        icon: input.icon
+        icon: input.icon,
+        colorToken: input.colorToken
       });
       return {
         value: list,
@@ -741,7 +748,7 @@ export async function mutateTaskList(
   listId: string,
   input: ListMutation
 ): Promise<TaskList> {
-  const operation = input.action === "rename" ? "lists.update_v2" : `lists.${input.action}_v2`;
+  const operation = input.action === "rename" ? "lists.update_v3" : `lists.${input.action}_v3`;
   return executeTaskSystemMutation({
     context,
     mutationId: input.mutationId,
@@ -753,7 +760,7 @@ export async function mutateTaskList(
           ? await taskListRepository.rename(
               context.ownerId,
               listId,
-              { name: input.name, icon: input.icon },
+              { name: input.name, icon: input.icon, colorToken: input.colorToken },
               { expectedVersion: input.expectedVersion }
             )
           : input.action === "archive"

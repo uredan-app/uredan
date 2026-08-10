@@ -6,6 +6,8 @@
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md) and
   [ADR 0016](./0016-continuous-desktop-planner.md)
+- Partially superseded by:
+  [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md)
 
 ## Context
 

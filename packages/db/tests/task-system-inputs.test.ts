@@ -17,8 +17,16 @@ describe("personal task system inputs", () => {
   it("normalizes List names and rejects owner-controlled fields", () => {
     expect(createTaskListInputSchema.parse({ name: "  Launch  " })).toEqual({
       name: "Launch",
-      icon: null
+      icon: null,
+      colorToken: null
     });
+    expect(
+      createTaskListInputSchema.parse({
+        name: "Launch",
+        icon: "calendar-days",
+        colorToken: "violet"
+      })
+    ).toEqual({ name: "Launch", icon: "calendar-days", colorToken: "violet" });
     expect(
       createTaskListInputSchema.safeParse({
         name: "Launch",
@@ -27,6 +35,9 @@ describe("personal task system inputs", () => {
     ).toBe(false);
     expect(
       createTaskListInputSchema.safeParse({ name: "Launch", icon: "arbitrary-upload" }).success
+    ).toBe(false);
+    expect(
+      createTaskListInputSchema.safeParse({ name: "Launch", colorToken: "brand-gradient" }).success
     ).toBe(false);
   });
 

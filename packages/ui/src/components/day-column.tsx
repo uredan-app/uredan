@@ -22,7 +22,7 @@ import {
   type TaskLabelColorToken,
   type TaskLabelOption
 } from "./task-label-picker";
-import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskList } from "./task-list";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 
@@ -34,6 +34,7 @@ export type PlannedRepeatPreview = {
   priority: TaskCardTask["priority"];
   listName?: string | null;
   listIcon?: TaskListIconName | null;
+  listColorToken?: TaskListColorToken | null;
   labels?: Array<{ name: string; colorToken: TaskLabelColorToken }>;
   checklistTotal?: number;
   reminderLabel?: string | null;
@@ -148,16 +149,24 @@ function PlannedRepeatProjection({ preview }: { preview: PlannedRepeatPreview })
 
       <div className="flex min-h-11 w-full min-w-0 items-start gap-0.5 sm:min-h-9">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 px-1 pb-2 text-[0.6875rem] text-muted-foreground">
-          <span className="inline-flex items-center gap-1 font-medium">
+          <span
+            role="img"
+            aria-label="Planned repeat"
+            title="Planned repeat"
+            className="inline-flex items-center font-medium"
+          >
             <Repeat2Icon className="size-3.5" aria-hidden="true" />
-            Planned repeat
           </span>
           {preview.priority !== "none" ? (
             <TaskPriorityIndicator priority={preview.priority} className="text-muted-foreground" />
           ) : null}
           {preview.listName ? (
             <span className="inline-flex min-w-0 items-center gap-1">
-              <TaskListIcon icon={preview.listIcon} className="size-3" />
+              <TaskListIcon
+                icon={preview.listIcon}
+                colorToken={preview.listColorToken}
+                className="size-3"
+              />
               <span className="truncate">{preview.listName}</span>
             </span>
           ) : null}

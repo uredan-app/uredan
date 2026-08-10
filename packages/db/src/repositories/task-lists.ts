@@ -239,6 +239,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             ownerId,
             name: parsed.name,
             icon: parsed.icon,
+            colorToken: parsed.colorToken,
             sortKey,
             version: 1
           })
@@ -253,6 +254,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           if (
             existing?.name === parsed.name &&
             existing.icon === parsed.icon &&
+            existing.colorToken === parsed.colorToken &&
             existing.sortKey === sortKey
           ) {
             return existing;
@@ -278,13 +280,22 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         });
         requireListVersion(current, parsedOptions.expectedVersion);
         const nextIcon = parsed.icon === undefined ? current.icon : parsed.icon;
-        if (current.name === parsed.name && current.icon === nextIcon) return current;
+        const nextColorToken =
+          parsed.colorToken === undefined ? current.colorToken : parsed.colorToken;
+        if (
+          current.name === parsed.name &&
+          current.icon === nextIcon &&
+          current.colorToken === nextColorToken
+        ) {
+          return current;
+        }
 
         const [updated] = await taskDatabase
           .update(taskLists)
           .set({
             name: parsed.name,
             icon: nextIcon,
+            colorToken: nextColorToken,
             version: sql`${taskLists.version} + 1`,
             updatedAt: new Date()
           })

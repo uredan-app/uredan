@@ -2,7 +2,7 @@
 
 Status: MVP design gate
 
-Last updated: 2026-08-07
+Last updated: 2026-08-10
 
 ## Brand idea
 
@@ -236,9 +236,11 @@ Keep task-library hierarchy quiet:
   action text;
 - distinguish List, planned date, weekly Backlog, due date, completion, and
   Trash with labels and structure rather than reusing label colors as status;
-- use only the bounded neutral Lucide List-icon preset for user Lists; an unset
-  icon falls back to the standard List glyph, while the system Braindump keeps
-  its dedicated Inbox glyph;
+- use only the bounded Lucide List-icon preset for user Lists; an unset icon
+  falls back to the standard List glyph, while the system Braindump keeps its
+  dedicated Inbox glyph. A List icon alone may use the existing Stone, blue,
+  teal, green, amber, orange, rose, or violet recognition tokens accepted by
+  ADR 0028; keep the visible List name and never use its color for state;
 - render labels as named text chips with at most one small colored tag glyph,
   and checklist progress as quiet metadata;
   never assign user meaning through color alone;

@@ -120,6 +120,13 @@
       "when": 1786285684388,
       "tag": "0016_material_ghost_rider",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1786358004444,
+      "tag": "0017_clean_mandroid",
+      "breakpoints": true
     }
   ]
 }

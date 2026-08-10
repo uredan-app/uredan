@@ -165,7 +165,8 @@ export const PlannedRepeatPreviews: Story = {
     await expect(preview).toBeVisible();
     await expect(preview).not.toHaveAttribute("tabindex");
     await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
-    await expect(canvas.getByText("Planned repeat")).toBeVisible();
+    await expect(canvas.getByTitle("Planned repeat")).toBeVisible();
+    await expect(canvas.queryByText("Planned repeat")).not.toBeInTheDocument();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
     await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
       "45m"
