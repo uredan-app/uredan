@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { APP_URL, expectNoDocumentOverflow, gotoPlanner } from "./helpers";
+import { APP_URL, expectNoDocumentOverflow, gotoPlanner, WEB_URL } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -255,7 +255,18 @@ test("renders independently managed Google Calendar account rows in Settings", a
   await expect(workHeading).toBeVisible();
   await expect(personalHeading).toBeVisible();
   await expect(page.getByRole("button", { name: "Choose calendars" })).toHaveCount(2);
+  const privacyNotice = page.getByRole("link", { name: /Read the privacy notice/ });
+  await expect(privacyNotice).toHaveAttribute("href", `${WEB_URL}/privacy`);
   await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
+  await expect(page.getByText(/advertising or general AI model training/)).toBeVisible();
+  expect(
+    await privacyNotice.evaluate((link) => {
+      const add = Array.from(document.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Add another account")
+      );
+      return Boolean(add && link.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })
+  ).toBe(true);
 
   const workAccount = workHeading.locator("xpath=ancestor::section[1]");
   await workAccount.getByRole("button", { name: "Choose calendars" }).click();
@@ -382,6 +393,7 @@ test("returns focus to the initiating action after Connect or Add is cancelled",
 
   await page.goto(`${APP_URL}/settings/integrations?calendarOutcome=cancelled`);
   await expect(page.getByText(/connection was cancelled/i)).toBeVisible();
+  await expect(page.getByText(/read-only access to your calendar list and events/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect Google Calendar" })).toBeFocused();
 
   accountsPayload = connectedAccounts;
@@ -414,6 +426,11 @@ test("returns a generic reconnect callback failure to the affected account actio
     `${APP_URL}/settings/integrations?calendarOutcome=error&account=calendar_account_work`
   );
   const workAccount = calendarAccountSection(page, "work@example.com");
+  await expect(workAccount.getByText(/Reconnect asks Google to restore/)).toBeVisible();
+  await expect(workAccount.getByRole("link", { name: /Privacy notice/ })).toHaveAttribute(
+    "href",
+    `${WEB_URL}/privacy`
+  );
   await expect(
     page.getByText(
       "Google Calendar could not reconnect. Existing accounts were not changed. Try again in a few minutes."
@@ -648,6 +665,7 @@ test("wraps integration configuration at a 200 percent desktop zoom equivalent",
   await expect(
     page.getByText("Show events beside your tasks. Uredan cannot change Google Calendar.")
   ).toBeVisible();
+  await expect(page.getByText(/advertising or general AI model training/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
 });
 

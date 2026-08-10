@@ -195,6 +195,36 @@ short lifetime. Production rollout therefore requires verified consent-screen
 configuration, privacy/support links, isolated production credentials, and
 real Workspace and consumer-account smoke evidence.
 
+### Production disclosure revalidation
+
+The public privacy notice and in-product connection disclosure were revalidated
+on 2026-08-10 against Google's current
+[API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)
+and
+[Workspace API user data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy).
+The policies require a clear in-product explanation of the data requested and
+its use immediately before consent, a comprehensive public privacy policy, user
+controls for deletion, and an affirmative Limited Use commitment.
+
+The release correction adds no destination, modal, checkbox, or recurring step.
+The existing **Connect Google Calendar** and **Add another account** actions stay
+in place. Immediately before each action, Settings names calendar-list and event
+read access, the bounded display fields used by Uredan, the read-only outcome,
+the prohibited advertising and general-model-training uses, the disconnect
+control, and a public privacy link. The public notice separately documents the
+complete stored projection, excluded fields, service-provider role, 30-day
+unconfirmed-projection retention boundary, device cache, disconnect and Google
+Account controls, encryption, and Limited Use statement.
+
+A provider-owned consent screen remains the only external interruption. The
+disclosure wraps in the existing account surface at 375 px and 200% zoom,
+introduces no new focus stop except the ordinary privacy link, and precedes its
+associated action in DOM order. Loading, unavailable, read-only, callback,
+rollback, and Disconnect behavior do not change. Verification renders the
+Settings empty and connected states, checks disclosure/action order and the
+public legal copy, and reruns the existing keyboard, mobile, and accessibility
+journeys.
+
 ## Options and rejected alternatives
 
 ### 1. Full two-way calendar client

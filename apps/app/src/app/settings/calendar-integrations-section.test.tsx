@@ -56,9 +56,38 @@ describe("CalendarIntegrationsSection", () => {
   it("uses the minimum-step read-only connection promise and empty state", () => {
     const html = renderToStaticMarkup(<CalendarIntegrationsSection {...baseProps} />);
     expect(html).toContain("Show events beside your tasks. Uredan cannot change Google Calendar.");
+    expect(html).toContain("read-only access to your calendar list and events");
+    expect(html).toContain("event titles, dates, times, and Google links");
+    expect(html).toContain("advertising or general AI model training");
+    expect(html).toContain('href="https://uredan.com/privacy"');
+    expect(html.indexOf("Read the privacy notice")).toBeLessThan(
+      html.indexOf("Connect Google Calendar")
+    );
     expect(html).toContain("Connect Google Calendar");
     expect(html).not.toContain("two-way");
     expect(html).not.toContain("nickname");
+  });
+
+  it("repeats the disclosure immediately before adding another Google account", () => {
+    const html = renderToStaticMarkup(
+      <CalendarIntegrationsSection {...baseProps} accounts={[account]} />
+    );
+    const disclosureIndex = html.lastIndexOf("Read the privacy notice");
+    expect(disclosureIndex).toBeGreaterThan(-1);
+    expect(disclosureIndex).toBeLessThan(html.indexOf("Add another account"));
+  });
+
+  it("shows the same-use disclosure immediately before reconnecting Google", () => {
+    const html = renderToStaticMarkup(
+      <CalendarIntegrationsSection
+        {...baseProps}
+        accounts={[{ ...account, status: "reconnect_required" }]}
+      />
+    );
+    const disclosureIndex = html.indexOf("Reconnect asks Google to restore");
+    expect(disclosureIndex).toBeGreaterThan(-1);
+    expect(disclosureIndex).toBeLessThan(html.indexOf(">Reconnect<"));
+    expect(html).toContain("never to change Google Calendar, advertise, or train general AI");
   });
 
   it("renders repeated account sections without exposing local identifiers", () => {
