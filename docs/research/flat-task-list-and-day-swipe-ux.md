@@ -1132,3 +1132,100 @@ keyboard, dismissal, focus-return, collision, and reduced-motion behavior.
   counts and durations, and a completed-only past date's `0m` trigger. Re-run
   component tests, Planner accessibility, formatting, architecture, MCP parity,
   lint, typecheck, Storybook, production builds, and focused Chromium coverage.
+
+### Combined overall and metadata progress revision
+
+Reviewed: 2026-08-10
+
+#### User outcome and frequency
+
+A user inspecting a day can first scan overall task completion, then understand
+progress inside each List, Label, and Priority without leaving the existing
+disclosure. Success means one compact overall bar answers how much of the day is
+complete, while every metadata row states how many matching tasks are complete
+and how much planned time remains.
+
+#### Existing journey and regression surface
+
+The current disclosure replaced Lists, Labels, and Priority with separate
+Completed and Remaining rows. That made overall completion legible but removed
+the accepted organizational breakdown. The existing anchored disclosure can
+carry both levels of information without adding a route, control, modal step,
+or persistent surface.
+
+Before: activate a desktop total or selected mobile date -> compare two status
+rows. After: activate the same control -> scan one overall progress bar ->
+compare progress within Lists, Labels, and Priority. Entry and step count do not
+change.
+
+Adjacent regressions are count and duration aggregation, overlapping Labels,
+completed-only segments and days, undurationed tasks, planned recurrence
+previews, mobile collision and scrolling, desktop hover, keyboard dismissal and
+focus return, loading and failed days, empty days, read-only access, and
+document overflow.
+
+#### Current pattern evidence and options
+
+This combines two already accepted Uredan patterns inside the same Base UI
+popover: metadata segmentation and count-based completion progress. The product
+direction resolves the information hierarchy explicitly, so additional
+external-product research would not change the decision.
+
+1. Keep only Completed and Remaining rows. Rejected because it removes the
+   requested List, Label, and Priority context.
+2. Show separate Completed and Remaining bars plus metadata progress bars.
+   Rejected because the repeated overall status rows add height without more
+   information.
+3. Show one overall progress bar, then one count-based progress row per List,
+   Label, and Priority. Chosen because it preserves the fast completion scan
+   and restores organizational detail with no new interaction.
+
+#### Recommended integration and before/after steps
+
+- The overall section reads `1 of 5 tasks completed` and `2h 15m remaining`
+  beside one completed-over-total progress bar.
+- Every metadata row reads, for example, `1/3 completed · 1h 30m remaining`.
+  Its fill is completed matching task count divided by all matching task
+  projections; remaining planned time sums only incomplete matching tasks.
+- Lists and Priority remain mutually exclusive. Labels deduplicate repeated
+  names within one task but include that task once in every distinct matching
+  Label. `No list`, `No labels`, and `No priority` remain explicit.
+- Sort Lists and Labels by remaining planned time, remaining count, total count,
+  then name. Priority remains High, Medium, Low, then No priority.
+
+#### State, responsive, accessibility, and data contract
+
+- **Completed and undurationed tasks:** completed tasks remain in denominators
+  and completed counts but contribute no remaining time. An incomplete task
+  without an estimate contributes to total and remaining counts and adds `0m`.
+  Completed-only segments remain visible at 100% with `0m remaining`. Planned
+  recurrence previews remain incomplete projections.
+- **Responsive, touch, keyboard, focus, and motion:** desktop total hover/click
+  and the selected mobile date's single minimum-44 px trigger do not change.
+  The bounded popover may scroll vertically on narrow or short viewports.
+  Enter, Space, Escape, outside dismissal, focus return, collision handling,
+  and reduced-motion behavior remain unchanged.
+- **Loading, error, empty, disabled, and read-only:** unavailable days remain
+  non-interactive. A loaded day with no tasks shows the no-tasks explanation.
+  Completed-only past days retain their `0m` trigger. Read-only users can
+  inspect the derived result.
+- **Rollback and destructive behavior:** not applicable. This is derived
+  presentation with no request, mutation, optimism, persistence, or destructive
+  action.
+- **Data and parity:** ownership, entitlement, date storage, routes, schema,
+  application capabilities, and MCP contracts do not change.
+
+#### Verification plan
+
+- Unit-test overall progress plus List, Label, and Priority aggregation across
+  mixed, completed-only, remaining-only, overlapping-label, and undurationed
+  projections.
+- Update Storybook interactions for exact overall and segment copy, count-based
+  widths, empty/unavailable states, completed-only segments, mobile touch size,
+  Escape, and focus return.
+- At 375 px and 1280 px, complete a fixture task, add an undurationed task, then
+  verify overall progress and exact Planning/No list, No labels, and Priority
+  segment results. Retain selection-before-disclosure and no-overflow checks.
+- Re-run formatting, architecture, MCP parity, database checks, lint, typecheck,
+  unit tests, Storybook interactions/accessibility, production builds, focused
+  Chromium coverage, and rendered mobile/desktop inspection.

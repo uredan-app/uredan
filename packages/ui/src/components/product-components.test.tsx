@@ -33,19 +33,34 @@ describe("shared product components", () => {
   it("aggregates completed and remaining task counts with their planned time", () => {
     const breakdown = calculateDayTimeBreakdown([
       {
-        plannedMinutes: 60
+        plannedMinutes: 60,
+        priority: "high",
+        listName: "Work",
+        labels: [
+          { name: "Focus", colorToken: "blue" },
+          { name: "Client", colorToken: "violet" }
+        ]
       },
       {
-        plannedMinutes: 30
+        plannedMinutes: 30,
+        priority: "medium",
+        listName: "Work",
+        labels: [{ name: "Focus", colorToken: "blue" }]
       },
       {
-        plannedMinutes: 45
+        plannedMinutes: 45,
+        priority: "low",
+        listName: "Personal",
+        labels: []
       },
       {
         plannedMinutes: 20,
-        completed: true
+        completed: true,
+        priority: "high",
+        listName: "Work",
+        labels: [{ name: "Done", colorToken: "green" }]
       },
-      { plannedMinutes: null }
+      { plannedMinutes: null, priority: "none", listName: null, labels: [] }
     ]);
 
     expect(breakdown).toMatchObject({
@@ -56,21 +71,62 @@ describe("shared product components", () => {
       remainingMinutes: 135,
       remainingCount: 4
     });
-    expect(breakdown.segments).toEqual([
-      { key: "completed", label: "Completed", minutes: 20, count: 1 },
-      { key: "remaining", label: "Remaining", minutes: 135, count: 4 }
+    expect(breakdown.lists).toMatchObject([
+      {
+        label: "Work",
+        remainingMinutes: 90,
+        remainingCount: 2,
+        completedCount: 1,
+        totalCount: 3
+      },
+      {
+        label: "Personal",
+        remainingMinutes: 45,
+        remainingCount: 1,
+        completedCount: 0,
+        totalCount: 1
+      },
+      {
+        label: "No list",
+        remainingMinutes: 0,
+        remainingCount: 1,
+        completedCount: 0,
+        totalCount: 1
+      }
+    ]);
+    expect(breakdown.labels).toMatchObject([
+      { label: "Focus", remainingMinutes: 90, completedCount: 0, totalCount: 2 },
+      { label: "Client", remainingMinutes: 60, completedCount: 0, totalCount: 1 },
+      { label: "No labels", remainingMinutes: 45, completedCount: 0, totalCount: 2 },
+      { label: "Done", remainingMinutes: 0, completedCount: 1, totalCount: 1 }
+    ]);
+    expect(breakdown.priorities).toMatchObject([
+      { label: "High priority", remainingMinutes: 60, completedCount: 1, totalCount: 2 },
+      { label: "Medium priority", remainingMinutes: 30, completedCount: 0, totalCount: 1 },
+      { label: "Low priority", remainingMinutes: 45, completedCount: 0, totalCount: 1 },
+      { label: "No priority", remainingMinutes: 0, completedCount: 0, totalCount: 1 }
     ]);
   });
 
   it("counts undurationed and completed tasks without fabricating planned time", () => {
     const breakdown = calculateDayTimeBreakdown([
       {
-        plannedMinutes: null
+        plannedMinutes: null,
+        priority: "none",
+        listName: "Someday",
+        labels: [{ name: "Waiting" }, { name: " Waiting " }]
       },
-      {},
+      {
+        priority: "none",
+        listName: "Someday",
+        labels: []
+      },
       {
         plannedMinutes: 30,
-        completed: true
+        completed: true,
+        priority: "high",
+        listName: "Done",
+        labels: [{ name: "Finished" }]
       }
     ]);
 
@@ -82,9 +138,30 @@ describe("shared product components", () => {
       remainingMinutes: 0,
       remainingCount: 2
     });
-    expect(breakdown.segments).toEqual([
-      { key: "completed", label: "Completed", minutes: 30, count: 1 },
-      { key: "remaining", label: "Remaining", minutes: 0, count: 2 }
+    expect(breakdown.lists).toMatchObject([
+      {
+        label: "Someday",
+        remainingMinutes: 0,
+        remainingCount: 2,
+        completedCount: 0,
+        totalCount: 2
+      },
+      {
+        label: "Done",
+        remainingMinutes: 0,
+        remainingCount: 0,
+        completedCount: 1,
+        totalCount: 1
+      }
+    ]);
+    expect(breakdown.labels).toMatchObject([
+      { label: "No labels", remainingCount: 1, completedCount: 0, totalCount: 1 },
+      { label: "Waiting", remainingCount: 1, completedCount: 0, totalCount: 1 },
+      { label: "Finished", remainingCount: 0, completedCount: 1, totalCount: 1 }
+    ]);
+    expect(breakdown.priorities).toMatchObject([
+      { label: "High priority", remainingCount: 0, completedCount: 1, totalCount: 1 },
+      { label: "No priority", remainingCount: 2, completedCount: 0, totalCount: 2 }
     ]);
   });
 

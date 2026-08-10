@@ -688,17 +688,33 @@ function taskCardProjection(
   };
 }
 
-function dayTimeBreakdownItemProjection(task: PlannerTask): DayTimeBreakdownItem {
+function dayTimeBreakdownItemProjection(
+  task: PlannerTask,
+  list?: QuickAddListOption,
+  labelsById?: ReadonlyMap<string, TaskLabelOption>
+): DayTimeBreakdownItem {
+  const labels = (task.labels ?? []).map((name, index) => {
+    const labelId = task.labelIds?.[index];
+    const colorToken = labelId ? labelsById?.get(labelId)?.colorToken : undefined;
+    return colorToken ? { name, colorToken } : { name };
+  });
+
   return {
     ...(task.plannedMinutes === undefined ? {} : { plannedMinutes: task.plannedMinutes }),
-    completed: task.completed
+    completed: task.completed,
+    priority: task.priority,
+    ...(list ? { listName: list.name } : {}),
+    ...(labels.length > 0 ? { labels } : {})
   };
 }
 
 function plannedRepeatTimeBreakdownItem(preview: PlannedRepeatPreview): DayTimeBreakdownItem {
   return {
     ...(preview.plannedMinutes == null ? {} : { plannedMinutes: preview.plannedMinutes }),
-    completed: false
+    completed: false,
+    priority: preview.priority,
+    ...(preview.listName ? { listName: preview.listName } : {}),
+    ...(preview.labels?.length ? { labels: preview.labels } : {})
   };
 }
 
@@ -6457,12 +6473,18 @@ export function PlannerClient({
         dates.map((date) => [
           date,
           [
-            ...(groups[date] ?? []).map(dayTimeBreakdownItemProjection),
+            ...(groups[date] ?? []).map((task) =>
+              dayTimeBreakdownItemProjection(
+                task,
+                listsById.get(task.listId ?? ""),
+                allTaskLabelsById
+              )
+            ),
             ...(plannedRepeatPreviewsByDate[date] ?? []).map(plannedRepeatTimeBreakdownItem)
           ]
         ])
       ) as Record<string, DayTimeBreakdownItem[]>,
-    [dates, groups, plannedRepeatPreviewsByDate]
+    [allTaskLabelsById, dates, groups, listsById, plannedRepeatPreviewsByDate]
   );
   const selectedTimelineTasks = useMemo(
     () =>
@@ -7511,7 +7533,7 @@ export function PlannerClient({
                         align="center"
                         triggerContent={mobileDateContent}
                         triggerAriaLabel={dateLabels[date] ?? date}
-                        triggerAriaDescription={`${accessibleRemainingTime}. Show task completion`}
+                        triggerAriaDescription={`${accessibleRemainingTime}. Show task progress`}
                         triggerAriaCurrent="date"
                         openOnHover={false}
                         triggerClassName="min-h-11 w-full flex-col rounded-lg bg-primary px-2 text-center text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
