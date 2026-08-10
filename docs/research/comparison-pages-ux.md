@@ -2,7 +2,84 @@
 
 Status: accepted
 
-Last reviewed: 2026-08-09
+Last reviewed: 2026-08-10
+
+## 2026-08-10 numbered public-step connector correction
+
+### User outcome and frequency
+
+Prospective users should be able to scan the landing page's three-step planning loop without the
+connector looking interrupted or accidentally emphasized before steps two and three. This is a
+passive visual aid in an occasional marketing journey. Success means the three desktop steps use
+one quiet, continuous divider treatment, every number remains legible at the divider, and the
+existing stacked mobile treatment remains coherent.
+
+### Existing journey and regression surface
+
+The standard journey remains landing page -> read How it works -> optionally continue to Features,
+Pricing, or Start free. The section has no controls or focus transitions, so the standard-flow step
+delta is zero. The adjacent regression surface is the How it works desktop and mobile layout,
+light/dark website themes, 200% reflow, reduced motion, and the two other public numbered-list
+patterns: the bordered three-step connection explanation on `/ai` and plain numbered comparison
+rows.
+
+### Current pattern evidence
+
+The production screenshot supplied on August 10, 2026 and the deterministic local website at
+1280 x 800 show that each landing step owns a quiet top border while the first two steps also paint
+a darker four-rem segment immediately before the next number. Those darker fragments create the
+appearance of a broken or partly selected connector. At 375 x 812, the fragments are suppressed
+and the stacked one-rule-per-step treatment reads coherently. The local `/ai` sequence and
+comparison group were also inspected: their number badges are contained inside complete bordered
+cards or rows and do not overlay a changing-weight connector. The accepted public-product visual
+research already covers this exact passive marketing surface and responsive matrix, so additional
+external workflow research would not change this narrow correction.
+
+### Options and rejected alternatives
+
+1. Keep the darker fragments and adjust only their width. Rejected because any second line weight
+   still implies progress or selection that the static explanation does not have.
+2. Remove all numbers and dividers. Rejected because the ordered planning loop would become less
+   scannable and the mobile treatment is already sound.
+3. Replace the section with bordered cards matching `/ai`. Rejected because that adds unnecessary
+   surface weight and changes the landing hierarchy to fix a one-rule defect.
+4. Retain one quiet border per step, remove the darker fragments, and let each number's fill match
+   the tinted section behind it. Chosen because it restores one consistent connector while keeping
+   the existing content, order, spacing, and responsive structure.
+
+### Recommended integration and before/after steps
+
+On desktop, all three step borders use the same semantic border token and no step paints a second
+connector segment. Each numbered circle stays centered on its step border and uses the surrounding
+tinted section surface so the line stops cleanly at the badge edge. Mobile keeps its current
+single-column sequence and spacing. The `/ai` card sequence and comparison row ordinals remain
+unchanged because the audit found no overlapping or mixed-weight connector there. Reading,
+navigating, and starting alpha access keep the same zero additional steps before and after.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, tablet, 200% reflow, and 375 px layouts retain their current grid/stack breakpoints,
+  content order, and document width. Long copy continues to wrap inside the existing columns.
+- The ordered-list semantics and visible numerals remain intact. The section adds no pointer,
+  touch, keyboard, focus, or screen-reader behavior and no color-only meaning.
+- Light and dark appearances use existing semantic section, border, and text tokens. Reduced motion
+  is unaffected because the section has no animation.
+- Loading, empty, error, disabled, read-only, rollback, destructive, permission, and entitlement
+  states do not apply to this static public content.
+- No owner data, task data, persistence, authentication, billing, browser route, application
+  capability, or MCP contract changes.
+
+### Verification plan
+
+- At 1280 x 800, assert that all landing steps have one equal-width, equal-color top rule, no
+  generated accent segment, and a numbered badge centered on and cleanly occluding that rule.
+- At 375 x 812, assert the three steps remain stacked, ordered, contained, and free of document
+  overflow.
+- Recheck `/ai` numbered cards and a numbered comparison group so a broad future selector cannot
+  reintroduce an overlapping connector or alter their established borders.
+- Inspect light-mode screenshots of the affected section at desktop and mobile, then run website
+  tests, focused Chromium/WebKit layout coverage, formatting, architecture, MCP, lint, typecheck,
+  and the web build.
 
 ## 2026-08-09 landing visual and current-product refresh
 

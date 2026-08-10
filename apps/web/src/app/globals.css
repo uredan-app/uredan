@@ -659,15 +659,6 @@ summary:focus-visible {
   border-top: 1px solid var(--uredan-border);
 }
 
-.steps li:not(:last-child)::after {
-  position: absolute;
-  top: -1px;
-  right: 0;
-  width: 4rem;
-  border-top: 1px solid var(--uredan-text-primary);
-  content: "";
-}
-
 .step-number {
   position: absolute;
   top: -0.75rem;
@@ -678,7 +669,7 @@ summary:focus-visible {
   place-items: center;
   border: 1px solid var(--uredan-border);
   border-radius: var(--uredan-radius-full);
-  background: var(--uredan-canvas);
+  background: var(--uredan-surface-subtle);
   color: var(--uredan-text-secondary);
   font-size: 0.7rem;
   font-weight: var(--uredan-font-semibold);
@@ -1459,10 +1450,6 @@ summary:focus-visible {
 
   .steps li {
     padding-right: 0;
-  }
-
-  .steps li:not(:last-child)::after {
-    display: none;
   }
 
   .feature-grid {
