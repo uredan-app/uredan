@@ -14,14 +14,15 @@ export default function PrivacyPage() {
       <header>
         <p className="section-kicker">Legal</p>
         <h1>Privacy notice</h1>
-        <p className="legal-updated">Last updated July 29, 2026</p>
+        <p className="legal-updated">Last updated August 10, 2026</p>
       </header>
 
       <div className="legal-summary">
         <strong>In plain language</strong>
         <p>
-          We use the information needed to run Uredan, protect your account, and manage a
-          subscription. We do not sell your task content.
+          We use the information needed to run Uredan, protect your account, show Google Calendar
+          events you explicitly connect, and manage a subscription. We do not sell your task or
+          Google Calendar content.
         </p>
       </div>
 
@@ -59,6 +60,15 @@ export default function PrivacyPage() {
             your browser&apos;s push-service endpoint, public encryption key, authentication secret,
             and expiry information. Reminder messages contain generic copy rather than task content.
           </li>
+          <li>
+            <strong>Google Calendar information:</strong> if you connect a Google Calendar account,
+            we store its verified email label, readable calendar names, access roles, timezones,
+            your calendar selections, and the minimum event projection needed for Plan and Timeline.
+            That projection can include an event title or <strong>Busy</strong>, dates and times,
+            all-day state, timezone, recurrence identity, update markers, and a validated Google
+            Calendar link. We do not retain event descriptions, attendee identities, organizer
+            addresses, locations, conference details, attachments, or raw Google responses.
+          </li>
         </ul>
       </section>
 
@@ -68,6 +78,10 @@ export default function PrivacyPage() {
         <ul>
           <li>Authenticate you and provide the planner.</li>
           <li>Save, synchronize, and roll forward your tasks.</li>
+          <li>
+            Show selected Google Calendar events read-only beside your tasks and keep that view
+            synchronized across your signed-in devices.
+          </li>
           <li>Deliver browser reminders that you explicitly enable.</li>
           <li>Administer alpha access, future trials, subscriptions, and customer support.</li>
           <li>Secure, debug, and improve service reliability.</li>
@@ -81,19 +95,49 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>4. Service providers</h2>
+        <h2>4. Google Calendar data</h2>
         <p>
-          Uredan uses carefully selected infrastructure and service providers. These currently
-          include Neon for database and authentication, Vercel for application hosting, Google for
-          sign-in, and Stripe Managed Payments for checkout, subscriptions, payment processing, tax,
-          and merchant-of-record services. If you enable browser reminders, your browser&apos;s push
-          service also processes the subscription endpoint and delivery request. They process
-          information under their own terms or our instructions, depending on their role.
+          Connecting Google Calendar is optional and separate from signing in to Uredan. Uredan
+          requests read-only access to your calendar list and events. It uses that information only
+          to let you choose calendars and show their events in Plan and Timeline. Uredan cannot
+          create, edit, delete, accept, or decline Google Calendar events.
+        </p>
+        <p>
+          We do not sell Google Calendar data, use it for advertising or credit decisions, or use it
+          to train general artificial-intelligence models. Service providers process it only as
+          needed to operate, secure, and support the user-facing Calendar feature or where law
+          requires. Human access is prohibited except with your specific permission for support, for
+          security and abuse investigation, or where law requires it.
+        </p>
+        <p>
+          Uredan&apos;s use and transfer of information received from Google Workspace APIs adheres
+          to the{" "}
+          <a
+            href="https://developers.google.com/terms/api-services-user-data-policy"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Google API Services User Data Policy
+          </a>
+          , including its Limited Use requirements.
         </p>
       </section>
 
       <section>
-        <h2>5. Retention</h2>
+        <h2>5. Service providers</h2>
+        <p>
+          Uredan uses carefully selected infrastructure and service providers. These currently
+          include Neon for database and authentication, Vercel for application hosting, Google for
+          sign-in and optional Google Calendar authorization and data access, and Stripe Managed
+          Payments for checkout, subscriptions, payment processing, tax, and merchant-of-record
+          services. If you enable browser reminders, your browser&apos;s push service also processes
+          the subscription endpoint and delivery request. They process information under their own
+          terms or our instructions, depending on their role.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. Retention</h2>
         <p>
           Planner data is kept while your account remains open. When you delete the account, we
           delete or de-identify product data within a reasonable operational period, subject to
@@ -101,10 +145,17 @@ export default function PrivacyPage() {
           other legal obligations. Payment records may be retained separately by the merchant of
           record.
         </p>
+        <p>
+          Google Calendar event projections are limited to the planning window around today. An
+          event projection that has not been confirmed for 30 days is removed. Disabling a calendar
+          or disconnecting an account removes the affected local choices, credentials, and event
+          projections after the server confirms the change. An exact shared event may remain if
+          another connected account still provides selected access to it.
+        </p>
       </section>
 
       <section>
-        <h2>6. International transfers</h2>
+        <h2>7. International transfers</h2>
         <p>
           Our providers may process information in countries outside your own. Where required, we
           and our providers use recognized safeguards for those transfers, such as adequacy
@@ -113,37 +164,43 @@ export default function PrivacyPage() {
       </section>
 
       <section>
-        <h2>7. Your choices and rights</h2>
+        <h2>8. Your choices and rights</h2>
         <p>
           Depending on where you live, you may have rights to access, correct, delete, restrict,
           object to, or receive a portable copy of personal information, and to complain to a
           data-protection authority. You can change planner information directly and delete your
-          account from account settings. You can disable browser reminders in Uredan settings and in
-          your browser or operating system. Use the support option in your account for another
-          privacy request.
+          account from account settings. You can choose individual calendars, disconnect a Google
+          Calendar account in Integrations, and also revoke Uredan in your Google Account access
+          controls. You can disable browser reminders in Uredan settings and in your browser or
+          operating system. Use the support option in your account for another privacy request.
         </p>
       </section>
 
       <section>
-        <h2>8. Cookies and local storage</h2>
+        <h2>9. Cookies and local storage</h2>
         <p>
           Uredan uses strictly necessary cookies or similar storage to maintain authentication,
-          security, and essential preferences. If we introduce optional analytics or advertising
-          technologies, we will update this notice and request consent where the law requires it.
+          security, essential preferences, offline task access, and a bounded read-only cache of
+          Calendar events you requested. Calendar cache data is owner- and session-bound and is
+          cleared when the corresponding calendar or account access is removed. If we introduce
+          optional analytics or advertising technologies, we will update this notice and request
+          consent where the law requires it.
         </p>
       </section>
 
       <section>
-        <h2>9. Security</h2>
+        <h2>10. Security</h2>
         <p>
           We use access controls, encrypted connections, environment isolation, and monitoring
-          intended to protect personal information. No security measure is perfect, so please keep
-          your Google account secure and report suspected unauthorized access promptly.
+          intended to protect personal information. Google Calendar refresh credentials are
+          encrypted at rest and isolated from Uredan sign-in credentials. No security measure is
+          perfect, so please keep your Google account secure and report suspected unauthorized
+          access promptly.
         </p>
       </section>
 
       <section>
-        <h2>10. Changes and contact</h2>
+        <h2>11. Changes and contact</h2>
         <p>
           We may update this notice as Uredan changes. Material updates will be communicated through
           the service or another reasonable channel. Privacy questions can be submitted through the

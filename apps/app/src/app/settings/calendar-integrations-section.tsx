@@ -23,6 +23,49 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+const calendarPrivacyUrl = `${process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/$/, "") ?? "https://uredan.com"}/privacy`;
+
+function CalendarConsentDisclosure() {
+  return (
+    <p className="text-sm leading-6 text-muted-foreground">
+      Google asks you to approve read-only access to your calendar list and events. Uredan uses
+      selected calendar names, event titles, dates, times, and Google links only to show events
+      beside your tasks. It cannot change Google Calendar or use this data for advertising or
+      general AI model training. You can disconnect at any time.{" "}
+      <a
+        className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
+        href={calendarPrivacyUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Read the privacy notice
+        <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+      </a>
+      .
+    </p>
+  );
+}
+
+function CalendarReconnectDisclosure() {
+  return (
+    <p className="max-w-sm text-left text-xs leading-5 text-muted-foreground">
+      Reconnect asks Google to restore the same read-only calendar-list and event access. Uredan
+      uses it only to show events, never to change Google Calendar, advertise, or train general AI
+      models.{" "}
+      <a
+        className="font-medium text-foreground underline underline-offset-4"
+        href={calendarPrivacyUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Privacy notice
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+      .
+    </p>
+  );
+}
+
 export type CalendarAccountStatus =
   "healthy" | "syncing" | "stale" | "reconnect_required" | "unavailable";
 
@@ -652,25 +695,30 @@ export function CalendarIntegrationsSection({
                           {calendarsOpen ? "Hide calendars" : "Choose calendars"}
                         </Button>
                         {account.status === "reconnect_required" ? (
-                          <Button
-                            ref={(node) => setReconnectRef(account.id, node)}
-                            type="button"
-                            variant="outline"
-                            className="w-full sm:w-auto"
-                            disabled={readOnly || !available || Boolean(authorizationPending)}
-                            aria-describedby={reconnectDescription}
-                            onClick={() => {
-                              setCallbackErrors((current) => {
-                                const next = { ...current };
-                                delete next[account.id];
-                                return next;
-                              });
-                              onReconnect(account);
-                            }}
-                          >
-                            <RefreshCwIcon aria-hidden="true" />
-                            {authorizationPending === account.id ? "Opening Google…" : "Reconnect"}
-                          </Button>
+                          <div className="grid w-full gap-2 sm:w-auto sm:justify-items-end">
+                            <CalendarReconnectDisclosure />
+                            <Button
+                              ref={(node) => setReconnectRef(account.id, node)}
+                              type="button"
+                              variant="outline"
+                              className="w-full sm:w-auto"
+                              disabled={readOnly || !available || Boolean(authorizationPending)}
+                              aria-describedby={reconnectDescription}
+                              onClick={() => {
+                                setCallbackErrors((current) => {
+                                  const next = { ...current };
+                                  delete next[account.id];
+                                  return next;
+                                });
+                                onReconnect(account);
+                              }}
+                            >
+                              <RefreshCwIcon aria-hidden="true" />
+                              {authorizationPending === account.id
+                                ? "Opening Google…"
+                                : "Reconnect"}
+                            </Button>
+                          </div>
                         ) : null}
                         {showRetry ? (
                           <Button
@@ -809,9 +857,9 @@ export function CalendarIntegrationsSection({
         ) : connectionsStatus === "ready" ? (
           <div className="mt-2 rounded-lg border border-dashed px-4 py-5">
             <p className="text-sm font-medium">No calendar accounts connected</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              Google asks you to choose an account and approve read-only calendar access.
-            </p>
+            <div className="mt-1 max-w-2xl">
+              <CalendarConsentDisclosure />
+            </div>
             <Button
               ref={connectRef}
               type="button"
@@ -828,6 +876,9 @@ export function CalendarIntegrationsSection({
 
         {accounts.length > 0 ? (
           <div className="mt-4">
+            <div className="mb-3 max-w-2xl">
+              <CalendarConsentDisclosure />
+            </div>
             <Button
               ref={addRef}
               type="button"
