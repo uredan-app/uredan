@@ -219,19 +219,22 @@ The calendar platform and Google provider are independently disabled by
 default. Keep both flags `false` until the additive calendar migration has
 landed and the isolated environment has all of the following:
 
-1. a Google OAuth web client whose only callback is the exact derived
+1. `NEXT_PUBLIC_APP_URL` set to the canonical HTTPS app origin in the same
+   production environment as the Calendar flags and secrets; the strict
+   resolver fails closed when this value is absent or non-HTTPS;
+2. a Google OAuth web client whose only callback is the exact derived
    `/api/integrations/calendar/google/callback` URL on `NEXT_PUBLIC_APP_URL`;
-2. a verified consent screen, privacy policy, support contacts, and only the
+3. a verified consent screen, privacy policy, support contacts, and only the
    accepted `openid`, `email`, CalendarList read-only, and Events read-only
    scopes;
-3. one active 32-byte AES-GCM credential key, any still-required historical
+4. one active 32-byte AES-GCM credential key, any still-required historical
    credential keys, and a separate active-plus-historical 32-byte
    provider-identity HMAC keyring;
-4. a public HTTPS notification endpoint on the same application origin, with
+5. a public HTTPS notification endpoint on the same application origin, with
    content-free channel health and alerting;
-5. personal Google and Workspace smoke accounts that contain no production
+6. personal Google and Workspace smoke accounts that contain no production
    calendar data in Preview; and
-6. verified first connect, Add another account, primary-calendar default,
+7. verified first connect, Add another account, primary-calendar default,
    selection rollback, exact shared-event deduplication, incremental reset,
    wrong-account reconnect, per-account disconnect, and all-connections account
    deletion, including the ten-minute provider-subject quarantine and deletion
