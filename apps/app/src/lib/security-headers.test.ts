@@ -8,4 +8,10 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy).not.toContain("connect-src *");
     expect(contentSecurityPolicy).not.toContain("connect-src https:");
   });
+
+  it("allows the Google Calendar OAuth redirect without allowing arbitrary form targets", () => {
+    expect(contentSecurityPolicy).toContain("form-action 'self' https://accounts.google.com");
+    expect(contentSecurityPolicy).not.toContain("form-action *");
+    expect(contentSecurityPolicy).not.toContain("form-action https:");
+  });
 });
