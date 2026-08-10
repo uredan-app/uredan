@@ -667,11 +667,13 @@ available before dismissal.
   derive its start from the task estimate. Do not expose scheduling, reset, or
   resize actions on completion-history blocks.
 - Keep the Completed disclosure on the flat day surface without a separator
-  border. Completed Planner cards render at 90% opacity rather than using a
-  different card background; restore full opacity on hover and `focus-within`.
+  border. Completed Planner cards use the same near-transparent 35% muted
+  semantic surface as future planned-repeat projections while their foreground
+  content remains fully legible; restore the opaque card surface on hover and
+  `focus-within`.
   Earlier-day active task cards and inline composers retain their separate 70%
   reversible opacity treatment without dimming the day header or blocking any
-  control. A completed card stays at 90% even on an earlier day.
+  control. A completed card keeps its completed surface even on an earlier day.
 - Overlays only: a soft two-part shadow.
 
 Keep task elevation quieter than dialogs, sheets, popovers, menus, drag
@@ -766,8 +768,9 @@ option text.
 The entire non-control body opens the task-details dialog. Controls remain
 independently focusable. A selected task has a quiet border and surface state
 that does not depend on color alone. Completed tasks keep the active title's
-typography and decoration while the complete card renders at 90% opacity at
-rest and returns to full opacity on hover, `focus-within`, or selection.
+typography and decoration while the card uses a near-transparent 35% muted
+surface at rest. Hover and `focus-within` restore the opaque card surface, and
+selection uses its dedicated opaque selection surface.
 
 Every icon-only button exposes a concise accessible name and the same action
 as a hover title or tooltip. Keep the label available when the action is

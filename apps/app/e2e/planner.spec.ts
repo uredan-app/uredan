@@ -3214,7 +3214,7 @@ test("keeps the Completed disclosure below the final task in a dense day", async
   expect(completedBox!.y).toBeGreaterThanOrEqual(finalCardBox!.y + finalCardBox!.height);
 });
 
-test("de-emphasizes completed and past Planner cards until interaction", async ({
+test("uses a near-transparent completed surface and de-emphasizes past cards", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -3235,14 +3235,21 @@ test("de-emphasizes completed and past Planner cards until interaction", async (
     "border-top-width",
     "0px"
   );
-  await expect(completedCard).toHaveCSS("opacity", "0.9");
+  await expect(completedCard).toHaveCSS("opacity", "1");
+  const restingBackground = await completedCard.evaluate(
+    (element) => getComputedStyle(element).backgroundColor
+  );
   await expect(completedTitle).toHaveCSS("text-decoration-line", "none");
   await expect(completedState).toHaveCSS("background-color", /rgba?\([^)]+\)/);
   await completedCard.hover();
-  await expect(completedCard).toHaveCSS("opacity", "1");
+  await expect
+    .poll(() => completedCard.evaluate((element) => getComputedStyle(element).backgroundColor))
+    .not.toBe(restingBackground);
   await page.mouse.move(0, 0);
   await reopen.focus();
-  await expect(completedCard).toHaveCSS("opacity", "1");
+  await expect
+    .poll(() => completedCard.evaluate((element) => getComputedStyle(element).backgroundColor))
+    .not.toBe(restingBackground);
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
   const pastDay = page.locator('[data-task-group="2026-07-20"]');

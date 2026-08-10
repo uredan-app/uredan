@@ -266,6 +266,7 @@ describe("shared product components", () => {
     expect(html).toContain("Jul 28 · 09:00");
     expect(html).toContain("0/2");
     expect(html).toContain("Focus");
+    expect(html).toContain("bg-muted/35");
     expect(html).not.toContain("data-task-completion");
   });
 
@@ -472,9 +473,13 @@ describe("shared product components", () => {
     expect(completed).toContain("bg-success text-background");
     expect(completed).toContain('data-completed="true"');
     expect(completed).not.toContain('data-deemphasized="true"');
-    expect(completed).toContain("data-[completed]:opacity-90");
+    expect(completed).toContain("data-[completed]:bg-muted/35");
+    expect(completed).toContain("data-[completed]:hover:bg-card");
+    expect(completed).toContain("data-[completed]:focus-within:bg-card");
+    expect(completed).toContain("data-[selected]:hover:bg-selection-surface");
+    expect(completed).toContain("data-[selected]:focus-within:bg-selection-surface");
+    expect(completed).not.toContain("data-[completed]:opacity-");
     expect(completed).not.toContain("line-through");
-    expect(completed).not.toContain("data-[completed]:bg-muted");
     expect(active).not.toContain('role="checkbox"');
   });
 

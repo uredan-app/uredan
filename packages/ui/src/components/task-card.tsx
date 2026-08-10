@@ -217,7 +217,7 @@ function TaskCard({
       }}
       className={cn(
         taskCardSurfaceClassName,
-        "data-[completed]:opacity-90 data-[completed]:[&_.text-muted-foreground]:text-foreground data-[completed]:hover:opacity-100 data-[completed]:focus-within:opacity-100 data-[deemphasized]:opacity-70 data-[deemphasized]:[&_.text-muted-foreground]:text-foreground data-[deemphasized]:hover:opacity-100 data-[deemphasized]:focus-within:opacity-100 data-[selected]:border-selection-border data-[selected]:bg-selection-surface data-[selected]:opacity-100 data-[selected]:shadow-[0_0_0_1px_var(--ring)] data-[selected]:[&_.text-muted-foreground]:text-foreground",
+        "data-[completed]:bg-muted/35 data-[completed]:hover:bg-card data-[completed]:focus-within:bg-card data-[deemphasized]:opacity-70 data-[deemphasized]:[&_.text-muted-foreground]:text-foreground data-[deemphasized]:hover:opacity-100 data-[deemphasized]:focus-within:opacity-100 data-[selected]:border-selection-border data-[selected]:bg-selection-surface data-[selected]:opacity-100 data-[selected]:shadow-[0_0_0_1px_var(--ring)] data-[selected]:hover:bg-selection-surface data-[selected]:focus-within:bg-selection-surface data-[selected]:[&_.text-muted-foreground]:text-foreground",
         className
       )}
     >
