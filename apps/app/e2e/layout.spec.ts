@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Request } from "@playwright/test";
 import {
   APP_URL,
   PLANNER_PATH,
+  WEB_URL,
   expectNoDocumentOverflow,
   expectNoDocumentVerticalOverflow,
   gotoPlanner,
@@ -431,6 +432,120 @@ test("website contains page-level overflow at every supported viewport", async (
     type: "viewport",
     description: String(testInfo.project.metadata.viewport)
   });
+});
+
+test("keeps public numbered sequences clear of broken connector treatments", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280", "webkit-desktop-1280"].includes(
+      testInfo.project.name
+    ),
+    "One mobile reference and both desktop engines cover the numbered public patterns."
+  );
+
+  await gotoWebsite(page);
+  const howItWorks = page.locator("#how-it-works");
+  const landingSteps = howItWorks.locator(".steps > li");
+  const landingNumbers = landingSteps.locator(":scope > .step-number");
+  await expect(landingSteps).toHaveCount(3);
+  await expect(landingNumbers).toHaveCount(3);
+
+  const [sectionBackground, stepTreatments, stepGeometry] = await Promise.all([
+    howItWorks.evaluate((element) => getComputedStyle(element).backgroundColor),
+    landingSteps.evaluateAll((items) =>
+      items.map((item) => {
+        const styles = getComputedStyle(item);
+        const generatedAccent = getComputedStyle(item, "::after");
+        const number = item.querySelector<HTMLElement>(".step-number");
+        return {
+          borderColor: styles.borderTopColor,
+          borderWidth: styles.borderTopWidth,
+          generatedAccentWidth: generatedAccent.borderTopWidth,
+          numberBackground: number ? getComputedStyle(number).backgroundColor : null
+        };
+      })
+    ),
+    landingSteps.evaluateAll((items) =>
+      items.map((item) => {
+        const stepBox = item.getBoundingClientRect();
+        const numberBox = item.querySelector(".step-number")?.getBoundingClientRect();
+        return {
+          stepTop: stepBox.top,
+          stepX: stepBox.x,
+          stepY: stepBox.y,
+          numberCenterY: numberBox ? numberBox.top + numberBox.height / 2 : null
+        };
+      })
+    )
+  ]);
+
+  expect(new Set(stepTreatments.map((step) => step.borderColor)).size).toBe(1);
+  for (const [index, step] of stepTreatments.entries()) {
+    expect(step.borderWidth, `Step ${index + 1} should own one quiet connector`).toBe("1px");
+    expect(step.generatedAccentWidth, `Step ${index + 1} should not paint a second connector`).toBe(
+      "0px"
+    );
+    expect(step.numberBackground, `Step ${index + 1} badge should match its section`).toBe(
+      sectionBackground
+    );
+    expect(
+      Math.abs(stepGeometry[index]!.numberCenterY! - stepGeometry[index]!.stepTop),
+      `Step ${index + 1} badge should stay centered on its painted border`
+    ).toBeLessThanOrEqual(1);
+  }
+
+  if (testInfo.project.name === "chromium-mobile-375") {
+    expect(new Set(stepGeometry.map((step) => Math.round(step.stepX))).size).toBe(1);
+    expect(stepGeometry.map((step) => step.stepY)).toEqual(
+      [...stepGeometry.map((step) => step.stepY)].sort((left, right) => left - right)
+    );
+  } else {
+    expect(stepGeometry.map((step) => step.stepX)).toEqual(
+      [...stepGeometry.map((step) => step.stepX)].sort((left, right) => left - right)
+    );
+  }
+  await expectNoDocumentOverflow(page);
+
+  await page.goto(`${WEB_URL}/ai`);
+  const aiStepCards = page.locator(".ai-steps > li");
+  await expect(aiStepCards).toHaveCount(3);
+  expect(
+    await aiStepCards.evaluateAll((cards) =>
+      cards.every((card) => {
+        const cardBox = card.getBoundingClientRect();
+        const numberBox = card.querySelector(":scope > span")?.getBoundingClientRect();
+        return (
+          numberBox !== undefined &&
+          numberBox.left >= cardBox.left &&
+          numberBox.right <= cardBox.right &&
+          numberBox.top >= cardBox.top &&
+          numberBox.bottom <= cardBox.bottom
+        );
+      })
+    )
+  ).toBe(true);
+  await expectNoDocumentOverflow(page);
+
+  await page.goto(`${WEB_URL}/compare/task-management-apps`);
+  const comparisonRows = page.locator(".competitor-list-item");
+  await expect(comparisonRows.first()).toBeVisible();
+  if (testInfo.project.name === "chromium-mobile-375") {
+    await expect(page.locator(".competitor-list-item__number").first()).toBeHidden();
+  } else {
+    expect(
+      await comparisonRows.evaluateAll((rows) =>
+        rows.every((row) => {
+          const rowBox = row.getBoundingClientRect();
+          const numberBox = row
+            .querySelector(".competitor-list-item__number")
+            ?.getBoundingClientRect();
+          return numberBox !== undefined && numberBox.bottom < rowBox.bottom;
+        })
+      )
+    ).toBe(true);
+  }
+  await expectNoDocumentOverflow(page);
 });
 
 test("website planner preview follows the app compact-layout breakpoint", async ({
