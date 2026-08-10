@@ -1251,3 +1251,85 @@ flow step delta: zero.
   earlier-day active-card/composer de-emphasis.
 - Re-run shared UI tests, accessibility, formatting, architecture, MCP parity,
   lint, typecheck, Storybook, the app build, and focused Planner browser checks.
+
+## Narrow follow-up: near-transparent completed-card surfaces
+
+Reviewed: 2026-08-11
+
+### User outcome and frequency
+
+Completed work recedes visually like the already accepted future
+planned-repeat projection while its title and actions remain readable. People
+encounter this state after every completion and whenever they expand completed
+work in Planner, Braindump, Plan, or Tasks. Success means the shared completed
+card uses the future projection's 35% muted surface at rest without fading its
+foreground content. There is no new entry point, action, focus transition, or
+standard-flow step.
+
+### Existing journey and regression surface
+
+The shared `TaskCard`, future `PlannedRepeatProjection`, completed Storybook
+state, Planner browser journey, ADR 0030, and product UI guidelines were
+revalidated. The current completed card uses 90% whole-card opacity and returns
+to full opacity on hover, `focus-within`, or selection. The future projection
+uses `bg-muted/35` with legible foreground content and no interaction.
+
+The regression surface is active and completed cards across every projection,
+earlier-day de-emphasis, selected cards, hover and keyboard focus restoration,
+read-only cards, long titles, metadata contrast, narrow layouts, dark mode,
+reduced motion, and completion rollback.
+
+### Current pattern evidence
+
+The future planned-repeat projection is an accepted Uredan pattern for making
+a task-shaped surface clearly provisional and visually quiet without fading
+its readable content. The explicit product decision reuses that exact surface
+strength for completed cards. This is a narrow visual-state correction with no
+workflow or information-hierarchy change, so external product research would
+not alter the choice.
+
+### Options and rejected alternatives
+
+1. Keep 90% whole-card opacity. Rejected because completed work does not recede
+   enough from active work.
+2. Reduce whole-card opacity to 35% or 40%. Rejected because it also fades text
+   and controls, weakening contrast and making enabled controls look disabled.
+3. Reuse the future projection's 35% muted surface, retain normal foreground
+   opacity, and restore the opaque card surface on hover or focus. Chosen
+   because it achieves the requested near-transparency with the existing
+   semantic pattern and preserves legibility.
+
+### Recommended integration and before/after steps
+
+Before and after, a user completes and reopens a task through the same control.
+The completed card changes from 90% whole-card opacity to `bg-muted/35` at
+rest. Hover and `focus-within` restore `bg-card`; selection retains its stronger
+opaque selection surface. Earlier-day active cards and composers keep their
+separate 70% whole-card de-emphasis. Standard-flow step delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, touch, keyboard, read-only, long-title, narrow,
+  dark, and 200% zoom layouts use the same shared presentation. The foreground
+  is never faded, so completion remains readable and controls do not resemble
+  a disabled state.
+- The filled checked Reopen control and completed grouping/state keep
+  completion structural and labelled instead of depending on surface color.
+- Loading, empty, error, disabled, optimistic rollback, and destructive
+  behavior do not change. Reduced motion removes the existing background
+  transition without changing either stable state.
+- Task persistence, versions, ownership, entitlement, schemas, browser
+  capabilities, and MCP contracts do not change.
+
+### Verification plan
+
+- Static shared-component coverage asserts the completed 35% muted surface,
+  opaque hover/focus and selection states, unstruck title, and unchanged 70%
+  earlier-day de-emphasis.
+- Storybook checks the completed state and long title at desktop and narrow
+  widths, including the filled Reopen control and computed surface transition.
+- Focused Planner browser coverage completes a task and verifies the resting
+  surface, unchanged foreground opacity and title decoration, opaque hover and
+  focus treatment, and unchanged earlier-day card/composer de-emphasis.
+- Re-run shared UI tests, accessibility, formatting, architecture, MCP parity,
+  lint, typecheck, Storybook, the app build, and focused Planner browser checks.

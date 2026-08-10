@@ -439,7 +439,8 @@ and reduced motion.
    visible and works with or without the sticky Braindump rail.
 5. Change completed and past cards to another background. Rejected because it
    adds nested surface colors; opacity preserves the semantic card and can be
-   fully restored at the point of interaction.
+   fully restored at the point of interaction. ADR 0031 later supersedes only
+   this completed-card treatment with the accepted planned-repeat surface.
 
 ### Recommended integration and before/after steps
 
@@ -449,11 +450,12 @@ and reduced motion.
   inward leading-edge probe and updates only the inspector context. No focus or
   announcement fires for passive scroll tracking. Existing week/Today controls
   continue to select and align their explicit date.
-- The Completed disclosure loses its top border. Under the later treatment in
-  [ADR 0030](../adr/0030-completed-task-visual-treatment.md), completed cards
-  render at 90% opacity while every active card or Add task composer in a day
-  before Today retains 70% opacity. Both return to full opacity on pointer
-  hover or keyboard focus.
+- The Completed disclosure loses its top border. Under the current treatment
+  in [ADR 0031](../adr/0031-near-transparent-completed-card-surfaces.md),
+  completed cards use a 35% muted surface while every active card or Add task
+  composer in a day before Today retains 70% whole-card opacity. Completed
+  cards restore their opaque surface, and earlier-day active cards restore
+  their full opacity, on pointer hover or keyboard focus.
 - A completed task's Reopen control keeps the same 44 px target and accessible
   name but shows a green filled circle with a contrasting checkmark.
 
@@ -463,17 +465,18 @@ and reduced motion.
   desktop-only. Trackpad, scrollbar, pointer pan, week arrows, and Today share
   the same leading-day result. Mobile retains selected-day Plan/Done and swipe.
 - **Focus and keyboard:** passive scrolling never moves focus. Hover and
-  `focus-within` both restore opacity, so keyboard users receive the same local
+  `focus-within` both restore the opaque card surface, so keyboard users receive the same local
   emphasis. Completion remains named Complete/Reopen and uses the filled
   checked control plus the completed card/group state in addition to green;
-  ADR 0030 removes the title strike.
+  ADR 0030 removes the title strike and ADR 0031 preserves that decision.
 - **Loading, empty, read-only, error, rollback, and destructive:** the combined
   panel keeps the existing stable scale and empty/read-only/pending/error
   behavior. Opacity does not disable controls. No destructive or rollback path
   changes.
-- **Color, motion, and themes:** use semantic `bg-card`, shadow, success, and
-  foreground tokens in every mode. Opacity transitions use the existing short
-  hover duration and become immediate under reduced motion.
+- **Color, motion, and themes:** use semantic `bg-muted`, `bg-card`, shadow,
+  success, and foreground tokens in every mode. Background and opacity
+  transitions use the existing short hover duration and become immediate under
+  reduced motion.
 - **Data authority:** viewport day tracking and opacity are presentation only.
   No schema, capability, MCP, ownership, entitlement, placement, due, or
   Timeline mutation contract changes.
@@ -481,7 +484,7 @@ and reduced motion.
 ### Verification plan
 
 - Storybook covers a combined panel surface, borderless Completed disclosure,
-  completed opacity, focus restoration, past-day composer/card opacity, and the
+  completed surface, focus restoration, past-day composer/card opacity, and the
   filled Reopen icon in light/dark and reduced-motion states.
 - Component tests verify semantic states without relying only on screenshots.
 - Planner end-to-end coverage opens Timeline, scrolls far enough for the next

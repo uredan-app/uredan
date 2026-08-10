@@ -150,12 +150,13 @@ export const Completed: Story = {
     await expect(reopen).toBeVisible();
     await expect(card).toHaveAttribute("data-completed", "true");
     await expect(card).not.toHaveAttribute("data-deemphasized");
-    await expect(getComputedStyle(card).opacity).toBe("0.9");
+    await expect(getComputedStyle(card).opacity).toBe("1");
     await expect(getComputedStyle(title).textDecorationLine).toBe("none");
     await expect(completionState).toHaveClass("bg-success", "text-background");
 
+    const restingBackground = getComputedStyle(card).backgroundColor;
     reopen.focus();
-    await waitFor(() => expect(getComputedStyle(card).opacity).toBe("1"));
+    await waitFor(() => expect(getComputedStyle(card).backgroundColor).not.toBe(restingBackground));
   }
 };
 
@@ -176,7 +177,7 @@ export const CompletedNarrowLongTitle: Story = {
       "Prepare the unusually detailed completed review with every decision recorded"
     );
 
-    await expect(getComputedStyle(card).opacity).toBe("0.9");
+    await expect(getComputedStyle(card).opacity).toBe("1");
     await expect(getComputedStyle(title).textDecorationLine).toBe("none");
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   }

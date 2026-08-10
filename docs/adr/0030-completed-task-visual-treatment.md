@@ -5,6 +5,8 @@
 - Partially supersedes:
   [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md) and
   [ADR 0020](./0020-card-surface-task-movement-and-translucent-planner-chrome.md)
+- Partially superseded by:
+  [ADR 0031](./0031-near-transparent-completed-card-surfaces.md)
 
 ## Context
 
