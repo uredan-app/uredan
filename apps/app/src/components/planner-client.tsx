@@ -101,7 +101,11 @@ import {
   PLANNER_TASK_ARIA_KEYSHORTCUTS,
   taskKeyboardShortcutAction
 } from "@/lib/task-keyboard-shortcuts";
-import { taskCardInsertionIndex } from "@/lib/task-card-insertion";
+import {
+  createLivePointerCollisionDetector,
+  resetTaskCardInsertionRectangles,
+  taskCardInsertionCollisionDetector
+} from "@/lib/planner-drag-collision";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -250,9 +254,6 @@ import { WeeklyReviewStep } from "./weekly-review-step";
 type TaskGroups = PlannerTaskGroups;
 type PlannerMode = "tasks" | "timeline";
 type TaskDragDimension = "organization" | "planning";
-type DroppableCollisionDetector = NonNullable<
-  Parameters<typeof useDroppable>[0]["collisionDetector"]
->;
 
 type PlannerRangeRequest = {
   key: string;
@@ -426,69 +427,6 @@ function pointerTargetsNativeScrollbar(target: Element, clientX: number, clientY
   return false;
 }
 
-function createLivePointerCollisionDetector(
-  priority: number,
-  options: {
-    keyboardLeftTarget?: boolean;
-    ignoreSourceGroup?: string;
-    pointerOnly?: boolean;
-    verticalHitSlop?: number;
-  } = {}
-): DroppableCollisionDetector {
-  return ({ dragOperation, droppable }) => {
-    if (options.pointerOnly && dragOperation.activatorEvent instanceof KeyboardEvent) return null;
-    const point = dragOperation.position.current;
-    const sourceData = dragOperation.source?.data;
-    const sourceGroup =
-      sourceData && typeof sourceData.group === "string" ? sourceData.group : null;
-    if (sourceGroup === options.ignoreSourceGroup) return null;
-
-    const id = String(droppable.id);
-    const escapedId = CSS.escape(id);
-    const insertionId = id.startsWith("planning-insertion:")
-      ? CSS.escape(id.slice("planning-insertion:".length))
-      : null;
-    const element =
-      document.querySelector<HTMLElement>(`[data-task-view="${escapedId}"]`) ??
-      (insertionId
-        ? document.querySelector<HTMLElement>(`[data-planning-insertion="${insertionId}"]`)
-        : null) ??
-      document.querySelector<HTMLElement>(`[data-task-group="${escapedId}"]`);
-    if (!point || !element) return null;
-
-    const rectangle = element.getBoundingClientRect();
-    const hitSlop = options.verticalHitSlop ?? 0;
-    const insideRectangle =
-      point.x >= rectangle.left &&
-      point.x <= rectangle.right &&
-      point.y >= rectangle.top - hitSlop &&
-      point.y <= rectangle.bottom + hitSlop;
-    const keyboardMovingLeft =
-      options.keyboardLeftTarget === true &&
-      dragOperation.activatorEvent instanceof KeyboardEvent &&
-      dragOperation.position.direction === "left";
-    if (!insideRectangle && !keyboardMovingLeft) {
-      return null;
-    }
-
-    const collisionX = insideRectangle ? point.x : rectangle.right;
-    const collisionY = insideRectangle
-      ? point.y
-      : Math.max(rectangle.top, Math.min(point.y, rectangle.bottom));
-
-    const distance = Math.hypot(
-      collisionX - (rectangle.left + rectangle.width / 2),
-      collisionY - (rectangle.top + rectangle.height / 2)
-    );
-    return {
-      id: droppable.id,
-      priority,
-      type: 2,
-      value: 1 / Math.max(1, distance)
-    };
-  };
-}
-
 const leftRailCollisionDetector = createLivePointerCollisionDetector(20, {
   keyboardLeftTarget: true,
   ignoreSourceGroup: BRAINDUMP_GROUP
@@ -497,70 +435,6 @@ const planningInsertionCollisionDetector = createLivePointerCollisionDetector(22
   pointerOnly: true,
   verticalHitSlop: 6
 });
-
-let taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
-
-function captureTaskCardInsertionRectangles(): void {
-  taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
-  document.querySelectorAll<HTMLElement>("[data-task-view]").forEach((card) => {
-    taskCardInsertionRectangles.set(card, card.getBoundingClientRect());
-  });
-}
-
-function clearTaskCardInsertionRectangles(): void {
-  taskCardInsertionRectangles = new WeakMap<HTMLElement, DOMRect>();
-}
-
-const taskCardInsertionCollisionDetector: DroppableCollisionDetector = ({
-  dragOperation,
-  droppable
-}) => {
-  if (dragOperation.activatorEvent instanceof KeyboardEvent) return null;
-  const point = dragOperation.position.current;
-  const id = String(droppable.id);
-  const insertionId = id.startsWith("task-card-insertion:")
-    ? CSS.escape(id.slice("task-card-insertion:".length))
-    : null;
-  const target = insertionId
-    ? document.querySelector<HTMLElement>(`[data-task-card-insertion="${insertionId}"]`)
-    : null;
-  const card = target?.closest<HTMLElement>("[data-task-view]");
-  const cardIndex = Number(target?.dataset.taskCardIndex);
-  const insertionIndex = Number(target?.dataset.taskCardInsertionIndex);
-  if (!point || !card || !Number.isInteger(cardIndex) || !Number.isInteger(insertionIndex)) {
-    return null;
-  }
-
-  const rectangle = card.getBoundingClientRect();
-  const initialRectangle = taskCardInsertionRectangles.get(card) ?? rectangle;
-  const insideHorizontalBounds = point.x >= rectangle.left && point.x <= rectangle.right;
-  const insideCurrentCard = point.y >= rectangle.top && point.y <= rectangle.bottom;
-  const insideInitialCard = point.y >= initialRectangle.top && point.y <= initialRectangle.bottom;
-  const collisionRectangle = insideInitialCard
-    ? initialRectangle
-    : insideCurrentCard
-      ? rectangle
-      : null;
-  if (
-    !insideHorizontalBounds ||
-    !collisionRectangle ||
-    taskCardInsertionIndex({
-      pointerY: point.y,
-      cardTop: collisionRectangle.top,
-      cardHeight: collisionRectangle.height,
-      cardIndex
-    }) !== insertionIndex
-  ) {
-    return null;
-  }
-
-  return {
-    id: droppable.id,
-    priority: 24,
-    type: 2,
-    value: 1
-  };
-};
 
 function plannerRangeKey(startDate: string, days: number): string {
   return `${startDate}:${days}`;
@@ -1418,18 +1292,22 @@ function DropZone({
   leftRail = false,
   children
 }: DropZoneProps) {
+  const droppableData = useMemo(
+    () => ({
+      label,
+      group: id,
+      dimension,
+      ...(terminalIndex === undefined ? {} : { insertionIndex: terminalIndex })
+    }),
+    [dimension, id, label, terminalIndex]
+  );
   const { ref, isDropTarget } = useDroppable({
     id,
     type: "task-group",
     accept: acceptedTaskDragTypes(dimension),
     collisionDetector: leftRail ? leftRailCollisionDetector : undefined,
     disabled,
-    data: {
-      label,
-      group: id,
-      dimension,
-      ...(terminalIndex === undefined ? {} : { insertionIndex: terminalIndex })
-    }
+    data: droppableData
   });
 
   return (
@@ -1458,13 +1336,17 @@ function PlanningInsertionSlot({
   terminal = false
 }: PlanningInsertionSlotProps) {
   const dragOperation = useDragOperation();
+  const droppableData = useMemo(
+    () => ({ group, dimension: "planning" as const, insertionIndex: index }),
+    [group, index]
+  );
   const { ref, isDropTarget } = useDroppable({
     id: `planning-insertion:${group}:${index}`,
     type: "task-group",
     accept: taskDragType("planning"),
     collisionDetector: planningInsertionCollisionDetector,
     disabled,
-    data: { group, dimension: "planning", insertionIndex: index }
+    data: droppableData
   });
   const projectedInsertionTarget = insertionTarget(dragOperation.target?.data);
   const isMirroredInsertionTarget = Boolean(
@@ -1491,13 +1373,31 @@ function PlanningInsertionSlot({
 function TaskCardInsertionTargets({ group, index, disabled }: TaskCardInsertionTargetsProps) {
   const beforeId = `${group}:${index}:before`;
   const afterId = `${group}:${index}:after`;
+  const beforeData = useMemo(
+    () => ({
+      group,
+      dimension: "planning" as const,
+      cardIndex: index,
+      insertionIndex: index
+    }),
+    [group, index]
+  );
+  const afterData = useMemo(
+    () => ({
+      group,
+      dimension: "planning" as const,
+      cardIndex: index,
+      insertionIndex: index + 1
+    }),
+    [group, index]
+  );
   const { ref: beforeRef } = useDroppable({
     id: `task-card-insertion:${beforeId}`,
     type: "task-group",
     accept: taskDragType("planning"),
     collisionDetector: taskCardInsertionCollisionDetector,
     disabled,
-    data: { group, dimension: "planning", insertionIndex: index }
+    data: beforeData
   });
   const { ref: afterRef } = useDroppable({
     id: `task-card-insertion:${afterId}`,
@@ -1505,7 +1405,7 @@ function TaskCardInsertionTargets({ group, index, disabled }: TaskCardInsertionT
     accept: taskDragType("planning"),
     collisionDetector: taskCardInsertionCollisionDetector,
     disabled,
-    data: { group, dimension: "planning", insertionIndex: index + 1 }
+    data: afterData
   });
 
   return (
@@ -1547,15 +1447,19 @@ function TimelineDropSlot({
   hourHeight,
   disabled
 }: TimelineDropSlotProps) {
+  const droppableData = useMemo<TimelineDropData>(
+    () => ({
+      timelineDate: date,
+      timelineStartMinutes: startMinutes
+    }),
+    [date, startMinutes]
+  );
   const { ref, isDropTarget } = useDroppable({
     id: `timeline-slot:${date}:${startMinutes}`,
     type: "timeline-slot",
     accept: taskDragType("planning"),
     disabled,
-    data: {
-      timelineDate: date,
-      timelineStartMinutes: startMinutes
-    } satisfies TimelineDropData
+    data: droppableData
   });
 
   return (
@@ -1611,7 +1515,7 @@ type SortableTaskProps = {
   contextSelectionCount: number;
   contextSelectionAllCompleted: boolean;
   placementPending: boolean;
-  pointerInsertionTargetsActive: boolean;
+  keyboardDragActive: boolean;
   dayOptions: TaskDayOption[];
   dueOptions: TaskDayOption[];
   labelOptions: TaskLabelOption[];
@@ -1668,7 +1572,7 @@ function SortableTask({
   contextSelectionCount,
   contextSelectionAllCompleted,
   placementPending,
-  pointerInsertionTargetsActive,
+  keyboardDragActive,
   dayOptions,
   dueOptions,
   labelOptions,
@@ -1732,6 +1636,16 @@ function SortableTask({
     missingAssignedLabelOptions.length > 0
       ? [...labelOptions, ...missingAssignedLabelOptions]
       : labelOptions;
+  const sortableData = useMemo<TaskDragData>(
+    () => ({
+      taskId: task.id,
+      taskIds: bulkSelected ? [...selectionTaskIds] : [task.id],
+      title: task.title,
+      group,
+      dimension
+    }),
+    [bulkSelected, dimension, group, selectionTaskIds, task.id, task.title]
+  );
   const { ref, handleRef, isDragging, isDropping } = useSortable({
     id: taskViewId(group, task.id),
     index,
@@ -1740,13 +1654,7 @@ function SortableTask({
     accept: taskDragType(dimension),
     plugins: SORTABLE_TASK_PLUGINS,
     disabled: dragDisabled,
-    data: {
-      taskId: task.id,
-      taskIds: bulkSelected ? [...selectionTaskIds] : [task.id],
-      title: task.title,
-      group,
-      dimension
-    } satisfies TaskDragData
+    data: sortableData
   });
 
   const projectedTask = taskCardProjection(task, today, list, labelsById, currentMinutes);
@@ -1956,7 +1864,7 @@ function SortableTask({
           <TaskCardInsertionTargets
             group={group}
             index={index}
-            disabled={!pointerInsertionTargetsActive || dragDisabled || isDragging}
+            disabled={keyboardDragActive || dragDisabled || isDragging}
           />
         </ContextMenuTrigger>
         <ContextMenuContent
@@ -2240,7 +2148,7 @@ export function PlannerClient({
     [mutationState]
   );
   const [dragGroups, setDragGroupsValue] = useState<TaskGroups | null>(null);
-  const [pointerInsertionTargetsActive, setPointerInsertionTargetsActive] = useState(false);
+  const [keyboardDragActive, setKeyboardDragActive] = useState(false);
   const dragGroupsRef = useRef<TaskGroups | null>(null);
   const groups = dragGroups ?? materializedGroups;
   const groupsRef = useRef(groups);
@@ -5791,13 +5699,11 @@ export function PlannerClient({
 
   function handleDragStart(event: DragStartEvent) {
     if (readOnly || plannerRangePlacementBlocked || placementPendingRef.current) return;
-    const pointerInsertionActive = !(
+    setKeyboardDragActive(
       typeof KeyboardEvent !== "undefined" &&
-      event.operation.activatorEvent instanceof KeyboardEvent
+        event.operation.activatorEvent instanceof KeyboardEvent
     );
-    if (pointerInsertionActive) captureTaskCardInsertionRectangles();
-    else clearTaskCardInsertionRectangles();
-    setPointerInsertionTargetsActive(pointerInsertionActive);
+    resetTaskCardInsertionRectangles();
     dragSnapshotRef.current = groupsRef.current;
     setDragGroups(groupsRef.current);
     const data = taskDragData(event.operation.source?.data);
@@ -5849,8 +5755,8 @@ export function PlannerClient({
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    setPointerInsertionTargetsActive(false);
-    clearTaskCardInsertionRectangles();
+    setKeyboardDragActive(false);
+    resetTaskCardInsertionRectangles();
     const previous = dragSnapshotRef.current ?? groupsRef.current;
     dragSnapshotRef.current = null;
 
@@ -6515,10 +6421,17 @@ export function PlannerClient({
     setMobileNavigationHidden(Boolean(activeInspectedTask));
     return () => setMobileNavigationHidden(false);
   }, [activeInspectedTask, setMobileNavigationHidden]);
-  const selectedVisibleTasks = flattenTaskGroups(groups).filter((task) =>
-    selectedTaskIds.has(task.id)
+  const selectedVisibleTasks = useMemo(
+    () => flattenTaskGroups(groups).filter((task) => selectedTaskIds.has(task.id)),
+    [groups, selectedTaskIds]
   );
-  const selectedVisibleTaskIds = selectedVisibleTasks.map(({ id }) => id);
+  const selectedVisibleTaskIds = useMemo(
+    () =>
+      flattenTaskGroups(materializedGroups)
+        .filter((task) => selectedTaskIds.has(task.id))
+        .map(({ id }) => id),
+    [materializedGroups, selectedTaskIds]
+  );
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
   const backlogTasks = groups[backlogGroup] ?? [];
@@ -6678,7 +6591,7 @@ export function PlannerClient({
                 contextSelectionCount={selectedTaskIds.size}
                 contextSelectionAllCompleted={contextSelectionAllCompleted}
                 placementPending={placementControlsDisabled}
-                pointerInsertionTargetsActive={pointerInsertionTargetsActive}
+                keyboardDragActive={keyboardDragActive}
                 dayOptions={taskDayOptions}
                 dueOptions={quickAddDueOptions}
                 labelOptions={allTaskLabels}
@@ -7014,7 +6927,7 @@ export function PlannerClient({
           contextSelectionCount={selectedTaskIds.size}
           contextSelectionAllCompleted={contextSelectionAllCompleted}
           placementPending={placementControlsDisabled}
-          pointerInsertionTargetsActive={pointerInsertionTargetsActive}
+          keyboardDragActive={keyboardDragActive}
           dayOptions={taskDayOptions}
           dueOptions={quickAddDueOptions}
           labelOptions={allTaskLabels}
@@ -7208,7 +7121,7 @@ export function PlannerClient({
                   contextSelectionCount={selectedTaskIds.size}
                   contextSelectionAllCompleted={contextSelectionAllCompleted}
                   placementPending={placementControlsDisabled}
-                  pointerInsertionTargetsActive={pointerInsertionTargetsActive}
+                  keyboardDragActive={keyboardDragActive}
                   dayOptions={taskDayOptions}
                   dueOptions={quickAddDueOptions}
                   labelOptions={allTaskLabels}
@@ -7977,7 +7890,7 @@ export function PlannerClient({
                                     contextSelectionCount={selectedTaskIds.size}
                                     contextSelectionAllCompleted={contextSelectionAllCompleted}
                                     placementPending={placementControlsDisabled}
-                                    pointerInsertionTargetsActive={pointerInsertionTargetsActive}
+                                    keyboardDragActive={keyboardDragActive}
                                     dayOptions={taskDayOptions}
                                     dueOptions={quickAddDueOptions}
                                     labelOptions={allTaskLabels}

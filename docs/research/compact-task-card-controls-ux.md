@@ -1068,3 +1068,104 @@ Before and after remain composer -> type -> Enter or submit. Step delta: zero.
   checks.
 - Run formatting, architecture, MCP parity, lint, typecheck, unit and
   Storybook tests, focused layout/theme browser coverage, and the app build.
+
+## Narrow follow-up: task drag performance
+
+Reviewed: 2026-08-10
+
+### User outcome and frequency
+
+A user can pick up and move tasks through Planner, Braindump, weekly Backlog,
+and Plan without the application freezing as the task collection grows. Drag
+and drop is a frequent planning action. Success keeps the existing card-surface
+pickup, insertion preview, drop, cancellation, and alternative controls while
+removing main-thread work that scales quadratically with rendered drop targets.
+
+### Existing journey and regression surface
+
+The supplied production performance trace and the shared Planner drag adapter
+were inspected. The standard pointer flow remains press non-interactive card
+space -> cross the 5 px activation threshold -> choose an insertion -> drop.
+Touch retains its 250 ms hold and keyboard retains the card-level Move control.
+The standard-flow step delta is zero.
+
+In the trace, activation led to a 2.73-second main-thread task. Collision
+recomputation accounted for 98.5% of that task and repeated whole-document
+selectors accounted for about 91%. Fresh droppable metadata and enabling every
+card insertion target during the drag-start render each caused the drag library
+to recompute the complete target registry; the custom detectors then searched
+the document again for every target. Layout, paint, and garbage collection were
+not the primary cost.
+
+The regression surface is pointer and touch activation, upper/lower-card and
+terminal insertion targeting, the source ghost, empty destinations, keyboard
+movement and announcements, Timeline drops, details clicks, property-control
+exclusion, board panning, read-only and incomplete-range disabling, drop-only
+persistence, optimistic rollback, and focus fallback.
+
+### Current pattern evidence
+
+The accepted drag contract in this document, ADR 0019, ADR 0020, and the
+exclusive Braindump placement brief remains exact: direct manipulation keeps a
+keyboard and picker alternative, opens only the destination insertion gap,
+persists only on drop, and rolls back only the failed move. This correction
+changes internal collision bookkeeping inside that established interaction, so
+additional external-product research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Virtualize or hide task projections only while dragging. Rejected because it
+   would alter the accessibility tree, visible context, focus, and valid
+   destinations.
+2. Remove the precise card-half and terminal insertion targets. Rejected
+   because it would make the interaction faster by weakening accepted drop
+   behavior.
+3. Keep per-target document selectors and only throttle pointer events.
+   Rejected because the measured multi-second work is triggered by registry
+   updates as well as pointer movement and would still scale poorly.
+4. Keep droppable metadata referentially stable, leave pointer insertion
+   targets registered between drags, and calculate collisions from each
+   droppable's already measured shape and data. Chosen because it removes the
+   repeated registry churn and document scans without changing any target or
+   user-visible state.
+
+### Recommended integration and before/after steps
+
+Before and after, pointer, touch, and keyboard movement use the same pickup,
+destination, drop, and cancellation steps. The source task remains the moving
+object; only the matched insertion gap expands; persistence still begins after
+drop. Internally, a Planner render no longer replaces equivalent drag metadata,
+and collision detectors consume the target instance supplied by the drag
+manager instead of rediscovering it through the document.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, touch, keyboard, and reduced-motion behavior remains
+  unchanged. The pointer optimization does not remove the mobile ellipsis,
+  details placement field, keyboard Move control, focus ring, or announcements.
+- Loading, empty, disabled, selected, read-only, incomplete-range, and pending
+  destinations keep their current eligibility. Empty space and the natural area
+  below the last task retain their exact terminal index.
+- Stationary clicks still open details; completion, property, editable, link,
+  context-menu, and marked no-drag descendants never start movement.
+- Success remains quiet and reversible. Error, rollback, offline outbox, and
+  destructive behavior do not change.
+- No task field, placement value, ordering command, ownership rule,
+  entitlement, persistence, browser capability, schema, or MCP contract
+  changes.
+
+### Verification plan
+
+- Unit-test collision targeting from supplied droppable geometry and data,
+  including card halves, live and initial rectangles, invalid targets, and
+  keyboard exclusion, without document queries.
+- Add a deterministic dense Planner pointer regression that exercises pickup,
+  movement, and drop under a catastrophic long-animation-frame ceiling while
+  retaining exact insertion and announcement assertions.
+- Re-run existing pointer control exclusion, stationary details click,
+  upper/lower and terminal insertion, cross-day and Braindump movement,
+  keyboard cancellation, touch hold, read-only, rollback, Timeline, and board
+  pan coverage.
+- Run formatting, architecture, MCP parity, lint, typecheck, unit tests,
+  Storybook checks/build, the app build, and focused desktop/mobile Planner
+  browser suites.
