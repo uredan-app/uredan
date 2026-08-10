@@ -245,6 +245,12 @@ Settings access for per-account disconnect. Turning the platform flag off is
 allowed only after every local connection is purged or the cleanup surface has
 an independently reviewed emergency path.
 
+Vercel environment-variable changes apply only to deployments created after the
+change. Set each rollout flag immediately before a reviewed `main` merge and let
+the protected production workflow stage, verify, and promote the resulting
+deployment. Do not activate a Calendar flag with a direct `vercel --prod` or
+production redeploy that bypasses the serialized release and rollback ledger.
+
 `GET /api/cron/sync-calendar-integrations` runs every minute under
 `CRON_SECRET`. It performs retention, up to four atomically claimed CalendarList
 rediscoveries, up to eight owner-fair due-calendar claims in two just-in-time
