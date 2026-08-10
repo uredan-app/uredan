@@ -58,7 +58,7 @@ async function settingsMcpAccess(input: {
 }
 
 async function settingsCalendarAccess(ownerId: string, readOnly: boolean, loadAccounts: boolean) {
-  const rollout = resolveCalendarIntegrationRolloutState();
+  const rollout = resolveCalendarIntegrationRolloutState(process.env, ownerId);
   if (rollout.enabled && !loadAccounts) {
     return {
       enabled: true,

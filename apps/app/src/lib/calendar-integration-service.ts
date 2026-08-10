@@ -603,7 +603,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
         selectedLabelsByCalendar.set(calendar.externalCalendarHash, labels);
       }
     }
-    const rollout = resolveCalendarIntegrationRolloutState(environment);
+    const rollout = resolveCalendarIntegrationRolloutState(environment, ownerId);
     return {
       enabled: rollout.enabled || connections.length > 0,
       available: rollout.available,
@@ -656,6 +656,12 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
   }): Promise<URL> {
     if (!input.canWrite) throw new CalendarIntegrationServiceError("read_only", "Read only.");
     safeReturnToSchema.parse(input.returnTo);
+    if (!resolveCalendarIntegrationRolloutState(environment, input.ownerId).available) {
+      throw new CalendarIntegrationServiceError(
+        "unavailable",
+        "Google Calendar authorization is temporarily unavailable."
+      );
+    }
     const config = configuration();
     const google = config.googleEnabled ? config.google : null;
     if (!google) {
@@ -770,6 +776,9 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     code?: string | null;
     error?: string | null;
   }): Promise<CalendarOAuthOutcome> {
+    if (!resolveCalendarIntegrationRolloutState(environment, input.ownerId).available) {
+      return { kind: "error", accountId: null };
+    }
     const config = configuration();
     if (!config.googleEnabled) return { kind: "error", accountId: null };
     const google = config.google;
@@ -1020,7 +1029,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     canWrite: boolean;
   }): Promise<{ projectionEpoch: string; account: CalendarSettingsAccount }> {
     if (!input.canWrite) throw new CalendarIntegrationServiceError("read_only", "Read only.");
-    if (!resolveCalendarIntegrationRolloutState(environment).available) {
+    if (!resolveCalendarIntegrationRolloutState(environment, input.ownerId).available) {
       throw new CalendarIntegrationServiceError("unavailable", "Calendar selection unavailable.");
     }
     const connectionId = localIdSchema.parse(input.connectionId);
@@ -1086,7 +1095,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     canWrite: boolean;
   }): Promise<CalendarSettingsAccount> {
     if (!input.canWrite) throw new CalendarIntegrationServiceError("read_only", "Read only.");
-    if (!resolveCalendarIntegrationRolloutState(environment).available) {
+    if (!resolveCalendarIntegrationRolloutState(environment, input.ownerId).available) {
       throw new CalendarIntegrationServiceError("unavailable", "Calendar retry unavailable.");
     }
     const connectionId = localIdSchema.parse(input.connectionId);

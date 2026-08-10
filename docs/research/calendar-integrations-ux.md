@@ -225,6 +225,91 @@ Settings empty and connected states, checks disclosure/action order and the
 public legal copy, and reruns the existing keyboard, mobile, and accessibility
 journeys.
 
+### Production OAuth verification rollout
+
+#### User outcome and frequency
+
+The final production rollout makes the existing Google Calendar connection
+available to every signed-in Uredan owner without adding a destination, setup
+field, or planning step. Connection remains occasional Settings
+administration; Plan and Timeline retain their existing daily event display.
+Success means a public Google account can complete the same read-only consent
+flow without an unverified-app warning or test-user restriction.
+
+#### Existing journey and regression surface
+
+The calendar-platform stage already exposes Integrations while the independent
+Google provider switch leaves Connect unavailable and keeps cleanup reachable.
+The global transition changes only that existing action from unavailable to
+available. The normal planning step delta remains zero; first connection keeps
+the accepted Settings -> Connect -> Google consent -> connected account flow.
+The regression surface is provider-off cleanup, non-cohort isolation during
+verification, callback ownership, Add another account, calendar selection,
+minute reconciliation, content-free health, and the provider kill switch.
+
+#### Current pattern evidence
+
+Google's production verification guidance was revalidated on 2026-08-10. A
+published External app using `calendar.events.readonly` requires
+sensitive-scope review, including an end-to-end video that shows the complete
+English consent screen and the feature using the requested data. Google
+explicitly directs a live application to record that evidence in staging or
+behind a hidden test route instead of deploying unverified scopes to production
+traffic. This is an exact extension of ADR 0027's accepted
+consent-verification gate, so another competitor comparison would not change
+the interaction decision.
+
+#### Options and rejected alternatives
+
+1. Enable the provider globally before Google approves the sensitive scope.
+   Rejected because every user would encounter an unverified warning, the
+   project-wide 100-user cap, and a flow Google explicitly says not to deploy.
+2. Reuse the Neon Auth Google client or copy production Calendar credentials to
+   Preview. Rejected because sign-in and Calendar grants have separate
+   revocation boundaries, while Preview must not receive production secrets.
+3. Enable the existing provider only for an exact server-side owner cohort,
+   record and submit the production flow, then remove the cohort variable after
+   Google approves the scope. Selected because it changes no user journey,
+   keeps non-cohort owners in the existing provider-unavailable state, and lets
+   the normal provider flag remain the immediate rollback.
+
+#### Recommended integration and before/after steps
+
+`UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` is an optional, server-only,
+comma-separated set of authenticated owner UUIDs. When present, provider
+workers remain active but connection, callback completion, calendar selection,
+and manual retry are available only to those owners. Existing accounts stay
+visible and Disconnect remains available outside the cohort. Use the smallest
+verification cohort, submit Google's required evidence, and keep the public
+Connect action unavailable until approval. Global release removes the cohort
+variable and creates a new protected deployment; it does not change either
+provider flag or any browser contract.
+
+#### State, responsive, accessibility, and data contract
+
+Allowed owners receive the already-reviewed available, connecting, callback,
+connected, selection, recovery, and disconnect states. Other owners retain the
+same unavailable copy, disabled Connect action, focus order, 44 px target, and
+375 px/200% zoom behavior as the provider kill-switch stage. The allowlist is
+server-only, validates bounded UUIDs, never enters the browser response or
+logs, grants no owner authority, and does not affect webhook or cron identity.
+Loading, read-only, rollback, destructive cleanup, offline retention, event
+projection, MCP, and reduced-motion behavior are unchanged.
+
+#### Verification plan
+
+- Prove the exact owner can begin and complete OAuth while a second owner sees
+  provider unavailable and cannot authorize, select, or retry.
+- Record the English Google consent screen and the resulting selected primary
+  calendar/event projection using privacy-safe test data; submit the video and
+  scope justification to Google.
+- Verify Connect, Add another account, primary-only default, read-only Timeline,
+  personal plus Workspace accounts, and two consecutive healthy content-free
+  cron snapshots in production.
+- Remove the owner cohort only after Google reports the sensitive scope
+  approved, merge through the protected release, and repeat authenticated
+  desktop, 375 px, keyboard, callback, cleanup, health, and rollback smoke.
+
 ## Options and rejected alternatives
 
 ### 1. Full two-way calendar client

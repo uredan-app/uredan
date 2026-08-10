@@ -431,6 +431,51 @@ describe("calendar integration lifecycle service", () => {
     });
   });
 
+  it("keeps non-cohort accounts visible while blocking verification-cohort mutations", async () => {
+    const stored = connection();
+    const repo = repository({
+      getConnection: vi.fn(async () => stored),
+      listConnections: vi.fn(async () => [stored]),
+      listCalendars: vi.fn(async () => [calendar()])
+    });
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment: {
+        ...environment,
+        UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: otherOwnerId
+      }
+    });
+
+    await expect(service.accounts(ownerId, false)).resolves.toMatchObject({
+      enabled: true,
+      available: false,
+      accounts: [{ id: connectionId, status: "unavailable" }]
+    });
+    await expect(
+      service.beginAuthorization({
+        ownerId,
+        sessionId: "session",
+        returnTo: "/settings/integrations",
+        canWrite: true
+      })
+    ).rejects.toMatchObject({ code: "unavailable" });
+    await expect(
+      service.selectCalendar({
+        ownerId,
+        connectionId,
+        calendarId: calendarHash,
+        selected: false,
+        canWrite: true
+      })
+    ).rejects.toMatchObject({ code: "unavailable" });
+    await expect(
+      service.retryConnection({ ownerId, connectionId, canWrite: true })
+    ).rejects.toMatchObject({ code: "unavailable" });
+    expect(repo.createOAuthTransaction).not.toHaveBeenCalled();
+    expect(repo.setCalendarSelectedByHash).not.toHaveBeenCalled();
+    expect(repo.retryConnectionSync).not.toHaveBeenCalled();
+  });
+
   it("presents selected account and calendar data stale while planner access is read-only", async () => {
     const account = connection();
     const repo = repository({
