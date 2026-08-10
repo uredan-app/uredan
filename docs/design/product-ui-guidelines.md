@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-09
+Last updated: 2026-08-10
 
 ## Product principle
 
@@ -334,7 +334,15 @@ Desktop planner:
   planned time. Activating it expands that week's canonical Backlog column in
   place before Monday; collapsing returns focus to the same disclosure. Do not
   duplicate Backlog tasks inside day columns or reserve a complete empty
-  Backlog column for every mounted week.
+  Backlog column for every mounted week. After a later week's Backlog loads
+  empty, keep its compact `0m` boundary informational and do not render an
+  expansion action. Make the disclosure available when that Backlog contains a
+  task; keep loading and failed boundaries expandable so their full status and
+  recovery remain reachable. Do not force an already expanded Backlog closed
+  when its last task leaves, because that would discard focus or an in-progress
+  composer. If the user then collapses it, focus the informational boundary
+  programmatically without adding an unavailable action to the ordinary tab
+  order.
 - Day columns are 288–320 px wide and separated by open gutters rather than
   enclosing borders.
 - Each visible desktop column shows the relative day or weekday, then a quiet

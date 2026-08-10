@@ -5952,7 +5952,9 @@ export function PlannerClient({
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         document
-          .querySelector<HTMLButtonElement>(`[data-week-backlog-toggle="${weekStart}"]`)
+          .querySelector<HTMLElement>(
+            `[data-week-backlog-toggle="${weekStart}"], [data-week-backlog-focus-target="${weekStart}"]`
+          )
           ?.focus();
       });
     });
@@ -6989,9 +6991,20 @@ export function PlannerClient({
     const loading = !loaded && (loadingDates.has(weekStart) || !failed);
     const remainingMinutes = loaded ? calculateRemainingMinutes(tasks) : null;
     const expanded = !collapsible || expandedDesktopBacklogWeeks.has(weekStart);
+    const canExpand = !loaded || tasks.length > 0;
     const accessibleWeekStart = format(parseISO(weekStart), "MMMM d, yyyy");
     const relativeWeek = getPlannerWeekLabel(weekStart, today);
     const panelId = `desktop-weekly-backlog-${weekStart}`;
+    const compactBacklogContent = (
+      <>
+        <span className="text-[0.625rem] font-medium leading-4">{relativeWeek}</span>
+        <InboxIcon className="size-4" aria-hidden="true" />
+        <span className="text-xs font-semibold">Backlog</span>
+        <span className="text-[0.6875rem] tabular-nums" aria-hidden="true">
+          {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
+        </span>
+      </>
+    );
 
     if (!expanded) {
       return (
@@ -7001,28 +7014,37 @@ export function PlannerClient({
           data-week-backlog-expanded="false"
           className="hidden h-full w-[5.25rem] shrink-0 items-start border-l border-border pl-2 md:flex md:snap-start"
         >
-          <button
-            type="button"
-            data-week-backlog-toggle={weekStart}
-            aria-label={`Show Backlog for week of ${accessibleWeekStart}`}
-            aria-description={
-              remainingMinutes === null
-                ? "Planned time loading"
-                : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
-            }
-            aria-controls={panelId}
-            aria-expanded={false}
-            className="mt-1 flex min-h-28 w-full flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setDesktopBacklogExpanded(weekStart, true)}
-          >
-            <span className="text-[0.625rem] font-medium leading-4">{relativeWeek}</span>
-            <InboxIcon className="size-4" aria-hidden="true" />
-            <span className="text-xs font-semibold">Backlog</span>
-            <span className="text-[0.6875rem] tabular-nums" aria-hidden="true">
-              {remainingMinutes === null ? "—" : formatPlannedDuration(remainingMinutes)}
-            </span>
-            <ChevronRightIcon className="size-3.5" aria-hidden="true" />
-          </button>
+          {canExpand ? (
+            <button
+              type="button"
+              data-week-backlog-toggle={weekStart}
+              aria-label={`Show Backlog for week of ${accessibleWeekStart}`}
+              aria-description={
+                remainingMinutes === null
+                  ? "Planned time loading"
+                  : `${formatPlannedDuration(remainingMinutes, "long")} remaining planned time`
+              }
+              aria-controls={panelId}
+              aria-expanded={false}
+              className="mt-1 flex min-h-28 w-full flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setDesktopBacklogExpanded(weekStart, true)}
+            >
+              {compactBacklogContent}
+              <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : (
+            <div
+              role="group"
+              data-week-backlog-empty={weekStart}
+              data-week-backlog-focus-target={weekStart}
+              aria-label={`Backlog for week of ${accessibleWeekStart}`}
+              aria-description="No tasks in this Backlog"
+              tabIndex={-1}
+              className="mt-1 flex min-h-28 w-full flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {compactBacklogContent}
+            </div>
+          )}
         </div>
       );
     }

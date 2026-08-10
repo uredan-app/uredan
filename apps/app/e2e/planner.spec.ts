@@ -1387,7 +1387,7 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   }
 });
 
-test("expands a following week's Backlog at its desktop rail boundary", async ({ page }) => {
+test("keeps an empty following-week Backlog compact until it has a task", async ({ page }) => {
   test.skip(
     isCompactLayout(page),
     "The continuous week-boundary disclosure belongs to tablet and desktop rails."
@@ -1396,16 +1396,47 @@ test("expands a following week's Backlog at its desktop rail boundary", async ({
 
   const weekStart = "2026-08-03";
   const group = `backlog:${weekStart}`;
+  const emptyBacklog = page.getByRole("group", {
+    name: "Backlog for week of August 3, 2026"
+  });
+  await emptyBacklog.scrollIntoViewIfNeeded();
+  await expect(emptyBacklog).toBeVisible();
+  await expect(emptyBacklog).toHaveAttribute("aria-description", "No tasks in this Backlog");
+  await expect(emptyBacklog).toContainText("Next week");
+  await expect(emptyBacklog).toContainText("Backlog");
+  await expect(emptyBacklog).toContainText("0m");
+  await expect(
+    page.getByRole("button", {
+      name: "Show Backlog for week of August 3, 2026"
+    })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", {
+      name: "Weekly backlog for August 3, 2026 tasks"
+    })
+  ).toHaveCount(0);
+  await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
+
+  const title = "Shape the day before it shapes you";
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").focus();
+  await page.keyboard.press("b");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Moved Shape the day before it shapes you to Backlog for the week of August 3."
+  );
+
   const showBacklog = page.getByRole("button", {
     name: "Show Backlog for week of August 3, 2026"
   });
   await showBacklog.scrollIntoViewIfNeeded();
   await expect(showBacklog).toBeVisible();
   await expect(showBacklog).toHaveAttribute("aria-expanded", "false");
-  await expect(showBacklog).toHaveAttribute("aria-description", "0 minutes remaining planned time");
+  await expect(showBacklog).toHaveAttribute(
+    "aria-description",
+    "45 minutes remaining planned time"
+  );
   await expect(showBacklog).toContainText("Next week");
   await expect(showBacklog).toContainText("Backlog");
-  await expect(showBacklog).toContainText("0m");
+  await expect(showBacklog).toContainText("45m");
 
   await showBacklog.press("Enter");
   const collapseBacklog = page.getByRole("button", {
@@ -1419,23 +1450,34 @@ test("expands a following week's Backlog at its desktop rail boundary", async ({
   await expect(collapseBacklog).toHaveAttribute("aria-expanded", "true");
   await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
 
-  const title = "Prepare the following week";
-  const composer = plannerComposer(page, group).getByRole("textbox", {
-    name: "Add task to Weekly backlog for August 3, 2026"
-  });
-  await composer.fill(title);
-  await composer.press("Enter");
   await expect(
-    backlog.getByRole("button", { name: `View details for ${title}`, exact: true })
+    plannerTask(page, "demo-focus", group).getByRole("button", {
+      name: `View details for ${title}`,
+      exact: true
+    })
   ).toBeVisible();
 
+  await openPlannerTaskPlanning(page, "demo-focus", title, group);
+  const dayPicker = plannerTaskDayPicker(page);
+  await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
+  await expect(dayPicker).toBeHidden();
+  await expect(plannerTask(page, "demo-focus", group)).toHaveCount(0);
+  if (await plannerTaskInspector(page).isVisible()) {
+    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+  }
+  await expect(backlog).toBeVisible();
+
   await collapseBacklog.press("Enter");
-  const restoredShowBacklog = page.getByRole("button", {
-    name: "Show Backlog for week of August 3, 2026"
+  const restoredEmptyBacklog = page.getByRole("group", {
+    name: "Backlog for week of August 3, 2026"
   });
-  await expect(restoredShowBacklog).toBeFocused();
+  await expect(restoredEmptyBacklog).toBeFocused();
   await expect(backlog).toHaveCount(0);
-  await expect(restoredShowBacklog).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("button", {
+      name: "Show Backlog for week of August 3, 2026"
+    })
+  ).toHaveCount(0);
   await expectNoAxeViolations(page, '[data-week-backlog-boundary="2026-08-03"]');
 });
 
