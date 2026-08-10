@@ -25,6 +25,7 @@ export interface CalendarIntegrationEnvironment {
   readonly UREDAN_CALENDAR_PLATFORM_ENABLED?: string;
   readonly UREDAN_GOOGLE_CALENDAR_ENABLED?: string;
   readonly UREDAN_GOOGLE_CALENDAR_MODE?: string;
+  readonly UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS?: string;
   readonly VERCEL_ENV?: string;
 }
 
@@ -74,6 +75,22 @@ export type CalendarIntegrationRolloutState = Readonly<{
   enabled: boolean;
   available: boolean;
 }>;
+
+const rolloutOwnerIdSchema = z.uuid();
+
+function calendarRolloutOwnerIds(
+  environment: CalendarIntegrationEnvironment
+): ReadonlySet<string> | null {
+  const candidate = environment.UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS?.trim();
+  if (!candidate) return null;
+  const ownerIds = candidate.split(",").map((value) => rolloutOwnerIdSchema.parse(value.trim()));
+  if (ownerIds.length > 25 || new Set(ownerIds).size !== ownerIds.length) {
+    throw new Error(
+      "UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS must contain at most 25 unique owner IDs."
+    );
+  }
+  return new Set(ownerIds);
+}
 
 function exactAppOrigin(environment: CalendarIntegrationEnvironment): string {
   const candidate = environment.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000";
@@ -195,7 +212,8 @@ export function resolveCalendarIntegrationConfig(
  * use the strict resolver above.
  */
 export function resolveCalendarIntegrationRolloutState(
-  environment: CalendarIntegrationEnvironment = process.env
+  environment: CalendarIntegrationEnvironment = process.env,
+  ownerId?: string
 ): CalendarIntegrationRolloutState {
   const enabled = environment.UREDAN_CALENDAR_PLATFORM_ENABLED === "true";
   const googleEnabled = enabled && environment.UREDAN_GOOGLE_CALENDAR_ENABLED === "true";
@@ -204,9 +222,14 @@ export function resolveCalendarIntegrationRolloutState(
   }
   try {
     const config = resolveCalendarIntegrationConfig(environment);
+    const rolloutOwnerIds = calendarRolloutOwnerIds(environment);
+    const ownerAvailable =
+      ownerId === undefined ||
+      rolloutOwnerIds === null ||
+      rolloutOwnerIds.has(rolloutOwnerIdSchema.parse(ownerId));
     return {
       enabled: config.platformEnabled,
-      available: config.googleEnabled
+      available: config.googleEnabled && ownerAvailable
     };
   } catch {
     return { enabled: true, available: false };

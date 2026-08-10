@@ -173,6 +173,7 @@ trusted domains.
 | `UREDAN_MCP_ENABLED`                         | `false`                  | `false`                               |
 | `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout    | `false` unless isolated smoke enabled |
 | `UREDAN_GOOGLE_CALENDAR_ENABLED`             | `false` until rollout    | `false` unless isolated smoke enabled |
+| `UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS`   | omit after verification  | isolated owner IDs only               |
 | `UREDAN_GOOGLE_CALENDAR_MODE`                | `live`                   | `live` in hosted environments         |
 | Google Calendar OAuth credentials            | production-only client   | separate nonproduction client         |
 | Calendar credential keyring                  | production-only keys     | separate nonproduction keys           |
@@ -244,6 +245,17 @@ turning it off suspends new authorization and synchronization while retaining
 Settings access for per-account disconnect. Turning the platform flag off is
 allowed only after every local connection is purged or the cleanup surface has
 an independently reviewed emergency path.
+
+For Google's required production-flow recording, set the server-only
+`UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS` to the smallest comma-separated set
+of authenticated owner UUIDs before enabling the Google flag. Provider workers
+run, while non-cohort owners retain the provider-unavailable Settings state and
+cannot authorize, select, or manually retry. Never log or expose the IDs and
+never use an email address as rollout authority. Existing accounts and
+Disconnect remain visible outside the cohort. Keep the cohort until Google
+approves the sensitive scope, then remove the variable immediately before the
+reviewed `main` merge whose protected release makes Connect global. An absent
+or empty cohort means global availability, so do not remove it early.
 
 Vercel environment-variable changes apply only to deployments created after the
 change. Set each rollout flag immediately before a reviewed `main` merge and let

@@ -137,4 +137,43 @@ describe("calendar integration configuration", () => {
       })
     ).toEqual({ enabled: true, available: false });
   });
+
+  it("limits presentation to an explicit verification cohort without pausing workers", () => {
+    const allowedOwnerId = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
+    const otherOwnerId = "c11df663-f531-4d6d-abd9-65d3301b5321";
+    const environment = platformEnvironment({
+      UREDAN_GOOGLE_CALENDAR_ENABLED: "true",
+      UREDAN_GOOGLE_CALENDAR_MODE: "live",
+      UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: allowedOwnerId,
+      GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "calendar-client.apps.googleusercontent.com",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "calendar-client-secret-value"
+    });
+
+    expect(resolveCalendarIntegrationRolloutState(environment, allowedOwnerId)).toEqual({
+      enabled: true,
+      available: true
+    });
+    expect(resolveCalendarIntegrationRolloutState(environment, otherOwnerId)).toEqual({
+      enabled: true,
+      available: false
+    });
+    expect(resolveCalendarIntegrationRolloutState(environment)).toEqual({
+      enabled: true,
+      available: true
+    });
+  });
+
+  it("fails the rollout closed for a malformed or duplicate verification cohort", () => {
+    const environment = platformEnvironment({
+      UREDAN_GOOGLE_CALENDAR_ENABLED: "true",
+      UREDAN_GOOGLE_CALENDAR_MODE: "live",
+      UREDAN_GOOGLE_CALENDAR_ROLLOUT_OWNER_IDS: "not-an-owner",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_ID: "calendar-client.apps.googleusercontent.com",
+      GOOGLE_CALENDAR_OAUTH_CLIENT_SECRET: "calendar-client-secret-value"
+    });
+
+    expect(
+      resolveCalendarIntegrationRolloutState(environment, "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6")
+    ).toEqual({ enabled: true, available: false });
+  });
 });
