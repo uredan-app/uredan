@@ -55,11 +55,13 @@ describe("CalendarIntegrationsSection", () => {
 
   it("uses the minimum-step read-only connection promise and empty state", () => {
     const html = renderToStaticMarkup(<CalendarIntegrationsSection {...baseProps} />);
+    const expectedPrivacyBase =
+      process.env.NEXT_PUBLIC_WEB_URL?.replace(/\/$/, "") ?? "https://uredan.com";
     expect(html).toContain("Show events beside your tasks. Uredan cannot change Google Calendar.");
     expect(html).toContain("read-only access to your calendar list and events");
     expect(html).toContain("event titles, dates, times, and Google links");
     expect(html).toContain("advertising or general AI model training");
-    expect(html).toContain('href="https://uredan.com/privacy"');
+    expect(html).toContain(`href="${expectedPrivacyBase}/privacy"`);
     expect(html.indexOf("Read the privacy notice")).toBeLessThan(
       html.indexOf("Connect Google Calendar")
     );
