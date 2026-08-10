@@ -4,6 +4,7 @@ const cronMocks = vi.hoisted(() => ({
   enforceRateLimit: vi.fn(),
   keyRetirement: vi.fn(),
   maintenance: vi.fn(),
+  operationalHealth: vi.fn(),
   rediscoverConnections: vi.fn(),
   renewWatches: vi.fn(),
   rollout: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/lib/calendar-integration-service", () => ({
   createCalendarIntegrationService: () => ({
     keyRetirement: cronMocks.keyRetirement,
     maintenance: cronMocks.maintenance,
+    operationalHealth: cronMocks.operationalHealth,
     rediscoverConnections: cronMocks.rediscoverConnections,
     renewWatches: cronMocks.renewWatches,
     syncDue: cronMocks.syncDue
@@ -66,6 +68,20 @@ describe("calendar synchronization cron", () => {
         identity: { ready: true }
       }
     });
+    cronMocks.operationalHealth.mockResolvedValue({
+      selectedSources: 1,
+      dueSources: 0,
+      oldestDueAgeSeconds: null,
+      unconfirmedSources: 0,
+      oldestUnconfirmedAgeSeconds: null,
+      p50FreshnessAgeSeconds: 30,
+      p95FreshnessAgeSeconds: 30,
+      openCircuits: 0,
+      staleSources: 0,
+      reconnectRequiredSources: 0,
+      unavailableSources: 0,
+      storageLimitedSources: 0
+    });
     cronMocks.rediscoverConnections.mockResolvedValue({
       claimed: 1,
       discovered: 1,
@@ -97,6 +113,7 @@ describe("calendar synchronization cron", () => {
     expect(cronMocks.rediscoverConnections).not.toHaveBeenCalled();
     expect(cronMocks.syncDue).not.toHaveBeenCalled();
     expect(cronMocks.renewWatches).not.toHaveBeenCalled();
+    expect(cronMocks.operationalHealth).not.toHaveBeenCalled();
   });
 
   it("runs bounded sync and watch renewal after maintenance when available", async () => {
@@ -108,8 +125,64 @@ describe("calendar synchronization cron", () => {
     expect(cronMocks.keyRetirement).not.toHaveBeenCalled();
     await expect(response.json()).resolves.toMatchObject({
       sync: { claimed: 1, synced: 1 },
-      watches: { due: 0 }
+      watches: { due: 0 },
+      health: { healthy: true, reasons: [] },
+      operational: { selectedSources: 1 }
     });
+  });
+
+  it("returns content-free unhealthy status for alertable failures and backlog", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    cronMocks.syncDue.mockResolvedValueOnce({
+      claimed: 1,
+      synced: 0,
+      failed: 1,
+      skipped: 0,
+      observations: 0
+    });
+    cronMocks.operationalHealth.mockResolvedValueOnce({
+      selectedSources: 2,
+      dueSources: 1,
+      oldestDueAgeSeconds: 901,
+      unconfirmedSources: 1,
+      oldestUnconfirmedAgeSeconds: 1_801,
+      p50FreshnessAgeSeconds: 600,
+      p95FreshnessAgeSeconds: 1_801,
+      openCircuits: 1,
+      staleSources: 0,
+      reconnectRequiredSources: 0,
+      unavailableSources: 2,
+      storageLimitedSources: 1
+    });
+    cronMocks.maintenance.mockResolvedValueOnce({
+      retention: { observations: 0, watchChannels: 0, oldestStaleSourceAgeSeconds: 301 },
+      keyRotation: { configured: true }
+    });
+
+    const response = await GET(request());
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      health: {
+        healthy: false,
+        reasons: [
+          "sync_failures",
+          "due_backlog",
+          "freshness_slo",
+          "initial_sync_backlog",
+          "open_circuits",
+          "storage_limit",
+          "retention_backlog"
+        ]
+      }
+    });
+    expect(error).toHaveBeenCalledWith(
+      "calendar_integration_cron_health",
+      expect.objectContaining({
+        healthy: false,
+        reasons: expect.arrayContaining(["sync_failures", "open_circuits"])
+      })
+    );
+    error.mockRestore();
   });
 
   it("returns a non-provider deployment gate for key retirement inventory", async () => {

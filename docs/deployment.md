@@ -258,6 +258,28 @@ open circuits, and repeated discovery/sync/renewal failures are alerted and
 scaling is ready; never log provider response bodies, calendar labels, event
 titles, or credentials.
 
+Each available-provider cron run records one content-free
+`calendar_integration_cron_health` event and returns the same aggregate health
+snapshot. The snapshot contains counts and ages only: selected/due/unconfirmed
+sources, p50/p95 freshness, open circuits, status totals, storage-limit parking,
+bounded retention work, and per-run discovery/sync/watch outcomes. It contains
+no owner, connection, provider-resource, calendar, or event identifiers. The
+route returns HTTP `503` and emits the event at `error` level when any provider
+group fails, an open circuit or storage limit is present, the oldest due source
+exceeds 15 minutes, p95 freshness or the oldest initial sync exceeds 30 minutes,
+or retained content is more than five minutes past its 30-day cutoff. Healthy
+runs return HTTP `200` and emit the event at `info` level.
+
+Before enabling the provider, inspect the Vercel alert rules for `uredan-app`
+and confirm that an active rule notifies project owners/admins for `error` or
+`critical` runtime events. The default Vercel rule is sufficient when it keeps
+`autosubscribeOwnersInKnock` and `autosubscribeProjectAdminsInKnock` enabled.
+After deployment, confirm at least two consecutive minute-cron runs are HTTP
+`200`, have `health.healthy=true`, and contain no nonzero alert reason. Teams
+with custom-alert capacity may additionally alert on repeated HTTP `5xx`
+responses for `/api/cron/sync-calendar-integrations`; this is defense in depth,
+not a substitute for the error-level health event.
+
 Five consecutive transient calendar failures open the affected circuit for one
 hour before an automatic half-open probe; a writable user may schedule an
 earlier account-scoped probe with **Try sync again**. Monitor open circuits and

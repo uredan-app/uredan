@@ -203,6 +203,21 @@ export type CalendarEventProjectionList = {
   events: CalendarEventProjection[];
 };
 
+export type CalendarOperationalHealth = {
+  selectedSources: number;
+  dueSources: number;
+  oldestDueAgeSeconds: number | null;
+  unconfirmedSources: number;
+  oldestUnconfirmedAgeSeconds: number | null;
+  p50FreshnessAgeSeconds: number | null;
+  p95FreshnessAgeSeconds: number | null;
+  openCircuits: number;
+  staleSources: number;
+  reconnectRequiredSources: number;
+  unavailableSources: number;
+  storageLimitedSources: number;
+};
+
 export type CalendarObservationInput = {
   externalEventId: string;
   instanceKey: string;
@@ -3843,6 +3858,94 @@ export function createCalendarIntegrationRepository(
         }
         return removed.length;
       });
+    },
+
+    async getOperationalHealth(input: { now?: Date } = {}): Promise<CalendarOperationalHealth> {
+      const now = z.date().parse(input.now ?? new Date());
+      const [health] = await database
+        .select({
+          selectedSources: sql<number>`count(*)::integer`,
+          dueSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.nextSyncAt} is not null
+              and ${calendarConnectionCalendars.nextSyncAt} <= ${now}
+              and (
+                ${calendarConnectionCalendars.syncClaimExpiresAt} is null
+                or ${calendarConnectionCalendars.syncClaimExpiresAt} <= ${now}
+              )
+              and ${calendarConnectionCalendars.status} <> 'needs_reconnect'
+          )::integer`,
+          oldestDueAgeSeconds: sql<number | null>`round(max(greatest(
+            0,
+            extract(epoch from (${now} - ${calendarConnectionCalendars.nextSyncAt}))
+          )) filter (
+            where ${calendarConnectionCalendars.nextSyncAt} is not null
+              and ${calendarConnectionCalendars.nextSyncAt} <= ${now}
+              and (
+                ${calendarConnectionCalendars.syncClaimExpiresAt} is null
+                or ${calendarConnectionCalendars.syncClaimExpiresAt} <= ${now}
+              )
+              and ${calendarConnectionCalendars.status} <> 'needs_reconnect'
+          ))::integer`,
+          unconfirmedSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.lastConfirmedAt} is null
+          )::integer`,
+          oldestUnconfirmedAgeSeconds: sql<number | null>`round(max(greatest(
+            0,
+            extract(epoch from (${now} - ${calendarConnectionCalendars.createdAt}))
+          )) filter (
+            where ${calendarConnectionCalendars.lastConfirmedAt} is null
+          ))::integer`,
+          p50FreshnessAgeSeconds: sql<number | null>`round(percentile_cont(0.50) within group (
+            order by greatest(
+              0,
+              extract(epoch from (${now} - ${calendarConnectionCalendars.lastConfirmedAt}))
+            )
+          ) filter (
+            where ${calendarConnectionCalendars.lastConfirmedAt} is not null
+          ))::integer`,
+          p95FreshnessAgeSeconds: sql<number | null>`round(percentile_cont(0.95) within group (
+            order by greatest(
+              0,
+              extract(epoch from (${now} - ${calendarConnectionCalendars.lastConfirmedAt}))
+            )
+          ) filter (
+            where ${calendarConnectionCalendars.lastConfirmedAt} is not null
+          ))::integer`,
+          openCircuits: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.status} = 'unavailable'
+              and ${calendarConnectionCalendars.statusReason} = 'sync_failed'
+              and ${calendarConnectionCalendars.retryCount} >= 5
+          )::integer`,
+          staleSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.status} = 'stale'
+          )::integer`,
+          reconnectRequiredSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.status} = 'needs_reconnect'
+          )::integer`,
+          unavailableSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.status} = 'unavailable'
+          )::integer`,
+          storageLimitedSources: sql<number>`count(*) filter (
+            where ${calendarConnectionCalendars.status} = 'unavailable'
+              and ${calendarConnectionCalendars.statusReason} = 'storage_limit'
+          )::integer`
+        })
+        .from(calendarConnectionCalendars)
+        .where(eq(calendarConnectionCalendars.selected, true));
+      return {
+        selectedSources: health?.selectedSources ?? 0,
+        dueSources: health?.dueSources ?? 0,
+        oldestDueAgeSeconds: health?.oldestDueAgeSeconds ?? null,
+        unconfirmedSources: health?.unconfirmedSources ?? 0,
+        oldestUnconfirmedAgeSeconds: health?.oldestUnconfirmedAgeSeconds ?? null,
+        p50FreshnessAgeSeconds: health?.p50FreshnessAgeSeconds ?? null,
+        p95FreshnessAgeSeconds: health?.p95FreshnessAgeSeconds ?? null,
+        openCircuits: health?.openCircuits ?? 0,
+        staleSources: health?.staleSources ?? 0,
+        reconnectRequiredSources: health?.reconnectRequiredSources ?? 0,
+        unavailableSources: health?.unavailableSources ?? 0,
+        storageLimitedSources: health?.storageLimitedSources ?? 0
+      };
     },
 
     async pruneRetainedData(
