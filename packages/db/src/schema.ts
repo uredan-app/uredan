@@ -295,6 +295,7 @@ export const taskLists = pgTable(
       .references(() => profiles.userId, { onDelete: "cascade" }),
     name: text("name").notNull(),
     icon: text("icon"),
+    colorToken: text("color_token").$type<AdvancedLabelColorToken>(),
     sortKey: doublePrecision("sort_key").notNull().default(1024),
     archivedAt: timestamp("archived_at", {
       withTimezone: true,

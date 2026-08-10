@@ -669,6 +669,7 @@ function taskCardProjection(
     ...task,
     listName: list?.name ?? null,
     listIcon: list?.icon ?? null,
+    listColorToken: list?.colorToken ?? null,
     labelColorTokens: task.labelIds?.map(
       (labelId) => labelsById?.get(labelId)?.colorToken ?? "stone"
     ),
@@ -1842,7 +1843,7 @@ function SortableTask({
                     aria-label={`List for ${task.title}: ${list?.name ?? "No list"}`}
                     className="h-8 w-auto min-w-0 gap-1 border-0 bg-transparent px-2 text-muted-foreground shadow-none hover:bg-accent"
                   >
-                    <TaskListIcon icon={list?.icon} />
+                    <TaskListIcon icon={list?.icon} colorToken={list?.colorToken} />
                     {list ? (
                       <span className="max-w-20 truncate text-[0.6875rem]">{list.name}</span>
                     ) : null}
@@ -1857,7 +1858,7 @@ function SortableTask({
                     {listOptions.map((list) => (
                       <SelectItem key={list.id} value={list.id}>
                         <span className="flex items-center gap-2">
-                          <TaskListIcon icon={list.icon} />
+                          <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                           {list.name}
                         </span>
                       </SelectItem>
@@ -1962,7 +1963,9 @@ function SortableTask({
                   {listOptions.map((listOption) => (
                     <ContextMenuItem
                       key={listOption.id}
-                      icon={<TaskListIcon icon={listOption.icon} />}
+                      icon={
+                        <TaskListIcon icon={listOption.icon} colorToken={listOption.colorToken} />
+                      }
                       disabled={readOnly}
                       onClick={() => void onAssignSelectionList(listOption.id)}
                     >
@@ -2651,6 +2654,7 @@ export function PlannerClient({
             id: string;
             name: string;
             icon: QuickAddListOption["icon"];
+            colorToken: QuickAddListOption["colorToken"];
             version: number;
             archivedAt?: string | null;
           }>;
@@ -2664,6 +2668,7 @@ export function PlannerClient({
               id: list.id,
               name: list.name,
               icon: list.icon,
+              colorToken: list.colorToken,
               version: list.version
             }))
         )
@@ -6454,6 +6459,7 @@ export function PlannerClient({
           priority: template.priority,
           listName: list?.name ?? null,
           listIcon: list?.icon ?? null,
+          listColorToken: list?.colorToken ?? null,
           labels,
           checklistTotal: template.checklistTotal,
           reminderLabel:
@@ -6503,6 +6509,7 @@ export function PlannerClient({
           priority: task.priority,
           listName: list?.name ?? null,
           listIcon: list?.icon ?? null,
+          listColorToken: list?.colorToken ?? null,
           labels: task.labels,
           labelColorTokens: task.labelIds?.map(
             (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"

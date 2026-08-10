@@ -9,7 +9,8 @@
   [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md),
   [ADR 0018](./0018-task-details-dialog-and-braindump-disclosure.md),
   [ADR 0019](./0019-exclusive-braindump-placement.md), and
-  [ADR 0027](./0027-read-only-calendar-integrations.md)
+  [ADR 0027](./0027-read-only-calendar-integrations.md), and
+  [ADR 0028](./0028-task-library-action-and-list-identity-refinements.md)
 
 ## Context
 

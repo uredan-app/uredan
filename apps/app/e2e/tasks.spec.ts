@@ -21,6 +21,11 @@ async function selectTaskView(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Task views" }).getByRole("button", { name }).click();
 }
 
+async function openTaskViewActions(page: Page) {
+  await page.getByRole("button", { name: "More task view actions" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+}
+
 test("stages clipboard images in task capture and keeps the Files library central", async ({
   page
 }, testInfo) => {
@@ -471,16 +476,22 @@ test("keeps library filters URL-addressable across views and clears them togethe
   ).toBeVisible();
 });
 
-test("groups Today, sorts by title, and links to import", async ({ page }, testInfo) => {
+test("groups Today, sorts by title, and keeps Smart View and import maintenance in overflow", async ({
+  page
+}, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoTasks(page);
   await openTaskFilters(page);
 
   await expect(page.getByRole("heading", { name: /Planned today/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Import tasks" })).toHaveAttribute(
-    "href",
-    "/tasks/import"
-  );
+  await expect(page.getByRole("link", { name: "Import tasks" })).toHaveCount(0);
+  await openTaskViewActions(page);
+  await expect(page.getByRole("menuitem", { name: "Import tasks" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Hide Today" }).click();
+  await expect(page.getByRole("heading", { name: "Upcoming", exact: true })).toBeVisible();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Show Today" }).click();
+  await selectTaskView(page, "Today");
 
   await page.getByRole("combobox", { name: "Sort tasks" }).click();
   await page.getByRole("option", { name: "Title A–Z" }).click();
@@ -521,7 +532,8 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
       .locator("xpath=ancestor::article")
       .locator('[data-task-list-icon="default"]')
   ).toBeVisible();
-  await page.getByRole("button", { name: "Remove Work" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Delete List" }).click();
   const removal = page.getByRole("alertdialog", { name: "Remove this List?" });
   await expect(removal).toContainText("2 tasks will have no List");
   await removal.getByRole("textbox", { name: "List name" }).fill("Work");
@@ -546,6 +558,13 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const secondBraindumpTask = page.getByRole("button", {
     name: "View details for Capture ideas for the quarterly reset"
   });
+  await firstBraindumpTask.click({ button: "right" });
+  await expect(
+    page.getByRole("menu", { name: "Actions for Book the dentist appointment" })
+  ).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await firstBraindumpTask.click({ modifiers: ["Meta"] });
   await secondBraindumpTask.click({ modifiers: ["Meta"] });
   await expect(page.getByText("2 selected")).toBeVisible();
@@ -740,7 +759,20 @@ test("captures from Tasks with Q and keeps the safe Braindump default", async ({
   await expect(
     quickAdd.getByText("New tasks start in Braindump with no planned day.")
   ).toBeVisible();
-  await quickAdd.getByRole("textbox", { name: "Task title" }).fill("Library capture");
+  const quickAddTitle = quickAdd.getByRole("textbox", { name: "Task title" });
+  const initialTitleHeight = await quickAddTitle.evaluate(
+    (element) => element.getBoundingClientRect().height
+  );
+  await quickAddTitle.fill(
+    "Prepare the detailed handoff notes for the launch review with every remaining decision and owner included"
+  );
+  await expect
+    .poll(() => quickAddTitle.evaluate((element) => element.getBoundingClientRect().height))
+    .toBeGreaterThan(initialTitleHeight);
+  await expect
+    .poll(() => quickAddTitle.evaluate((element) => element.scrollWidth <= element.clientWidth + 1))
+    .toBe(true);
+  await quickAddTitle.fill("Library capture");
   await quickAdd.getByRole("button", { name: "Add task" }).click();
   await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
 
@@ -782,42 +814,54 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
 
   await page.getByRole("button", { name: "Create a List" }).click();
   await page.getByRole("textbox", { name: "List name" }).fill("Work");
-  await page.getByRole("combobox", { name: "Icon" }).click();
-  await page.getByRole("option", { name: "Work" }).click();
+  await page.getByRole("combobox", { name: "Icon", exact: true }).click();
+  await page.getByRole("option", { name: "Calendar" }).click();
+  await page.getByRole("combobox", { name: "Icon color" }).click();
+  await page.getByRole("option", { name: "Violet" }).click();
   await page.getByRole("button", { name: "Create List" }).click();
   await expect(page.getByRole("heading", { name: "Work", exact: true })).toBeVisible();
   const workListControl = isCompactLayout(page)
     ? page.getByRole("combobox", { name: "Task view" })
     : page.getByRole("button", { name: "Work", exact: true });
-  await expect(workListControl.locator('[data-task-list-icon="briefcase"]')).toBeVisible();
+  await expect(
+    workListControl.locator('[data-task-list-icon="calendar-days"][data-task-list-color="violet"]')
+  ).toBeVisible();
 
-  await page.getByRole("button", { name: "Edit Work" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Edit List" }).click();
   const editList = page.getByRole("dialog", { name: "Edit Work" });
   const rename = editList.getByRole("textbox", { name: "List name" });
   await rename.fill("Focus");
-  await editList.getByRole("combobox", { name: "Icon" }).click();
-  await page.getByRole("option", { name: "Travel" }).click();
+  await editList.getByRole("combobox", { name: "Icon", exact: true }).click();
+  await page.getByRole("option", { name: "Garden" }).click();
+  await editList.getByRole("combobox", { name: "Icon color" }).click();
+  await page.getByRole("option", { name: "Rose" }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
   const focusListControl = isCompactLayout(page)
     ? page.getByRole("combobox", { name: "Task view" })
     : page.getByRole("button", { name: "Focus", exact: true });
-  await expect(focusListControl.locator('[data-task-list-icon="plane"]')).toBeVisible();
+  await expect(
+    focusListControl.locator('[data-task-list-icon="leaf"][data-task-list-color="rose"]')
+  ).toBeVisible();
   const focusListUrl = page.url();
 
-  await page.getByRole("button", { name: "Remove Focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Delete List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
   const removeUndo = page.getByText("Removed empty List “Focus”.").locator("..");
   await removeUndo.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
   await expect(page).toHaveURL(focusListUrl);
 
-  await page.getByRole("button", { name: "Archive Focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
 
   await selectTaskView(page, "Focus");
-  await page.getByRole("button", { name: "Archive Focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive List" }).click();
   await selectTaskView(page, "Archived items");
   await expect(page.getByText("Focus", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open Focus", exact: true }).click();
@@ -826,7 +870,9 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
     page.getByText("This List is archived. Its tasks are read-only until you restore the List.")
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit Focus" })).toHaveCount(0);
+  await openTaskViewActions(page);
+  await expect(page.getByRole("menuitem", { name: "Edit List" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await selectTaskView(page, "Archived items");
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByRole("heading", { name: "No archived items" })).toBeVisible();
@@ -1019,7 +1065,8 @@ test("saves a structured view and restores it through navigation and browser his
   await expect(page.getByRole("heading", { name: "High focus", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/today\?priority=high&saved=[0-9a-f-]+$/);
 
-  await page.getByRole("button", { name: "Rename High focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Rename saved view" }).click();
   await page.getByRole("textbox", { name: "Rename saved view" }).fill("Deep focus");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Deep focus", exact: true })).toBeVisible();
@@ -1032,10 +1079,12 @@ test("saves a structured view and restores it through navigation and browser his
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Deep focus", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Archive Deep focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive saved view" }).click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await selectTaskView(page, "Deep focus");
-  await page.getByRole("button", { name: "Archive Deep focus" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive saved view" }).click();
   await selectTaskView(page, "Archived items");
   await expect(page.locator("#archived-saved-views-heading")).toBeVisible();
   await expect(page.getByText("Deep focus", { exact: true })).toBeVisible();

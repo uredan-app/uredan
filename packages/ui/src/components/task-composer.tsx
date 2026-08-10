@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { taskCardSurfaceClassName, type TaskPriority } from "./task-card";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPickerPopover, type TaskLabelOption } from "./task-label-picker";
-import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import {
   appendAttachmentDrafts,
   draftForImageUrl,
@@ -35,6 +35,7 @@ export type TaskComposerListOption = {
   id: string;
   name: string;
   icon: TaskListIconName | null;
+  colorToken?: TaskListColorToken | null;
 };
 
 export type TaskComposerOperationKeys = {
@@ -484,7 +485,7 @@ function TaskComposer({
               >
                 <SelectValue>
                   <span className="flex min-w-0 items-center gap-1">
-                    <TaskListIcon icon={selectedList?.icon} />
+                    <TaskListIcon icon={selectedList?.icon} colorToken={selectedList?.colorToken} />
                     {selectedList ? (
                       <span className="max-w-20 truncate text-[0.6875rem]">
                         {selectedList.name}
@@ -503,7 +504,7 @@ function TaskComposer({
                 {listOptions.map((list) => (
                   <SelectItem key={list.id} value={list.id}>
                     <span className="flex items-center gap-2">
-                      <TaskListIcon icon={list.icon} />
+                      <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                       {list.name}
                     </span>
                   </SelectItem>

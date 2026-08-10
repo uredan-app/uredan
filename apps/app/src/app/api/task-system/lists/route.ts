@@ -18,7 +18,7 @@ export async function GET(request: Request): Promise<Response> {
       archived: url.searchParams.get("archived") ?? undefined
     });
     const browser = await getReadableBrowserTaskApplication(request.headers);
-    const result = await browser.application.listListsV2(browser.principal, {
+    const result = await browser.application.listListsV3(browser.principal, {
       archived: query.archived === "true"
     });
     return Response.json({ lists: result.lists.map(browser.serializeList) });
@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const browser = await prepareBrowserTaskApplicationMutation(request);
     const input = createListMutationSchema.parse(await request.json());
-    const result = await browser.application.createListV2(browser.principal, input);
+    const result = await browser.application.createListV3(browser.principal, input);
     return Response.json({ list: browser.serializeList(result.list) }, { status: 201 });
   } catch (error) {
     return taskSystemRouteError(error);

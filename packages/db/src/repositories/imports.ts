@@ -368,7 +368,9 @@ export function createTaskImportRepository<
             blockingErrorCount: input.blockingErrorCount,
             status: "preview_ready",
             version: 1,
-            expiresAt: input.expiresAt
+            expiresAt: input.expiresAt,
+            createdAt: parsedNow,
+            updatedAt: parsedNow
           })
           .returning();
         if (!created) {

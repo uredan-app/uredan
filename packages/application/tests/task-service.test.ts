@@ -8,7 +8,7 @@ import {
   type PersonalTask as Task,
   type TaskApplicationPorts,
   type TaskIdempotencyPort,
-  type TaskListV2
+  type TaskListV3
 } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -39,10 +39,11 @@ const task: Task = {
   updatedAt: "2026-07-29T08:00:00.000Z"
 };
 
-const list: TaskListV2 = {
+const list: TaskListV3 = {
   id: listId,
   name: "Launch",
   icon: "briefcase",
+  colorToken: "blue",
   version: 2,
   archivedAt: null,
   createdAt: "2026-07-28T08:00:00.000Z",
@@ -667,15 +668,16 @@ describe("task application service", () => {
     });
   });
 
-  it("keeps v1 List schemas stable while v2 exposes and updates icon metadata", async () => {
+  it("keeps legacy List schemas stable while v3 owns icon color metadata", async () => {
     const ports = createPorts();
     const application = createTaskApplication(ports);
     const principal = createMcpPrincipal(ownerId, ["tasks:read", "tasks:write"], "test-client");
 
-    await expect(application.listLists(principal, {})).resolves.toEqual({
-      lists: [{ ...list, icon: undefined }].map(({ icon: _icon, ...legacyList }) => legacyList)
-    });
-    await expect(application.listListsV2(principal, {})).resolves.toEqual({ lists: [list] });
+    const { colorToken: _colorToken, ...listV2 } = list;
+    const { icon: _icon, ...listV1 } = listV2;
+    await expect(application.listLists(principal, {})).resolves.toEqual({ lists: [listV1] });
+    await expect(application.listListsV2(principal, {})).resolves.toEqual({ lists: [listV2] });
+    await expect(application.listListsV3(principal, {})).resolves.toEqual({ lists: [list] });
 
     await application.updateListV2(principal, {
       mutationId,
@@ -694,6 +696,23 @@ describe("task application service", () => {
       expectedVersion: list.version,
       name: "Launch plan",
       icon: "plane"
+    });
+
+    await application.updateListV3(principal, {
+      mutationId: "55555555-5555-4555-8555-555555555555",
+      listId,
+      expectedVersion: list.version,
+      name: "Launch plan",
+      icon: "calendar-days",
+      colorToken: "violet"
+    });
+
+    expect(ports.lists.update).toHaveBeenLastCalledWith(ownerId, {
+      listId,
+      expectedVersion: list.version,
+      name: "Launch plan",
+      icon: "calendar-days",
+      colorToken: "violet"
     });
   });
 

@@ -14,7 +14,7 @@ import type * as React from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
-import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
@@ -43,6 +43,7 @@ export type TaskCardTask = {
   rolloverCount: number;
   listName?: string | null;
   listIcon?: TaskListIconName | null;
+  listColorToken?: TaskListColorToken | null;
   dueLabel?: string | null;
   dueState?: "overdue" | "today" | "upcoming" | null;
   checklistProgress?: { completed: number; total: number } | null;
@@ -343,7 +344,11 @@ function TaskCard({
             </span>
           ) : task.listName ? (
             <span className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
-              <TaskListIcon icon={task.listIcon} className="size-3" />
+              <TaskListIcon
+                icon={task.listIcon}
+                colorToken={task.listColorToken}
+                className="size-3"
+              />
               {task.listName}
             </span>
           ) : null}

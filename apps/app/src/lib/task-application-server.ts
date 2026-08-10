@@ -2,6 +2,7 @@ import {
   ApplicationError,
   createBrowserPrincipal,
   createTaskApplication,
+  taskListColorTokenSchema,
   taskListIconSchema,
   type ApplicationPrincipal,
   type TaskAttachment as ApplicationTaskAttachment,
@@ -10,7 +11,7 @@ import {
   type TaskApplicationPorts,
   type TaskDue,
   type TaskQueryTask,
-  type TaskListV2 as ApplicationTaskList,
+  type TaskListV3 as ApplicationTaskList,
   type TaskMutationCapabilityId,
   type TaskOrganization,
   type PersonalTaskPlacement as TaskPlacement
@@ -96,6 +97,7 @@ export type BrowserTaskListPayload = {
   id: string;
   name: string;
   icon: ApplicationTaskList["icon"];
+  colorToken: ApplicationTaskList["colorToken"];
   sortKey: number;
   archivedAt: string | null;
   version: number;
@@ -239,6 +241,7 @@ function canonicalList(list: TaskList): ApplicationTaskList {
     id: list.id,
     name: list.name,
     icon: taskListIconSchema.nullable().parse(list.icon),
+    colorToken: taskListColorTokenSchema.nullable().parse(list.colorToken),
     version: list.version,
     archivedAt: list.archivedAt?.toISOString() ?? null,
     createdAt: iso(list.createdAt),
@@ -535,7 +538,11 @@ export function createBrowserTaskApplication(
         }
       };
     }
-    if (operation === "lists.reorder" || operation === "lists.reorder_v2") {
+    if (
+      operation === "lists.reorder" ||
+      operation === "lists.reorder_v2" ||
+      operation === "lists.reorder_v3"
+    ) {
       return {
         lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
       };
@@ -543,12 +550,16 @@ export function createBrowserTaskApplication(
     if (
       operation === "lists.create" ||
       operation === "lists.create_v2" ||
+      operation === "lists.create_v3" ||
       operation === "lists.update" ||
       operation === "lists.update_v2" ||
+      operation === "lists.update_v3" ||
       operation === "lists.archive" ||
       operation === "lists.archive_v2" ||
+      operation === "lists.archive_v3" ||
       operation === "lists.restore" ||
-      operation === "lists.restore_v2"
+      operation === "lists.restore_v2" ||
+      operation === "lists.restore_v3"
     ) {
       const resource = requireReceiptResource(receipt);
       return { list: await requireList(resource.id) };
@@ -1085,6 +1096,7 @@ export function createBrowserTaskApplication(
             id: input.listId,
             name: input.name,
             ...(input.icon !== undefined ? { icon: input.icon } : {}),
+            ...(input.colorToken !== undefined ? { colorToken: input.colorToken } : {}),
             sortKey: input.sortKey
           })
         );
@@ -1095,7 +1107,11 @@ export function createBrowserTaskApplication(
           await activeRepositories.taskListRepository.rename(
             ownerId,
             input.listId,
-            { name: input.name, ...(input.icon !== undefined ? { icon: input.icon } : {}) },
+            {
+              name: input.name,
+              ...(input.icon !== undefined ? { icon: input.icon } : {}),
+              ...(input.colorToken !== undefined ? { colorToken: input.colorToken } : {})
+            },
             { expectedVersion: input.expectedVersion }
           )
         );
@@ -1207,6 +1223,7 @@ export function createBrowserTaskApplication(
         id: list.id,
         name: list.name,
         icon: list.icon,
+        colorToken: list.colorToken,
         sortKey: native.sortKey,
         archivedAt: list.archivedAt,
         version: list.version,

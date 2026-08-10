@@ -23,7 +23,12 @@ export const DefaultList: Story = {
 };
 
 export const CustomList: Story = {
-  args: { icon: "briefcase" }
+  args: { icon: "briefcase", colorToken: "blue" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector('[data-task-list-icon="briefcase"][data-task-list-color="blue"]')
+    ).toBeVisible();
+  }
 };
 
 export const Braindump: Story = {

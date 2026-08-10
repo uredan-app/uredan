@@ -483,6 +483,15 @@ Authenticated navigation and Tasks:
 - Smart and saved views, individual Lists, labels, search, Import, Archived
   items, and Trash are secondary task-library navigation, not top-level app
   destinations.
+- Keep **Files** and task selection visible in the task-result action cluster.
+  Put **Import tasks** and the selected List or saved-view maintenance actions
+  in one labelled overflow menu rendered last. Preserve the existing direct,
+  Undo, or named-confirmation boundary of each action when it moves into the
+  menu.
+- A predefined smart view may be hidden from navigation through that overflow.
+  Store this as a versioned device-local presentation preference, keep direct
+  URLs valid, and expose a named restore action for every hidden view in the
+  same menu. Never delete or broaden a smart-view query because it is hidden.
 - Keep selected task view, search, filters, sort, and pagination in the URL
   where applicable so browser Back restores context.
 - Keep Tasks search, filter, and sort controls collapsed by default behind one
@@ -724,13 +733,17 @@ than calling nullable membership Braindump or the abstract label
 
 Braindump is an execution destination and keeps its dedicated Inbox icon in the
 panel, navigation, and planning controls. It is not a selectable user List.
-User-managed Lists may choose one icon from the curated Lucide preset in the
-existing anchored create/edit surface. The icon is optional: an unset List
-uses the standard List icon everywhere. The icon appears beside the List name
+User-managed Lists may choose one icon from the expanded curated Lucide preset
+and one Stone, blue, teal, green, amber, orange, rose, or violet recognition
+color in the existing anchored create/edit surface. Both are optional: an
+unset icon uses the standard List icon and an unset color uses Stone
+everywhere. Color applies to the glyph only and remains subordinate to the
+visible List name. The icon appears beside the List name
 in navigation, assignment choices, details, Quick Add, Planner controls, and
 task-card metadata. An unassigned task does not inherit the Braindump icon as
 List membership. Icon-only controls retain the complete List name or **No
-list** in their accessible name, and icons never replace visible option text.
+list** in their accessible name, and icons or color never replace visible
+option text.
 
 The entire non-control body opens the task-details dialog. Controls remain
 independently focusable. A selected task has a quiet border and surface state
@@ -1036,8 +1049,9 @@ state that the next task is created after the current one is completed,
 skipped, or moved to Trash. For an active fixed rule anchored to **Planned
 date**, future loaded Planner days may render one bounded planning projection after
 their real task stack. Use the same compact surface and metadata hierarchy as
-a task row, distinguished by a dashed border, quiet surface, and visible
-**Planned repeat** text. Read the future-task template and show its title,
+a task row, distinguished by a dashed border, quiet surface, and a repeat glyph
+whose hover title and accessible name are **Planned repeat**. Do not repeat
+those words visibly beside the glyph. Read the future-task template and show its title,
 notes, duration, priority, List, labels, checklist reset to `0 / total`, repeat
 state, and rule-based reminder. Include its duration in the desktop day-header
 and mobile day-strip planned-time totals, and suppress the empty-day illustration.

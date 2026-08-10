@@ -1,7 +1,16 @@
 "use client";
 
 import { ChevronDownIcon, PaperclipIcon, PlusIcon } from "lucide-react";
-import { type ClipboardEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState
+} from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -18,13 +27,15 @@ import {
 } from "./task-attachment-drafts";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
-import { TaskListIcon, type TaskListIconName } from "./task-list-icon";
+import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskDurationPicker } from "./task-property-controls";
+import { Textarea } from "./textarea";
 
 export type QuickAddListOption = {
   id: string;
   name: string;
   icon: TaskListIconName | null;
+  colorToken?: TaskListColorToken | null;
 };
 
 export type QuickAddValue = {
@@ -128,7 +139,7 @@ function QuickAddPanel({
 }: QuickAddPanelProps) {
   const titleId = useId();
   const errorId = useId();
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
   const draftChangedDuringSubmitRef = useRef(false);
@@ -239,7 +250,7 @@ function QuickAddPanel({
     });
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (readOnly || offline || submittingRef.current) return;
     const files = Array.from(event.clipboardData.files);
     if (files.length > 0) {
@@ -251,6 +262,26 @@ function QuickAddPanel({
     if (!draft) return;
     event.preventDefault();
     addAttachments([draft]);
+  }
+
+  useLayoutEffect(() => {
+    const input = titleRef.current;
+    if (!input) return;
+    if (value.title.length === 0) {
+      input.style.height = "44px";
+      input.style.overflowY = "hidden";
+      return;
+    }
+    input.style.height = "auto";
+    const nextHeight = Math.min(input.scrollHeight, 160);
+    input.style.height = `${nextHeight}px`;
+    input.style.overflowY = input.scrollHeight > 160 ? "auto" : "hidden";
+  }, [value.title]);
+
+  function handleTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -358,9 +389,11 @@ function QuickAddPanel({
           <label htmlFor={titleId} className="sr-only">
             Task title
           </label>
-          <Input
+          <Textarea
             ref={titleRef}
             id={titleId}
+            data-quick-add-title
+            rows={1}
             autoFocus
             autoComplete="off"
             maxLength={240}
@@ -374,6 +407,8 @@ function QuickAddPanel({
               setError(null);
             }}
             onPaste={handlePaste}
+            onKeyDown={handleTitleKeyDown}
+            className="min-h-11 max-h-40 resize-none py-3 leading-5"
           />
         </div>
 
@@ -401,7 +436,10 @@ function QuickAddPanel({
                   <SelectValue>
                     {selectedList ? (
                       <span className="flex min-w-0 items-center gap-2">
-                        <TaskListIcon icon={selectedList.icon} />
+                        <TaskListIcon
+                          icon={selectedList.icon}
+                          colorToken={selectedList.colorToken}
+                        />
                         <span className="truncate">{selectedList.name}</span>
                       </span>
                     ) : (
@@ -419,7 +457,7 @@ function QuickAddPanel({
                   {listOptions.map((list) => (
                     <SelectItem key={list.id} value={list.id}>
                       <span className="flex items-center gap-2">
-                        <TaskListIcon icon={list.icon} />
+                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
                         {list.name}
                       </span>
                     </SelectItem>

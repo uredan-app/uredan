@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { advancedLabelColorTokenSchema } from "./advanced-task-inputs";
 import { dateOnlySchema } from "./task-inputs";
 
 export const taskVersionSchema = z.number().int().min(0);
@@ -31,14 +32,35 @@ export const taskListIconSchema = z.enum([
   "heart-pulse",
   "book-open",
   "dumbbell",
-  "plane"
+  "plane",
+  "calendar-days",
+  "laptop",
+  "code-2",
+  "palette",
+  "music",
+  "camera",
+  "gamepad-2",
+  "car",
+  "utensils",
+  "coffee",
+  "baby",
+  "paw-print",
+  "leaf",
+  "wrench",
+  "building-2",
+  "wallet-cards",
+  "users",
+  "star"
 ]);
+
+export const taskListColorTokenSchema = advancedLabelColorTokenSchema;
 
 export const createTaskListInputSchema = z
   .object({
     id: z.uuid().optional(),
     name: taskListNameSchema,
     icon: taskListIconSchema.nullable().optional().default(null),
+    colorToken: taskListColorTokenSchema.nullable().optional().default(null),
     sortKey: z.number().finite().optional()
   })
   .strict();
@@ -46,7 +68,8 @@ export const createTaskListInputSchema = z
 export const renameTaskListInputSchema = z
   .object({
     name: taskListNameSchema,
-    icon: taskListIconSchema.nullable().optional()
+    icon: taskListIconSchema.nullable().optional(),
+    colorToken: taskListColorTokenSchema.nullable().optional()
   })
   .strict();
 
@@ -139,6 +162,7 @@ export type TaskMutationOptions = z.input<typeof taskMutationOptionsSchema>;
 export type TaskVersionsOptions = z.input<typeof taskVersionsOptionsSchema>;
 export type TaskListMutationOptions = z.input<typeof taskListMutationOptionsSchema>;
 export type TaskListIcon = z.output<typeof taskListIconSchema>;
+export type TaskListColorToken = z.output<typeof taskListColorTokenSchema>;
 export type CreateTaskListInput = z.input<typeof createTaskListInputSchema>;
 export type RenameTaskListInput = z.input<typeof renameTaskListInputSchema>;
 export type ReorderTaskListsInput = z.input<typeof reorderTaskListsInputSchema>;

@@ -259,7 +259,8 @@ describe("shared product components", () => {
 
     expect(calculatePlannedRepeatMinutes(previews)).toBe(45);
     expect(html).toContain('aria-label="45 minutes remaining planned time"');
-    expect(html).toContain("Planned repeat");
+    expect(html).toContain('title="Planned repeat"');
+    expect(html).not.toContain(">Planned repeat<");
     expect(html).toContain("Bring the metrics");
     expect(html).toContain("Work");
     expect(html).toContain("Jul 28 · 09:00");
