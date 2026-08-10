@@ -112,9 +112,10 @@ modifier selection activates explicit selection mode.
 - Focus: closing a menu returns focus to its trigger. Opening details from the
   menu preserves the existing inspector focus boundary and close restoration.
 - Selection: the selected card retains the accepted semantic surface plus
-  border/ring, exposes `data-selected`, and never relies on color alone. Drag
-  and inline property controls are disabled while the card is part of a
-  multi-selection to prevent ambiguous mixed gestures.
+  border/ring, exposes `data-selected`, and never relies on color alone. Inline
+  property controls remain disabled while the card is part of a
+  multi-selection. ADR 0029 later accepts dragging the selected set as one
+  ordered Planner payload; exact Timeline scheduling remains single-task-only.
 - Loading/empty: there is no trigger without a rendered task. Loading and empty
   states are unchanged.
 - Error/rollback: copy failure announces that nothing was copied. Shared task

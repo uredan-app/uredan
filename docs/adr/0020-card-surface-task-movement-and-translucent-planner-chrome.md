@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-08-03
+- Partially superseded by:
+  [ADR 0029](./0029-tasks-direct-manipulation-and-bulk-placement.md)
 - Partially supersedes:
   [ADR 0016](./0016-continuous-desktop-planner.md),
   [ADR 0017](./0017-expanded-completion-and-inline-task-properties.md), and
