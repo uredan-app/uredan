@@ -1136,7 +1136,20 @@ one named confirmation and returns its tasks to Braindump while preserving
 their execution placement and due fields. Archived-List tasks remain eligible
 for date- and priority-derived smart views; the List leaves active navigation
 and assignment choices. Batch assignment uses an explicit selection mode
-instead of persistent row checkboxes.
+instead of persistent row checkboxes. Once selection mode is active, offer
+**Select all filtered tasks** for the exact current Tasks query, including
+results beyond the loaded cursor window. Keep rendered tasks in place while
+that bounded resolution runs; failure preserves the prior selection and
+success announces the complete count. Desktop modifier selection remains a
+visible-row shortcut and must not unexpectedly intercept browser Select All.
+
+Every writable desktop task-card projection, including the Tasks Braindump,
+offers the compact List property control. An unset List control may be hidden
+at fine-pointer rest and reveal on card hover or keyboard focus; coarse-pointer
+layouts keep an explicit reachable path. Task card order follows the selected
+query's deterministic order. Mutation acknowledgements update an existing card
+in place, deletion closes the gap, and replica bootstrap, background refresh,
+or pagination must not reshuffle surviving task IDs.
 
 Import is an infrequent dedicated Tasks route, not a dialog or integration.
 The Choose step accepts a generic CSV, the documented Uredan CSV, or Todoist CSV

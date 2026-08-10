@@ -614,13 +614,36 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   );
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await gotoTasks(page);
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Work");
+  await page.getByRole("button", { name: "Create List" }).click();
 
-  const firstBraindumpTask = page.getByRole("button", {
+  const braindump = page.getByRole("complementary", { name: "Braindump" });
+  const firstBraindumpTask = braindump.getByRole("button", {
     name: "View details for Book the dentist appointment"
   });
-  const secondBraindumpTask = page.getByRole("button", {
+  const secondBraindumpTask = braindump.getByRole("button", {
     name: "View details for Capture ideas for the quarterly reset"
   });
+  const braindumpOrder = () =>
+    page
+      .locator("[data-desktop-braindump-task]")
+      .evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute("data-desktop-braindump-task"))
+      );
+  const orderBeforeListAssignment = await braindumpOrder();
+  await page.locator('[data-desktop-braindump-task="demo-book"]').getByRole("article").hover();
+  const braindumpList = page.getByRole("combobox", {
+    name: "List for Book the dentist appointment: No list"
+  });
+  await expect(braindumpList).toBeVisible();
+  await braindumpList.click();
+  await page.getByRole("option", { name: "Work" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "List for Book the dentist appointment: Work" })
+  ).toBeVisible();
+  expect(await braindumpOrder()).toEqual(orderBeforeListAssignment);
+
   await firstBraindumpTask.click({ button: "right" });
   await expect(
     page.getByRole("menu", { name: "Actions for Book the dentist appointment" })
@@ -653,6 +676,13 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const second = page.getByRole("button", {
     name: "View details for Shape the day before it shapes you"
   });
+  await first.click({ modifiers: ["Meta"] });
+  await page.getByRole("button", { name: "Select all filtered" }).click();
+  const filteredTaskCount = await page.locator("[data-task-library-task]").count();
+  await expect(page.getByText(`${filteredTaskCount} selected`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear all" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await expect(page.getByText("0 selected")).toBeVisible();
   await first.click({ modifiers: ["Meta"] });
   await page.keyboard.press("Meta+A");
   const selectableTasks = page.locator("[data-task-selection-id]");

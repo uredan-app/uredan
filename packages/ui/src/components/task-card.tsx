@@ -210,6 +210,7 @@ function TaskCard({
           !onEdit ||
           event.defaultPrevented ||
           event.button !== 0 ||
+          (target !== null && !event.currentTarget.contains(target)) ||
           target?.closest(taskCardDetailsExcludedSelector)
         ) {
           return;

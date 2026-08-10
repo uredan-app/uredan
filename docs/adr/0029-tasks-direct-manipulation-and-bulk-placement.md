@@ -65,6 +65,23 @@ Duplicate remain single-only; Group as checklist remains multi-only. Every
 mutation continues through the existing owner-scoped capability and preserves
 read-only, offline, rollback, and focus behavior.
 
+When Tasks selection mode is active, expose **Select all filtered tasks**.
+Unlike the desktop modifier shortcut's visible-row selection, this explicit
+command resolves every cursor page for the exact current view, search, filter,
+saved-view, and sort query, up to a 10,000-task safety ceiling. Keep
+the current task stack mounted while resolving it; success selects the complete
+canonical result in query order, while failure preserves the prior selection
+and reports that nothing new was selected.
+
+The desktop Tasks Braindump uses the same compact List property control as
+other writable task cards. An unset List may stay quiet at fine-pointer rest
+and appears on card hover or keyboard focus; touch layouts keep their existing
+visible property access. Changing a task property merges the authoritative
+record into its existing position. Adding a new task places it at the
+query-defined insertion point and removing one closes the gap, but replica
+bootstrap, background refresh, mutation acknowledgement, and pagination never
+reorder surviving task IDs.
+
 A selected Planner set is one ordered drag payload. Dragging any selected card
 or using its card-sized keyboard Move control moves every selected canonical
 task as one contiguous block, preserving relative visible order. The drop may
@@ -89,6 +106,10 @@ navigation, dialogs, and controls remain inside `env(safe-area-inset-*)`.
   does not break strict existing label clients.
 - A multi-selection can be positioned like one block without partial moves or
   changes to List, due, label, priority, completion, or ownership data.
+- Explicit filtered selection can cover unloaded result pages without changing
+  the underlying query or replacing already rendered content.
+- Braindump List assignment gains card-level parity, and task order remains
+  stable across local and server reconciliation.
 - Task rows become quieter while recoverable and irreversible deletion
   boundaries remain unchanged.
 - Edge-to-edge canvas treatment expands presentation only; safe-area ownership,
