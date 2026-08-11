@@ -23,11 +23,13 @@ import { z } from "zod";
 
 import type { Database } from "../client";
 import { getDb } from "../client";
+import { addCalendarDays } from "../date";
 import {
   calendarAccountDeletionFences,
   calendarConnectionCalendars,
   calendarConnections,
   calendarEventObservations,
+  calendarEventPlannerStates,
   calendarEvents,
   calendarOAuthTransactions,
   calendarProviderSubjectQuarantines,
@@ -41,6 +43,7 @@ import {
   type CalendarWatchChannel
 } from "../schema";
 import { ianaTimezoneSchema } from "../timezone";
+import { createTaskRepository } from "./tasks";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const reasonSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/);
@@ -185,6 +188,8 @@ export type CalendarEventProjection = {
   provider: "google";
   title: string;
   visibility: "details" | "busy";
+  availability: "busy" | "free";
+  plannerDisposition: "visible" | "dismissed" | "task_created";
   interval:
     | { kind: "timed"; startsAt: string; endsAt: string; sourceTimezone: string | null }
     | { kind: "all_day"; startDate: string; endDateExclusive: string };
@@ -201,6 +206,17 @@ export type CalendarEventProjection = {
 export type CalendarEventProjectionList = {
   projectionEpoch: string;
   events: CalendarEventProjection[];
+};
+
+export type CalendarEventPlannerVisibilityResult = {
+  eventId: string;
+  plannerDisposition: "visible" | "dismissed";
+};
+
+export type CalendarEventCreateTaskResult = {
+  eventId: string;
+  plannerDisposition: "task_created";
+  taskId: string;
 };
 
 export type CalendarOperationalHealth = {
@@ -225,6 +241,7 @@ export type CalendarObservationInput = {
   originalStart?: string | null;
   title: string;
   visibility: "details" | "busy";
+  availability?: "busy" | "free";
   interval:
     | { kind: "timed"; startsAt: Date; endsAt: Date; sourceTimezone?: string | null }
     | { kind: "all_day"; startDate: string; endDateExclusive: string }
@@ -247,6 +264,13 @@ export class CalendarIntegrationConflictError extends Error {
   constructor(message = "The calendar integration changed while the request was applied.") {
     super(message);
     this.name = "CalendarIntegrationConflictError";
+  }
+}
+
+export class CalendarEventNotFoundError extends Error {
+  constructor() {
+    super("The calendar event was not found.");
+    this.name = "CalendarEventNotFoundError";
   }
 }
 
@@ -2505,14 +2529,14 @@ export function createCalendarIntegrationRepository(
           await transaction.execute(sql`
             insert into calendar_event_observations (
               owner_id, event_id, connection_id, external_calendar_hash, cohort_id,
-              title, visibility, interval_kind, starts_at, ends_at, start_date,
+              title, visibility, availability, interval_kind, starts_at, ends_at, start_date,
               end_date_exclusive, source_timezone, external_url, status, stale,
               provider_etag, provider_updated_at, last_confirmed_at,
               tombstone_expires_at, created_at, updated_at
             )
             select
               owner_id, event_id, connection_id, external_calendar_hash, ${cohortId},
-              title, visibility, interval_kind, starts_at, ends_at, start_date,
+              title, visibility, availability, interval_kind, starts_at, ends_at, start_date,
               end_date_exclusive, source_timezone, external_url, status, false,
               provider_etag, provider_updated_at, ${now},
               tombstone_expires_at, ${now}, ${now}
@@ -2715,6 +2739,7 @@ export function createCalendarIntegrationRepository(
             cohortId,
             title: observation.title,
             visibility: observation.visibility,
+            availability: observation.availability ?? "busy",
             intervalKind: observation.interval?.kind ?? null,
             startsAt: observation.interval?.kind === "timed" ? observation.interval.startsAt : null,
             endsAt: observation.interval?.kind === "timed" ? observation.interval.endsAt : null,
@@ -2752,6 +2777,7 @@ export function createCalendarIntegrationRepository(
             set: {
               title: sql`excluded.title`,
               visibility: sql`excluded.visibility`,
+              availability: sql`excluded.availability`,
               intervalKind: sql`excluded.interval_kind`,
               startsAt: sql`excluded.starts_at`,
               endsAt: sql`excluded.ends_at`,
@@ -4313,6 +4339,144 @@ export function createCalendarIntegrationRepository(
       });
     },
 
+    async setEventPlannerVisibility(
+      ownerIdValue: string,
+      eventIdValue: string,
+      visibleValue: boolean,
+      nowValue = new Date()
+    ): Promise<CalendarEventPlannerVisibilityResult> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const eventId = z.uuid().parse(eventIdValue);
+      const visible = z.boolean().parse(visibleValue);
+      const now = z.date().parse(nowValue);
+      return database.transaction(async (transaction) => {
+        await transaction.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
+        );
+        const [event] = await transaction
+          .select({ id: calendarEvents.id })
+          .from(calendarEvents)
+          .where(and(eq(calendarEvents.ownerId, ownerId), eq(calendarEvents.id, eventId)))
+          .limit(1);
+        if (!event) throw new CalendarEventNotFoundError();
+
+        const [current] = await transaction
+          .select()
+          .from(calendarEventPlannerStates)
+          .where(
+            and(
+              eq(calendarEventPlannerStates.ownerId, ownerId),
+              eq(calendarEventPlannerStates.eventId, eventId)
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (current?.disposition === "task_created") {
+          throw new CalendarIntegrationConflictError(
+            "An event with a created task cannot be restored to the Planner."
+          );
+        }
+
+        if (visible) {
+          await transaction
+            .delete(calendarEventPlannerStates)
+            .where(
+              and(
+                eq(calendarEventPlannerStates.ownerId, ownerId),
+                eq(calendarEventPlannerStates.eventId, eventId)
+              )
+            );
+        } else {
+          await transaction
+            .insert(calendarEventPlannerStates)
+            .values({ ownerId, eventId, disposition: "dismissed", taskId: null, updatedAt: now })
+            .onConflictDoUpdate({
+              target: [calendarEventPlannerStates.ownerId, calendarEventPlannerStates.eventId],
+              set: { disposition: "dismissed", taskId: null, updatedAt: now }
+            });
+        }
+        await transaction.execute(bumpCalendarProjectionEpochStatement(ownerId, now));
+        return {
+          eventId,
+          plannerDisposition: visible ? "visible" : "dismissed"
+        };
+      });
+    },
+
+    async createTaskFromEvent(
+      ownerIdValue: string,
+      eventIdValue: string,
+      plannedDateValue: string,
+      nowValue = new Date()
+    ): Promise<CalendarEventCreateTaskResult> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const eventId = z.uuid().parse(eventIdValue);
+      const plannedDate = dateOnlySchema.parse(plannedDateValue);
+      const now = z.date().parse(nowValue);
+      return database.transaction(async (transaction) => {
+        await transaction.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
+        );
+        const [current] = await transaction
+          .select()
+          .from(calendarEventPlannerStates)
+          .where(
+            and(
+              eq(calendarEventPlannerStates.ownerId, ownerId),
+              eq(calendarEventPlannerStates.eventId, eventId)
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (current?.disposition === "task_created" && current.taskId) {
+          return { eventId, plannerDisposition: "task_created", taskId: current.taskId };
+        }
+
+        const projection = await listCalendarEventProjections(
+          transaction as unknown as Database,
+          ownerId,
+          { startDate: plannedDate, endDate: plannedDate, now }
+        );
+        const event = projection.find((candidate) => candidate.id === eventId);
+        if (!event) throw new CalendarEventNotFoundError();
+        const [profile] = await transaction
+          .select({ timezone: profiles.timezone })
+          .from(profiles)
+          .where(eq(profiles.userId, ownerId))
+          .limit(1);
+        if (!profile) throw new CalendarEventNotFoundError();
+        const fields = eventTaskFields(
+          event,
+          plannedDate,
+          ianaTimezoneSchema.parse(profile.timezone)
+        );
+        const task = await createTaskRepository(transaction as never).create(ownerId, {
+          title: event.title,
+          notes: null,
+          plannedMinutes: fields.plannedMinutes,
+          plannedStartMinutes: fields.plannedStartMinutes,
+          priority: "none",
+          plannedDate,
+          backlogWeekStart: null
+        });
+        await transaction
+          .insert(calendarEventPlannerStates)
+          .values({
+            ownerId,
+            eventId,
+            disposition: "task_created",
+            taskId: task.id,
+            updatedAt: now
+          })
+          .onConflictDoUpdate({
+            target: [calendarEventPlannerStates.ownerId, calendarEventPlannerStates.eventId],
+            set: { disposition: "task_created", taskId: task.id, updatedAt: now }
+          });
+        await transaction.execute(bumpCalendarProjectionEpochStatement(ownerId, now));
+        return { eventId, plannerDisposition: "task_created", taskId: task.id };
+      });
+    },
+
     async listEvents(
       ownerId: string,
       input: { startDate: string; endDate: string; now?: Date }
@@ -4332,6 +4496,71 @@ export function createCalendarIntegrationRepository(
 }
 
 export type CalendarIntegrationRepository = ReturnType<typeof createCalendarIntegrationRepository>;
+
+function dateInTimeZone(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(instant);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function startOfDateInTimeZone(date: string, timeZone: string): Date {
+  const reference = Date.parse(`${date}T12:00:00.000Z`);
+  let lower = reference - 48 * 60 * 60_000;
+  let upper = reference + 48 * 60 * 60_000;
+  while (lower < upper) {
+    const midpoint = Math.floor((lower + upper) / 2);
+    if (dateInTimeZone(new Date(midpoint), timeZone) < date) lower = midpoint + 1;
+    else upper = midpoint;
+  }
+  if (dateInTimeZone(new Date(lower), timeZone) !== date) {
+    throw new CalendarIntegrationConflictError("The event date could not be resolved.");
+  }
+  return new Date(lower);
+}
+
+function wallClockMinutes(instant: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(instant);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return Number(values.hour) * 60 + Number(values.minute);
+}
+
+function eventTaskFields(
+  event: CalendarEventProjection,
+  plannedDate: string,
+  timeZone: string
+): { plannedMinutes: number | null; plannedStartMinutes: number | null } {
+  if (event.interval.kind === "all_day") {
+    if (plannedDate < event.interval.startDate || plannedDate >= event.interval.endDateExclusive) {
+      throw new CalendarEventNotFoundError();
+    }
+    return { plannedMinutes: null, plannedStartMinutes: null };
+  }
+
+  const dayStart = startOfDateInTimeZone(plannedDate, timeZone);
+  const dayEnd = startOfDateInTimeZone(addCalendarDays(plannedDate, 1), timeZone);
+  const eventStart = new Date(event.interval.startsAt);
+  const eventEnd = new Date(event.interval.endsAt);
+  if (eventEnd <= dayStart || eventStart >= dayEnd) throw new CalendarEventNotFoundError();
+  const clippedStart = new Date(Math.max(dayStart.getTime(), eventStart.getTime()));
+  const clippedEnd = new Date(Math.min(dayEnd.getTime(), eventEnd.getTime()));
+  const exactStartMinutes = eventStart <= dayStart ? 0 : wallClockMinutes(clippedStart, timeZone);
+  const plannedStartMinutes = Math.min(1_435, Math.round(exactStartMinutes / 5) * 5);
+  const plannedMinutes = Math.max(
+    1,
+    Math.min(1_440, Math.round((clippedEnd.getTime() - clippedStart.getTime()) / 60_000))
+  );
+  return { plannedMinutes, plannedStartMinutes };
+}
 
 async function readCalendarProjectionEpoch(
   database: Database,
@@ -4398,6 +4627,7 @@ async function listCalendarEventProjections(
         calendarLabel: calendarConnectionCalendars.label,
         title: calendarEventObservations.title,
         visibility: calendarEventObservations.visibility,
+        availability: calendarEventObservations.availability,
         intervalKind: calendarEventObservations.intervalKind,
         startsAt: calendarEventObservations.startsAt,
         endsAt: calendarEventObservations.endsAt,
@@ -4406,7 +4636,8 @@ async function listCalendarEventProjections(
         sourceTimezone: calendarEventObservations.sourceTimezone,
         externalUrl: calendarEventObservations.externalUrl,
         projectionStale: projectionStaleSql.as("projection_stale"),
-        lastConfirmedAt: calendarEventObservations.lastConfirmedAt
+        lastConfirmedAt: calendarEventObservations.lastConfirmedAt,
+        plannerDisposition: calendarEventPlannerStates.disposition
       })
       .from(calendarEventObservations)
       .innerJoin(
@@ -4433,6 +4664,13 @@ async function listCalendarEventProjections(
         and(
           eq(calendarConnections.ownerId, calendarEventObservations.ownerId),
           eq(calendarConnections.id, calendarEventObservations.connectionId)
+        )
+      )
+      .leftJoin(
+        calendarEventPlannerStates,
+        and(
+          eq(calendarEventPlannerStates.ownerId, calendarEventObservations.ownerId),
+          eq(calendarEventPlannerStates.eventId, calendarEvents.id)
         )
       )
       .where(
@@ -4468,6 +4706,7 @@ async function listCalendarEventProjections(
         calendarLabel: eligibleRows.calendarLabel,
         title: eligibleRows.title,
         visibility: eligibleRows.visibility,
+        availability: eligibleRows.availability,
         intervalKind: eligibleRows.intervalKind,
         startsAt: eligibleRows.startsAt,
         endsAt: eligibleRows.endsAt,
@@ -4477,6 +4716,7 @@ async function listCalendarEventProjections(
         externalUrl: eligibleRows.externalUrl,
         projectionStale: eligibleRows.projectionStale,
         lastConfirmedAt: eligibleRows.lastConfirmedAt,
+        plannerDisposition: eligibleRows.plannerDisposition,
         candidateRank: sql<number>`row_number() over (
           partition by ${eligibleRows.eventId}
           order by ${eligibleRows.projectionStale},
@@ -4514,6 +4754,7 @@ async function listCalendarEventProjections(
       calendarLabel: rankedRows.calendarLabel,
       title: rankedRows.title,
       visibility: rankedRows.visibility,
+      availability: rankedRows.availability,
       intervalKind: rankedRows.intervalKind,
       startsAt: rankedRows.startsAt,
       endsAt: rankedRows.endsAt,
@@ -4524,7 +4765,8 @@ async function listCalendarEventProjections(
       projectionStale: rankedRows.projectionStale,
       lastConfirmedAt: rankedRows.lastConfirmedAt,
       availableViaAccounts: eventAvailability.accountCount,
-      labelConnectionCount: labelAvailability.connectionCount
+      labelConnectionCount: labelAvailability.connectionCount,
+      plannerDisposition: rankedRows.plannerDisposition
     })
     .from(rankedRows)
     .innerJoin(eventAvailability, eq(eventAvailability.eventId, rankedRows.eventId))
@@ -4546,6 +4788,8 @@ async function listCalendarEventProjections(
       provider: chosen.provider,
       title: chosen.visibility === "busy" ? "Busy" : chosen.title,
       visibility: chosen.visibility,
+      availability: chosen.availability ?? "busy",
+      plannerDisposition: chosen.plannerDisposition ?? "visible",
       interval,
       source: {
         calendarLabel: chosen.calendarLabel,
@@ -4660,6 +4904,7 @@ function normalizeObservation(input: CalendarObservationInput): Required<
     interval = { kind: "all_day", startDate, endDateExclusive };
   }
   const visibility = z.enum(["details", "busy"]).parse(input.visibility);
+  const availability = z.enum(["busy", "free"]).parse(input.availability ?? "busy");
   return {
     externalEventId: z.string().min(1).max(2_048).parse(input.externalEventId),
     instanceKey: z.string().min(1).max(1_024).parse(input.instanceKey),
@@ -4669,6 +4914,7 @@ function normalizeObservation(input: CalendarObservationInput): Required<
     originalStart: input.originalStart ? z.string().max(1_024).parse(input.originalStart) : null,
     title: visibility === "busy" ? "Busy" : z.string().trim().min(1).max(500).parse(input.title),
     visibility,
+    availability,
     interval,
     externalUrl: input.externalUrl ? safeGoogleCalendarEventUrl(input.externalUrl) : null,
     status,

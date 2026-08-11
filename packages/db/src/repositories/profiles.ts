@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client";
 import { getDb } from "../client";
@@ -21,6 +21,7 @@ import { backlogWeekStartSchema } from "../task-inputs";
 import { ianaTimezoneSchema } from "../timezone";
 import { createTrialWindow } from "../trial";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
+import { SORT_KEY_STEP } from "./task-helpers";
 
 export interface EnsureProfileInput {
   userId: string;
@@ -349,8 +350,66 @@ export function createProfileRepository(database: Database = getDb()) {
                 )`
               )
             )
+            .orderBy(
+              asc(tasks.plannedDate),
+              asc(tasks.backlogWeekStart),
+              asc(tasks.sortKey),
+              asc(tasks.positionKey),
+              asc(tasks.createdAt),
+              asc(tasks.id)
+            )
             .for("update");
           if (overdueTasks.length === 0) return 0;
+
+          const plannedOverdueTasks = overdueTasks.filter((task) => task.plannedDate !== null);
+          const backlogOverdueTasks = overdueTasks.filter(
+            (task) => task.plannedDate === null && task.backlogWeekStart !== null
+          );
+          const activeTaskCondition = sql`not exists (
+            select 1
+            from ${taskTrash}
+            where ${taskTrash.taskId} = ${tasks.id}
+              and ${taskTrash.ownerId} = ${userId}
+          )`;
+          const [[firstTodayTask], [firstCurrentBacklogTask]] = await Promise.all([
+            transaction
+              .select({ sortKey: tasks.sortKey })
+              .from(tasks)
+              .where(
+                and(
+                  eq(tasks.ownerId, userId),
+                  eq(tasks.plannedDate, today),
+                  isNull(tasks.backlogWeekStart),
+                  activeTaskCondition
+                )
+              )
+              .orderBy(asc(tasks.sortKey), asc(tasks.positionKey), asc(tasks.id))
+              .limit(1),
+            transaction
+              .select({ sortKey: tasks.sortKey })
+              .from(tasks)
+              .where(
+                and(
+                  eq(tasks.ownerId, userId),
+                  isNull(tasks.plannedDate),
+                  eq(tasks.backlogWeekStart, currentWeekStart),
+                  activeTaskCondition
+                )
+              )
+              .orderBy(asc(tasks.sortKey), asc(tasks.positionKey), asc(tasks.id))
+              .limit(1)
+          ]);
+          const plannedLeadingSortKey =
+            (firstTodayTask?.sortKey ?? SORT_KEY_STEP) - plannedOverdueTasks.length * SORT_KEY_STEP;
+          const backlogLeadingSortKey =
+            (firstCurrentBacklogTask?.sortKey ?? SORT_KEY_STEP) -
+            backlogOverdueTasks.length * SORT_KEY_STEP;
+          const plannedIndexById = new Map(
+            plannedOverdueTasks.map((task, index) => [task.id, index])
+          );
+          const backlogIndexById = new Map(
+            backlogOverdueTasks.map((task, index) => [task.id, index])
+          );
 
           const revision = await allocateOwnerTaskRevision(transaction, userId);
           const updatedTasks: { id: string; updatedAt: Date }[] = [];
@@ -362,13 +421,23 @@ export function createProfileRepository(database: Database = getDb()) {
               task.backlogWeekStart === null
                 ? 0
                 : Math.floor(calendarDayDistance(task.backlogWeekStart, currentWeekStart) / 7);
+            const destinationIndex =
+              task.plannedDate === null
+                ? (backlogIndexById.get(task.id) ?? 0)
+                : (plannedIndexById.get(task.id) ?? 0);
+            const destinationSortKey =
+              task.plannedDate === null
+                ? backlogLeadingSortKey + destinationIndex * SORT_KEY_STEP
+                : plannedLeadingSortKey + destinationIndex * SORT_KEY_STEP;
             const [updated] = await transaction
               .update(tasks)
               .set({
                 rolloverCount: task.rolloverCount + overdueDayCount + overdueWeekCount,
                 plannedDate: task.plannedDate === null ? null : today,
                 backlogWeekStart: task.backlogWeekStart === null ? null : currentWeekStart,
-                positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+                plannedStartMinutes: null,
+                sortKey: destinationSortKey,
+                positionKey: positionKeyFromLegacySortKey(destinationSortKey),
                 revision,
                 ...(task.version === undefined
                   ? {}

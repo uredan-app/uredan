@@ -162,7 +162,9 @@ function calendarEvent(overrides: Partial<CalendarEventProjection> = {}): Calend
     },
     stale: false,
     lastConfirmedAt: instant,
-    ...overrides
+    ...overrides,
+    availability: overrides.availability ?? "busy",
+    plannerDisposition: overrides.plannerDisposition ?? "visible"
   };
 }
 

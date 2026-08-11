@@ -56,6 +56,8 @@ const projectionSchema = z
     provider: z.literal("google"),
     title: safeDisplayTextSchema,
     visibility: z.enum(["details", "busy"]),
+    availability: z.enum(["busy", "free"]).default("busy"),
+    plannerDisposition: z.enum(["visible", "dismissed", "task_created"]).default("visible"),
     interval: z.discriminatedUnion("kind", [timedIntervalSchema, allDayIntervalSchema]),
     source: z
       .object({
@@ -186,6 +188,8 @@ export function calendarEventsForDate(
     const base = {
       id: event.id,
       title: event.visibility === "busy" ? "Busy" : event.title,
+      availability: event.availability,
+      plannerDisposition: event.plannerDisposition,
       providerLabel: "Google Calendar",
       calendarLabel: event.source.calendarLabel,
       accountLabel: event.source.accountLabel,

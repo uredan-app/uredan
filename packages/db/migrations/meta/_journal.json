@@ -134,6 +134,13 @@
       "when": 1786364245218,
       "tag": "0018_messy_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1786454876732,
+      "tag": "0019_burly_solo",
+      "breakpoints": true
     }
   ]
 }

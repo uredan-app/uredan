@@ -129,6 +129,7 @@ import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import {
   BraindumpPanel,
   Button,
+  CalendarEventCard,
   calculatePlannedRepeatMinutes,
   calculateRemainingMinutes,
   ContextMenu,
@@ -2128,6 +2129,9 @@ export function PlannerClient({
   const [calendarEventsStatusByDate, setCalendarEventsStatusByDate] = useState<
     Record<string, "idle" | "loading" | "ready" | "error">
   >({});
+  const [calendarEventPendingIds, setCalendarEventPendingIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const calendarEventsInitializedDatesRef = useRef(new Set<string>());
   const [calendarEventsRefreshVersion, setCalendarEventsRefreshVersion] = useState(0);
   const dates = useMemo(() => getPlannerDates(startDate, PLANNER_WINDOW_DAYS), [startDate]);
@@ -6539,7 +6543,6 @@ export function PlannerClient({
   );
   const selectedCalendarEvents = calendarEventsByDate[selectedDate] ?? [];
   const selectedCalendarEventsStatus = calendarEventsStatusByDate[selectedDate] ?? "idle";
-  const calendarSurfaceOpen = plannerMode === "timeline" || timelinePanelOpen;
   const selectedCalendarEventStatusMessage =
     selectedCalendarEventsStatus === "loading" && selectedCalendarEvents.length === 0
       ? { state: "loading" as const, message: "Loading calendar events…" }
@@ -6705,7 +6708,7 @@ export function PlannerClient({
   }, [mode, plannerMode, timelinePanelOpen, workingHoursLoaded]);
 
   useEffect(() => {
-    if ((!calendarEventsEnabled && !offlineRestore) || !calendarSurfaceOpen) return;
+    if (!calendarEventsEnabled && !offlineRestore) return;
     const requestRefresh = () => {
       if (document.visibilityState === "visible") {
         setCalendarEventsRefreshVersion((current) => current + 1);
@@ -6721,49 +6724,57 @@ export function PlannerClient({
       document.removeEventListener("visibilitychange", requestRefresh);
       window.clearInterval(intervalId);
     };
-  }, [calendarEventsEnabled, calendarSurfaceOpen, offlineRestore]);
+  }, [calendarEventsEnabled, offlineRestore]);
 
   useEffect(() => {
     // Reading the revision makes focus/online/interval refreshes an explicit
     // dependency while preserving the selected date's current projection.
     void calendarEventsRefreshVersion;
-    if (
-      (!calendarEventsEnabled && !offlineRestore) ||
-      !calendarSurfaceOpen ||
-      (usesReplica && !storageReady)
-    ) {
+    if ((!calendarEventsEnabled && !offlineRestore) || (usesReplica && !storageReady)) {
       return;
     }
     const controller = new AbortController();
     let cancelled = false;
-    const requestDate = selectedDate;
-    const initialLoad = !calendarEventsInitializedDatesRef.current.has(requestDate);
-    calendarEventsInitializedDatesRef.current.add(requestDate);
+    const requestStartDate = startDate;
+    const requestEndDate = dates.at(-1)!;
+    const initialLoad = dates.some((date) => !calendarEventsInitializedDatesRef.current.has(date));
+    dates.forEach((date) => calendarEventsInitializedDatesRef.current.add(date));
     if (initialLoad) {
       setCalendarEventsStatusByDate((current) => ({
         ...current,
-        [requestDate]: "loading"
+        ...Object.fromEntries(dates.map((date) => [date, "loading" as const]))
       }));
     }
+    const projectRange = (
+      events: Parameters<typeof calendarEventsForDate>[0],
+      forceStale = false
+    ) =>
+      Object.fromEntries(
+        dates.map((date) => [
+          date,
+          calendarEventsForDate(events, date, user.timeZone, { forceStale })
+        ])
+      );
     void (async () => {
       let cachedRangeFound = false;
       const replica = usesReplica ? replicaRef.current : null;
       if (replica) {
         try {
-          const cachedRange = await replica.loadCalendarEventRange(requestDate, requestDate);
+          const cachedRange = await replica.loadCalendarEventRange(
+            requestStartDate,
+            requestEndDate
+          );
           if (cancelled || controller.signal.aborted) return;
           if (cachedRange) {
             cachedRangeFound = true;
             setCalendarEventsByDate((current) => ({
               ...current,
-              [requestDate]: calendarEventsForDate(cachedRange.events, requestDate, user.timeZone, {
-                forceStale: true
-              })
+              ...projectRange(cachedRange.events, true)
             }));
           } else if (initialLoad) {
             setCalendarEventsByDate((current) => {
               const next = { ...current };
-              delete next[requestDate];
+              dates.forEach((date) => delete next[date]);
               return next;
             });
           }
@@ -6771,7 +6782,7 @@ export function PlannerClient({
           if (initialLoad) {
             setCalendarEventsByDate((current) => {
               const next = { ...current };
-              delete next[requestDate];
+              dates.forEach((date) => delete next[date]);
               return next;
             });
           }
@@ -6783,14 +6794,16 @@ export function PlannerClient({
         if (cancelled || controller.signal.aborted) return;
         setCalendarEventsStatusByDate((current) => ({
           ...current,
-          [requestDate]: cachedRangeFound ? "ready" : "error"
+          ...Object.fromEntries(
+            dates.map((date) => [date, cachedRangeFound ? ("ready" as const) : ("error" as const)])
+          )
         }));
         return;
       }
 
       try {
         const response = await fetch(
-          `/api/calendar/events?start=${encodeURIComponent(requestDate)}&days=1`,
+          `/api/calendar/events/v2?start=${encodeURIComponent(requestStartDate)}&days=${dates.length}`,
           {
             method: "GET",
             headers: { accept: "application/json" },
@@ -6804,8 +6817,8 @@ export function PlannerClient({
         if (cancelled || controller.signal.aborted) return;
         if (replica) {
           const cached = await replica.cacheCalendarEventRange({
-            startDate: requestDate,
-            endDate: requestDate,
+            startDate: requestStartDate,
+            endDate: requestEndDate,
             projectionEpoch,
             events
           });
@@ -6816,12 +6829,18 @@ export function PlannerClient({
         if (cancelled || controller.signal.aborted) return;
         setCalendarEventsByDate((current) => ({
           ...current,
-          [requestDate]: calendarEventsForDate(events, requestDate, user.timeZone)
+          ...projectRange(events)
         }));
-        setCalendarEventsStatusByDate((current) => ({ ...current, [requestDate]: "ready" }));
+        setCalendarEventsStatusByDate((current) => ({
+          ...current,
+          ...Object.fromEntries(dates.map((date) => [date, "ready" as const]))
+        }));
       } catch {
         if (cancelled || controller.signal.aborted) return;
-        setCalendarEventsStatusByDate((current) => ({ ...current, [requestDate]: "error" }));
+        setCalendarEventsStatusByDate((current) => ({
+          ...current,
+          ...Object.fromEntries(dates.map((date) => [date, "error" as const]))
+        }));
       }
     })();
     return () => {
@@ -6831,13 +6850,154 @@ export function PlannerClient({
   }, [
     calendarEventsEnabled,
     calendarEventsRefreshVersion,
-    calendarSurfaceOpen,
+    dates,
     offlineRestore,
-    selectedDate,
+    startDate,
     storageReady,
     user.timeZone,
     usesReplica
   ]);
+
+  function setCalendarEventPending(eventId: string, pending: boolean): void {
+    setCalendarEventPendingIds((current) => {
+      const next = new Set(current);
+      if (pending) next.add(eventId);
+      else next.delete(eventId);
+      return next;
+    });
+  }
+
+  function setCalendarEventDisposition(
+    eventId: string,
+    plannerDisposition: "visible" | "dismissed" | "task_created"
+  ): void {
+    setCalendarEventsByDate((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([date, events]) => [
+          date,
+          events.map((event) => (event.id === eventId ? { ...event, plannerDisposition } : event))
+        ])
+      )
+    );
+  }
+
+  function focusCalendarEvent(eventId: string, attempts = 12): void {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const control = document.querySelector<HTMLElement>(
+          `[data-calendar-event-id="${eventId}"] button:not([disabled])`
+        );
+        if (control?.getClientRects().length) {
+          control.focus();
+          return;
+        }
+        if (attempts > 0) {
+          window.setTimeout(() => focusCalendarEvent(eventId, attempts - 1), 50);
+        }
+      });
+    });
+  }
+
+  async function setCalendarEventVisibility(
+    event: DayTimelineEvent,
+    date: string,
+    visible: boolean
+  ): Promise<void> {
+    if (calendarEventPendingIds.has(event.id)) return;
+    setCalendarEventPending(event.id, true);
+    try {
+      const response = await fetch(`/api/calendar/events/${encodeURIComponent(event.id)}/planner`, {
+        method: "PATCH",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ visible })
+      });
+      const result = (await response.json().catch(() => null)) as {
+        eventId?: unknown;
+        plannerDisposition?: unknown;
+      } | null;
+      const expectedDisposition = visible ? "visible" : "dismissed";
+      if (
+        !response.ok ||
+        result?.eventId !== event.id ||
+        result.plannerDisposition !== expectedDisposition
+      ) {
+        throw new Error();
+      }
+      setCalendarEventDisposition(event.id, expectedDisposition);
+      setNotice(null);
+      setActionAnnouncement(
+        visible ? `Restored ${event.title} to Planner.` : `Dismissed ${event.title} from Planner.`
+      );
+      if (visible) {
+        notifications.dismiss(`calendar-event-dismiss-${event.id}`);
+        focusCalendarEvent(event.id);
+        window.setTimeout(() => focusCalendarEvent(event.id), 250);
+      } else {
+        focusGroupFallback(date);
+        showPlannerNotification(() => {
+          notifications.action(`Dismissed “${event.title}” from Planner`, {
+            id: `calendar-event-dismiss-${event.id}`,
+            description: "The Google Calendar event was not changed.",
+            action: {
+              label: "Undo",
+              onClick: () => void setCalendarEventVisibility(event, date, true)
+            }
+          });
+        });
+      }
+    } catch {
+      const message = visible
+        ? `“${event.title}” could not be restored. Try again.`
+        : `“${event.title}” could not be dismissed. Try again.`;
+      setNotice(message);
+      setActionAnnouncement(message);
+    } finally {
+      setCalendarEventPending(event.id, false);
+    }
+  }
+
+  async function createTaskFromCalendarEvent(event: DayTimelineEvent, date: string): Promise<void> {
+    if (calendarEventPendingIds.has(event.id)) return;
+    setCalendarEventPending(event.id, true);
+    try {
+      const response = await fetch(`/api/calendar/events/${encodeURIComponent(event.id)}/task`, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ plannedDate: date })
+      });
+      const result = (await response.json().catch(() => null)) as {
+        eventId?: unknown;
+        taskId?: unknown;
+        plannerDisposition?: unknown;
+      } | null;
+      if (
+        !response.ok ||
+        result?.eventId !== event.id ||
+        typeof result.taskId !== "string" ||
+        result.plannerDisposition !== "task_created"
+      ) {
+        throw new Error();
+      }
+      setCalendarEventDisposition(event.id, "task_created");
+      setNotice(null);
+      setActionAnnouncement(`Created task ${event.title} from the calendar event.`);
+      focusGroupFallback(date);
+      if (usesReplica) {
+        await syncReplica();
+      } else {
+        await loadVisiblePlannerRange({ background: true, force: true });
+      }
+      focusTask(result.taskId, date);
+    } catch {
+      const message = `A task could not be created from “${event.title}”. The calendar event is still visible.`;
+      setNotice(message);
+      setActionAnnouncement(message);
+    } finally {
+      setCalendarEventPending(event.id, false);
+    }
+  }
 
   async function setTimelineStart(
     taskId: string,
@@ -7793,6 +7953,56 @@ export function PlannerClient({
                         const dateFailed = !dateLoaded && failedDates.has(date);
                         const dateLoading =
                           !dateLoaded && (loadingDates.has(date) || !failedDates.has(date));
+                        const dateCalendarEvents = (calendarEventsByDate[date] ?? []).filter(
+                          (event) => event.plannerDisposition === "visible"
+                        );
+                        const dateCalendarStatus = calendarEventsStatusByDate[date] ?? "idle";
+                        const calendarEventContent =
+                          dateCalendarEvents.length > 0 ||
+                          (dateCalendarStatus === "loading" && calendarEventsEnabled) ||
+                          dateCalendarStatus === "error" ? (
+                            <>
+                              {dateCalendarStatus === "loading" &&
+                              dateCalendarEvents.length === 0 ? (
+                                <p
+                                  role="status"
+                                  className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
+                                >
+                                  Loading calendar events…
+                                </p>
+                              ) : null}
+                              {dateCalendarStatus === "error" ? (
+                                <p
+                                  role="alert"
+                                  className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
+                                >
+                                  {dateCalendarEvents.length > 0
+                                    ? "Calendar events could not be refreshed."
+                                    : "Calendar events could not be loaded. Tasks are unaffected."}
+                                </p>
+                              ) : null}
+                              {dateCalendarEvents.map((event) => (
+                                <CalendarEventCard
+                                  key={event.id}
+                                  event={event}
+                                  pending={calendarEventPendingIds.has(event.id)}
+                                  disabled={
+                                    readOnly ||
+                                    !dateLoaded ||
+                                    quickAddOffline ||
+                                    event.stale ||
+                                    !calendarEventsEnabled
+                                  }
+                                  onDismiss={(selectedEvent) =>
+                                    setCalendarEventVisibility(selectedEvent, date, false)
+                                  }
+                                  onCreateTask={(selectedEvent) =>
+                                    createTaskFromCalendarEvent(selectedEvent, date)
+                                  }
+                                />
+                              ))}
+                            </>
+                          ) : undefined;
                         return [
                           date === getPlannerWeekStart(date)
                             ? renderWeeklyBacklogColumn(date, date !== startDate)
@@ -7826,6 +8036,7 @@ export function PlannerClient({
                               dateSubLabel={format(parseISO(date), "MMMM d")}
                               dateAccessibleLabel={dateLabels[date] ?? date}
                               tasks={dayTasks}
+                              calendarEvents={calendarEventContent}
                               plannedRepeatPreviews={
                                 dateLoaded ? plannedRepeatPreviewsByDate[date] : undefined
                               }

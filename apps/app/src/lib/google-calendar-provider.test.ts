@@ -306,7 +306,7 @@ describe("Google Calendar provider", () => {
     expect(observedSignal?.aborted).toBe(true);
   });
 
-  it("applies the accepted private, declined, working-location, and cancellation policy", () => {
+  it("applies privacy, availability, declined, working-location, and cancellation policy", () => {
     const interval = {
       start: { dateTime: "2026-08-09T10:00:00+02:00" },
       end: { dateTime: "2026-08-09T11:00:00+02:00" }
@@ -323,6 +323,18 @@ describe("Google Calendar provider", () => {
         "Europe/Zagreb"
       )
     ).toMatchObject({ title: "Review Spoof 👩‍💻", visibility: "details" });
+    expect(
+      normalizeGoogleCalendarEvent(
+        { id: "free", summary: "Optional review", transparency: "transparent", ...interval },
+        "Europe/Zagreb"
+      )
+    ).toMatchObject({ availability: "free" });
+    expect(
+      normalizeGoogleCalendarEvent(
+        { id: "busy", summary: "Required review", transparency: "opaque", ...interval },
+        "Europe/Zagreb"
+      )
+    ).toMatchObject({ availability: "busy" });
     expect(
       normalizeGoogleCalendarEvent(
         {
@@ -356,6 +368,7 @@ describe("Google Calendar provider", () => {
       originalStart: "2026-08-09T10:00:00+02:00",
       status: "cancelled",
       visibility: "busy",
+      availability: "busy",
       title: "Busy",
       interval: null,
       externalUrl: null

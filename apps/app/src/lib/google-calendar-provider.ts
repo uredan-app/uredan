@@ -208,6 +208,7 @@ export type NormalizedGoogleCalendarEvent = NormalizedGoogleCalendarEventIdentit
     | {
         status: "cancelled";
         visibility: "busy";
+        availability: "busy";
         title: "Busy";
         interval: null;
         externalUrl: null;
@@ -215,6 +216,7 @@ export type NormalizedGoogleCalendarEvent = NormalizedGoogleCalendarEventIdentit
     | {
         status: "active";
         visibility: "details" | "busy";
+        availability: "busy" | "free";
         title: string;
         interval:
           | {
@@ -703,6 +705,7 @@ export function normalizeGoogleCalendarEvent(
       originalStart: normalizedOriginalStart(event),
       status: "cancelled",
       visibility: "busy",
+      availability: "busy",
       title: "Busy",
       interval: null,
       externalUrl: null
@@ -735,6 +738,7 @@ export function normalizeGoogleCalendarEvent(
     originalStart: normalizedOriginalStart(event),
     status: "active",
     visibility: privateEvent ? "busy" : "details",
+    availability: event.transparency === "transparent" ? "free" : "busy",
     title: privateEvent ? "Busy" : (summary ?? "Busy"),
     interval,
     externalUrl: safeGoogleEventUrl(event.htmlLink)

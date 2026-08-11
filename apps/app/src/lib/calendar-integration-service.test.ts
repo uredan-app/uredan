@@ -1058,6 +1058,7 @@ describe("calendar integration lifecycle service", () => {
             originalStart: null,
             status: "cancelled",
             visibility: "busy",
+            availability: "busy",
             title: "Busy",
             interval: null,
             externalUrl: null
@@ -1075,6 +1076,7 @@ describe("calendar integration lifecycle service", () => {
             originalStart: null,
             status: "cancelled",
             visibility: "busy",
+            availability: "busy",
             title: "Busy",
             interval: null,
             externalUrl: null

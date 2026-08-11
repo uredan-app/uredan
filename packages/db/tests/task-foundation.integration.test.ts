@@ -749,9 +749,14 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     const listRepository = createTaskListRepository(harness.database);
     const profileRepository = createProfileRepository(harness.database);
     const list = await listRepository.create(ownerId, { name: "Launch" });
+    const existingToday = await taskRepository.create(ownerId, {
+      title: "Existing today",
+      plannedDate: "2026-08-10"
+    });
     const active = await taskRepository.create(ownerId, {
       title: "Active overdue",
-      plannedDate: "2026-08-08"
+      plannedDate: "2026-08-08",
+      plannedStartMinutes: 600
     });
     const hidden = await taskRepository.create(ownerId, {
       title: "Hidden overdue",
@@ -772,9 +777,15 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
     ).resolves.toBe(1);
     expect(await taskRepository.getById(ownerId, active.id)).toMatchObject({
       plannedDate: "2026-08-10",
+      plannedStartMinutes: null,
       listId: list.id,
       version: active.version + 2
     });
+    expect(
+      (await taskRepository.getPlannerRange(ownerId, { startDate: "2026-08-10", days: 1 })).map(
+        ({ id }) => id
+      )
+    ).toEqual([active.id, existingToday.id]);
     expect((await taskRepository.getTrash(ownerId))[0]).toMatchObject({
       id: hidden.id,
       plannedDate: "2026-08-08",

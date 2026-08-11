@@ -6,6 +6,7 @@ export * from "./components/braindump-panel";
 export * from "./components/braindump-toggle";
 export * from "./components/button";
 export * from "./components/calendar";
+export * from "./components/calendar-event-card";
 export * from "./components/checkbox";
 export * from "./components/context-menu";
 export * from "./components/day-column";

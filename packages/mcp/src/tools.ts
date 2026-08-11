@@ -108,7 +108,7 @@ const safeErrorMessages: Record<ApplicationErrorCode, string> = {
 
 const safeCalendarErrorMessages: Record<ApplicationErrorCode, string> = {
   ...safeErrorMessages,
-  PERMISSION_DENIED: "This connection does not grant calendar read permission.",
+  PERMISSION_DENIED: "This connection does not grant the required calendar permission.",
   INVALID_INPUT: "The calendar request was not valid.",
   UNAVAILABLE: "Calendar events are temporarily unavailable."
 };
@@ -307,8 +307,29 @@ const taskTitles: Record<TaskCapabilityId, string> = {
 };
 
 const calendarTitles: Record<CalendarCapabilityId, string> = {
-  "calendar.events.list": "List calendar events"
+  "calendar.events.list": "List calendar events",
+  "calendar.events.list_v2": "List calendar events with Planner state",
+  "calendar.events.set_planner_visibility": "Set calendar event Planner visibility",
+  "calendar.events.create_task": "Create task from calendar event"
 };
+
+function executeCalendarCapability(
+  id: CalendarCapabilityId,
+  application: CalendarApplication,
+  principal: ApplicationPrincipal,
+  input: never
+): Promise<unknown> {
+  switch (id) {
+    case "calendar.events.list":
+      return application.listEvents(principal, input);
+    case "calendar.events.list_v2":
+      return application.listEventsV2(principal, input);
+    case "calendar.events.set_planner_visibility":
+      return application.setPlannerVisibility(principal, input);
+    case "calendar.events.create_task":
+      return application.createTask(principal, input);
+  }
+}
 
 export function annotationsForCalendarCapability(id: CalendarCapabilityId): ToolAnnotations {
   const capability = calendarCapabilityRegistry[id];
@@ -602,7 +623,12 @@ export function registerUredanMcpTools(
             throw new ApplicationError("INVALID_INPUT", "The calendar request was not valid.");
           }
           const application = await calendarApplicationFor(principal);
-          const output = await application.listEvents(principal, parsedInput.data);
+          const output = await executeCalendarCapability(
+            id,
+            application,
+            principal,
+            parsedInput.data as never
+          );
           const parsedOutput = capability.schemas.output.safeParse(output);
           if (!parsedOutput.success) {
             throw new ApplicationError(

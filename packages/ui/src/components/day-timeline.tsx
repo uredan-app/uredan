@@ -70,6 +70,8 @@ type DayTimelineEventBase = {
   sourceCount?: number;
   continuesBefore?: boolean;
   continuesAfter?: boolean;
+  availability?: "busy" | "free";
+  plannerDisposition?: "visible" | "dismissed" | "task_created";
 };
 
 export type DayTimelineEvent = DayTimelineEventBase &
@@ -111,7 +113,7 @@ export type DayTimelineProps = {
 };
 
 export type ArrangedDayTimelineTask = DayTimelineTask & {
-  displayStartMinutes: number;
+  displayStartMinutes: number | null;
   displayDurationMinutes: number;
   fixed: boolean;
 };
@@ -198,7 +200,7 @@ function nextFlexibleStart(
   duration: number,
   fixedIntervals: Array<{ start: number; end: number }>,
   increment: PlanningIncrementMinutes
-): number {
+): number | null {
   let start = snapTimelineMinutesUp(requestedStart, increment);
   for (const interval of fixedIntervals) {
     if (start + duration <= interval.start) break;
@@ -206,13 +208,14 @@ function nextFlexibleStart(
       start = snapTimelineMinutesUp(interval.end, increment);
     }
   }
-  return Math.min(DAY_MINUTES - increment, start);
+  return start + duration <= DAY_MINUTES ? start : null;
 }
 
 export function arrangeDayTimelineTasks(
   tasks: DayTimelineTask[],
   workingStartMinutes: number,
-  increment: PlanningIncrementMinutes = 5
+  increment: PlanningIncrementMinutes = 5,
+  blockedIntervals: Array<{ start: number; end: number }> = []
 ): ArrangedDayTimelineTask[] {
   const activeTasks = tasks.filter((task) => !task.completed);
   const fixedIntervals = activeTasks
@@ -221,6 +224,14 @@ export function arrangeDayTimelineTasks(
       start: task.plannedStartMinutes!,
       end: Math.min(DAY_MINUTES, task.plannedStartMinutes! + taskDuration(task))
     }))
+    .concat(
+      blockedIntervals
+        .map(({ start, end }) => ({
+          start: Math.max(0, Math.min(DAY_MINUTES, start)),
+          end: Math.max(0, Math.min(DAY_MINUTES, end))
+        }))
+        .filter(({ start, end }) => end > start)
+    )
     .toSorted((left, right) => left.start - right.start || left.end - right.end);
   let flexibleCursor = snapTimelineMinutesUp(workingStartMinutes, increment);
 
@@ -243,7 +254,9 @@ export function arrangeDayTimelineTasks(
       fixedIntervals,
       increment
     );
-    flexibleCursor = displayStartMinutes + taskDuration(task);
+    if (displayStartMinutes !== null) {
+      flexibleCursor = displayStartMinutes + taskDuration(task);
+    }
     return {
       ...task,
       displayStartMinutes,
@@ -270,6 +283,16 @@ export function arrangeDayTimelineTasks(
       }
     ];
   });
+}
+
+export function calendarBusyIntervals(
+  events: DayTimelineEvent[]
+): Array<{ start: number; end: number }> {
+  return events.flatMap((event) =>
+    event.kind === "timed" && event.availability !== "free"
+      ? [{ start: event.startMinutes, end: event.endMinutes }]
+      : []
+  );
 }
 
 export type DayTimelineTaskLayout = {
@@ -362,7 +385,7 @@ function eventContinuation(event: DayTimelineEvent): string | null {
 }
 
 function eventSourceDescription(event: DayTimelineEvent): string {
-  const values = [eventProvenance(event)];
+  const values = [eventProvenance(event), event.availability === "free" ? "Free" : "Busy"];
   if (event.sourceCount && event.sourceCount > 1) {
     values.push(`Available via ${event.sourceCount} accounts`);
   }
@@ -449,11 +472,13 @@ export function DayTimeline({
     return arrangeDayTimelineTasks(
       previewedTasks,
       Math.max(workingHours.startMinutes, currentMinutes ?? workingHours.startMinutes),
-      planningIncrementMinutes
+      planningIncrementMinutes,
+      calendarBusyIntervals(events)
     );
   }, [
     currentMinutes,
     durationPreview,
+    events,
     movePreview,
     planningIncrementMinutes,
     tasks,
@@ -479,13 +504,19 @@ export function DayTimeline({
   const intervalLayout = useMemo(
     () =>
       layoutDayTimelineIntervals([
-        ...arrangedTasks.map((task) => ({
-          key: `task:${task.id}`,
-          startMinutes: task.displayStartMinutes,
-          endMinutes:
-            task.displayStartMinutes +
-            Math.max(task.displayDurationMinutes, MINIMUM_VISIBLE_BLOCK_MINUTES)
-        })),
+        ...arrangedTasks.flatMap((task) =>
+          task.displayStartMinutes === null
+            ? []
+            : [
+                {
+                  key: `task:${task.id}`,
+                  startMinutes: task.displayStartMinutes,
+                  endMinutes:
+                    task.displayStartMinutes +
+                    Math.max(task.displayDurationMinutes, MINIMUM_VISIBLE_BLOCK_MINUTES)
+                }
+              ]
+        ),
         ...timedEvents.map((event) => ({
           key: `event:${event.id}`,
           startMinutes: event.startMinutes,
@@ -522,7 +553,14 @@ export function DayTimeline({
   );
 
   function moveStart(event: PointerEvent<HTMLDivElement>, task: ArrangedDayTimelineTask) {
-    if (task.completed || readOnly || pendingTaskIds.has(task.id)) return;
+    if (
+      task.completed ||
+      task.displayStartMinutes === null ||
+      readOnly ||
+      pendingTaskIds.has(task.id)
+    ) {
+      return;
+    }
     const originY = event.clientY;
     const originMinutes = task.displayStartMinutes;
     interactionCleanupRef.current?.();
@@ -562,11 +600,19 @@ export function DayTimeline({
   }
 
   function resizeStart(event: PointerEvent<HTMLButtonElement>, task: ArrangedDayTimelineTask) {
-    if (task.completed || readOnly || pendingTaskIds.has(task.id)) return;
+    if (
+      task.completed ||
+      task.displayStartMinutes === null ||
+      readOnly ||
+      pendingTaskIds.has(task.id)
+    ) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const originY = event.clientY;
     const originDuration = taskDuration(task);
+    const originStartMinutes = task.displayStartMinutes;
     interactionCleanupRef.current?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     const move = (moveEvent: globalThis.PointerEvent) => {
@@ -574,7 +620,7 @@ export function DayTimeline({
         taskId: task.id,
         durationMinutes: snapDuration(
           originDuration + ((moveEvent.clientY - originY) / hourHeight) * 60,
-          task.displayStartMinutes,
+          originStartMinutes,
           planningIncrementMinutes
         )
       });
@@ -588,7 +634,7 @@ export function DayTimeline({
     const finish = (upEvent: globalThis.PointerEvent) => {
       const next = snapDuration(
         originDuration + ((upEvent.clientY - originY) / hourHeight) * 60,
-        task.displayStartMinutes,
+        originStartMinutes,
         planningIncrementMinutes
       );
       setDurationPreview(null);
@@ -660,6 +706,7 @@ export function DayTimeline({
                   const startPassed =
                     !task.completed &&
                     currentMinutes != null &&
+                    task.displayStartMinutes !== null &&
                     task.displayStartMinutes < currentMinutes;
                   return (
                     <li
@@ -678,8 +725,18 @@ export function DayTimeline({
                       )}
                     >
                       <span
-                        data-timeline-start-time={formatTimelineTime(task.displayStartMinutes)}
-                        data-state={startPassed ? "past" : "scheduled"}
+                        data-timeline-start-time={
+                          task.displayStartMinutes === null
+                            ? undefined
+                            : formatTimelineTime(task.displayStartMinutes)
+                        }
+                        data-state={
+                          task.displayStartMinutes === null
+                            ? "unavailable"
+                            : startPassed
+                              ? "past"
+                              : "scheduled"
+                        }
                         className={cn(
                           "block bg-transparent text-xs font-semibold leading-4 tabular-nums",
                           startPassed
@@ -691,12 +748,20 @@ export function DayTimeline({
                                 : "text-muted-foreground"
                         )}
                       >
-                        {formatTimelineTime(task.displayStartMinutes)}
+                        {task.displayStartMinutes === null
+                          ? "No open time"
+                          : formatTimelineTime(task.displayStartMinutes)}
                       </span>
                       <p className="mt-0.5 min-w-0 text-sm font-medium leading-5">{task.title}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {taskDuration(task)} min ·{" "}
-                        {task.completed ? "Completed" : task.fixed ? "Scheduled" : "Automatic"}
+                        {task.completed
+                          ? "Completed"
+                          : task.fixed
+                            ? "Scheduled"
+                            : task.displayStartMinutes === null
+                              ? "Unplaced"
+                              : "Automatic"}
                       </p>
                       <TimelineTaskMetadata task={task} />
                     </li>
@@ -888,7 +953,8 @@ export function DayTimeline({
                   />
                 ) : null}
                 {renderTimelineDropTargets?.({ hourHeight, planningIncrementMinutes })}
-                {arrangedTasks.map((task) => {
+                {arrangedTasks.flatMap((task) => {
+                  if (task.displayStartMinutes === null) return [];
                   const start = task.displayStartMinutes;
                   const duration = taskDuration(task);
                   const displayDuration = task.displayDurationMinutes;
@@ -904,7 +970,7 @@ export function DayTimeline({
                   const startPassed =
                     !task.completed && currentMinutes != null && start < currentMinutes;
                   const completedAt = task.completedAtMinutes ?? start + displayDuration;
-                  return (
+                  return [
                     <div
                       key={task.id}
                       className="absolute z-20"
@@ -1036,7 +1102,7 @@ export function DayTimeline({
                         </button>
                       ) : null}
                     </div>
-                  );
+                  ];
                 })}
                 {timedEvents.map((event) => {
                   const start = Math.max(0, Math.min(DAY_MINUTES, event.startMinutes));

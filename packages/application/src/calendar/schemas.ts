@@ -90,34 +90,50 @@ export const calendarExternalUrlSchema = z
   .max(4_096)
   .refine(isSafeGoogleCalendarUrl, "Expected a supported Google Calendar event URL.");
 
+const calendarEventProjectionFields = {
+  id: z.uuid(),
+  provider: z.literal("google"),
+  title: z.string().trim().min(1).max(500),
+  visibility: z.enum(["details", "busy"]),
+  interval: calendarEventIntervalSchema,
+  source: z
+    .object({
+      calendarLabel: z.string().trim().min(1).max(500),
+      accountLabel: z.string().trim().min(1).max(320).nullable(),
+      availableViaAccounts: z.number().int().min(1).max(100),
+      externalUrl: calendarExternalUrlSchema.nullable()
+    })
+    .strict(),
+  stale: z.boolean(),
+  lastConfirmedAt: z.iso.datetime({ offset: true })
+} as const;
+
+function validateRedactedTitle(
+  value: { title: string; visibility: "details" | "busy" },
+  context: z.RefinementCtx
+) {
+  if (value.visibility === "busy" && value.title !== "Busy") {
+    context.addIssue({
+      code: "custom",
+      message: "A redacted calendar event must use the canonical Busy title.",
+      path: ["title"]
+    });
+  }
+}
+
 export const calendarEventProjectionSchema = z
+  .object(calendarEventProjectionFields)
+  .strict()
+  .superRefine(validateRedactedTitle);
+
+export const calendarEventProjectionV2Schema = z
   .object({
-    id: z.uuid(),
-    provider: z.literal("google"),
-    title: z.string().trim().min(1).max(500),
-    visibility: z.enum(["details", "busy"]),
-    interval: calendarEventIntervalSchema,
-    source: z
-      .object({
-        calendarLabel: z.string().trim().min(1).max(500),
-        accountLabel: z.string().trim().min(1).max(320).nullable(),
-        availableViaAccounts: z.number().int().min(1).max(100),
-        externalUrl: calendarExternalUrlSchema.nullable()
-      })
-      .strict(),
-    stale: z.boolean(),
-    lastConfirmedAt: z.iso.datetime({ offset: true })
+    ...calendarEventProjectionFields,
+    availability: z.enum(["busy", "free"]),
+    plannerDisposition: z.enum(["visible", "dismissed", "task_created"])
   })
   .strict()
-  .superRefine(({ title, visibility }, context) => {
-    if (visibility === "busy" && title !== "Busy") {
-      context.addIssue({
-        code: "custom",
-        message: "A redacted calendar event must use the canonical Busy title.",
-        path: ["title"]
-      });
-    }
-  });
+  .superRefine(validateRedactedTitle);
 
 export const calendarEventsListOutputSchema = z
   .object({
@@ -126,15 +142,78 @@ export const calendarEventsListOutputSchema = z
   })
   .strict();
 
+export const calendarEventsListV2OutputSchema = z
+  .object({
+    projectionEpoch: calendarProjectionEpochSchema,
+    events: z.array(calendarEventProjectionV2Schema).max(5_000)
+  })
+  .strict();
+
+const calendarMutationIdSchema = z.uuid();
+const calendarEventIdSchema = z.uuid();
+
+export const calendarEventPlannerVisibilityInputSchema = z
+  .object({
+    mutationId: calendarMutationIdSchema,
+    eventId: calendarEventIdSchema,
+    visible: z.boolean()
+  })
+  .strict();
+
+export const calendarEventPlannerVisibilityOutputSchema = z
+  .object({
+    eventId: calendarEventIdSchema,
+    plannerDisposition: z.enum(["visible", "dismissed"])
+  })
+  .strict();
+
+export const calendarEventCreateTaskInputSchema = z
+  .object({
+    mutationId: calendarMutationIdSchema,
+    eventId: calendarEventIdSchema,
+    plannedDate: dateOnlySchema
+  })
+  .strict();
+
+export const calendarEventCreateTaskOutputSchema = z
+  .object({
+    eventId: calendarEventIdSchema,
+    plannerDisposition: z.literal("task_created"),
+    taskId: z.uuid()
+  })
+  .strict();
+
 export const calendarCapabilitySchemasById = {
   "calendar.events.list": {
     input: calendarEventsListInputSchema,
     output: calendarEventsListOutputSchema
+  },
+  "calendar.events.list_v2": {
+    input: calendarEventsListInputSchema,
+    output: calendarEventsListV2OutputSchema
+  },
+  "calendar.events.set_planner_visibility": {
+    input: calendarEventPlannerVisibilityInputSchema,
+    output: calendarEventPlannerVisibilityOutputSchema
+  },
+  "calendar.events.create_task": {
+    input: calendarEventCreateTaskInputSchema,
+    output: calendarEventCreateTaskOutputSchema
   }
 } as const;
 
 export type CalendarEventsListInput = z.output<typeof calendarEventsListInputSchema>;
 export type CalendarEventInterval = z.output<typeof calendarEventIntervalSchema>;
 export type CalendarEventProjection = z.output<typeof calendarEventProjectionSchema>;
+export type CalendarEventProjectionV2 = z.output<typeof calendarEventProjectionV2Schema>;
 export type CalendarEventsListOutput = z.output<typeof calendarEventsListOutputSchema>;
+export type CalendarEventsListV2Output = z.output<typeof calendarEventsListV2OutputSchema>;
+export type CalendarEventPlannerVisibilityInput = z.output<
+  typeof calendarEventPlannerVisibilityInputSchema
+>;
+export type CalendarEventPlannerVisibilityOutput = z.output<
+  typeof calendarEventPlannerVisibilityOutputSchema
+>;
+export type CalendarEventCreateTaskInput = z.output<typeof calendarEventCreateTaskInputSchema>;
+export type CalendarEventCreateTaskOutput = z.output<typeof calendarEventCreateTaskOutputSchema>;
 export type CalendarCapabilityId = keyof typeof calendarCapabilitySchemasById;

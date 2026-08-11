@@ -2,8 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-09 (one-hour planning increment and calendar overlay
-  supersession)
+- Amended: 2026-08-11 (calendar Busy-time constraints)
 - Partially superseded by:
   [ADR 0027](./0027-read-only-calendar-integrations.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
@@ -109,14 +108,18 @@ adapters with versioned schemas. Timeline and duration writes use the existing
 owner lock, task version, revision, change log, entitlement, and offline-replica
 contract.
 
-Calendar integrations, external availability calculation, optimization beyond
-deterministic list order, multiple blocks per task, actual-time tracking,
+Calendar publishing, optimization beyond deterministic list order and the
+bounded Busy-time rule below, multiple blocks per task, actual-time tracking,
 timers, and per-weekday work schedules remain out of scope. Completion history
 does not claim when work actually started or how long it took.
 
-ADR 0027 later accepts only a read-only external calendar-event overlay in
-Plan and Timeline. It does not change this decision's task placement,
-availability, optimization, duration, or interaction semantics.
+ADR 0027 later accepts a read-only external calendar-event projection. A timed
+event marked Busy is a fixed unavailable interval for derived automatic task
+placement; a Free event is display-only. Fixed task starts remain
+user-authoritative and may overlap visibly. If no non-Busy interval remains in
+the local day, a flexible task is presented as having no open time instead of
+being placed inside a Busy event. This does not persist an inferred start,
+optimize list order, or change duration.
 
 ## Consequences
 

@@ -61,7 +61,10 @@ revision, change record, and tombstone behavior as browser and offline-sync
 writes, so connected browser replicas observe MCP changes.
 
 The initial scopes are `tasks:read`, `tasks:write`, `tasks:delete`,
-`preferences:read`, and `preferences:write`. Read-only entitlement preserves
+`preferences:read`, and `preferences:write`. Calendar expansion adds
+`calendar:read` for external-event projections and `calendar:write` only for
+owner-scoped Uredan Planner visibility; it never grants provider writes.
+Explicit event-to-task creation requires `tasks:write`. Read-only entitlement preserves
 task and preference reads plus preference writes, while the server rejects task
 mutations at the exact trial or subscription expiry boundary. Permanent task
 deletion always requires `tasks:delete`.

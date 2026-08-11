@@ -23,6 +23,7 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
 });
 
 import { GET } from "./route";
+import { GET as GET_V2 } from "./v2/route";
 
 const output = {
   projectionEpoch: "7:33333333-3333-4333-8333-333333333333",
@@ -60,7 +61,17 @@ describe("GET /api/calendar/events", () => {
     routeMocks.rolloutState.mockReturnValue({ enabled: true, available: true });
     routeMocks.enforceRateLimit.mockResolvedValue(undefined);
     routeMocks.getBrowserCalendarApplication.mockResolvedValue({
-      application: { listEvents: vi.fn(async () => output) },
+      application: {
+        listEvents: vi.fn(async () => output),
+        listEventsV2: vi.fn(async () => ({
+          ...output,
+          events: output.events.map((event) => ({
+            ...event,
+            availability: "busy",
+            plannerDisposition: "visible"
+          }))
+        }))
+      },
       ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
       principal: { trusted: true }
     });
@@ -80,6 +91,20 @@ describe("GET /api/calendar/events", () => {
     expect(routeMocks.enforceRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: runtime.ownerId })
     );
+  });
+
+  it("serves availability and Planner disposition from the versioned route", async () => {
+    const response = await GET_V2(request("start=2026-08-10&days=1"));
+    const runtime = await routeMocks.getBrowserCalendarApplication.mock.results[0]!.value;
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      events: [expect.objectContaining({ availability: "busy", plannerDisposition: "visible" })]
+    });
+    expect(runtime.application.listEventsV2).toHaveBeenCalledWith(runtime.principal, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10"
+    });
   });
 
   it.each([
