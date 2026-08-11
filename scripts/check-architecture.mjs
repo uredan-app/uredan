@@ -93,6 +93,12 @@ try {
     "push:",
     "branches:\n      - main",
     "workflow_dispatch:",
+    "name: Classify production impact",
+    "needs: prepare",
+    "filter=all",
+    "git merge-base --is-ancestor",
+    'select(.name == "Stage, verify, and promote both Vercel projects" and .conclusion == "success")',
+    "node scripts/ci-impact.mjs",
     "--reconcile",
     "steps.preflight.outputs.already_released != 'true'"
   ];
@@ -130,6 +136,59 @@ try {
   }
 } catch {
   violations.push(`${productionReleaseWorkflowPath}: automatic production release is required.`);
+}
+
+const pullRequestWorkflowPath = ".github/workflows/ci.yml";
+try {
+  const workflow = await readFile(join(root, pullRequestWorkflowPath), "utf8");
+  const requiredFragments = [
+    "converted_to_draft",
+    "cancel-in-progress: true",
+    "statuses: read",
+    "name: Validate monorepo",
+    "node scripts/ci-impact.mjs",
+    "node scripts/vercel-preview-status.mjs",
+    "Vercel – uredan-app",
+    "Vercel – uredan-web"
+  ];
+  for (const fragment of requiredFragments) {
+    if (!workflow.includes(fragment)) {
+      violations.push(
+        `${pullRequestWorkflowPath}: missing cost-aware required-check invariant ${fragment}.`
+      );
+    }
+  }
+  if (workflow.match(/^\s*runs-on:\s+/gm)?.length !== 1) {
+    violations.push(
+      `${pullRequestWorkflowPath}: pull-request validation must retain one hosted job and one minute-rounding boundary.`
+    );
+  }
+} catch {
+  violations.push(`${pullRequestWorkflowPath}: pull-request validation workflow is required.`);
+}
+
+const fullCiWorkflowPath = ".github/workflows/ci-full.yml";
+try {
+  const workflow = await readFile(join(root, fullCiWorkflowPath), "utf8");
+  for (const fragment of [
+    "workflow_dispatch:",
+    'UREDAN_E2E_VIDEO: "off"',
+    "playwright test",
+    "--workers=2 --retries=1"
+  ]) {
+    if (!workflow.includes(fragment)) {
+      violations.push(
+        `${fullCiWorkflowPath}: missing manual browser-matrix invariant ${fragment}.`
+      );
+    }
+  }
+  if (/^\s*schedule:\s*$/m.test(workflow)) {
+    violations.push(
+      `${fullCiWorkflowPath}: the unstable full browser matrix must remain manual until separately reviewed.`
+    );
+  }
+} catch {
+  violations.push(`${fullCiWorkflowPath}: manual full browser workflow is required.`);
 }
 
 for (const name of files

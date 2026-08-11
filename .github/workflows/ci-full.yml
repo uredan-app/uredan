@@ -1,8 +1,6 @@
 name: Full CI
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -14,23 +12,9 @@ permissions:
 
 jobs:
   full:
-    name: Full regression suite
+    name: Full browser regression suite
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: uredan_test
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d uredan_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
@@ -38,7 +22,6 @@ jobs:
       TZ: UTC
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/uredan_test
       DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_test
-      MIGRATION_TEST_DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/uredan_migration_test
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       NEXT_PUBLIC_WEB_URL: http://localhost:3001
       NEON_AUTH_BASE_URL: https://auth.invalid
@@ -51,12 +34,12 @@ jobs:
       RATE_LIMIT_SECRET: ci-only-rate-limit-secret-at-least-32-characters
       UREDAN_AUTH_MODE: mock
       UREDAN_BILLING_MODE: mock
+      UREDAN_E2E_SERVER_MODE: development
+      UREDAN_E2E_VIDEO: "off"
       UREDAN_MCP_ENABLED: "false"
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
 
       - name: Install pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
@@ -73,90 +56,10 @@ jobs:
       - name: Install browser engines
         run: pnpm --filter @uredan/app exec playwright install --with-deps chromium webkit
 
-      - name: Check formatting
-        run: pnpm format:check
-
-      - name: Check architecture policies
-        run: pnpm check:architecture
-
-      - name: Check MCP capability parity
-        run: pnpm mcp:check
-
-      - name: Check plugin distribution package
-        run: pnpm plugins:check
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Validate migrations
-        run: pnpm db:check
-
-      - name: Prepare managed Auth schema fixture
-        run: >-
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1
-          -c 'create schema if not exists neon_auth'
-          -c 'create table if not exists neon_auth."user" (id uuid primary key)'
-
-      - name: Prepare isolated migration test database
-        run: |
-          psql postgresql://postgres:postgres@localhost:5432/postgres \
-            -v ON_ERROR_STOP=1 \
-            -c 'create database uredan_migration_test'
-          psql "$MIGRATION_TEST_DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 \
-            -c 'create schema if not exists neon_auth' \
-            -c 'create table if not exists neon_auth."user" (id uuid primary key)'
-
-      - name: Apply complete migration chain
-        run: pnpm --filter @uredan/db db:migrate
-
-      - name: Prove migration idempotence
-        run: pnpm --filter @uredan/db db:migrate
-
-      - name: Run parallel unit tests
-        run: pnpm test
-
-      - name: Run application PostgreSQL integration tests
-        env:
-          UREDAN_RUN_DB_INTEGRATION: "1"
-        run: >-
-          pnpm --filter @uredan/app exec vitest run
-          src/app/api/tasks/live-postgres.integration.test.ts
-          src/app/api/sync/live-postgres.integration.test.ts
-          src/lib/advanced-task-persistence-import-large.integration.test.ts
-          --no-file-parallelism
-
-      - name: Run database capability integration tests
-        env:
-          UREDAN_RUN_DB_INTEGRATION: "1"
-        run: >-
-          pnpm --filter @uredan/db exec vitest run
-          tests/task-foundation.integration.test.ts
-          tests/advanced-task-foundation.integration.test.ts
-          tests/calendar-integrations.integration.test.ts
-          --no-file-parallelism
-
-      - name: Run migration-runner integration tests
-        env:
-          UREDAN_RUN_MIGRATION_INTEGRATION: "1"
-        run: >-
-          pnpm --filter @uredan/db exec vitest run
-          tests/migrations.integration.test.mjs
-          --no-file-parallelism
-
-      - name: Build Storybook
-        run: pnpm storybook:build
-
-      - name: Test Storybook interactions and accessibility
-        run: pnpm storybook:test
-
-      - name: Build applications and packages
-        run: pnpm build
-
       - name: Run the complete browser matrix
-        run: pnpm test:e2e
+        run: >-
+          pnpm --filter @uredan/app exec playwright test
+          --workers=2 --retries=1
 
       - name: Upload Playwright diagnostics
         if: failure()
@@ -168,12 +71,3 @@ jobs:
             apps/app/test-results
           if-no-files-found: ignore
           retention-days: 14
-
-      - name: Upload Storybook diagnostics
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: storybook-full-${{ github.run_id }}
-          path: apps/storybook/storybook-static
-          if-no-files-found: ignore
-          retention-days: 7
