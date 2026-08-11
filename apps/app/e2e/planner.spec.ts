@@ -3714,7 +3714,7 @@ test("keeps dense-list pointer dragging free of catastrophic main-thread stalls"
   await page.mouse.move(start.x + 12, start.y + 8);
   await expect(source.locator("[data-task-drag-source-ghost]")).toBeVisible();
   await page.mouse.move(
-    destinationBox!.x + destinationBox!.width * 0.2,
+    destinationBox!.x + destinationBox!.width * 0.8,
     destinationBox!.y + Math.min(destinationBox!.height - 120, 360),
     { steps: 24 }
   );

@@ -6,6 +6,8 @@ Reviewed: 2026-07-29
 
 Visual composition amended: 2026-08-01
 
+Action placement amended: 2026-08-12
+
 Placement-move feedback amended: 2026-08-02 by
 [ADR 0019](../adr/0019-exclusive-braindump-placement.md)
 
@@ -226,30 +228,76 @@ rollback; it never grants access or changes mutation semantics.
 - Regression gates: format, architecture, lint, typecheck, UI/app tests,
   Storybook build/tests, app build, and relevant Playwright projects.
 
-## Narrow follow-up: compact shadcn action composition
+## Narrow follow-up: bottom-aligned action composition
 
-The user-supplied shadcn notification reference was reviewed on 2026-08-01
-against the existing Uredan Sonner implementation and Storybook coverage. The
-action toast reserved a wide close-button column, placed a 44 px Undo button
-beside wrapping copy, and wrapped the action onto a second mobile row. That
-made a simple recoverable action look heavier than the task card it described.
+Reviewed: 2026-08-12
 
-Action-bearing notifications now use one compact two-column composition:
-title and optional description at the left, with one small high-contrast action
-aligned at the right. The action remains persistent, deduplicated, and polite.
-It does not steal focus. The permanent close-button column is removed from the
-resting action-notification layout; its labelled close action appears on hover
-or keyboard focus, touch keeps swipe dismissal, and route cleanup still removes
-stale actions. Passive failures keep their always-visible labelled close button
-and eight-second timeout.
+### User outcome and frequency
+
+The user-supplied Calendar dismissal capture shows Undo centered beside a
+multi-line message. Recovery notifications are occasional, but their reading
+order should always be message first and action second. Success means the
+action sits in a footer row at the bottom of the notification instead of
+interrupting the text at its vertical midpoint.
+
+### Existing journey and regression surface
+
+The journey remains action, notification, optional Undo, and focus return. The
+standard-flow step delta is zero. The shared Sonner primitive serves Calendar
+dismissal, Trash recovery, Planner sync recovery, and dialog-scoped actions, so
+the regression surface includes every action-bearing notification, long and
+short copy, stacked notifications, keyboard order, touch targets, swipe and
+Close dismissal, mobile safe-area placement, dark mode, and reduced motion.
+
+### Current pattern evidence
+
+The supplied production capture, shared component, and Storybook narrow story
+were rechecked. The current two-column grid vertically centers the action beside
+the content, which makes it appear in the middle whenever title and description
+wrap. The accepted research above still covers placement, persistence,
+deduplication, focus, and dismissal. This is a narrow hierarchy correction to
+that exact pattern, so additional external product research would not change
+the workflow decision.
+
+### Options and rejected alternatives
+
+1. Keep the action centered beside the copy. Rejected because it produces the
+   reported midpoint placement and competes with reading the message.
+2. Stretch the action across the full notification width. Rejected because a
+   single short recovery action would become visually dominant and bulky.
+3. Place the action in its own bottom row and align it to the trailing edge.
+   Selected because it follows reading order, preserves a compact button, and
+   works consistently for one-line and wrapping content.
+
+### Recommended integration and before/after steps
+
+Before, title and description occupy the left grid column while the action is
+centered in a right column. After, title and description occupy the first row
+and one compact action occupies a trailing-aligned footer row. The action
+remains persistent, deduplicated, polite, and focus-neutral. The labelled close
+action still appears on hover or keyboard focus, touch keeps swipe dismissal,
+and route cleanup still removes stale actions. Passive failures retain their
+always-visible close action and eight-second timeout.
+
+### State, responsive, accessibility, and data contract
 
 Desktop action buttons use the compact shared-button height. At touch widths
 their effective target remains 44 px. Long copy wraps only in the content
-column, the action stays aligned, safe-area offsets remain unchanged, and
-reduced motion removes the close-affordance transition. Storybook covers
-keyboard entry, close and Undo focus, narrow layout, dark mode, and
-passive-error close behavior. Planner end-to-end coverage verifies persistent
-Trash recovery while successful placement moves create no notification.
+row, the action stays at the bottom trailing edge, and the notification remains
+within the viewport. Loading, empty, error, disabled, read-only, rollback, and
+destructive semantics do not change. Keyboard order remains notification,
+Close, then action; the action does not steal focus. Safe-area offsets, swipe,
+status text, semantic colors, reduced motion, ownership, persistence, and
+browser/MCP contracts are unchanged.
+
+### Verification plan
+
+Storybook asserts the content and action occupy separate grid rows, the action
+is trailing-aligned, desktop and 375 px touch sizing remain correct, long copy
+does not overflow, and keyboard Close/Undo focus and dismissal still work.
+Dark-mode, passive-error, reduced-motion, scoped-toaster, Planner Trash, and
+Calendar dismissal behavior retain their existing coverage. Inspect a rendered
+desktop and 375 px action notification before release.
 
 ## Narrow follow-up: quiet successful placement moves
 
