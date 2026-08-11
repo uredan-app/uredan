@@ -2533,6 +2533,7 @@ export function PlannerClient({
   }, []);
 
   useLayoutEffect(() => {
+    if (!replicaStartupReady) return;
     if (window.matchMedia("(max-width: 767px)").matches) return;
     const container = plannerScrollRef.current;
     if (!container) return;
@@ -2558,7 +2559,7 @@ export function PlannerClient({
     requestAnimationFrame(() => {
       scrollRecycleLockedRef.current = false;
     });
-  }, [alignPlannerDate, dateKey]);
+  }, [alignPlannerDate, dateKey, replicaStartupReady]);
 
   useLayoutEffect(() => {
     if (
