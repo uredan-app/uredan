@@ -1503,9 +1503,11 @@ launch failure, and recoverable destructive actions such as Move to Trash.
   failures by operation.
 - Keep a notification with Undo or another unique recovery action present until
   the user acts or dismisses it. Expose at most one action.
-- Compose an action notification as one compact two-column row: title and
-  optional description at the left, with one small high-contrast action at the
-  right. Do not reserve a second action row or permanent close-button column.
+- Compose an action notification as one compact two-row layout: title and
+  optional description first, followed by one trailing-aligned high-contrast
+  action in a footer row. The action must read as the next step after the
+  message instead of interrupting the copy at its vertical midpoint. Do not
+  reserve a permanent close-button column.
   Its labelled close action appears on hover or keyboard focus, and touch keeps
   swipe dismissal. Passive failures retain their always-visible close action.
 - Do not move focus when a notification appears. Use the notification's polite

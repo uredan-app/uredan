@@ -65,9 +65,9 @@ export const UndoAction: Story = {
       <Button
         type="button"
         onClick={() => {
-          notifications.action("Moved Prepare weekly review", {
+          notifications.action("Dismissed “Total Solar Eclipse Spain” from Planner", {
             id: "storybook-undo-action",
-            description: "Undo returns it to its previous position.",
+            description: "The Google Calendar event was not changed.",
             action: {
               label: "Undo",
               onClick: undoMove
@@ -85,17 +85,25 @@ export const UndoAction: Story = {
 
     const trigger = canvas.getByRole("button", { name: "Move task" });
     await userEvent.click(trigger);
+    const title = await documentBody.findByText(
+      "Dismissed “Total Solar Eclipse Spain” from Planner"
+    );
+    const notification = title.closest("[data-sonner-toast]");
+    const content = notification?.querySelector<HTMLElement>("[data-content]");
     const undo = await documentBody.findByRole("button", { name: "Undo" });
     const dismiss = documentBody.getByRole("button", { name: "Dismiss notification" });
+    await waitFor(() => expect(notification).toBeVisible());
+    await expect(getComputedStyle(content!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(undo).gridRowStart).toBe("2");
+    await expect(getComputedStyle(undo).justifySelf).toBe("end");
+    await expect(undo.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      content!.getBoundingClientRect().bottom
+    );
     await expect(dismiss).not.toBeVisible();
     await userEvent.keyboard("{Alt>}t{/Alt}");
-    await expect(
-      documentBody.getByText("Moved Prepare weekly review").closest("[data-sonner-toaster]")
-    ).toHaveFocus();
+    await expect(title.closest("[data-sonner-toaster]")).toHaveFocus();
     await userEvent.tab();
-    await expect(
-      documentBody.getByText("Moved Prepare weekly review").closest("[data-sonner-toast]")
-    ).toHaveFocus();
+    await expect(notification).toHaveFocus();
     await userEvent.tab();
     await expect(dismiss).toHaveFocus();
     await waitFor(() => expect(dismiss).toBeVisible());
@@ -104,7 +112,9 @@ export const UndoAction: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(undoMove).toHaveBeenCalledTimes(1);
     await waitFor(() => {
-      expect(documentBody.queryByText("Moved Prepare weekly review")).not.toBeInTheDocument();
+      expect(
+        documentBody.queryByText("Dismissed “Total Solar Eclipse Spain” from Planner")
+      ).not.toBeInTheDocument();
     });
     await waitFor(() => expect(trigger).toHaveFocus());
   }
@@ -215,8 +225,17 @@ export const Narrow: Story = {
     ).closest("[data-sonner-toast]");
     await waitFor(() => expect(notification).toBeVisible());
     await expect(notification).toHaveAttribute("data-y-position", "bottom");
-    await waitFor(() => expect(documentBody.getByRole("button", { name: "Undo" })).toBeVisible());
+    const undo = documentBody.getByRole("button", { name: "Undo" });
+    const content = notification?.querySelector<HTMLElement>("[data-content]");
+    await waitFor(() => expect(undo).toBeVisible());
     await expect(notification).toHaveStyle({ display: "grid" });
+    await expect(getComputedStyle(content!).gridRowStart).toBe("1");
+    await expect(getComputedStyle(undo).gridRowStart).toBe("2");
+    await expect(getComputedStyle(undo).justifySelf).toBe("end");
+    await expect(undo.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      content!.getBoundingClientRect().bottom
+    );
+    await expect(undo.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     const bounds = notification?.getBoundingClientRect();
     await expect(bounds?.left).toBeGreaterThanOrEqual(0);
     await expect(bounds?.right).toBeLessThanOrEqual(
