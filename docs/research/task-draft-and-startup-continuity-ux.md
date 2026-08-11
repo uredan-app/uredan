@@ -153,3 +153,84 @@ from re-entering every value to zero recovery steps.
   Planner restore, account switching, sign-out, read-only behavior,
   accessibility, formatting, architecture, MCP parity, lint, typecheck,
   focused Playwright, and the relevant product and Storybook builds.
+
+## Narrow follow-up: restore Today alignment after replica startup
+
+Reviewed: 2026-08-11
+
+### User outcome and frequency
+
+A desktop user opening or refreshing Planner should begin with Today as the
+first visible day after the pinned Braindump rail. This occurs on every desktop
+Planner startup. Success retains the accepted 12 px inset without requiring the
+user to activate **This week** or horizontally scroll past the current week's
+Backlog.
+
+### Existing journey and regression surface
+
+The replica startup skeleton now precedes the complete Planner. The existing
+Today alignment layout effect runs while that skeleton is mounted, finds no
+planner scroller, and does not run again when replica startup reveals the
+Planner because readiness is absent from its dependencies. The scroller stays
+at its default leading offset, so the complete range-start Backlog is visible
+before Today.
+
+The standard flow remains open or refresh Planner -> use Today, with a step
+delta of zero. Adjacent regressions are the stable startup skeleton, desktop
+Braindump collapsed and expanded states, the complete range-start Backlog,
+earlier mounted days, seven-day navigation, range recycling, mobile's selected
+day, focus, reduced motion, read-only state, and offline replica recovery.
+
+### Current pattern evidence
+
+[ADR 0016](../adr/0016-continuous-desktop-planner.md) and the current product UI
+guidelines already require initial desktop Planner entry and the centered Today
+control to align Today 12 px inside the visible rail edge. The startup
+continuity decision in this document requires one route-shaped skeleton until
+the replica is ready. This is a narrow lifecycle correction between those two
+accepted patterns, so additional external-product research would not change the
+interaction or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Leave Backlog first and rely on **This week** for recovery. Rejected because
+   it adds a recurring correction step and contradicts the accepted Today
+   anchor.
+2. Remove or relocate the complete range-start Backlog. Rejected because it
+   changes accepted week-level placement and Backlog access.
+3. Remove the startup skeleton. Rejected because it can expose false empty or
+   reversing task content while the owner/session replica initializes.
+4. Re-run the existing layout alignment when replica startup reveals the real
+   Planner. Chosen because it restores the accepted position without changing
+   any surface, task placement, focus, or data contract.
+
+### Recommended integration and before/after steps
+
+Keep the pending Today target while the skeleton is mounted. When replica
+startup becomes ready and the planner scroller exists, run the existing
+alignment once and consume that target. Ordinary capture, Backlog use, week
+navigation, and Today recovery retain their current controls and step counts.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop aligns Today after fresh entry and refresh with Braindump expanded or
+  collapsed; mounted Backlog and earlier days remain just outside the visible
+  leading edge.
+- Mobile keeps its selected-day alignment and fixed Backlog segment; touch,
+  keyboard, focus order, and focus location do not change.
+- Loading retains one stable skeleton. Empty, error, disabled, read-only,
+  rollback, destructive, and reduced-motion behavior is unchanged because the
+  correction only sets the existing horizontal presentation offset after
+  readiness.
+- Task placement, `backlog_week_start`, replica persistence, ownership,
+  entitlement, browser capabilities, and MCP schemas do not change.
+
+### Verification plan
+
+- Extend the desktop Planner browser reference to verify the 12 px Today inset
+  after initial replica startup and after `page.reload()`.
+- Retain coverage for the complete current-week Backlog, earlier mounted days,
+  centered Today recovery, Braindump collapse, seven-day navigation, range
+  recycling, and mobile's independent selected-day behavior.
+- Run formatting, architecture, MCP parity, lint, typecheck, focused Planner
+  Chromium coverage, and the app build.

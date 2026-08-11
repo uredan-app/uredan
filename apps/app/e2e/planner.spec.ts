@@ -1334,16 +1334,25 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await expect(page.locator('[data-task-group="2026-08-01"]')).toContainText("August 1");
 
     const todayInset = () => plannerDayInset(page, "2026-07-27");
-    await expect.poll(todayInset).toBeGreaterThanOrEqual(10);
-    await expect.poll(todayInset).toBeLessThanOrEqual(14);
+    const expectTodayAligned = async () => {
+      await expect.poll(todayInset).toBeGreaterThanOrEqual(10);
+      await expect.poll(todayInset).toBeLessThanOrEqual(14);
+    };
+    await expectTodayAligned();
 
     const scroller = page.locator("[data-planner-scroll-container]");
     await scroller.evaluate((element) => {
       element.scrollLeft += 480;
     });
+    await page.reload();
+    await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+    await expectTodayAligned();
+
+    await scroller.evaluate((element) => {
+      element.scrollLeft += 480;
+    });
     await page.getByRole("button", { name: "This week" }).click();
-    await expect.poll(todayInset).toBeGreaterThanOrEqual(10);
-    await expect.poll(todayInset).toBeLessThanOrEqual(14);
+    await expectTodayAligned();
 
     await scroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
