@@ -6,12 +6,15 @@ The normal test command stays deterministic and does not contact PostgreSQL:
 pnpm test
 ```
 
-## Pull-request and scheduled CI
+## Pull-request and full CI
 
-Pull-request CI keeps one always-required `Validate monorepo` result while running its work in
-parallel lanes. Formatting, architecture, MCP parity, lint, migration policy, typechecking, unit
-tests, and production builds remain merge-blocking. Unit tests run without the opt-in PostgreSQL
-environment variables, so Vitest retains normal file parallelism.
+Pull-request CI uses one always-required `Validate monorepo` job. It performs one checkout and
+dependency installation, then runs the applicable validation in fail-fast order so a cheap policy
+failure does not start later browser or build work. Formatting, architecture, MCP parity, plugin
+packaging, lint, migration policy, typechecking, unit tests, affected product builds, Storybook,
+focused Chromium smoke, and the opt-in PostgreSQL suites remain merge-blocking when applicable.
+Draft pull requests do not acquire a runner; `ready_for_review` starts validation and
+`converted_to_draft` cancels stale work.
 
 `scripts/ci-impact.mjs` classifies the pull-request diff. Application API, server persistence,
 provider-neutral capability, database, authentication, billing, MCP, release-controller, workflow,
@@ -20,11 +23,16 @@ brand, and Storybook changes run Storybook interactions and accessibility. App, 
 shared UI changes run a focused Chromium smoke at the reviewed 375 px and 1280 px viewports.
 Classification fails open for an empty diff or changes to CI and root task configuration.
 
-The full Chromium and WebKit viewport matrix remains available through the `Full CI` manual
-workflow and runs nightly at 02:17 UTC. That workflow also repeats the complete PostgreSQL,
-migration-runner, Storybook, build, and root validation story against current `main`. Scheduled
-coverage is a regression backstop; relevant risk lanes still block the pull request that introduces
-the change.
+Affected app and website builds normally run as exact-head Vercel Previews. The required GitHub job
+waits for the corresponding `Vercel – uredan-app` or `Vercel – uredan-web` status. A discovered
+Preview failure fails CI. If an expected status does not appear, GitHub builds only the affected
+product as a safe fallback; a missing integration therefore cannot bypass build validation.
+
+The full Chromium and WebKit viewport matrix remains available through the manual `Full CI`
+workflow. It is a browser diagnostic rather than a duplicate of the required pull-request lanes:
+it uses two workers, one retry, and retains screenshots and traces without recording video. It has
+no schedule while the complete matrix is being stabilized. Relevant risk lanes still block the
+pull request that introduces a change.
 
 ## Live PostgreSQL route tests
 
@@ -193,6 +201,7 @@ To change a baseline intentionally:
 3. Run the same focused test again without `--update-snapshots`.
 4. Commit expected images and explain the visual change in the pull request.
 
-Playwright also retains a screenshot, video, and trace for each failure. CI
-uploads `apps/app/playwright-report` and `apps/app/test-results` for 14 days so
-unexpected differences can be compared without accepting them.
+Playwright normally retains a screenshot, video, and trace for each failure.
+The manual full matrix disables video but retains screenshots and traces. CI
+uploads `apps/app/playwright-report` and `apps/app/test-results` for 14 days
+so unexpected differences can be compared without accepting them.

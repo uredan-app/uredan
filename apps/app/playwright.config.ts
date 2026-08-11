@@ -76,7 +76,7 @@ export default defineConfig({
     timezoneId: "UTC",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure"
+    video: process.env.UREDAN_E2E_VIDEO === "off" ? "off" : "retain-on-failure"
   },
   projects: [...browserProjects("chromium"), ...browserProjects("webkit")],
   webServer: [

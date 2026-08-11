@@ -34,6 +34,16 @@ Both project-level `vercel.json` files disable automatic Git deployment from
 must use the staged, migration-first flow below; do not remove this guard when
 connecting the repository.
 
+Keep both existing project IDs connected to the GitHub repository
+`uredan-app/uredan`. An affected pull request must publish the exact-head
+`Vercel – uredan-app` or `Vercel – uredan-web` status before GitHub CI treats
+the corresponding Preview as build proof. If the repository connection or
+status is absent, the required GitHub job builds that affected product itself;
+missing Preview automation is never treated as success. After reconnecting the
+Vercel GitHub App, verify the repository owner, repository name, commit SHA,
+project root, and the app's branch-per-Preview Neon isolation on a live pull
+request before relying on the external build.
+
 ### Function regions
 
 #### User outcome and frequency
@@ -548,12 +558,14 @@ ledger.
 ## Automatic production release
 
 Production builds never run migrations. `.github/workflows/release-production.yml`
-is triggered when `CI` succeeds for a push to `main`. The workflow is
-serialized with `cancel-in-progress: false`, checks out the exact successful
-CI SHA, and ignores a release if a newer `main` commit has superseded it. A
-15-minute watchdog and a manual recovery trigger use the same concurrency
-group. The watchdog retries only the current `main` SHA after confirming its
-successful CI push run.
+is triggered for a push to `main`. A cheap preparation compares the current
+SHA with the most recent workflow that actually completed promotion. It skips
+the protected release for documentation, test, screenshot, and Storybook-only
+changes, fails open to a full release when that baseline cannot be proven, and
+always honors manual dispatch. The protected workflow is serialized with
+`cancel-in-progress: false`, checks out the exact current SHA, and ignores a
+release if a newer `main` commit has superseded it. The migration-first release
+controller and its automatic recovery path otherwise remain unchanged.
 
 Keep automatic Git deployment from `main` disabled in both project
 `vercel.json` files. The release workflow is the only normal production path:
@@ -676,8 +688,9 @@ changing the workflow contract.
    and billing behavior in Preview.
 4. Merge the reviewed commit into `main`.
 5. No release action is required. Follow the automatically created
-   `Release production` run through migration, staging, verification, and
-   promotion.
+   `Release production` run: confirm a runtime-neutral change stops after
+   impact classification, or follow a production-relevant change through
+   migration, staging, verification, and promotion.
 6. Treat a failed release as a fail-closed incident. Production traffic stays
    on, or is restored to, the prior application; fix the cause in source and
    merge a new CI-validated commit.
