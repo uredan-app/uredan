@@ -11,21 +11,87 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Compact Planner event actions addendum
+
+Reviewed: 2026-08-11
+
+### User outcome, frequency, and existing journey
+
+People scanning the ordinary Planner should read calendar events as quiet
+context beside their tasks. The event title, time, source, and Busy or Free
+state are the primary content; **Dismiss** and **Create task** remain available
+without dominating every event card. This affects every selected event shown in
+the daily planning journey.
+
+The journey remains event card -> Dismiss or Create task. The standard-flow
+step delta is zero: action placement, keyboard order, focus recovery, Undo,
+pending behavior, rollback, and the resulting task data do not change. The
+regression surface is the compact Planner column, narrow mobile layout,
+keyboard and touch access, stale/read-only events, and the existing Google
+source link.
+
+### Current pattern evidence and options
+
+The production Planner was inspected at desktop width on 2026-08-11. Its text
+action buttons occupied most of the card's final row and gave the secondary
+actions more visual weight than the event itself. Existing Planner task cards
+already use the accepted correction: quiet `ghost` icon actions with 32 px
+desktop geometry, at least 44 px effective mobile touch targets, complete
+accessible names, and matching hover titles. This is an exact Uredan pattern,
+so another competitor workflow comparison would not change the decision.
+
+Three integrations were considered:
+
+1. Keep text labels and reduce padding. Rejected because two labels still
+   consume most of a narrow event card and may wrap under longer translations.
+2. Move the actions into an overflow menu. Rejected because it hides the two
+   explicit ADR actions and adds a step to routine use.
+3. Keep both actions in the same row and order, but render them as quiet
+   icon-only controls using the task-card size tier. Selected because it fixes
+   hierarchy without relocating, hiding, or changing either action.
+
+### Recommended integration and state contract
+
+Keep Dismiss before Create task in the existing trailing action row. Use the
+Lucide X and Plus icons on borderless `ghost` controls, muted until hover or
+focus. Preserve full action-and-event accessible names and matching hover
+titles. A pending action disables both controls and uses the existing
+reduced-motion-safe progress glyph. Desktop controls are 32 px; mobile and
+coarse-pointer controls retain at least 44 px targets.
+
+Pointer, touch, keyboard, focus, loading, disabled, stale, read-only, success,
+Undo, error, and rollback behavior remain unchanged. Empty Planner days and
+events without a valid external link gain no new state. This correction changes
+no task, calendar, ownership, entitlement, persistence, route, browser, or MCP
+contract and adds no destructive behavior.
+
+### Verification plan
+
+- Render the shared card at the Planner column width and at 375 px; confirm the
+  icon actions remain quiet, do not wrap, and retain mobile touch targets.
+- Tab from the validated source link through Dismiss and Create task; assert
+  complete accessible names, hover titles, focus visibility, disabled/stale
+  state, and reduced-motion-safe pending feedback.
+- Re-run the shared component story interactions and accessibility checks,
+  focused UI tests, formatting, architecture, MCP, lint, typecheck, and the
+  relevant Storybook and app builds.
+
 ## User outcome and frequency
 
 A signed-in user can connect the Google accounts they use for planning, such as
 personal and work, keep only the calendars they want visible from each, and see
 all existing commitments beside Uredan task blocks in one day view. The
-ordinary list Planner remains unchanged. Success means the user can answer
-“what is already on my day?” without copying an event into a task, granting
-write access, switching the whole product between accounts, or configuring
-synchronization rules.
+ordinary list Planner shows the same selected events as distinct cards with
+explicit Dismiss and Create task actions. Success means the user can answer
+“what is already on my day?” without automatically copying an event into a
+task, granting write access, switching the whole product between accounts, or
+configuring synchronization rules.
 
 Connection and calendar selection are occasional Settings actions. Reading
-events in Plan or the desktop Timeline inspector may happen every planning day.
-Google Calendar is the first and only initial provider implementation. Later
-providers must satisfy the same provider-neutral contract rather than creating
-parallel Settings or Timeline flows.
+events in Planner, Plan, or the desktop Timeline inspector may happen every
+planning day. Google Calendar is the first and only initial provider
+implementation. Later providers must satisfy the same provider-neutral contract
+rather than creating parallel Settings or planning flows.
 
 The public-v1 provider set is Google only. The next provider decision must
 resolve an approved iCloud path for Apple users; Microsoft 365/Outlook follows
@@ -37,15 +103,17 @@ accounts for one Uredan owner unless a later accepted provider decision records
 a necessary exception. Google v1 supports simultaneous personal, work, and
 other Google accounts, with multiple explicitly selected calendars per account.
 Credentials, permissions, state, recovery, and disconnect remain independent;
-enabled events compose into one Plan and Timeline projection without a global
-account switcher.
+enabled events compose into one Planner, Plan, and Timeline projection without
+a global account switcher.
 
 The initial release is deliberately read-only:
 
 - Uredan does not edit, delete, accept, decline, or create Google events;
-- events never become Uredan tasks and do not expose task controls;
+- events become independent Uredan tasks only after the owner's explicit Create
+  task action and do not otherwise expose task controls;
 - Uredan tasks are not published to Google Calendar;
-- events do not move or optimize Uredan task placement; and
+- Busy event intervals constrain only derived automatic task placement, while
+  Free events and user-fixed task starts do not; and
 - no global or feature-level two-way switch is shown for capabilities that do
   not exist.
 
@@ -55,7 +123,7 @@ Google permission only when the user enables it.
 
 ## Existing journey and regression surface
 
-### Current Uredan journey
+### Baseline Uredan journey (2026-08-09)
 
 The local mock product and current code were inspected on 2026-08-09 at
 1280 × 800 and 375 × 812. Settings and desktop Plan were exercised with
@@ -81,8 +149,9 @@ only Uredan task blocks and due-time markers.
 
 ### Before and after step count
 
-The normal planning journey gains **zero steps**. Events appear only when the
-user already opens Plan or the optional Timeline inspector.
+The normal planning journey gains **zero steps**. Events appear in the ordinary
+Planner and when the user already opens Plan or the optional Timeline
+inspector.
 
 The initial setup path is:
 
@@ -232,9 +301,9 @@ journeys.
 The final production rollout makes the existing Google Calendar connection
 available to every signed-in Uredan owner without adding a destination, setup
 field, or planning step. Connection remains occasional Settings
-administration; Plan and Timeline retain their existing daily event display.
-Success means a public Google account can complete the same read-only consent
-flow without an unverified-app warning or test-user restriction.
+administration; Planner, Plan, and Timeline retain their existing daily event
+display. Success means a public Google account can complete the same read-only
+consent flow without an unverified-app warning or test-user restriction.
 
 #### Existing journey and regression surface
 
@@ -493,11 +562,16 @@ the platform route, replace it with Profile and focus the Profile heading. A
 local commit failure changes nothing, keeps the dialog open, and focuses
 **Retry**.
 
-### Plan and Timeline
+### Planner, Plan, and Timeline
 
-External events appear only inside Plan and the optional desktop Timeline
-inspector. They never appear in the ordinary list Planner, Braindump, Tasks,
-search, task reminders, completion history, or task counts.
+External events appear in the ordinary Planner, Plan, and the optional desktop
+Timeline inspector. They never appear in Braindump, Tasks, search, task
+reminders, completion history, or task counts.
+
+- The ordinary Planner uses one compact task-like card with scheduled time or
+  **All day**, source, and **Busy** or **Free** state. It exposes only a
+  validated provider link plus explicit Dismiss and Create task actions. It has
+  no task checkbox or property controls.
 
 - Timed events occupy the 24-hour scale. One provider-neutral interval
   calculation assigns combined task/event lanes after existing task start
@@ -513,9 +587,11 @@ search, task reminders, completion history, or task counts.
   in details and accessible metadata. Event blocks have no checkmark, drag,
   resize, due, priority, List, label, completion, selection, context-menu, or
   task-details behavior.
-- The event wrapper is a non-focusable semantic group. Its only focusable
-  action is a labelled **Open in Google Calendar** link after URL validation;
-  the block never enters task selection or pointer-drag handling.
+- In Plan and Timeline, the event wrapper is a non-focusable semantic group
+  whose only focusable action is a labelled **Open in Google Calendar** link
+  after URL validation. The ordinary Planner card additionally exposes its
+  labelled Dismiss and Create task controls. No event enters task selection or
+  pointer-drag handling.
 - Events and Uredan tasks may overlap in time, but combined lanes, explicit
   z-order, and disjoint pointer targets prevent visual or hit-test overlap. The
   UI describes the time conflict but does not move either object.
@@ -746,21 +822,21 @@ calendar access implicitly.
 - Re-run Profile, Planning, Appearance, Notifications, Subscription, AI access,
   Account, Quick Add, sign-out, and account-deletion journeys.
 
-### Plan and Timeline
+### Planner, Plan, and Timeline
 
-- Storybook covers no events, timed, overlapping, private Busy, all-day,
-  multi-day, cross-midnight, recurring exception, focus-time, out-of-office,
-  event-only, stale, partial failure, offline, read-only, dense, and narrow
-  states.
-- Browser tests cover Settings selection through Timeline display, Google link
-  validation, personal/work provenance, exact shared-event deduplication,
-  observation failover/redaction, saved-timezone projection, all-day date
-  ownership, DST gap and repeated time, combined task/event lanes, pointer hit
-  testing, short-event 44 px link targets, desktop inspector, mobile Plan, 200%
-  zoom, keyboard, touch, screen reader names, focus, and reduced motion.
-- Re-run the unchanged list Planner, Plan/Done, task drag, task resize, due
-  time, completion, Timeline zoom, offline restore, and provider-failure
-  journeys.
+- Storybook covers the ordinary Planner event card actions plus no events,
+  timed, overlapping, private Busy, all-day, multi-day, cross-midnight,
+  recurring exception, focus-time, out-of-office, event-only, stale, partial
+  failure, offline, read-only, dense, and narrow states.
+- Browser tests cover Settings selection through Planner and Timeline display,
+  Dismiss/Undo, Create task, Google link validation, personal/work provenance,
+  exact shared-event deduplication, observation failover/redaction,
+  saved-timezone projection, all-day date ownership, DST gap and repeated time,
+  combined task/event lanes, pointer hit testing, short-event 44 px link
+  targets, desktop inspector, mobile Plan, 200% zoom, keyboard, touch, screen
+  reader names, focus, and reduced motion.
+- Re-run Planner task actions, Plan/Done, task drag, task resize, due time,
+  completion, Timeline zoom, offline restore, and provider-failure journeys.
 
 ### Release
 

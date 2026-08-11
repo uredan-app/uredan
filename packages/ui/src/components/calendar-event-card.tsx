@@ -1,6 +1,12 @@
 "use client";
 
-import { CalendarClockIcon, ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  ExternalLinkIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  XIcon
+} from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -87,29 +93,41 @@ function CalendarEventCard({
           </a>
         ) : null}
       </div>
-      <div className="mt-1 flex items-center justify-end gap-1">
+      <div
+        data-slot="calendar-event-card-actions"
+        className="mt-1 flex min-h-11 items-start justify-end gap-0 sm:min-h-8"
+      >
         <Button
           type="button"
           variant="ghost"
-          size="sm"
-          className="min-h-11 px-2 sm:min-h-9"
+          size="icon-sm"
+          className="text-muted-foreground"
           disabled={unavailable}
+          data-calendar-event-action="dismiss"
           aria-label={`Dismiss ${event.title} from Planner`}
           onClick={() => void onDismiss?.(event)}
         >
-          <XIcon className="size-3.5" aria-hidden="true" />
-          Dismiss
+          <XIcon aria-hidden="true" />
         </Button>
         <Button
           type="button"
-          size="sm"
-          className="min-h-11 px-2 sm:min-h-9"
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
           disabled={unavailable}
+          data-calendar-event-action="create-task"
           aria-label={`Create task from ${event.title}`}
+          aria-busy={pending || undefined}
           onClick={() => void onCreateTask?.(event)}
         >
-          <PlusIcon className="size-3.5" aria-hidden="true" />
-          {pending ? "Working…" : "Create task"}
+          {pending ? (
+            <LoaderCircleIcon
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : (
+            <PlusIcon aria-hidden="true" />
+          )}
         </Button>
       </div>
     </article>

@@ -61,6 +61,74 @@ describe("task-system client mapping", () => {
     expect(taskSystemTaskToPlannerTask(mutationPayload)).not.toHaveProperty("recurrenceStatus");
   });
 
+  it("prepares replica state before requesting a recurring completion", async () => {
+    let prepared = false;
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      expect(prepared).toBe(true);
+      return Response.json({ series: null });
+    });
+    const prepareTask = vi.fn(async (candidate: ReturnType<typeof taskSystemTaskToPlannerTask>) => {
+      prepared = true;
+      return { ...candidate, plannedDate: "2026-08-10", version: 4 };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await transitionRecurringTask(
+        taskSystemTaskToPlannerTask({ ...task, recurrenceStatus: "active" }),
+        "complete",
+        { prepareTask }
+      );
+
+      expect(prepareTask).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        handled: false,
+        closedTask: {
+          plannedDate: "2026-08-10",
+          version: 4
+        }
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
+        { cache: "no-store" }
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns the prepared task when the series was detached before completion", async () => {
+    const preparedTask = taskSystemTaskToPlannerTask({
+      ...task,
+      plannedDate: "2026-08-10",
+      version: 4,
+      recurrenceStatus: "active"
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        Response.json({
+          series: {
+            id: "44444444-4444-4444-8444-444444444444",
+            version: 5,
+            status: "stopped",
+            currentOccurrence: null
+          }
+        })
+      )
+    );
+
+    try {
+      await expect(
+        transitionRecurringTask(taskSystemTaskToPlannerTask(task), "complete", {
+          prepareTask: async () => preparedTask
+        })
+      ).resolves.toEqual({ handled: false, closedTask: preparedTask, nextTask: null });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("marks the authoritative next occurrence as repeating without another query", async () => {
     const nextTaskId = "33333333-3333-4333-8333-333333333333";
     const seriesId = "44444444-4444-4444-8444-444444444444";

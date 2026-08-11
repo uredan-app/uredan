@@ -83,6 +83,25 @@ const digestPort = {
 
 const GENERATED_RECURRENCE_TASK_INITIAL_VERSION = 1;
 
+function recurrenceCompletionContext(
+  series: TaskRecurrenceSeriesView,
+  task: TaskView,
+  localToday: string
+): taskAdvancedRecurrence.RecurrenceTransitionContext {
+  const currentTaskAnchorDate =
+    series.anchorKind === "planned_date" ? task.plannedDate : task.dueDate;
+  const storedAnchorDate = series.currentOccurrence?.anchorDate ?? null;
+  const rebaseFromCurrentTaskAnchor =
+    currentTaskAnchorDate !== null &&
+    (series.anchorKind === "due_date"
+      ? currentTaskAnchorDate !== storedAnchorDate
+      : task.rolloverCount > 0
+        ? currentTaskAnchorDate !== localToday
+        : currentTaskAnchorDate !== storedAnchorDate);
+
+  return { currentTaskAnchorDate, rebaseFromCurrentTaskAnchor };
+}
+
 function recurrenceUndoGeneratedOccurrenceConflict(
   seriesId: string,
   occurrenceId: string
@@ -1024,62 +1043,75 @@ export function createAdvancedTaskPersistencePort(
       if (!current) {
         throw new ApplicationError("NOT_FOUND", "The recurrence series was not found.");
       }
-      const transition = requireDomainResult(
-        taskAdvancedRecurrence.transitionRecurrence(canonicalRecurrence(current), input.command)
-      );
-      const occurrence =
-        input.command.kind === "stop"
-          ? current.currentOccurrence
-            ? {
-                kind: "detach" as const,
-                taskId: current.currentOccurrence.taskId
-              }
-            : { kind: "preserve" as const }
-          : input.command.kind === "undo_stop"
-            ? {
-                kind: "reattach" as const,
-                occurrence: {
-                  taskId: input.command.occurrence.id,
-                  sequence: input.command.occurrence.sequence,
-                  anchorDate: input.command.occurrence.anchorDate
-                }
-              }
-            : input.command.kind === "undo_skip"
-              ? {
-                  kind: "undo_close" as const,
-                  previous: {
-                    taskId: input.command.previousOccurrence.id,
-                    sequence: input.command.previousOccurrence.sequence,
-                    anchorDate: input.command.previousOccurrence.anchorDate
-                  },
-                  generatedTaskId: input.command.generatedOccurrenceId
-                }
-              : input.command.kind === "complete" ||
-                  input.command.kind === "skip" ||
-                  input.command.kind === "trash"
-                ? {
-                    kind: "close" as const,
-                    taskId: input.command.occurrenceId,
-                    status:
-                      input.command.kind === "complete"
-                        ? ("completed" as const)
-                        : input.command.kind === "skip"
-                          ? ("skipped" as const)
-                          : ("trashed" as const),
-                    next: transition.nextOccurrence
-                      ? {
-                          taskId: transition.nextOccurrence.id,
-                          sequence: transition.nextOccurrence.sequence,
-                          anchorDate: transition.nextOccurrence.anchorDate
-                        }
-                      : null
-                  }
-                : { kind: "preserve" as const };
+      let transition: taskAdvancedRecurrence.RecurrenceTransition | null = null;
+      let currentForEffects = current;
+      let preparedCompletionTask: TaskView | null = null;
 
-      const persisted = await repositories().recurrence.persistTransition(
-        ownerId,
-        input.seriesId,
-        {
+      const prepareTransition = (
+        transitionCurrent: TaskRecurrenceSeriesView,
+        context: taskAdvancedRecurrence.RecurrenceTransitionContext = {}
+      ) => {
+        currentForEffects = transitionCurrent;
+        transition = requireDomainResult(
+          taskAdvancedRecurrence.transitionRecurrence(
+            canonicalRecurrence(transitionCurrent),
+            input.command,
+            context
+          )
+        );
+        const occurrence =
+          input.command.kind === "stop"
+            ? transitionCurrent.currentOccurrence
+              ? {
+                  kind: "detach" as const,
+                  taskId: transitionCurrent.currentOccurrence.taskId
+                }
+              : { kind: "preserve" as const }
+            : input.command.kind === "undo_stop"
+              ? {
+                  kind: "reattach" as const,
+                  occurrence: {
+                    taskId: input.command.occurrence.id,
+                    sequence: input.command.occurrence.sequence,
+                    anchorDate: input.command.occurrence.anchorDate
+                  }
+                }
+              : input.command.kind === "undo_skip"
+                ? {
+                    kind: "undo_close" as const,
+                    previous: {
+                      taskId: input.command.previousOccurrence.id,
+                      sequence: input.command.previousOccurrence.sequence,
+                      anchorDate: input.command.previousOccurrence.anchorDate
+                    },
+                    generatedTaskId: input.command.generatedOccurrenceId
+                  }
+                : input.command.kind === "complete" ||
+                    input.command.kind === "skip" ||
+                    input.command.kind === "trash"
+                  ? {
+                      kind: "close" as const,
+                      taskId: input.command.occurrenceId,
+                      ...(transition.closedOccurrence
+                        ? { anchorDate: transition.closedOccurrence.anchorDate }
+                        : {}),
+                      status:
+                        input.command.kind === "complete"
+                          ? ("completed" as const)
+                          : input.command.kind === "skip"
+                            ? ("skipped" as const)
+                            : ("trashed" as const),
+                      next: transition.nextOccurrence
+                        ? {
+                            taskId: transition.nextOccurrence.id,
+                            sequence: transition.nextOccurrence.sequence,
+                            anchorDate: transition.nextOccurrence.anchorDate
+                          }
+                        : null
+                    }
+                  : { kind: "preserve" as const };
+
+        return {
           expectedVersion: input.command.expectedVersion,
           status: transition.series.status,
           timezone: transition.series.timezone,
@@ -1087,8 +1119,34 @@ export function createAdvancedTaskPersistencePort(
           rule: transition.series.rule,
           template: transition.series.template,
           occurrence
-        },
+        };
+      };
+
+      const completionCommand = input.command.kind === "complete" ? input.command : null;
+      const persistenceInput = completionCommand
+        ? async (database: TaskRepositoryDatabase, lockedCurrent: TaskRecurrenceSeriesView) => {
+            // Preserve recurrence/version conflict precedence before resolving the
+            // selected anchor from the active task under the same owner lock.
+            prepareTransition(lockedCurrent);
+            const scoped = repositoriesFor(database);
+            const task = await scoped.tasks.getById(ownerId, completionCommand.occurrenceId);
+            if (!task) throw new AdvancedEntityNotFoundError("task");
+            preparedCompletionTask = task;
+            return prepareTransition(
+              lockedCurrent,
+              recurrenceCompletionContext(lockedCurrent, task, completionCommand.localToday)
+            );
+          }
+        : prepareTransition(current);
+
+      const persisted = await repositories().recurrence.persistTransition(
+        ownerId,
+        input.seriesId,
+        persistenceInput,
         async (database) => {
+          if (!transition) {
+            throw new AdvancedEntityConflictError("The recurrence transition was not prepared.");
+          }
           const scoped = repositoriesFor(database);
           const scopedTemplateEffect = transition.effects.find(
             (
@@ -1105,11 +1163,11 @@ export function createAdvancedTaskPersistencePort(
               transition.series,
               scopedTemplateEffect
             );
-          } else if (input.command.kind === "stop" && current.currentOccurrence) {
+          } else if (input.command.kind === "stop" && currentForEffects.currentOccurrence) {
             await cancelOccurrenceReminder(
               scoped,
               ownerId,
-              current.currentOccurrence.taskId,
+              currentForEffects.currentOccurrence.taskId,
               "series_stopped"
             );
           } else if (
@@ -1117,7 +1175,10 @@ export function createAdvancedTaskPersistencePort(
             input.command.kind === "skip" ||
             input.command.kind === "trash"
           ) {
-            const task = await scoped.tasks.getById(ownerId, input.command.occurrenceId);
+            const task =
+              input.command.kind === "complete" && preparedCompletionTask
+                ? preparedCompletionTask
+                : await scoped.tasks.getById(ownerId, input.command.occurrenceId);
             if (!task) throw new AdvancedEntityNotFoundError("task");
             if (input.command.kind === "complete") {
               await scoped.tasks.setCompletion(ownerId, task.id, true, new Date(), {
@@ -1177,7 +1238,9 @@ export function createAdvancedTaskPersistencePort(
                 generatedTask.id,
                 { forUpdate: true }
               );
-              if (!generatedOccurrenceIsUntouched(current, generatedTask, generatedReminder)) {
+              if (
+                !generatedOccurrenceIsUntouched(currentForEffects, generatedTask, generatedReminder)
+              ) {
                 throw recurrenceUndoGeneratedOccurrenceConflict(input.seriesId, generatedTask.id);
               }
             }

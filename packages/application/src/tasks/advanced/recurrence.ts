@@ -199,6 +199,13 @@ export const recurrenceCommandSchema = z.discriminatedUnion("kind", [
     })
 ]);
 
+const recurrenceTransitionContextSchema = z
+  .object({
+    currentTaskAnchorDate: dateOnlySchema.nullable().optional().default(null),
+    rebaseFromCurrentTaskAnchor: z.boolean().optional().default(false)
+  })
+  .strict();
+
 export const materializedRecurringOccurrenceSchema = recurrenceOccurrenceSchema
   .extend({
     anchorKind: recurrenceAnchorKindSchema,
@@ -221,6 +228,7 @@ export const materializedRecurringOccurrenceSchema = recurrenceOccurrenceSchema
 export type RecurrenceRule = z.output<typeof recurrenceRuleSchema>;
 export type RecurrenceSeries = z.output<typeof recurrenceSeriesSchema>;
 export type RecurrenceCommand = z.output<typeof recurrenceCommandSchema>;
+export type RecurrenceTransitionContext = z.input<typeof recurrenceTransitionContextSchema>;
 export type MaterializedRecurringOccurrence = z.output<
   typeof materializedRecurringOccurrenceSchema
 >;
@@ -507,10 +515,12 @@ export function fingerprintRecurrenceCommand(
 
 export function transitionRecurrence(
   seriesValue: unknown,
-  commandValue: unknown
+  commandValue: unknown,
+  contextValue: RecurrenceTransitionContext = {}
 ): AdvancedDomainResult<RecurrenceTransition> {
   const series = recurrenceSeriesSchema.parse(seriesValue);
   const command = recurrenceCommandSchema.parse(commandValue);
+  const context = recurrenceTransitionContextSchema.parse(contextValue);
 
   if (command.expectedVersion !== series.version) {
     return domainFailure("CONFLICT", "The recurrence series has changed.", {
@@ -674,8 +684,17 @@ export function transitionRecurrence(
     return domainFailure("CONFLICT", "The next occurrence must have a distinct ID.");
   }
 
-  const fixedThreshold =
-    compareDateOnly(command.localToday, series.currentOccurrence.anchorDate) > 0
+  const movedTaskAnchor =
+    command.kind === "complete" &&
+    series.rule.kind !== "after_completion" &&
+    context.rebaseFromCurrentTaskAnchor &&
+    context.currentTaskAnchorDate !== null
+      ? context.currentTaskAnchorDate
+      : null;
+  const calculationAnchor = movedTaskAnchor ?? series.currentOccurrence.anchorDate;
+  const fixedThreshold = movedTaskAnchor
+    ? calculationAnchor
+    : compareDateOnly(command.localToday, series.currentOccurrence.anchorDate) > 0
       ? command.localToday
       : series.currentOccurrence.anchorDate;
   const occurrenceLimitReached =
@@ -683,12 +702,7 @@ export function transitionRecurrence(
     series.currentOccurrence.sequence >= series.rule.occurrenceCount;
   const nextAnchorDate = occurrenceLimitReached
     ? null
-    : nextRecurrenceDate(
-        series.rule,
-        series.currentOccurrence.anchorDate,
-        fixedThreshold,
-        command.actionLocalDate
-      );
+    : nextRecurrenceDate(series.rule, calculationAnchor, fixedThreshold, command.actionLocalDate);
   const nextOccurrence = nextAnchorDate
     ? materializeOccurrence(
         series,
@@ -699,6 +713,7 @@ export function transitionRecurrence(
     : null;
   const closedOccurrence = {
     ...series.currentOccurrence,
+    anchorDate: calculationAnchor,
     status:
       command.kind === "complete"
         ? ("completed" as const)

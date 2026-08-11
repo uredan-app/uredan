@@ -231,23 +231,30 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     const transitioned = await recurrence.persistTransition(
       ownerId,
       seriesId,
-      {
-        expectedVersion: 1,
-        status: "active",
-        timezone: "Europe/Zagreb",
-        anchorKind: "planned_date",
-        rule: { kind: "daily", interval: 1, endsOn: null },
-        template: recurrenceTemplate,
-        occurrence: {
-          kind: "close",
-          taskId: firstTask.id,
-          status: "completed",
-          next: {
-            taskId: nextTaskId,
-            sequence: 2,
-            anchorDate: "2026-08-11"
+      async (_transaction, lockedCurrent) => {
+        expect(lockedCurrent).toMatchObject({
+          version: 1,
+          currentOccurrence: { taskId: firstTask.id, anchorDate: "2026-08-10" }
+        });
+        return {
+          expectedVersion: 1,
+          status: "active" as const,
+          timezone: "Europe/Zagreb",
+          anchorKind: "planned_date" as const,
+          rule: { kind: "daily" as const, interval: 1, endsOn: null },
+          template: recurrenceTemplate,
+          occurrence: {
+            kind: "close" as const,
+            taskId: firstTask.id,
+            anchorDate: "2026-08-09",
+            status: "completed" as const,
+            next: {
+              taskId: nextTaskId,
+              sequence: 2,
+              anchorDate: "2026-08-11"
+            }
           }
-        }
+        };
       },
       async (transaction) => {
         await transaction.insert(tasks).values({
@@ -270,6 +277,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(recurrence.getOccurrenceByTask(ownerId, firstTask.id)).resolves.toMatchObject({
       taskId: firstTask.id,
       seriesId,
+      anchorDate: "2026-08-09",
       status: "completed"
     });
     await expect(

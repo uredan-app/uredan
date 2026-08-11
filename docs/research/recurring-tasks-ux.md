@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-07-29
+Reviewed: 2026-08-11
 
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
@@ -59,6 +59,107 @@ reminder only when it is still in the future and its latest cancellation reason
 is `series_stopped`; delivered reminders, expired reminders, and cancellations
 for another user or task lifecycle action remain authoritative. The
 reattachment and eligible reminder restoration share one owner transaction.
+
+### Completion after moving the current occurrence (2026-08-11)
+
+#### User outcome and frequency
+
+A user who forgot to complete a recurring task can move that occurrence to the
+day where it belonged and complete it there. The next fixed occurrence then
+follows from the completed task's current planned or due anchor. This is an
+occasional recovery inside the frequent one-action completion flow. Success for
+a daily task moved from today to yesterday is one completed task on yesterday
+and one new active task on today.
+
+#### Existing journey and regression surface
+
+The journey remains **Move** -> choose the earlier date -> **Complete**. It adds
+no control, prompt, focus transition, destination, or step. Before this
+correction, completion always advanced a fixed series strictly past saved local
+Today, even when the current task's selected recurrence anchor had been moved.
+That skipped today's occurrence and made the move ineffective for recurrence.
+
+The regression surface is unchanged overdue completion, planned- and due-date
+anchors, daily/weekly/monthly/yearly rules, after-completion rules, occurrence
+limits and end dates, completion rollback, concurrent placement changes,
+reminder materialization, future previews, Planner projection focus, and
+browser/MCP parity.
+
+#### Current pattern evidence
+
+The accepted Todoist, Things, and Microsoft To Do evidence above already
+distinguishes postponing or moving one occurrence from changing its repeating
+template, and Uredan already keeps placement, completion history, and the
+series template independent. This correction changes only the authoritative
+date used while closing a moved occurrence, so new external workflow research
+would not change the insertion point or interaction choice.
+
+#### Options and rejected alternatives
+
+1. Keep advancing every fixed occurrence past local Today. Rejected because it
+   ignores the user's explicit correction of the current occurrence's date.
+2. Re-anchor the stored series whenever any task placement or due-date command
+   runs. Rejected because it would change previews and skip/Trash behavior
+   before completion and couple every ordinary task mutation to recurrence.
+3. Let the browser or MCP caller submit the completion base date. Rejected
+   because a stale or untrusted client value must not control recurrence.
+4. On completion, have the owner-scoped server resolve whether the canonical
+   selected anchor represents an explicit move or post-rollover backdate.
+   Calculate the next fixed rule date strictly after that selected anchor;
+   otherwise retain overdue catch-up behavior from local Today. Selected
+   because it honors the move without treating automatic rollover as a rule
+   re-phase.
+
+#### Recommended integration and before/after steps
+
+The standard flow remains two direct actions and completion remains its second,
+one-action transition. For a fixed rule, an unchanged occurrence and an
+automatically rolled occurrence continue to materialize the first rule date
+strictly after the later of the stored anchor and local Today. If the selected
+anchor was explicitly moved, or a planned occurrence was backdated after the
+day's rollover (including back to its stored anchor), completion instead
+materializes the first rule date strictly after the current task anchor. The
+rule definition still owns weekday, day-of-month, annual date, interval size,
+end date, and count limits; the moved anchor becomes the origin for that
+transition.
+
+After-completion rules continue to use the authoritative local completion date.
+Skip and Trash keep their accepted overdue behavior. The new occurrence may be
+Today when the completed task was moved to yesterday; it is still created only
+once and does not move focus away from the initiating completed-task projection.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, focus return, reduced
+  motion, loading, empty, disabled, read-only, and destructive behavior do not
+  change because no presentation or control changes.
+- The server derives the current anchor from the owner-scoped canonical task;
+  the browser and MCP adapters cannot supply it. Concurrent task placement and
+  completion are serialized under the owner lock: completion either uses the
+  latest committed canonical anchor or the later mutation conflicts, never a
+  stale internal date.
+- Failed completion keeps the current occurrence active and removes no task.
+  Successful completion still cancels the old reminder and materializes at
+  most one reset checklist/reminder occurrence in the same transaction.
+- Date-only and saved-timezone semantics remain intact. No timestamp conversion,
+  schema migration, entitlement change, or new capability shape is introduced.
+  Browser and MCP use the same `recurrence.apply` application path.
+
+#### Verification plan
+
+- Add a domain test proving a moved daily occurrence completed today can create
+  today's next occurrence while an unchanged overdue occurrence still skips to
+  the next future date.
+- Add persistence coverage proving the completion base is derived from the
+  current owner-scoped planned or due anchor, automatic rollover preserves the
+  existing phase, and locked serialization cannot commit a stale transition.
+- Retain coverage for weekly/monthly/yearly calculation, after-completion,
+  occurrence limits, end dates, reminders, checklist reset, idempotency,
+  completion rollback, future previews, and recurrence Undo.
+- Run the application and app recurrence suites plus format, architecture, MCP,
+  lint, typecheck, and the relevant build gates. No screenshot or Storybook
+  change is required because layout, controls, focus, and responsive behavior
+  are unchanged.
 
 ## Current pattern evidence
 

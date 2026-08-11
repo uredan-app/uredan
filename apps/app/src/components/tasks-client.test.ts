@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
+import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { taskLibraryPageCount } from "@/lib/task-library-views";
 
 import {
@@ -18,6 +19,7 @@ import {
   resolveLoadedTaskPageCount,
   resolveListTaskScope,
   savedViewDefinition,
+  synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
   taskLibraryQueryParameters,
   taskLibraryTaskReadOnly,
@@ -191,6 +193,51 @@ function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
 }
 
 describe("Task Library lifecycle helpers", () => {
+  it("waits for a pending local move before preparing a recurring completion", async () => {
+    const original = task(firstLabelId, {
+      plannedDate: "2026-08-11",
+      recurrenceStatus: "active",
+      version: 1
+    });
+    const moved = { ...original, plannedDate: "2026-08-10", version: 2 };
+    let releaseSync!: (snapshot: PlannerReplicaSnapshot) => void;
+    const sync = vi.fn(
+      () =>
+        new Promise<PlannerReplicaSnapshot>((resolve) => {
+          releaseSync = resolve;
+        })
+    );
+
+    let settled = false;
+    const prepared = synchronizeTaskLibraryCanonicalTask(original, { sync }).then((value) => {
+      settled = true;
+      return value;
+    });
+    await Promise.resolve();
+
+    expect(sync).toHaveBeenCalledOnce();
+    expect(settled).toBe(false);
+
+    releaseSync({
+      initialized: true,
+      tasks: [moved],
+      syncTasks: [],
+      pendingCount: 0,
+      pendingCreates: [],
+      conflicts: [],
+      phase: "idle",
+      lastSyncedAt: "2026-08-11T08:00:00.000Z",
+      storageError: null,
+      entitlement: null
+    });
+
+    await expect(prepared).resolves.toMatchObject({
+      id: original.id,
+      plannedDate: "2026-08-10",
+      version: 2
+    });
+  });
+
   it("serializes only known hidden Smart Views in stable navigation order", () => {
     expect(parseHiddenSmartViews(null)).toEqual(new Set());
     expect(parseHiddenSmartViews("not-json")).toEqual(new Set());
