@@ -47,8 +47,11 @@ import {
   withoutTaskInspectorHistory
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
-import { createPlannerReplica } from "@/lib/planner-replica";
-import { createPlannerMutationQueue } from "@/lib/planner-mutations";
+import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
+import {
+  createPlannerMutationQueue,
+  mergePlannerReplicaSnapshotTask
+} from "@/lib/planner-mutations";
 import {
   taskLibraryPageCount,
   TASK_LIBRARY_VIEWS,
@@ -1082,6 +1085,21 @@ export function removeLabelAssignmentFromTask(task: PlannerTask, labelId: string
       : {}),
     version: (task.version ?? 0) + 1
   };
+}
+
+export async function synchronizeTaskLibraryCanonicalTask(
+  task: PlannerTask,
+  replica: Pick<PlannerReplica, "sync">
+): Promise<PlannerTask> {
+  const snapshot = await replica.sync();
+  if (snapshot.pendingCreates.some(({ taskId }) => taskId === task.id)) {
+    throw new Error("This task is still being saved. Try again when synchronization finishes.");
+  }
+  const syncedTask = snapshot.tasks.find(({ id }) => id === task.id);
+  if (!syncedTask) {
+    throw new Error("This task could not be prepared for the recurring change.");
+  }
+  return mergePlannerReplicaSnapshotTask(syncedTask, task);
 }
 
 export function archivedLabelFocusAfterRemoval(
@@ -5267,15 +5285,23 @@ export function TasksClient({
           }
           const recurring = await transitionRecurringTask(
             task,
-            action === "complete" ? "complete" : "trash"
+            action === "complete" ? "complete" : "trash",
+            {
+              prepareTask: (candidate) =>
+                synchronizeTaskLibraryCanonicalTask(candidate, quickAddReplica)
+            }
           );
           if (recurring.handled) {
             if (action === "trash") setTrashUndo(null);
             setError(null);
             setStatusMessage(
               action === "complete"
-                ? `${task.title} marked complete. The next occurrence was created.`
-                : `Moved ${task.title} to Trash. The next occurrence was created.`
+                ? recurring.nextTask
+                  ? `${task.title} marked complete. The next occurrence was created.`
+                  : `${task.title} marked complete.`
+                : recurring.nextTask
+                  ? `Moved ${task.title} to Trash. The next occurrence was created.`
+                  : `Moved ${task.title} to Trash.`
             );
             window.dispatchEvent(
               new CustomEvent("uredan:task-system-changed", {

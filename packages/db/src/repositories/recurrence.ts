@@ -50,6 +50,11 @@ export type TaskRecurrencePreviewSourceByTask = {
   };
 };
 
+type PersistRecurrenceTransitionResolver<TQueryResult extends PgQueryResultHKT> = (
+  transaction: TaskRepositoryDatabase<TQueryResult>,
+  current: TaskRecurrenceSeriesView
+) => PersistRecurrenceTransitionInput | Promise<PersistRecurrenceTransitionInput>;
+
 async function currentOccurrence<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
@@ -356,13 +361,19 @@ export function createTaskRecurrenceRepository<
     async persistTransition(
       ownerId: string,
       seriesId: string,
-      inputValue: PersistRecurrenceTransitionInput,
+      inputValue:
+        PersistRecurrenceTransitionInput | PersistRecurrenceTransitionResolver<TQueryResult>,
       applyEffects?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>
     ): Promise<TaskRecurrenceSeriesView> {
-      const input = persistRecurrenceTransitionInputSchema.parse(inputValue);
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
         const series = await requireSeries(transaction, ownerId, seriesId, true);
+        const current = await currentOccurrence(transaction, ownerId, seriesId, true);
+        const resolvedInput =
+          typeof inputValue === "function"
+            ? await inputValue(transaction, { ...series, currentOccurrence: current })
+            : inputValue;
+        const input = persistRecurrenceTransitionInputSchema.parse(resolvedInput);
         if (series.version !== input.expectedVersion) {
           throw new AdvancedEntityVersionConflictError(
             "recurrence series",
@@ -371,7 +382,6 @@ export function createTaskRecurrenceRepository<
           );
         }
         await assertOwnedTemplateReferences(transaction, ownerId, input.template, series.template);
-        const current = await currentOccurrence(transaction, ownerId, seriesId, true);
         const now = new Date();
         const metadataTaskId =
           input.occurrence.kind === "preserve"
@@ -412,6 +422,7 @@ export function createTaskRecurrenceRepository<
           await transaction
             .update(taskRecurrenceOccurrences)
             .set({
+              ...(input.occurrence.anchorDate ? { anchorDate: input.occurrence.anchorDate } : {}),
               status: input.occurrence.status,
               version: sql`${taskRecurrenceOccurrences.version} + 1`,
               closedAt: now,

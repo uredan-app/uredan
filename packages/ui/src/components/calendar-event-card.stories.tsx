@@ -43,7 +43,18 @@ export const TimedBusy: Story = {
     await expect(
       canvas.getByRole("button", { name: /Dismiss Weekly product review/ })
     ).toHaveFocus();
-    await userEvent.click(canvas.getByRole("button", { name: /Create task from/ }));
+    const dismissButton = canvas.getByRole("button", { name: /Dismiss Weekly product review/ });
+    const createButton = canvas.getByRole("button", { name: /Create task from/ });
+    await expect(dismissButton).toHaveAttribute(
+      "title",
+      "Dismiss Weekly product review from Planner"
+    );
+    await expect(createButton).toHaveAttribute("title", "Create task from Weekly product review");
+    await expect(dismissButton).toHaveClass("size-8", "text-muted-foreground");
+    await expect(createButton).toHaveClass("size-8", "text-muted-foreground");
+    await expect(canvas.queryByText("Dismiss")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Create task")).not.toBeInTheDocument();
+    await userEvent.click(createButton);
     await expect(args.onCreateTask).toHaveBeenCalledWith(event);
   }
 };
@@ -69,5 +80,16 @@ export const LastConfirmedDisabled: Story = {
     await expect(canvas.getByText(/Last confirmed Aug 10/)).toBeVisible();
     await expect(canvas.getByRole("button", { name: /Create task from/ })).toBeDisabled();
     await expect(canvas.getByRole("button", { name: /Dismiss/ })).toBeDisabled();
+  }
+};
+
+export const Pending: Story = {
+  args: { pending: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const createButton = canvas.getByRole("button", { name: /Create task from/ });
+    await expect(createButton).toBeDisabled();
+    await expect(createButton).toHaveAttribute("aria-busy", "true");
+    await expect(createButton.querySelector(".animate-spin")).toBeInTheDocument();
   }
 };

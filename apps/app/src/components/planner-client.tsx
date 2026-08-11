@@ -4872,15 +4872,19 @@ export function PlannerClient({
           return saved ? [saved] : [];
         }
         if (!usesLiveMutationTransport) return [];
+        let completionTask = persistedTask;
         if (completed && persistedTask.recurrenceStatus) {
-          const recurring = await transitionRecurringTask(persistedTask, "complete");
+          const recurring = await transitionRecurringTask(persistedTask, "complete", {
+            prepareTask: usesReplica ? synchronizeCanonicalTask : undefined
+          });
           if (recurring.handled) {
             generatedNextOccurrence = Boolean(recurring.nextTask);
             return [recurring.closedTask, ...(recurring.nextTask ? [recurring.nextTask] : [])];
           }
+          completionTask = recurring.closedTask;
         }
         return [
-          await patchTask(persistedTask, {
+          await patchTask(completionTask, {
             action: "complete",
             completed
           })

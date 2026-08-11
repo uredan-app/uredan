@@ -2,7 +2,7 @@
 
 Status: product design gate
 
-Last updated: 2026-08-10
+Last updated: 2026-08-11
 
 ## Product principle
 
@@ -1209,8 +1209,12 @@ detection may suggest a change but never silently changes the saved timezone.
   through that day. A confirmed timezone change preserves both displayed
   values.
 - Recurrence calculates date-only anchors in the saved timezone. A missing
-  monthly day uses the last valid day; completing an overdue fixed occurrence
-  creates the next future occurrence instead of every missed copy.
+  monthly day uses the last valid day. Completing an unchanged overdue fixed
+  occurrence creates the next future occurrence instead of every missed copy.
+  When the current task's selected recurrence anchor was explicitly moved or
+  backdated after rollover, completion calculates the next fixed date strictly
+  after that selected anchor, so the next occurrence may be Today. Automatic
+  rollover alone does not re-phase the series.
 - Reminder date/time also preserves its displayed wall clock after a confirmed
   timezone change. A DST gap uses the first valid instant after the gap; an
   ambiguous repeated time uses the earlier instant. The server, not a browser
@@ -1219,7 +1223,7 @@ detection may suggest a change but never silently changes the saved timezone.
   recalculated from the authoritative saved zone, then refreshes due smart
   views, recurrence, and reminder schedules from that same authority.
 
-## Calendar integrations in Settings and Timeline
+## Calendar integrations in Settings, Planner, and Timeline
 
 Calendar connection is occasional account administration, not a Planner
 command. Keep it on canonical `/settings/integrations`; do not add a top-level
@@ -1245,10 +1249,15 @@ exact shared calendar is also selected through another account, the row says
 **Also enabled via _account_** so disabling one source does not imply that its
 deduplicated events must disappear.
 
-External events appear only in Plan and the optional desktop Timeline
-inspector. Keep them structurally distinct from tasks on neutral Uredan
-surfaces with visible calendar or **Google Calendar** provenance. Timed events
-use the hourly scale; all-day and multi-day events use a bounded strip above it.
+External events appear in the ordinary Planner, Plan, and the optional desktop
+Timeline inspector. Keep them structurally distinct from tasks on neutral
+Uredan surfaces with visible calendar or **Google Calendar** provenance. In the
+ordinary Planner, use a compact task-like card without task controls. Put
+labelled Dismiss and Create task actions in one trailing row as quiet icon-only
+ghost controls: 32 px on desktop, at least 44 px on mobile, with complete
+accessible names and matching hover titles. Keep Dismiss before Create task and
+do not move either into an overflow menu. Timed events use the hourly scale;
+all-day and multi-day events use a bounded strip above it.
 When identical calendar names need disambiguation, use
 **Calendar · account@example.com**. Render an exact shared provider event once
 even when more than one connected account observes it; optional details and

@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-07-29
-- Amended: 2026-08-09 (calendar overlay supersession)
+- Amended: 2026-08-09 (calendar overlay supersession); 2026-08-11
+  (completion after moving a recurring occurrence)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -100,11 +101,18 @@ date and occurrence count may both be present, in which case the first boundary
 reached wins.
 
 The user explicitly chooses planned date or due date as the schedule anchor.
-Weekly Backlog is not a recurrence anchor. Fixed schedules calculate the next
-valid future date from the rule; after-completion schedules calculate from the
-local completion date. Completing an overdue fixed occurrence skips missed
-dates and creates the next future occurrence rather than producing a backlog
-of copies. A missing monthly day uses the last valid day of that month.
+Weekly Backlog is not a recurrence anchor. Fixed schedules normally calculate
+the next valid future date from the rule. When the current occurrence's chosen
+anchor is explicitly changed for completion, including when a user backdates
+an automatically rolled task to its original day, completing that occurrence
+calculates the next fixed date strictly after its current task anchor rather
+than after local Today. This lets a user move a forgotten daily occurrence to
+yesterday, complete it there, and materialize today's occurrence without
+changing the rule. Automatic rollover alone does not re-phase a series: an
+unchanged overdue fixed occurrence still skips missed dates and creates the
+next future occurrence rather than producing a backlog of copies.
+After-completion schedules continue to calculate from the local completion
+date. A missing monthly day uses the last valid day of that month.
 
 Ordinary field edits affect the current occurrence. Series controls make three
 scopes explicit before a series default changes:

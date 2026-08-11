@@ -132,25 +132,29 @@ async function fetchTask(taskId: string): Promise<PlannerTask> {
 
 export async function transitionRecurringTask(
   task: PlannerTask,
-  kind: "complete" | "trash" | "skip"
+  kind: "complete" | "trash" | "skip",
+  options: {
+    prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
+  } = {}
 ): Promise<RecurringTaskTransition> {
+  const preparedTask = options.prepareTask ? await options.prepareTask(task) : task;
   const recurrencePayload = await readTaskSystemJson<{
     series: RecurrenceSeriesPayload | null;
   }>(
-    await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`, {
+    await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(preparedTask.id)}`, {
       cache: "no-store"
     }),
     "The recurring task could not be loaded."
   );
   const series = recurrencePayload.series;
-  if (!series) return { handled: false, closedTask: task, nextTask: null };
-  if (series.currentOccurrence?.id !== task.id) {
+  if (!series) return { handled: false, closedTask: preparedTask, nextTask: null };
+  if (series.currentOccurrence?.id !== preparedTask.id) {
     if (series.status === "active" || series.status === "paused") {
       throw new Error(
         "A completed recurring occurrence cannot be changed after the series moves on."
       );
     }
-    return { handled: false, closedTask: task, nextTask: null };
+    return { handled: false, closedTask: preparedTask, nextTask: null };
   }
   if (series.status !== "active") {
     throw new Error("Resume or stop repeating before changing this occurrence.");
@@ -168,7 +172,7 @@ export async function transitionRecurringTask(
           kind,
           expectedVersion: series.version,
           idempotencyKey: createMutationId(),
-          occurrenceId: task.id,
+          occurrenceId: preparedTask.id,
           nextOccurrenceId: createMutationId()
         }
       })
@@ -176,13 +180,13 @@ export async function transitionRecurringTask(
     "The recurring task could not be changed."
   );
   const closedTask: PlannerTask = {
-    ...task,
-    completed: kind === "complete" ? true : task.completed,
-    version: (task.version ?? 0) + 1
+    ...preparedTask,
+    completed: kind === "complete" ? true : preparedTask.completed,
+    version: (preparedTask.version ?? 0) + 1
   };
   const nextOccurrenceId = result.series.currentOccurrence?.id;
   let nextTask: PlannerTask | null = null;
-  if (nextOccurrenceId && nextOccurrenceId !== task.id) {
+  if (nextOccurrenceId && nextOccurrenceId !== preparedTask.id) {
     nextTask = await fetchTask(nextOccurrenceId).catch(() => null);
     if (nextTask && (result.series.status === "active" || result.series.status === "paused")) {
       nextTask = {

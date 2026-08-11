@@ -268,6 +268,289 @@ describe("advanced recurrence domain", () => {
     expect(result.value.nextOccurrence?.task).not.toHaveProperty("completed");
   });
 
+  it("rebases a moved fixed occurrence without changing completion-relative rules", () => {
+    const movedSeries: RecurrenceSeries = {
+      ...recurrenceSeries,
+      currentOccurrence: {
+        id: occurrenceId,
+        sequence: 8,
+        anchorDate: "2026-08-11"
+      }
+    };
+    const command = {
+      kind: "complete" as const,
+      expectedVersion: movedSeries.version,
+      idempotencyKey: "recurrence-moved-completion-0001",
+      occurrenceId,
+      nextOccurrenceId,
+      localToday: "2026-08-11",
+      actionLocalDate: "2026-08-11"
+    };
+
+    const moved = transitionRecurrence(movedSeries, command, {
+      currentTaskAnchorDate: "2026-08-10",
+      rebaseFromCurrentTaskAnchor: true
+    });
+
+    expect(moved).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: {
+          id: occurrenceId,
+          anchorDate: "2026-08-10",
+          status: "completed"
+        },
+        nextOccurrence: {
+          id: nextOccurrenceId,
+          anchorDate: "2026-08-11",
+          reminderIntent: {
+            localDate: "2026-08-10"
+          }
+        }
+      }
+    });
+    if (!moved.ok) throw new Error("Expected moved recurrence transition success.");
+    expect(recurrencePreviewDates(moved.value.series, "2026-08-11", 1)).toEqual(["2026-08-12"]);
+
+    const completionRelative = transitionRecurrence(
+      {
+        ...movedSeries,
+        rule: {
+          kind: "after_completion",
+          intervalDays: 3,
+          endsOn: null,
+          occurrenceCount: null
+        }
+      },
+      command,
+      {
+        currentTaskAnchorDate: "2026-08-10",
+        rebaseFromCurrentTaskAnchor: true
+      }
+    );
+
+    expect(completionRelative).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2026-08-11" },
+        nextOccurrence: { anchorDate: "2026-08-14" }
+      }
+    });
+  });
+
+  it("preserves automatic rollover phase but honors an explicit backdate to the stored anchor", () => {
+    const rolledSeries: RecurrenceSeries = {
+      ...recurrenceSeries,
+      rule: {
+        kind: "daily",
+        interval: 2,
+        endsOn: null,
+        occurrenceCount: null
+      },
+      currentOccurrence: {
+        id: occurrenceId,
+        sequence: 5,
+        anchorDate: "2026-08-08"
+      }
+    };
+    const command = {
+      kind: "complete" as const,
+      expectedVersion: rolledSeries.version,
+      idempotencyKey: "recurrence-rolled-completion-0001",
+      occurrenceId,
+      nextOccurrenceId,
+      localToday: "2026-08-11",
+      actionLocalDate: "2026-08-11"
+    };
+
+    expect(
+      transitionRecurrence(rolledSeries, command, {
+        currentTaskAnchorDate: "2026-08-11",
+        rebaseFromCurrentTaskAnchor: false
+      })
+    ).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2026-08-08" },
+        nextOccurrence: { anchorDate: "2026-08-12" }
+      }
+    });
+
+    expect(
+      transitionRecurrence(
+        {
+          ...rolledSeries,
+          rule: { ...rolledSeries.rule, interval: 1 },
+          currentOccurrence: {
+            id: occurrenceId,
+            sequence: 5,
+            anchorDate: "2026-08-10"
+          }
+        },
+        command,
+        {
+          currentTaskAnchorDate: "2026-08-10",
+          rebaseFromCurrentTaskAnchor: true
+        }
+      )
+    ).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2026-08-10" },
+        nextOccurrence: { anchorDate: "2026-08-11" }
+      }
+    });
+  });
+
+  it("uses the moved anchor as the fixed-rule phase across calendar boundaries", () => {
+    const command = {
+      kind: "complete" as const,
+      expectedVersion: recurrenceSeries.version,
+      idempotencyKey: "recurrence-moved-calendar-phase-0001",
+      occurrenceId,
+      nextOccurrenceId,
+      localToday: "2026-08-11",
+      actionLocalDate: "2026-08-11"
+    };
+    const movedContext = {
+      currentTaskAnchorDate: "2026-08-09",
+      rebaseFromCurrentTaskAnchor: true
+    };
+
+    const weekly = transitionRecurrence(
+      {
+        ...recurrenceSeries,
+        rule: {
+          kind: "weekly",
+          interval: 2,
+          weekdays: [1],
+          endsOn: null,
+          occurrenceCount: null
+        },
+        currentOccurrence: { id: occurrenceId, sequence: 8, anchorDate: "2026-08-10" }
+      },
+      command,
+      movedContext
+    );
+    expect(weekly).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2026-08-09" },
+        nextOccurrence: { anchorDate: "2026-08-17" }
+      }
+    });
+
+    const monthly = transitionRecurrence(
+      {
+        ...recurrenceSeries,
+        rule: {
+          kind: "monthly",
+          interval: 2,
+          dayOfMonth: 31,
+          endsOn: null,
+          occurrenceCount: null
+        },
+        currentOccurrence: { id: occurrenceId, sequence: 8, anchorDate: "2026-08-01" }
+      },
+      { ...command, localToday: "2026-08-01", actionLocalDate: "2026-08-01" },
+      {
+        currentTaskAnchorDate: "2026-07-31",
+        rebaseFromCurrentTaskAnchor: true
+      }
+    );
+    expect(monthly).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2026-07-31" },
+        nextOccurrence: { anchorDate: "2026-09-30" }
+      }
+    });
+
+    const yearly = transitionRecurrence(
+      {
+        ...recurrenceSeries,
+        rule: {
+          kind: "yearly",
+          interval: 2,
+          month: 2,
+          dayOfMonth: 29,
+          endsOn: null,
+          occurrenceCount: null
+        },
+        currentOccurrence: { id: occurrenceId, sequence: 8, anchorDate: "2026-01-01" }
+      },
+      { ...command, localToday: "2026-01-01", actionLocalDate: "2026-01-01" },
+      {
+        currentTaskAnchorDate: "2025-12-31",
+        rebaseFromCurrentTaskAnchor: true
+      }
+    );
+    expect(yearly).toMatchObject({
+      ok: true,
+      value: {
+        closedOccurrence: { anchorDate: "2025-12-31" },
+        nextOccurrence: { anchorDate: "2027-02-28" }
+      }
+    });
+  });
+
+  it("applies end-date and occurrence-count limits after a moved completion", () => {
+    const movedSeries: RecurrenceSeries = {
+      ...recurrenceSeries,
+      rule: {
+        kind: "daily",
+        interval: 1,
+        endsOn: "2026-08-11",
+        occurrenceCount: 9
+      },
+      currentOccurrence: { id: occurrenceId, sequence: 8, anchorDate: "2026-08-11" }
+    };
+    const command = {
+      kind: "complete" as const,
+      expectedVersion: movedSeries.version,
+      idempotencyKey: "recurrence-moved-boundary-0001",
+      occurrenceId,
+      nextOccurrenceId,
+      localToday: "2026-08-11",
+      actionLocalDate: "2026-08-11"
+    };
+    const context = {
+      currentTaskAnchorDate: "2026-08-10",
+      rebaseFromCurrentTaskAnchor: true
+    };
+
+    expect(transitionRecurrence(movedSeries, command, context)).toMatchObject({
+      ok: true,
+      value: { nextOccurrence: { anchorDate: "2026-08-11", sequence: 9 } }
+    });
+    expect(
+      transitionRecurrence(
+        {
+          ...movedSeries,
+          rule: { ...movedSeries.rule, occurrenceCount: 8 }
+        },
+        command,
+        context
+      )
+    ).toMatchObject({
+      ok: true,
+      value: { series: { status: "stopped" }, nextOccurrence: null }
+    });
+    expect(
+      transitionRecurrence(
+        {
+          ...movedSeries,
+          rule: { ...movedSeries.rule, endsOn: "2026-08-10" }
+        },
+        command,
+        context
+      )
+    ).toMatchObject({
+      ok: true,
+      value: { series: { status: "stopped" }, nextOccurrence: null }
+    });
+  });
+
   it("counts the first occurrence and stops at whichever recurrence boundary is reached first", () => {
     const countLimited = transitionRecurrence(
       {

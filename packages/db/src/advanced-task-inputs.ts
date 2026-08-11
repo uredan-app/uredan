@@ -184,6 +184,7 @@ export const persistRecurrenceTransitionInputSchema = z
         .object({
           kind: z.literal("close"),
           taskId: advancedEntityIdSchema,
+          anchorDate: dateOnlySchema.optional(),
           status: recurrenceOccurrenceStatusSchema.exclude(["active", "detached"]),
           next: nextRecurrenceOccurrenceSchema.nullable()
         })
