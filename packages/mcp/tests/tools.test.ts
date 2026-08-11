@@ -109,7 +109,7 @@ describe("MCP tool enforcement", () => {
       ]
     };
     const listEvents = vi.fn(async () => events);
-    const calendarApplication = { listEvents } as CalendarApplication;
+    const calendarApplication = { listEvents } as unknown as CalendarApplication;
     const calendarApplicationFor = vi.fn(
       async (_principal: ApplicationPrincipal) => calendarApplication
     );
@@ -191,8 +191,53 @@ describe("MCP tool enforcement", () => {
     );
     expect(JSON.parse(result.content[0]!.text).error).toEqual({
       code: "PERMISSION_DENIED",
-      message: "This connection does not grant calendar read permission."
+      message: "This connection does not grant the required calendar permission."
     });
+  });
+
+  it("invokes calendar event task creation with its declared write scope", async () => {
+    const input = {
+      mutationId: "77777777-7777-4777-8777-777777777777",
+      eventId: "5a3990c9-0dd2-4522-9c0f-38f97a7b4f16",
+      plannedDate: "2026-08-10"
+    };
+    const output = {
+      eventId: input.eventId,
+      taskId: "44444444-4444-4444-8444-444444444444",
+      plannerDisposition: "task_created" as const
+    };
+    const createTask = vi.fn(async () => output);
+    const calendarApplicationFor = vi.fn(
+      async (_principal: ApplicationPrincipal) => ({ createTask }) as unknown as CalendarApplication
+    );
+    const limiter = rateLimiter();
+    const { callbacks, configs, server } = captureTools();
+    registerUredanMcpTools(server, {
+      application: applicationReturningPreferences(),
+      audit: auditSink(),
+      calendarApplicationFor,
+      rateLimiter: limiter
+    });
+
+    expect(configs.get("calendar_event_create_task")).toMatchObject({
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      _meta: {
+        "uredan/capability": "calendar.events.create_task",
+        "uredan/requiredScope": "tasks:write"
+      }
+    });
+    const result = await callbacks.get("calendar_event_create_task")!(input, {
+      authInfo: { ...authInfo, scopes: ["tasks:write"] }
+    });
+    const principal = calendarApplicationFor.mock.calls[0]![0];
+
+    expect(limiter.consume).toHaveBeenCalledWith({
+      category: "write",
+      clientId: "client_123",
+      ownerId
+    });
+    expect(createTask).toHaveBeenCalledWith(principal, input);
+    expect(result.structuredContent).toEqual(output);
   });
 
   it("registers expanded tools alongside stable v1 with their declared least-privilege scopes", () => {

@@ -15,7 +15,8 @@ import {
   calendarEvents,
   calendarExternalIdHash,
   createCalendarIntegrationRepository,
-  createProfileRepository
+  createProfileRepository,
+  createTaskRepository
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
@@ -407,6 +408,113 @@ describePostgres("calendar integration persistence", () => {
     expect(failover.events.find(({ title }) => title === "Planning updated")).toMatchObject({
       title: "Planning updated",
       stale: false
+    });
+  });
+
+  it("retains availability and persists owner-scoped Planner event actions", async () => {
+    const repository = createCalendarTestRepository();
+    await repository.confirmConnection(ownerId, {
+      id: firstConnectionId,
+      provider: "google",
+      providerSubjectHash: "b1".repeat(32),
+      accountLabel: "work@example.com",
+      grantedScopes: ["openid", "email"],
+      secret,
+      now
+    });
+    await repository.replaceCalendars(
+      ownerId,
+      firstConnectionId,
+      [
+        {
+          externalCalendarId: "work@example.com",
+          label: "Work",
+          timezone: "Europe/Zagreb",
+          accessRole: "owner",
+          primary: true
+        }
+      ],
+      now
+    );
+    await repository.beginSyncCohort(ownerId, firstConnectionId, "work@example.com", {
+      cohortId: firstCohortId,
+      queryFingerprint: "a1".repeat(32),
+      full: true,
+      now
+    });
+    await repository.upsertObservationPage(
+      ownerId,
+      firstConnectionId,
+      "work@example.com",
+      firstCohortId,
+      [
+        { ...event("busy-event", "Planning review", now), availability: "busy" as const },
+        { ...event("free-event", "Optional coffee", now), availability: "free" as const }
+      ],
+      now
+    );
+    await repository.completeSyncCohort(ownerId, firstConnectionId, "work@example.com", {
+      cohortId: firstCohortId,
+      syncToken: "sync-actions",
+      lastConfirmedAt: now
+    });
+
+    const initial = await repository.listEvents(ownerId, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10",
+      now
+    });
+    expect(initial.events.map(({ availability }) => availability).sort()).toEqual(["busy", "free"]);
+    const busyEvent = initial.events.find(({ title }) => title === "Planning review")!;
+    await expect(
+      repository.setEventPlannerVisibility(otherOwnerId, busyEvent.id, false, now)
+    ).rejects.toThrow();
+    await expect(
+      repository.setEventPlannerVisibility(ownerId, busyEvent.id, false, now)
+    ).resolves.toEqual({ eventId: busyEvent.id, plannerDisposition: "dismissed" });
+    await expect(
+      repository.listEvents(ownerId, {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        now
+      })
+    ).resolves.toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ id: busyEvent.id, plannerDisposition: "dismissed" })
+      ])
+    });
+    await repository.setEventPlannerVisibility(ownerId, busyEvent.id, true, now);
+
+    const tasks = createTaskRepository(harness.database);
+    const existing = await tasks.create(ownerId, {
+      title: "Existing task",
+      plannedDate: "2026-08-10"
+    });
+    const created = await repository.createTaskFromEvent(ownerId, busyEvent.id, "2026-08-10", now);
+    await expect(
+      repository.createTaskFromEvent(ownerId, busyEvent.id, "2026-08-10", now)
+    ).resolves.toEqual(created);
+    expect(await tasks.getById(ownerId, created.taskId)).toMatchObject({
+      title: "Planning review",
+      plannedDate: "2026-08-10",
+      plannedStartMinutes: 600,
+      plannedMinutes: 60
+    });
+    expect(
+      (await tasks.getPlannerRange(ownerId, { startDate: "2026-08-10", days: 1 })).map(
+        ({ id }) => id
+      )
+    ).toEqual([created.taskId, existing.id]);
+    await expect(
+      repository.listEvents(ownerId, {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        now
+      })
+    ).resolves.toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ id: busyEvent.id, plannerDisposition: "task_created" })
+      ])
     });
   });
 

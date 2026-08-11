@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
-- Amended: 2026-08-09 (multiple provider accounts)
+- Amended: 2026-08-11 (Planner projection, explicit task creation, and Busy time)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and
@@ -45,13 +45,21 @@ External calendar events and Uredan tasks remain distinct canonical records.
 An event:
 
 - is never created as a task automatically;
-- has no completion, planning, duration, priority, List, label, reminder,
+- may be rendered with the task-card information hierarchy in the ordinary
+  Planner, but has no completion, planning, priority, List, label, reminder,
   Uredan task recurrence, selection, merge, drag, resize, or Trash semantics;
+- becomes a canonical Uredan task only after an explicit owner action, which
+  copies its bounded title, selected local day, and available scheduled
+  time/duration into a new task without linking later edits in either direction;
+- may be dismissed from the ordinary Planner through a reversible owner-scoped
+  preference without disappearing from Plan/Timeline or changing the provider;
 - cannot be edited, accepted, declined, deleted, or created through Uredan;
-- does not move, optimize, or constrain automatic task placement; and
-- appears only in Plan and the optional desktop Timeline inspector, not in the
-  ordinary list Planner, Braindump, Tasks, search, task notifications, or task
-  history.
+- constrains derived automatic task placement only when the provider marks its
+  time Busy; Free events never constrain placement and fixed task starts remain
+  user-authoritative; and
+- appears in the ordinary day Planner, Plan, and the optional desktop Timeline
+  inspector, but not in Braindump, Weekly Backlog, Tasks, search, task
+  notifications, or task history.
 
 Google Calendar is the only public-v1 provider. It is not a commitment to a
 general calendar client. The next provider decision must resolve an approved
@@ -211,6 +219,9 @@ The initial fixed display policy avoids another setup form:
 - show non-cancelled events from explicitly enabled calendars;
 - exclude working-location records and events declined by the current user;
 - show focus-time and out-of-office records;
+- retain only whether Google marks the event Busy (`opaque`, including the
+  provider default) or Free (`transparent`) so automatic flexible task
+  placement can avoid Busy timed intervals;
 - render private or provider-redacted events as **Busy**;
 - put all-day and multi-day events in a bounded strip above the hourly scale;
 - preserve event source/calendar/account provenance and provide one validated
@@ -261,14 +272,24 @@ metadata without rendering a duplicate block. Events remain structurally and
 behaviorally distinct from task blocks. Overlap between events and tasks is
 visible and accessible but does not mutate either object.
 
+In the ordinary Planner, the same projection uses a compact task-like card with
+its local scheduled time or **All day**, source, and visible **Busy** or **Free**
+state. The card has explicit **Create task** and labelled **Dismiss** actions,
+plus the existing validated Google link when available. It never renders a task
+checkbox or task property controls. Creating a task or dismissing the card hides
+that event only from the ordinary Planner; Plan and Timeline retain the source
+event and its Busy-time effect. Dismiss offers Undo and is persisted per owner
+and exact canonical event identity.
+
 The shared `@uredan/ui` `DayTimeline` owns one provider-neutral interval model
-and combined task/event lane calculation after existing task start placement is
-complete. Calendar events therefore affect only horizontal collision layout,
-never a task's time or order. No event may geometrically cover or hit-test above
-task move/resize controls. An event is a non-focusable semantic group whose only
-tab stop is its validated external link with a 44 × 44 px effective touch
-target. An event-only day suppresses the centered task-empty message over the
-scale while leaving ordinary Plan task creation available.
+and combined task/event lane calculation. Busy timed event intervals participate
+in derived automatic task placement after fixed tasks are known; Free events do
+not. Fixed task starts remain user-authoritative, task order never changes, and
+no inferred start is persisted. No event may geometrically cover or hit-test
+above task move/resize controls. An event is a non-focusable semantic group
+whose only Timeline tab stop is its validated external link with a 44 × 44 px
+effective touch target. An event-only day suppresses the centered task-empty
+message over the scale while leaving ordinary Plan task creation available.
 
 ### Provider-neutral data and synchronization
 
@@ -360,8 +381,10 @@ connections even when its first test fixture contains one.
 Event queries are authenticated user-data capabilities at
 `@uredan/application`. Browser and MCP adapters use the same versioned schemas,
 owner predicates, date window, redaction, stale state, and stable errors. MCP
-requires a separate `calendar:read` scope. Existing AI grants receive no
-calendar access implicitly.
+requires `calendar:read` for projections and `calendar:write` for the
+owner-scoped Planner visibility preference; the latter never grants Google
+Calendar writes. Explicit event-to-task creation additionally requires
+`tasks:write`. Existing AI grants receive no calendar access implicitly.
 
 Read-only entitlement preserves known event visibility and always permits safe
 disconnect/revocation. When billing is live and an entitlement becomes
@@ -431,8 +454,9 @@ never removes the cleanup path.
 1. Land this decision and UX impact with no integration code.
 2. Add the provider-neutral connection/event model, encrypted-secret boundary,
    mock provider, conformance suite, and disabled rollout flags.
-3. Render deterministic mock read-only events in Plan/Timeline and verify the
-   unchanged list Planner.
+3. Render deterministic mock read-only events in Planner, Plan, and Timeline;
+   verify explicit task creation, reversible Planner dismissal, and Busy-time
+   automatic placement.
 4. Add isolated multi-account Google OAuth, primary-only per-account default
    selection, incremental sync, channel renewal, reconnect, disconnect, and
    account cleanup.
@@ -459,9 +483,11 @@ in place for a forward fix; production migrations are not reversed.
 - **Full calendar editing:** rejected because broad write scopes and meeting
   lifecycle are outside Uredan's planning outcome.
 - **Event-to-task conversion by default:** rejected because it duplicates
-  records and conflates provider and task authority.
-- **Automatic availability optimization:** rejected because it changes the
-  deterministic Timeline and makes provider availability own task placement.
+  records and conflates provider and task authority. Explicit point-of-use
+  conversion is accepted.
+- **Automatic availability optimization:** rejected beyond the bounded rule
+  that deterministic flexible placement skips Busy timed intervals. Uredan
+  does not reorder or reschedule fixed tasks.
 - **Enable every Google-selected calendar:** rejected because it silently
   imports secondary or sensitive calendars and adds clutter.
 - **One active account per provider:** rejected because work and personal
@@ -499,9 +525,11 @@ in place for a forward fix; production migrations are not reversed.
   account can fail, reconnect, select calendars, and disconnect independently.
 - External event data expands the protected user-data surface and must be
   bounded, redacted, owner/session isolated, removable, and absent from logs.
-- Plan/Timeline becomes a mixed projection of distinct task and event objects;
-  interaction, layout, accessibility, and tests must preserve that distinction.
-- Browser/MCP event-read parity adds an explicit calendar scope without
-  expanding existing AI grants.
+- Planner, Plan, and Timeline become mixed projections of distinct task and
+  event objects; interaction, layout, accessibility, and tests must preserve
+  that distinction.
+- Browser/MCP event-read and Planner-preference parity add explicit calendar
+  scopes without expanding existing AI grants; event-to-task creation uses the
+  existing task-write authority.
 - Calendar publishing, non-Google providers, task-source synchronization, and
   arbitrary automation remain unaccepted or separately gated work.

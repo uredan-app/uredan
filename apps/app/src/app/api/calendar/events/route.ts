@@ -13,7 +13,7 @@ const calendarEventsQuerySchema = z
   })
   .strict();
 
-function noStore(response: Response): Response {
+export function noStore(response: Response): Response {
   const body = [204, 205, 304].includes(response.status) ? null : response.body;
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");
@@ -30,7 +30,7 @@ function addUtcDays(startDate: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function parseQuery(request: Request): { startDate: string; endDate: string } {
+export function parseQuery(request: Request): { startDate: string; endDate: string } {
   const search = new URL(request.url).searchParams;
   const accepted = new Set(["start", "days"]);
   if (
@@ -50,7 +50,7 @@ function parseQuery(request: Request): { startDate: string; endDate: string } {
   };
 }
 
-function calendarRouteError(error: unknown): Response {
+export function calendarRouteError(error: unknown): Response {
   if (!(error instanceof ApplicationError)) return routeError(error, { logUnexpected: false });
   switch (error.code) {
     case "AUTHENTICATION_REQUIRED":

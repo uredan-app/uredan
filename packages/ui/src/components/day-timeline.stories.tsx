@@ -283,7 +283,7 @@ export const CalendarEvents: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const event = canvas.getByRole("group", {
-      name: /Weekly planning call, 09:30 to 10:30, Work · work@example.com, overlaps another planned item/
+      name: /Weekly planning call, 09:30 to 10:30, Work · work@example.com, Busy, overlaps another planned item/
     });
     await expect(event).toHaveAttribute("data-calendar-event-kind", "timed");
     await expect(event).not.toHaveAttribute("tabindex");
@@ -296,7 +296,7 @@ export const CalendarEvents: Story = {
     await expect(eventLink).toHaveAttribute("target", "_blank");
     await expect(eventLink).toHaveAttribute("rel", "noreferrer");
     const allDay = canvas.getByRole("group", {
-      name: /Company offsite, all day, Work · work@example.com, Available via 2 accounts/
+      name: /Company offsite, all day, Work · work@example.com, Busy, Available via 2 accounts/
     });
     await expect(allDay).toHaveAttribute("data-calendar-event-kind", "all-day");
     await expect(canvasElement.querySelector("[data-timeline-all-day-strip]")).toBeVisible();
@@ -357,7 +357,7 @@ export const StaleAndRedactedEvent: Story = {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole("group", {
-        name: /Busy, 13:00 to 14:00, Personal · personal@example.com, Last confirmed yesterday/
+        name: /Busy, 13:00 to 14:00, Personal · personal@example.com, Busy, Last confirmed yesterday/
       })
     ).toHaveAttribute("data-calendar-event-stale", "true");
     await expect(canvas.queryByRole("link")).not.toBeInTheDocument();
@@ -472,7 +472,7 @@ export const CompactDenseCalendarEvents: Story = {
       await expect(hit === link || link.contains(hit)).toBe(true);
     }
     const firstEvent = canvas.getByRole("group", {
-      name: /Dense event 1, 09:30 to 09:35, Work · work@example.com, Available via 2 accounts, Last confirmed yesterday, Continues into the next day/
+      name: /Dense event 1, 09:30 to 09:35, Work · work@example.com, Busy, Available via 2 accounts, Last confirmed yesterday, Continues into the next day/
     });
     const compactSource = firstEvent.querySelector<HTMLElement>("[data-calendar-event-source]");
     await expect(compactSource).toHaveClass("sr-only");

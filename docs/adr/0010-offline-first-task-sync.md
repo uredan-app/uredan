@@ -72,8 +72,11 @@ not synchronization operations.
   placement and task-ID tie-breaking keep unrelated inserts stable.
 - Delete wins over a stale edit, but the rejected edit remains recoverable.
 - Rollover stays transactional, idempotent, and server-authored. It emits the
-  same versioned task changes as user mutations. An explicit placement accepted
-  after rollover wins.
+  same versioned task changes as user mutations. Every rolled task clears its
+  stale fixed Timeline start, and the rolled group is placed before tasks
+  already on the destination day or current Weekly Backlog while preserving the
+  group's prior relative order. An explicit placement accepted after rollover
+  wins.
 
 CRDTs are not used for scalar task records. Collaborative rich text or shared
 tasks require a later ADR.

@@ -13,6 +13,8 @@ const timedEvent: CalendarEventProjection = {
   provider: "google",
   title: "Planning call",
   visibility: "details",
+  availability: "busy",
+  plannerDisposition: "visible",
   interval: {
     kind: "timed",
     startsAt: "2026-08-09T07:30:00.000Z",

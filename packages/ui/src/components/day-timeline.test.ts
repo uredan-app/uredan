@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   arrangeDayTimelineTasks,
+  calendarBusyIntervals,
   formatTimelineTime,
   layoutDayTimelineIntervals,
   layoutDayTimelineTasks,
@@ -42,6 +43,57 @@ describe("day timeline helpers", () => {
       { id: "b", displayStartMinutes: 630, fixed: false },
       { id: "c", displayStartMinutes: 660, fixed: false }
     ]);
+  });
+
+  it("flows automatic work around Busy calendar intervals and leaves overflow unplaced", () => {
+    const arranged = arrangeDayTimelineTasks(
+      [
+        { id: "before", title: "Before", plannedMinutes: 45 },
+        { id: "after", title: "After", plannedMinutes: 30 },
+        { id: "overflow", title: "Overflow", plannedMinutes: 1_000 }
+      ],
+      540,
+      5,
+      [{ start: 600, end: 660 }]
+    );
+
+    expect(arranged.map(({ id, displayStartMinutes }) => ({ id, displayStartMinutes }))).toEqual([
+      { id: "before", displayStartMinutes: 540 },
+      { id: "after", displayStartMinutes: 660 },
+      { id: "overflow", displayStartMinutes: null }
+    ]);
+  });
+
+  it("uses only timed Busy events as automatic-placement constraints", () => {
+    expect(
+      calendarBusyIntervals([
+        {
+          id: "busy",
+          title: "Busy meeting",
+          kind: "timed",
+          startMinutes: 600,
+          endMinutes: 660,
+          providerLabel: "Google Calendar",
+          availability: "busy"
+        },
+        {
+          id: "free",
+          title: "Optional meeting",
+          kind: "timed",
+          startMinutes: 720,
+          endMinutes: 780,
+          providerLabel: "Google Calendar",
+          availability: "free"
+        },
+        {
+          id: "all-day",
+          title: "All-day event",
+          kind: "all-day",
+          providerLabel: "Google Calendar",
+          availability: "busy"
+        }
+      ])
+    ).toEqual([{ start: 600, end: 660 }]);
   });
 
   it("keeps an automatic task after the scheduled task that precedes it in list order", () => {

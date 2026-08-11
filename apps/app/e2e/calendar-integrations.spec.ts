@@ -12,6 +12,8 @@ const calendarEvents = {
       provider: "google",
       title: "Partner planning call",
       visibility: "details",
+      availability: "busy",
+      plannerDisposition: "visible",
       interval: {
         kind: "timed",
         startsAt: "2026-07-27T10:00:00.000Z",
@@ -32,6 +34,8 @@ const calendarEvents = {
       provider: "google",
       title: "Company offsite",
       visibility: "details",
+      availability: "free",
+      plannerDisposition: "visible",
       interval: {
         kind: "all_day",
         startDate: "2026-07-27",
@@ -157,22 +161,21 @@ const denseCalendarEvents = {
   }))
 };
 
-test("loads calendar events only for Plan or Timeline and renders both variants", async ({
+test("loads calendar events with Planner and retains them in Plan and Timeline", async ({
   page
 }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",
     "One desktop reference covers the full and docked calendar overlays."
   );
-  let calendarSurfaceOpened = false;
-  let requestsBeforeCalendarSurface = 0;
   let calendarRequestCount = 0;
   await page.route("**/api/calendar/events**", async (route) => {
+    expect(route.request().method()).toBe("GET");
     calendarRequestCount += 1;
-    if (!calendarSurfaceOpened) requestsBeforeCalendarSurface += 1;
     const url = new URL(route.request().url());
+    expect(url.pathname).toBe("/api/calendar/events/v2");
     expect(url.searchParams.get("start")).toBe("2026-07-27");
-    expect(url.searchParams.get("days")).toBe("1");
+    expect(url.searchParams.get("days")).toBe("28");
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -181,9 +184,16 @@ test("loads calendar events only for Plan or Timeline and renders both variants"
   });
 
   await gotoPlanner(page);
-  expect(calendarRequestCount).toBe(0);
+  const eventCard = page.locator('[data-calendar-event-id="00000000-0000-4000-8000-000000000201"]');
+  await expect(eventCard).toBeVisible();
+  await expect(eventCard).toContainText("Partner planning call");
+  await expect(eventCard).toContainText("10:00–11:00");
+  await expect(eventCard).toContainText("Work · Busy");
+  await expect(
+    page.getByRole("button", { name: "Create task from Partner planning call" })
+  ).toBeVisible();
+  expect(calendarRequestCount).toBe(1);
 
-  calendarSurfaceOpened = true;
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   const panel = page.getByRole("complementary", { name: /Timeline for/ });
   await expect(panel).toBeVisible();
@@ -194,7 +204,6 @@ test("loads calendar events only for Plan or Timeline and renders both variants"
     /Company offsite, all day, Work · work@example.com/
   );
   await expect(panel.locator("[data-timeline-all-day-strip]")).toBeVisible();
-  expect(requestsBeforeCalendarSurface).toBe(0);
   expect(calendarRequestCount).toBe(1);
 
   await panel.getByRole("button", { name: "Expand Monday, July 27, 2026 to Plan view" }).click();
@@ -208,6 +217,62 @@ test("loads calendar events only for Plan or Timeline and renders both variants"
   );
   await expect(fullPlan.locator("[data-timeline-all-day-strip]")).toBeVisible();
   expect(calendarRequestCount).toBe(1);
+});
+
+test("dismisses, restores, and explicitly creates a task from a Planner event", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the inline Calendar event actions and focus flow."
+  );
+  const visibilityBodies: unknown[] = [];
+  let createBody: unknown = null;
+  await page.route("**/api/calendar/events/v2?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(calendarEvents)
+    });
+  });
+  await page.route("**/api/calendar/events/*/planner", async (route) => {
+    const body = route.request().postDataJSON();
+    visibilityBodies.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        eventId: calendarEvents.events[0]!.id,
+        plannerDisposition: body.visible ? "visible" : "dismissed"
+      })
+    });
+  });
+  await page.route("**/api/calendar/events/*/task", async (route) => {
+    createBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        eventId: calendarEvents.events[0]!.id,
+        taskId: "00000000-0000-4000-8000-000000000299",
+        plannerDisposition: "task_created"
+      })
+    });
+  });
+
+  await gotoPlanner(page);
+  const card = page.locator(`[data-calendar-event-id="${calendarEvents.events[0]!.id}"]`);
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /Dismiss Partner planning call/ }).click();
+  await expect(card).not.toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: /Dismiss Partner planning call/ })).toBeFocused();
+  expect(visibilityBodies).toEqual([{ visible: false }, { visible: true }]);
+
+  await card.getByRole("button", { name: "Create task from Partner planning call" }).click();
+  await expect(card).not.toBeVisible();
+  expect(createBody).toEqual({ plannedDate: "2026-07-27" });
 });
 
 test("renders independently managed Google Calendar account rows in Settings", async ({
@@ -630,6 +695,16 @@ test("keeps Settings and mobile Plan usable at 375 px", async ({ page }, testInf
   if (await staleSessionNotification.isVisible()) {
     await staleSessionNotification.getByRole("button", { name: "Dismiss notification" }).click();
   }
+  const mobileEventCard = page.locator(
+    `[data-calendar-event-id="${calendarEvents.events[0]!.id}"]`
+  );
+  await expect(mobileEventCard).toBeVisible();
+  for (const action of await mobileEventCard.getByRole("button").all()) {
+    const box = await action.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  await expectNoDocumentOverflow(page);
   await page
     .locator("[data-mobile-planner-actions]")
     .getByRole("button", { name: "Plan Monday, July 27, 2026" })

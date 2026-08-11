@@ -4,13 +4,16 @@ import {
   ApplicationError,
   CALENDAR_PROJECTION_UTF8_BYTE_LIMIT,
   calendarCapabilityRegistry,
+  calendarEventCreateTaskInputSchema,
+  calendarEventPlannerVisibilityInputSchema,
   calendarEventProjectionSchema,
   calendarEventsListInputSchema,
   calendarEventsListOutputSchema,
   createCalendarApplication,
   createTrustedApplicationPrincipal,
   type CalendarApplicationPorts,
-  type CalendarEventProjection
+  type CalendarEventProjection,
+  type CalendarEventProjectionV2
 } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -36,7 +39,9 @@ const event: CalendarEventProjection = {
   lastConfirmedAt: "2026-08-09T10:00:00.000Z"
 };
 
-function principal(scopes: ("calendar:read" | "tasks:read")[] = ["calendar:read"]) {
+function principal(
+  scopes: ("calendar:read" | "calendar:write" | "tasks:read" | "tasks:write")[] = ["calendar:read"]
+) {
   return createTrustedApplicationPrincipal({
     subject: ownerId,
     transport: "mcp",
@@ -44,6 +49,12 @@ function principal(scopes: ("calendar:read" | "tasks:read")[] = ["calendar:read"
     scopes
   });
 }
+
+const eventV2: CalendarEventProjectionV2 = {
+  ...event,
+  availability: "busy",
+  plannerDisposition: "visible"
+};
 
 function createPorts(
   list = vi.fn(async () => ({ projectionEpoch, events: [event] }))
@@ -103,6 +114,85 @@ describe("calendar application contract", () => {
       startDate: "2026-08-10",
       endDate: "2026-08-12"
     });
+  });
+
+  it("lists availability and Planner disposition only through the versioned projection", async () => {
+    const listV2 = vi.fn(async () => ({ projectionEpoch, events: [eventV2] }));
+    const application = createCalendarApplication({
+      projections: { list: createPorts().projections.list, listV2 }
+    });
+
+    await expect(
+      application.listEventsV2(principal(), {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10"
+      })
+    ).resolves.toEqual({ projectionEpoch, events: [eventV2] });
+    expect(listV2).toHaveBeenCalledExactlyOnceWith(ownerId, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10"
+    });
+  });
+
+  it("enforces scopes and writable entitlement for Planner calendar actions", async () => {
+    const now = new Date("2026-08-10T09:00:00.000Z");
+    const setPlannerVisibility = vi.fn(async () => ({
+      eventId: event.id,
+      plannerDisposition: "dismissed" as const
+    }));
+    const createTask = vi.fn(async () => ({
+      eventId: event.id,
+      plannerDisposition: "task_created" as const,
+      taskId: "44444444-4444-4444-8444-444444444444"
+    }));
+    const canWrite = vi.fn(async () => true);
+    const application = createCalendarApplication({
+      projections: createPorts().projections,
+      mutations: { setPlannerVisibility, createTask },
+      entitlements: { canWrite },
+      clock: () => now
+    });
+    const visibilityInput = calendarEventPlannerVisibilityInputSchema.parse({
+      mutationId: "55555555-5555-4555-8555-555555555555",
+      eventId: event.id,
+      visible: false
+    });
+    const createInput = calendarEventCreateTaskInputSchema.parse({
+      mutationId: "66666666-6666-4666-8666-666666666666",
+      eventId: event.id,
+      plannedDate: "2026-08-10"
+    });
+
+    await expect(
+      application.setPlannerVisibility(principal(["calendar:write"]), visibilityInput)
+    ).resolves.toMatchObject({ plannerDisposition: "dismissed" });
+    await expect(
+      application.createTask(principal(["tasks:write"]), createInput)
+    ).resolves.toMatchObject({ plannerDisposition: "task_created" });
+    await expect(
+      application.createTask(principal(["calendar:read"]), createInput)
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(canWrite).toHaveBeenCalledWith(ownerId, now);
+    expect(setPlannerVisibility).toHaveBeenCalledWith(ownerId, visibilityInput);
+    expect(createTask).toHaveBeenCalledWith(ownerId, createInput);
+  });
+
+  it("rejects calendar mutations when the planner is read-only", async () => {
+    const setPlannerVisibility = vi.fn();
+    const application = createCalendarApplication({
+      projections: createPorts().projections,
+      mutations: { setPlannerVisibility, createTask: vi.fn() },
+      entitlements: { canWrite: vi.fn(async () => false) }
+    });
+
+    await expect(
+      application.setPlannerVisibility(principal(["calendar:write"]), {
+        mutationId: "77777777-7777-4777-8777-777777777777",
+        eventId: event.id,
+        visible: false
+      })
+    ).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(setPlannerVisibility).not.toHaveBeenCalled();
   });
 
   it("normalizes port failures and rejects malformed projection output", async () => {

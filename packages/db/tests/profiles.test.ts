@@ -186,7 +186,7 @@ describe("profile task rollover", () => {
       title: "Prepare",
       notes: null,
       plannedMinutes: null,
-      plannedStartMinutes: null,
+      plannedStartMinutes: 555,
       priority: "none",
       plannedDate: "2026-07-27",
       backlogWeekStart: null,
@@ -279,10 +279,12 @@ describe("profile task rollover", () => {
       },
       {
         backlogWeekStart: null,
+        plannedStartMinutes: null,
         rolloverCount: 3,
         plannedDate: "2026-07-29",
-        positionKey: positionKeyFromLegacySortKey(1024),
+        positionKey: positionKeyFromLegacySortKey(0),
         revision: 10n,
+        sortKey: 0,
         updatedAt: now
       }
     ]);

@@ -1480,6 +1480,66 @@
         "scope": "calendar:read"
       },
       "exemption": null
+    },
+    {
+      "id": "calendar.events.list_v2",
+      "description": "List privacy-minimal external calendar events with Busy or Free availability and owner Planner disposition.",
+      "application": "calendar.events.list_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "calendar.events.list_v2.input.v1",
+      "outputSchema": "calendar.events.list_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/calendar/events/v2/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "calendar_events_list_v2",
+        "scope": "calendar:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "calendar.events.set_planner_visibility",
+      "description": "Hide or restore one owned external event only in the ordinary Planner projection.",
+      "application": "calendar.events.set_planner_visibility",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "calendar.events.set_planner_visibility.input.v1",
+      "outputSchema": "calendar.events.set_planner_visibility.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/calendar/events/[eventId]/planner/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "calendar_event_set_planner_visibility",
+        "scope": "calendar:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "calendar.events.create_task",
+      "description": "Explicitly create one populated Uredan task from an owned external calendar event.",
+      "application": "calendar.events.create_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "calendar.events.create_task.input.v1",
+      "outputSchema": "calendar.events.create_task.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/calendar/events/[eventId]/task/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "calendar_event_create_task",
+        "scope": "tasks:write"
+      },
+      "exemption": null
     }
   ]
 }

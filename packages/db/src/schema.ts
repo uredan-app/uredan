@@ -1841,6 +1841,7 @@ export const calendarEventObservations = pgTable(
     cohortId: uuid("cohort_id").notNull(),
     title: text("title").notNull(),
     visibility: text("visibility").$type<"details" | "busy">().notNull(),
+    availability: text("availability").$type<"busy" | "free">(),
     intervalKind: text("interval_kind").$type<"timed" | "all_day">(),
     startsAt: timestamp("starts_at", { withTimezone: true, mode: "date" }),
     endsAt: timestamp("ends_at", { withTimezone: true, mode: "date" }),
@@ -1940,6 +1941,40 @@ export const calendarEventObservations = pgTable(
     check(
       "calendar_event_observations_external_url_valid",
       sql`${table.externalUrl} is null or char_length(${table.externalUrl}) between 1 and 4096`
+    )
+  ]
+);
+
+export const calendarEventPlannerStates = pgTable(
+  "calendar_event_planner_states",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    eventId: uuid("event_id").notNull(),
+    disposition: text("disposition").$type<"dismissed" | "task_created">().notNull(),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.eventId],
+      name: "calendar_event_planner_states_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.eventId],
+      foreignColumns: [calendarEvents.ownerId, calendarEvents.id],
+      name: "calendar_event_planner_states_owner_event_fk"
+    }).onDelete("cascade"),
+    index("calendar_event_planner_states_owner_disposition_idx").on(
+      table.ownerId,
+      table.disposition,
+      table.eventId
+    ),
+    check(
+      "calendar_event_planner_states_disposition_valid",
+      sql`(${table.disposition} = 'dismissed' and ${table.taskId} is null) or (${table.disposition} = 'task_created' and ${table.taskId} is not null)`
     )
   ]
 );
@@ -2157,6 +2192,7 @@ export type NewCalendarConnection = typeof calendarConnections.$inferInsert;
 export type CalendarConnectionCalendar = typeof calendarConnectionCalendars.$inferSelect;
 export type CalendarEvent = typeof calendarEvents.$inferSelect;
 export type CalendarEventObservation = typeof calendarEventObservations.$inferSelect;
+export type CalendarEventPlannerState = typeof calendarEventPlannerStates.$inferSelect;
 export type CalendarWatchChannel = typeof calendarWatchChannels.$inferSelect;
 export type CalendarOAuthTransaction = typeof calendarOAuthTransactions.$inferSelect;
 export type CalendarProjectionState = typeof calendarProjectionStates.$inferSelect;

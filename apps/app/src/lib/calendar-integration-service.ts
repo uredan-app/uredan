@@ -540,6 +540,7 @@ function observation(event: NormalizedGoogleCalendarEvent, now: Date): CalendarO
     originalStart: event.originalStart,
     title: event.title,
     visibility: event.visibility,
+    availability: event.availability,
     interval,
     externalUrl: event.externalUrl,
     status: event.status === "cancelled" ? "cancelled" : "confirmed",

@@ -62,16 +62,18 @@ the same owner-scoped application capability.
 bounded calendar expansion: Google Calendar is the first provider, connection
 management lives in authenticated Settings, and each provider supports multiple
 independently authorized accounts for one Uredan owner. Selected read-only
-events may appear only in the existing Plan and Timeline surfaces. External
-events remain distinct from tasks, do not alter automatic task placement, and
-cannot be edited or converted automatically. Credentials, selected calendars,
-health, and cleanup remain connection-scoped, while an exact external resource
-keeps one owner/provider identity when the same shared calendar is reachable
-through more than one account. Calendar event reads use the provider-neutral
-application boundary and browser/MCP parity; provider OAuth and connection
-administration may use the accepted account-administration exemption. Calendar
-publishing, non-Google providers, and broader two-way behavior remain separately
-gated.
+events may appear in Planner, Plan, and Timeline. External events remain
+distinct from tasks and cannot be edited or converted automatically; an owner
+may explicitly create one populated task or reversibly hide an event only from
+the ordinary Planner. Busy timed events constrain derived automatic task
+placement, while Free events and user-fixed task starts do not. Credentials,
+selected calendars, health, and cleanup remain connection-scoped, while an
+exact external resource keeps one owner/provider identity when the same shared
+calendar is reachable through more than one account. Calendar projections and
+actions use the provider-neutral application boundary and browser/MCP parity;
+provider OAuth and connection administration may use the accepted
+account-administration exemption. Calendar publishing, non-Google providers,
+and broader two-way behavior remain separately gated.
 
 ## Repository shape
 

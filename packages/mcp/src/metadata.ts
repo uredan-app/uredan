@@ -12,6 +12,7 @@ export const uredanMcpScopes = [
   "tasks:write",
   "tasks:delete",
   "calendar:read",
+  "calendar:write",
   "preferences:read",
   "preferences:write"
 ] as const;

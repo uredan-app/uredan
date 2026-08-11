@@ -52,6 +52,7 @@ export type DayColumnProps = {
   headerAction?: ReactNode;
   renderTask?: (task: TaskCardTask, index: number) => ReactNode;
   plannedRepeatPreviews?: PlannedRepeatPreview[];
+  calendarEvents?: ReactNode;
   children?: ReactNode;
   onAddTask?: TaskComposerProps["onSubmit"];
   composerDueOptions?: TaskDayOption[];
@@ -210,6 +211,7 @@ function DayColumn({
   headerAction,
   renderTask,
   plannedRepeatPreviews = [],
+  calendarEvents,
   children,
   onAddTask,
   composerDueOptions,
@@ -428,7 +430,13 @@ function DayColumn({
           />
         ) : null}
 
-        {tasks.length === 0 && !children ? (
+        {calendarEvents ? (
+          <div data-slot="calendar-event-cards" className="grid gap-1.5">
+            {calendarEvents}
+          </div>
+        ) : null}
+
+        {tasks.length === 0 && !children && !calendarEvents ? (
           plannedRepeatPreviews.length === 0 && emptyTitle ? (
             <EmptyState
               compact

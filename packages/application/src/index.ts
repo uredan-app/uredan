@@ -25,19 +25,36 @@ export {
 export {
   CALENDAR_PROJECTION_UTF8_BYTE_LIMIT,
   calendarCapabilitySchemasById,
+  calendarEventCreateTaskInputSchema,
+  calendarEventCreateTaskOutputSchema,
   calendarEventIntervalSchema,
+  calendarEventPlannerVisibilityInputSchema,
+  calendarEventPlannerVisibilityOutputSchema,
   calendarEventProjectionSchema,
+  calendarEventProjectionV2Schema,
   calendarEventsListInputSchema,
   calendarEventsListOutputSchema,
+  calendarEventsListV2OutputSchema,
   calendarExternalUrlSchema,
   calendarProjectionEpochSchema,
   type CalendarCapabilityId,
   type CalendarEventInterval,
+  type CalendarEventCreateTaskInput,
+  type CalendarEventCreateTaskOutput,
+  type CalendarEventPlannerVisibilityInput,
+  type CalendarEventPlannerVisibilityOutput,
   type CalendarEventProjection,
+  type CalendarEventProjectionV2,
   type CalendarEventsListInput,
-  type CalendarEventsListOutput
+  type CalendarEventsListOutput,
+  type CalendarEventsListV2Output
 } from "./calendar/schemas";
-export type { CalendarApplicationPorts, CalendarProjectionPort } from "./calendar/ports";
+export type {
+  CalendarApplicationPorts,
+  CalendarEntitlementPort,
+  CalendarMutationPort,
+  CalendarProjectionPort
+} from "./calendar/ports";
 export { createCalendarApplication, type CalendarApplication } from "./calendar/service";
 export {
   ApplicationError,
