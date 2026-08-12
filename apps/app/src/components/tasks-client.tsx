@@ -1417,7 +1417,9 @@ export function TasksClient({
   const [listRenameIcon, setListRenameIcon] = useState<TaskListIconName | null>(null);
   const [listRenameColorToken, setListRenameColorToken] = useState<TaskListColorToken | null>(null);
   const [listUndo, setListUndo] = useState<ListUndo | null>(null);
-  const [labelComposerOpen, setLabelComposerOpen] = useState(false);
+  const [labelComposerSurface, setLabelComposerSurface] = useState<TaskLibraryActionSurface | null>(
+    null
+  );
   const [labelName, setLabelName] = useState("");
   const [labelColorToken, setLabelColorToken] = useState<TaskLabelColorToken>("stone");
   const [labelRenameOpen, setLabelRenameOpen] = useState(false);
@@ -1492,7 +1494,7 @@ export function TasksClient({
   function closeManagementEditors(restoreFocus = true) {
     setListComposerSurface(null);
     setListRenameOpen(false);
-    setLabelComposerOpen(false);
+    setLabelComposerSurface(null);
     setLabelRenameOpen(false);
     setLabelColorOpen(false);
     setSavedViewComposerOpen(false);
@@ -5961,26 +5963,106 @@ export function TasksClient({
   const selectedLabelIndex = selectedLabel
     ? activeLabels.findIndex((label) => label.id === selectedLabel.id)
     : -1;
-  const labelCreateAction = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="px-2 md:size-8 md:px-0"
-      aria-label="Create a label"
-      title={labelChangesDisabled ? "Labels are unavailable for editing" : "Create a label"}
-      disabled={labelChangesDisabled}
-      onClick={(event) => {
-        openManagementEditor(event.currentTarget, () => {
+  const labelCreateAction = (surface: TaskLibraryActionSurface) => (
+    <Popover
+      open={labelComposerSurface === surface}
+      onOpenChange={(open) => {
+        if (open) {
+          closeManagementEditors(false);
           setLabelName("");
           setLabelColorToken("stone");
-          setLabelComposerOpen(true);
-        });
+          setLabelComposerSurface(surface);
+        } else if (labelComposerSurface === surface) {
+          closeManagementEditors();
+        }
       }}
     >
-      <PlusIcon />
-      <span className="md:hidden">Label</span>
-    </Button>
+      <PopoverTrigger
+        type="button"
+        className={buttonVariants({ variant: "ghost", size: "sm" }) + " px-2 md:size-8 md:px-0"}
+        aria-label="Create a label"
+        title={labelChangesDisabled ? "Labels are unavailable for editing" : "Create a label"}
+        disabled={labelChangesDisabled}
+        onClick={(event) => {
+          managementTriggerRef.current = event.currentTarget;
+        }}
+      >
+        <PlusIcon />
+        <span className="md:hidden">Label</span>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="bottom"
+        aria-label="Create a label"
+        className="w-[min(24rem,calc(100vw-2rem))] p-4"
+      >
+        <form
+          onSubmit={createLabel}
+          onKeyDown={handleManagementEditorKeyDown}
+          className="grid gap-3"
+        >
+          <h2 className="text-sm font-semibold">New label</h2>
+          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
+            <div className="grid gap-1 text-xs font-medium">
+              <span id={`new-label-color-label-${surface}`}>Label color</span>
+              <Select
+                value={labelColorToken}
+                onValueChange={(value) => {
+                  if (isTaskLabelColorToken(value)) setLabelColorToken(value);
+                }}
+                disabled={labelChangesDisabled}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-labelledby={`new-label-color-label-${surface}`}
+                  className="min-w-8 px-2"
+                >
+                  <SelectValue className="inline-flex items-center">
+                    <LabelColorIcon colorToken={labelColorToken} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
+                    <SelectItem key={colorToken} value={colorToken}>
+                      <LabelColorOption colorToken={colorToken} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
+              Label name
+              <Input
+                autoFocus
+                value={labelName}
+                maxLength={100}
+                disabled={labelChangesDisabled}
+                onChange={(event) => setLabelName(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={labelSaving}
+              onClick={() => {
+                setLabelName("");
+                setLabelColorToken("stone");
+                closeManagementEditors();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelName.trim()}>
+              {labelSaving ? "Creating…" : "Create label"}
+            </Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
   const savedViewCreateAction = (
     <Button
@@ -6679,76 +6761,6 @@ export function TasksClient({
             Undo
           </Button>
         </div>
-      ) : null}
-
-      {labelComposerOpen ? (
-        <form
-          role="dialog"
-          aria-label="Create a label"
-          onSubmit={createLabel}
-          onKeyDown={handleManagementEditorKeyDown}
-          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
-        >
-          <h2 className="text-sm font-semibold">New label</h2>
-          {managementError ? <InlineError>{managementError}</InlineError> : null}
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2">
-            <div className="grid gap-1 text-xs font-medium">
-              <span id="new-label-color-label">Label color</span>
-              <Select
-                value={labelColorToken}
-                onValueChange={(value) => {
-                  if (isTaskLabelColorToken(value)) setLabelColorToken(value);
-                }}
-                disabled={labelChangesDisabled}
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-labelledby="new-label-color-label"
-                  className="min-w-8 px-2"
-                >
-                  <SelectValue className="inline-flex items-center">
-                    <LabelColorIcon colorToken={labelColorToken} />
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {TASK_LABEL_COLOR_TOKENS.map((colorToken) => (
-                    <SelectItem key={colorToken} value={colorToken}>
-                      <LabelColorOption colorToken={colorToken} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
-              Label name
-              <Input
-                autoFocus
-                value={labelName}
-                maxLength={100}
-                disabled={labelChangesDisabled}
-                onChange={(event) => setLabelName(event.currentTarget.value)}
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={labelSaving}
-              onClick={() => {
-                setLabelName("");
-                setLabelColorToken("stone");
-                closeManagementEditors();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelName.trim()}>
-              {labelSaving ? "Creating…" : "Create label"}
-            </Button>
-          </div>
-        </form>
       ) : null}
 
       {labelRenameOpen && selectedLabel ? (

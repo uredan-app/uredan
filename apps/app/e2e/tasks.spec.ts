@@ -3,6 +3,22 @@ import type { Locator, Page } from "@playwright/test";
 
 import { APP_URL, isCompactLayout, runsInteractionChecks } from "./helpers";
 
+type ElementBounds = { x: number; y: number; width: number; height: number };
+
+function elementGap(first: ElementBounds, second: ElementBounds): number {
+  const horizontalGap = Math.max(
+    first.x - (second.x + second.width),
+    second.x - (first.x + first.width),
+    0
+  );
+  const verticalGap = Math.max(
+    first.y - (second.y + second.height),
+    second.y - (first.y + first.height),
+    0
+  );
+  return Math.hypot(horizontalGap, verticalGap);
+}
+
 async function gotoTasks(page: Page) {
   await page.goto(`${APP_URL}/tasks/today`);
   await expect(page.locator('[data-tasks-ready="true"]')).toBeVisible();
@@ -272,11 +288,41 @@ test("keeps the desktop Braindump familiar and the New List editor anchored", as
   expect(triggerBox).not.toBeNull();
   expect(editorBox).not.toBeNull();
   expect(Math.abs(editorBox!.x - triggerBox!.x)).toBeLessThanOrEqual(8);
-  expect(editorBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+  expect(elementGap(triggerBox!, editorBox!)).toBeLessThanOrEqual(8);
 
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
   await expect(createList).toBeFocused();
+});
+
+test("anchors the New label editor to its visible section action", async ({ page }, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover the responsive label editor."
+  );
+  await gotoTasks(page);
+
+  const createLabel = page.getByRole("button", { name: "Create a label" });
+  await createLabel.click();
+  const labelEditor = page.locator('[data-slot="popover-content"][aria-label="Create a label"]');
+  await expect(labelEditor).toBeVisible();
+  const [labelTriggerBox, labelEditorBox] = await Promise.all([
+    createLabel.boundingBox(),
+    labelEditor.boundingBox()
+  ]);
+  expect(labelTriggerBox).not.toBeNull();
+  expect(labelEditorBox).not.toBeNull();
+  expect(elementGap(labelTriggerBox!, labelEditorBox!)).toBeLessThanOrEqual(8);
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(labelEditorBox!.x).toBeGreaterThanOrEqual(0);
+  expect(labelEditorBox!.y).toBeGreaterThanOrEqual(0);
+  expect(labelEditorBox!.x + labelEditorBox!.width).toBeLessThanOrEqual(viewport!.width + 1);
+  expect(labelEditorBox!.y + labelEditorBox!.height).toBeLessThanOrEqual(viewport!.height + 1);
+
+  await page.keyboard.press("Escape");
+  await expect(labelEditor).toHaveCount(0);
+  await expect(createLabel).toBeFocused();
 });
 
 test("reorders Lists and labels by dragging desktop sidebar rows", async ({ page }, testInfo) => {
@@ -1189,12 +1235,14 @@ test("creates a colored label, assigns it from a task card, and preserves its li
 
   await selectTaskView(page, "Focus label");
 
-  await page.getByRole("button", { name: "Rename Focus label" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Rename label" }).click();
   await page.getByRole("textbox", { name: "Rename label" }).fill("Deep work");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Archive Deep work" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive label" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
   await expect(
@@ -1204,7 +1252,8 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
 
   await selectTaskView(page, "Deep work");
-  await page.getByRole("button", { name: "Archive Deep work" }).click();
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Archive label" }).click();
   await selectTaskView(page, "Archived items");
   await expect(page.locator("#archived-labels-heading")).toBeVisible();
   await expect(page.getByText("Deep work", { exact: true })).toBeVisible();

@@ -424,3 +424,76 @@ URL, capability, version, and MCP contracts remain unchanged.
 - Re-run Tasks navigation, filters, saved-view URL/history, List and label
   lifecycle, archived items, task-card label assignment, read-only/offline,
   accessibility, narrow viewport, reduced motion, and MCP registry checks.
+
+## Follow-up: exact label-create anchoring
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+A user who activates the Labels section's add action sees the New label editor
+beside that exact action, so the occasional creation flow keeps its visible
+origin and current Tasks context. Success preserves the existing create,
+Cancel, and Escape behavior without adding a step or moving task results.
+
+### Existing journey and regression surface
+
+The accepted contextual-sidebar flow is add action -> complete the floating
+editor -> create or cancel. The supplied production view showed the editor at
+the desktop viewport's top-right instead of beside the Labels action. Code
+inspection found that New List already uses the shared anchored popover while
+New label still uses the earlier fixed viewport-corner editor class. The
+regression surface is desktop and compact section actions, collision-aware
+placement, nested color selection, outside dismissal, Escape/Cancel focus
+return, validation errors, read-only state, and result-pane geometry. The
+standard-flow step delta remains zero.
+
+### Current pattern evidence
+
+The contextual Tasks sidebar brief above already requires a floating editor
+owned by the exact section trigger, and the current New List editor revalidates
+that behavior in the same component with Base UI positioning, focus return,
+outside-press isolation, narrow-width collision handling, and reduced-motion
+treatment. This is a correction to that exact accepted Uredan pattern, so new
+external-product research would not change the interaction decision.
+
+### Options and rejected alternatives
+
+1. Keep the fixed viewport-corner editor. Rejected because it breaks spatial
+   ownership and the accepted contextual-editor contract.
+2. Render the form inline below Labels. Rejected because it shifts navigation
+   and task results.
+3. Reuse the anchored New List popover composition for New label. Selected
+   because it restores proximity without changing the form or data behavior.
+
+### Recommended integration and before/after steps
+
+On desktop, prefer opening the editor below and aligned with the visible
+Labels add action; the shared positioner may flip it above or shift it only as
+needed to avoid a viewport collision. On compact layouts, anchor it to the
+visible labelled action and keep the editor within viewport and safe-area
+bounds. Create still selects the new label; Cancel and Escape close and return
+focus to the exact invoking action. Opening another management editor still
+closes the current one.
+
+### State, responsive, accessibility, and data contract
+
+Loading, empty, validation error, saving, read-only, rollback, destructive,
+and data behavior do not change. The editor retains its labelled dialog
+semantics, autofocus, named color selector, 44 px compact targets, keyboard
+operation, outside-press isolation, and reduced-motion behavior. This is a
+presentation-only correction with no owner, task, label, URL, application,
+browser, MCP, persistence, or entitlement contract change.
+
+### Verification plan
+
+- At 1280 px, assert the label editor remains adjacent to the Labels action,
+  matching New List while allowing collision-aware placement above or below.
+- At 375 px, assert the editor stays in the viewport, opens from the compact
+  Label action, and does not create horizontal overflow or collide with bottom
+  navigation.
+- Verify Escape and Cancel return focus, outside press does not activate the
+  underlying task library, validation errors keep the anchored editor open,
+  and successful creation retains the current selection behavior.
+- Re-run focused Tasks interaction coverage, format, architecture, MCP, lint,
+  type checking, and the relevant app build.
