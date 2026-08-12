@@ -314,6 +314,12 @@ Desktop planner:
   begins no earlier than that scheduled block's end. A later list item must not
   appear earlier on the scale merely because open time exists before the
   scheduled block.
+  A stationary primary click or tap on a Timeline task block opens the same
+  task-details dialog as its canonical card; Enter or Space supplies the same
+  keyboard action. Pointer movement that schedules a block must not also open
+  details, and the existing Arrow movement, resize, and automatic-placement
+  controls keep their independent behavior. Closing details returns focus to
+  the exact Timeline block that opened it.
   Scheduled blocks use the selected visual theme's flat planning-accent tint
   plus the visible word **Scheduled**, while automatic blocks remain neutral.
   Put time metadata above
@@ -648,9 +654,13 @@ available before dismissal.
   padding around their title and action rows. Let the title wrap to every line
   it needs without clipping. Keep the same explicit vertical inset above and
   below a one-line or wrapped title instead of relying on a minimum height that
-  compresses multi-line padding; keep an assigned planned-time control at the
-  title row's top-right edge. When a task has a persisted Timeline start, show
-  its transparent `HH:mm` text above the title. For an incomplete task on Today,
+  compresses multi-line padding. Without a persisted Timeline start, keep an
+  assigned planned-time control at the title row's top-right edge. When a task
+  has a persisted start, show a compact `HH:mm · duration` row above the title:
+  scheduled time and planned duration remain separate labelled controls, each
+  opens its own anchored editor, and the separator is presentation-only. In
+  read-only or completed state the same values remain visible without mutation
+  controls. For an incomplete task on Today,
   change only that text to the semantic warning color after the start passes;
   future starts and completed tasks keep the planning-accent treatment. The completion control is the first item in
   the same wrapping action group as the remaining task actions. It occupies

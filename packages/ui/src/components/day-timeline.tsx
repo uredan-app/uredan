@@ -110,6 +110,7 @@ export type DayTimelineProps = {
   className?: string;
   onChangeStart?: (taskId: string, startMinutes: number | null) => void | Promise<void>;
   onChangeDuration?: (taskId: string, durationMinutes: number) => void | Promise<void>;
+  onOpenTask?: (taskId: string) => void;
 };
 
 export type ArrangedDayTimelineTask = DayTimelineTask & {
@@ -444,10 +445,12 @@ export function DayTimeline({
   pendingTaskIds = EMPTY_PENDING_TASK_IDS,
   className,
   onChangeStart,
-  onChangeDuration
+  onChangeDuration,
+  onOpenTask
 }: DayTimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const interactionCleanupRef = useRef<(() => void) | null>(null);
+  const suppressedTaskActivationRef = useRef<string | null>(null);
   const zoomAnchorMinutesRef = useRef<number | null>(null);
   const hourHeightRef = useRef(BASE_HOUR_HEIGHT);
   const [zoomIndex, setZoomIndex] = useState(DEFAULT_TIMELINE_ZOOM_INDEX);
@@ -563,9 +566,11 @@ export function DayTimeline({
     }
     const originY = event.clientY;
     const originMinutes = task.displayStartMinutes;
+    let moved = false;
     interactionCleanupRef.current?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     const move = (moveEvent: globalThis.PointerEvent) => {
+      if (Math.abs(moveEvent.clientY - originY) >= 4) moved = true;
       setMovePreview({
         taskId: task.id,
         startMinutes: snapTimelineMinutes(
@@ -587,6 +592,14 @@ export function DayTimeline({
       );
       setMovePreview(null);
       cleanup();
+      if (moved || next !== originMinutes) {
+        suppressedTaskActivationRef.current = task.id;
+        window.setTimeout(() => {
+          if (suppressedTaskActivationRef.current === task.id) {
+            suppressedTaskActivationRef.current = null;
+          }
+        }, 0);
+      }
       if (next !== originMinutes) void onChangeStart?.(task.id, next);
     };
     const cancel = () => {
@@ -672,12 +685,7 @@ export function DayTimeline({
       {variant === "full" ? (
         <div className="flex min-h-0 min-w-0 flex-col rounded-xl border bg-card/90 p-3 text-card-foreground">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold">Day plan</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Flexible tasks follow list order. Move one to schedule its time.
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold">Day plan</h2>
             <span className="text-xs tabular-nums text-muted-foreground">
               {formatTimelineTime(workingHours.startMinutes)}–
               {formatTimelineTime(workingHours.endMinutes)}
@@ -982,8 +990,9 @@ export function DayTimeline({
                       }}
                     >
                       <div
-                        role={task.completed ? "group" : "button"}
-                        tabIndex={task.completed ? undefined : 0}
+                        role={task.completed && !onOpenTask ? "group" : "button"}
+                        tabIndex={task.completed && !onOpenTask ? undefined : 0}
+                        data-timeline-task-id={task.id}
                         data-timeline-fixed={task.fixed || undefined}
                         data-timeline-completed={task.completed || undefined}
                         data-timeline-tone={
@@ -995,11 +1004,17 @@ export function DayTimeline({
                             ? `${task.title}, completed at ${formatTimelineTime(completedAt)}, estimated duration ${duration} minutes${timelineTaskMetadataDescription(task)}${overlapDescription}`
                             : `${task.title}, ${task.fixed ? "scheduled" : "automatic"} at ${formatTimelineTime(start)} for ${duration} minutes${due == null ? "" : `, due ${formatTimelineTime(due)}`}${timelineTaskMetadataDescription(task)}${overlapDescription}.${readOnly || pending ? "" : ` Use Up and Down arrows to move by ${planningIncrementMinutes} minutes; hold Shift to move by one hour.`}`
                         }
-                        aria-disabled={task.completed ? undefined : readOnly || pending}
+                        aria-disabled={
+                          task.completed ? undefined : onOpenTask ? false : readOnly || pending
+                        }
                         aria-keyshortcuts={
                           task.completed
-                            ? undefined
-                            : "ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                            ? onOpenTask
+                              ? "Enter Space"
+                              : undefined
+                            : onOpenTask
+                              ? "Enter Space ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                              : "ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
                         }
                         className={cn(
                           "h-full min-h-8 select-none overflow-hidden rounded-lg border px-2 py-1 text-left shadow-sm outline-none",
@@ -1013,12 +1028,25 @@ export function DayTimeline({
                             !readOnly &&
                             !pending &&
                             "cursor-grab touch-none active:cursor-grabbing",
-                          !task.completed && (readOnly || pending) && "opacity-70"
+                          !task.completed && (readOnly || pending) && !onOpenTask && "opacity-70",
+                          (task.completed || readOnly || pending) && onOpenTask && "cursor-pointer"
                         )}
                         onPointerDown={
                           task.completed ? undefined : (event) => moveStart(event, task)
                         }
+                        onClick={() => {
+                          if (suppressedTaskActivationRef.current === task.id) {
+                            suppressedTaskActivationRef.current = null;
+                            return;
+                          }
+                          onOpenTask?.(task.id);
+                        }}
                         onKeyDown={(event) => {
+                          if (onOpenTask && (event.key === "Enter" || event.key === " ")) {
+                            event.preventDefault();
+                            onOpenTask(task.id);
+                            return;
+                          }
                           if (task.completed || readOnly || pending) return;
                           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                           event.preventDefault();

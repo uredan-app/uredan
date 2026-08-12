@@ -794,6 +794,9 @@ test("plans a day from its contextual header with full-height cards, movement, r
       .getByRole("button", { name: /Priority for Shape the day before it shapes you/ })
   ).toBeVisible();
   await expect(page.getByText("09:00–17:00", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Flexible tasks follow list order. Move one to schedule its time.")
+  ).toHaveCount(0);
   if (!isCompactLayout(page)) {
     const planSurface = page.locator('[data-day-timeline-variant="full"]');
     const surfaceBox = await planSurface.boundingBox();
@@ -811,6 +814,12 @@ test("plans a day from its contextual header with full-height cards, movement, r
   await expect(block).not.toHaveAttribute("data-timeline-fixed");
   await expect(block).toHaveAccessibleName(/High priority/);
   await expect(block.locator("[data-timeline-task-metadata]")).toContainText("High");
+  await block.click();
+  const taskDetails = plannerTaskInspector(page);
+  await expect(taskDetails).toBeVisible();
+  await taskDetails.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
+  await expect(taskDetails).toBeHidden();
+  await expect(block).toBeFocused();
   await block.focus();
   await page.keyboard.press("ArrowUp");
   const fixedBlock = timeline.getByRole("button", {
@@ -857,6 +866,32 @@ test("plans a day from its contextual header with full-height cards, movement, r
   await expect(
     plannerCard.locator('[data-task-card-optional-control="duration"][data-assigned="true"]')
   ).toBeVisible();
+  const scheduledTime = plannerCard.getByRole("button", {
+    name: "Scheduled time for Shape the day before it shapes you: 10:00"
+  });
+  const duration = plannerCard.getByRole("button", {
+    name: "Planned time for Shape the day before it shapes you: 45 minutes"
+  });
+  const timeSeparator = plannerCard.locator('[data-slot="task-card-time-separator"]');
+  await expect(timeSeparator).toHaveText("·");
+  expect((await scheduledTime.boundingBox())!.x).toBeLessThan(
+    (await timeSeparator.boundingBox())!.x
+  );
+  expect((await timeSeparator.boundingBox())!.x).toBeLessThan((await duration.boundingBox())!.x);
+  await expect(duration.locator("svg")).toHaveCount(0);
+  await scheduledTime.click();
+  const scheduledTimeEditor = page.getByRole("dialog", { name: "Scheduled time" });
+  await scheduledTimeEditor.getByLabel("Time").fill("10:15");
+  await scheduledTimeEditor.getByRole("button", { name: "Save" }).click();
+  await expect(
+    plannerCard.getByRole("button", {
+      name: "Scheduled time for Shape the day before it shapes you: 10:15"
+    })
+  ).toBeVisible();
+  await duration.click();
+  await expect(page.getByRole("dialog", { name: "Planned time" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(duration).toBeFocused();
 
   await dayPlanButton(page).click();
 
@@ -1027,6 +1062,18 @@ test("toggles the selected-day timeline beside the desktop planner and preserves
   expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(
     scrollerBox!.x + scrollerBox!.width + 1
   );
+
+  const timelineTask = panel.getByRole("button", {
+    name: /Shape the day before it shapes you, automatic at 10:05/
+  });
+  await timelineTask.click();
+  const inspector = page.getByRole("dialog", {
+    name: "Task details for Shape the day before it shapes you"
+  });
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole("button", { name: "Close" }).click();
+  await expect(timelineTask).toBeFocused();
+
   await expectNoAxeViolations(page, "main");
   const mondayScrollLeft = await plannerScroller.evaluate((scroller) => scroller.scrollLeft);
 

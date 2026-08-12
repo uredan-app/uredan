@@ -937,3 +937,109 @@ Verification checks the `CalendarClock` icon, absence of visible Timeline text
 and border, accessible name/tooltip, `aria-expanded`, open/collapse focus
 return, 200% zoom, and absence below 768 px, followed by the existing focused
 Timeline, accessibility, format, lint, type, build, and browser gates.
+
+## Timeline details and scheduled-card time controls refinement
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+A user scanning a planned day can open task details directly from either the
+canonical Day plan card or its Timeline block, and can change a deliberately
+scheduled start or planned duration from the compact card without first opening
+details. These are frequent inspection and planning actions. Success means the
+card reads `HH:mm · duration` in the same order as its Timeline block, both
+values remain independent controls, and the Day plan header no longer repeats
+the list-order instruction already expressed by the interface.
+
+### Existing journey and regression surface
+
+The current focused journey is day **Plan** -> inspect or edit the canonical
+task cards on the left -> optionally drag, resize, or keyboard-move the same
+tasks on the Timeline -> **Done**. A card body already opens the accepted task
+details dialog, its planned duration already opens an anchored picker, and a
+Timeline block already owns pointer/keyboard scheduling. The saved start is
+visible above the card title but is part of the details button rather than its
+own control; Timeline blocks do not currently open details.
+
+The supplied production capture, shared `TaskCard` and `DayTimeline`, Planner
+composition, stories, component tests, and desktop/mobile Playwright coverage
+were inspected. The accepted Task details, compact-card, and Timeline research
+already covers this exact direct-manipulation hierarchy, so another competitor
+comparison would not alter the integration. Adjacent regressions are
+stationary click versus drag, arrow movement, resize/reset controls, task-detail
+history and focus return, duration and start rollback, long titles, 375 px
+wrapping and touch targets, read-only/completed tasks, passed-start warning
+color, Timeline panel/Plan parity, and reduced motion.
+
+### Options and rejected alternatives
+
+1. Keep Timeline blocks scheduling-only. Rejected because the same task then
+   has inconsistent inspection behavior across two adjacent projections.
+2. Make the complete `HH:mm · duration` string one control. Rejected because
+   scheduled start and estimate are independent values with different editors
+   and mutation contracts.
+3. Make scheduled time open the complete details dialog. Rejected because it
+   adds a recurring step while duration remains directly editable beside it.
+4. Add a compact anchored scheduled-time picker, place it immediately before
+   the existing duration picker, and let a stationary Timeline activation open
+   the existing details dialog. Chosen because it preserves context and the
+   direct-manipulation hierarchy without adding a destination or modal.
+
+### Recommended integration and before/after steps
+
+- Timeline inspection changes from find the adjacent card -> open details to
+  stationary click/tap or Enter/Space on the Timeline block -> details, reducing
+  one cross-projection step. Drag and Arrow movement keep scheduling instead.
+- Scheduled-time editing changes from open details -> edit Scheduled time to
+  click `HH:mm` -> edit -> Save in an anchored popover, removing one step.
+- Duration editing keeps click duration -> edit; only its visual position moves
+  immediately after scheduled time with a quiet `·` separator.
+- Card details remain click non-control card space -> details. Removing the
+  helper sentence changes no task ordering, entry, completion, or cancellation
+  step.
+- Closing details returns focus to the Timeline block that opened it; closing a
+  time or duration popover returns focus to its exact trigger.
+
+### State, responsive, accessibility, and data contract
+
+- **Pointer, touch, and keyboard:** a Timeline press that crosses the existing
+  scheduling threshold must not also open details. Stationary activation and
+  Enter/Space open details; Arrow and Shift+Arrow keep their current scheduling
+  commands. Start and duration keep separate labelled buttons and at least
+  44 px effective touch targets below the desktop breakpoint.
+- **Responsive and focus:** the compact time row may wrap without clipping the
+  title or creating horizontal overflow at 375 px. The details dialog retains
+  its centered desktop/full-screen mobile boundary, history entry, Escape/Back,
+  and exact-origin focus return. Reduced motion gains no new animation.
+- **Loading, empty, disabled, read-only, and completed:** removing helper copy
+  does not alter the empty message or stable scale. Pending disables only the
+  affected start or duration mutation. Read-only cards/blocks retain visible
+  time metadata and details access but expose no mutation picker or
+  movement/resize/reset action. Completed tasks retain their existing card
+  action policy and details access, while their Timeline history remains
+  inspection-only.
+- **Error, rollback, and destructive:** a failed start save keeps the popover
+  open with an inline retryable error and leaves the last confirmed card value
+  visible; duration keeps its existing behavior. Timeline move/resize rollback
+  remains task-scoped. No destructive behavior is added.
+- **Semantics and data:** `HH:mm` remains scheduled planning metadata, not a due
+  time, reminder, or tracked start. The existing owner-scoped
+  `planned_start_minutes` Timeline capability, five-minute validation,
+  entitlement, version, revision, and offline replica remain authoritative. No
+  schema, route, capability, MCP, ownership, or persistence contract changes.
+
+### Verification plan
+
+- Storybook-test start and duration trigger order, independent popovers, Save,
+  Clear, error, read-only, passed-start, long-title, 375 px, focus return, and
+  removal of the Day plan helper sentence.
+- Component-test compact `HH:mm · duration` ordering and semantics plus
+  Timeline stationary activation, drag suppression, keyboard details, completed
+  details, and unchanged move/resize/reset behavior.
+- Focused Planner end-to-end coverage opens details from full Plan and the
+  desktop inspector, returns focus to the originating block, edits scheduled
+  time and duration from the card, verifies persistence/rollback, and checks
+  desktop and 375 px layout without overflow.
+- Re-run format, architecture, MCP, lint, typecheck, unit, Storybook,
+  application build, and focused desktop/mobile Planner journeys.

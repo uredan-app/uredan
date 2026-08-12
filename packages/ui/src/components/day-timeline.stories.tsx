@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import { DayTimeline, type DayTimelineEvent, type DayTimelineTask } from "./day-timeline";
 import { TaskCard } from "./task-card";
 
 const onChangeStart = fn();
 const onChangeDuration = fn();
+const onOpenTask = fn();
 const tasks: DayTimelineTask[] = [
   {
     id: "brief",
@@ -63,7 +64,8 @@ const meta = {
     description: "August 7",
     planningIncrementMinutes: 5,
     onChangeStart,
-    onChangeDuration
+    onChangeDuration,
+    onOpenTask
   }
 } satisfies Meta<typeof DayTimeline>;
 
@@ -72,6 +74,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   play: async ({ canvasElement }) => {
+    onOpenTask.mockClear();
     const canvas = within(canvasElement);
     const block = canvas.getByRole("button", {
       name: /Prepare the launch brief, scheduled at 09:00/
@@ -92,6 +95,9 @@ export const Default: Story = {
       "true"
     );
     await expect(canvas.getByText("45 min · Automatic")).toBeVisible();
+    await expect(
+      canvas.queryByText("Flexible tasks follow list order. Move one to schedule its time.")
+    ).not.toBeInTheDocument();
     await expect(canvas.getByRole("heading", { name: "Today timeline" })).toBeVisible();
     await expect(canvas.getByText("August 7", { exact: true })).toBeVisible();
     await expect(canvasElement.querySelector("[data-timeline-header-icon]")).toBeVisible();
@@ -102,6 +108,12 @@ export const Default: Story = {
     resize.focus();
     await userEvent.keyboard("{ArrowDown}");
     await expect(onChangeDuration).toHaveBeenCalledWith("brief", 65);
+    fireEvent.click(block);
+    await expect(onOpenTask).toHaveBeenCalledWith("brief");
+    onOpenTask.mockClear();
+    block.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(onOpenTask).toHaveBeenCalledWith("brief");
     const reviewTitles = canvas.getAllByText(
       "Review a long set of customer notes before the afternoon call"
     );
@@ -198,13 +210,16 @@ export const CompletedHistory: Story = {
     ]
   },
   play: async ({ canvasElement }) => {
+    onOpenTask.mockClear();
     const canvas = within(canvasElement);
-    const completed = canvas.getByRole("group", {
+    const completed = canvas.getByRole("button", {
       name: /Send the signed agreement, completed at 11:30, estimated duration 30 minutes/
     });
     await expect(completed).toHaveAttribute("data-timeline-completed", "true");
     await expect(completed).toHaveAttribute("data-timeline-tone", "muted");
-    await expect(completed).not.toHaveAttribute("aria-keyshortcuts");
+    await expect(completed).toHaveAttribute("aria-keyshortcuts", "Enter Space");
+    fireEvent.click(completed);
+    await expect(onOpenTask).toHaveBeenCalledWith("completed");
     await expect(
       canvas.queryByRole("button", { name: /Resize Send the signed agreement/ })
     ).not.toBeInTheDocument();

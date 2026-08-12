@@ -208,6 +208,7 @@ export type TaskDurationPickerProps = {
   disabled?: boolean;
   selectionErrorMessage?: string;
   trigger?: "compact" | "field";
+  showIcon?: boolean;
   className?: string;
 };
 
@@ -219,6 +220,7 @@ function TaskDurationPicker({
   disabled = false,
   selectionErrorMessage = "Planned time could not be changed. Try again.",
   trigger = "compact",
+  showIcon = true,
   className
 }: TaskDurationPickerProps) {
   const hoursInputId = useId();
@@ -347,7 +349,7 @@ function TaskDurationPicker({
           className
         )}
       >
-        <Clock3Icon aria-hidden="true" />
+        {showIcon ? <Clock3Icon aria-hidden="true" /> : null}
         {trigger === "field" ? (
           <>
             <span className="min-w-0 flex-1 truncate text-left">

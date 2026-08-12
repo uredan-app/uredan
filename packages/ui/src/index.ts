@@ -51,6 +51,7 @@ export * from "./components/task-origin-link";
 export * from "./components/task-label-picker";
 export * from "./components/task-reminder-control";
 export * from "./components/task-recurrence-control";
+export * from "./components/task-scheduled-time-picker";
 export * from "./components/textarea";
 export * from "./components/tooltip";
 export * from "./components/trial-banner";

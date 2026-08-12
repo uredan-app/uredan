@@ -453,8 +453,8 @@ describe("shared product components", () => {
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html).not.toContain(`Reorder ${task.title}`);
     expect(html).toContain("px-2 py-0");
-    expect(html).toContain("py-3 text-left");
-    expect(html).toContain("sm:py-2");
+    expect(html).toContain("px-1 text-left");
+    expect(html).toContain("py-3 sm:py-2");
     expect(html).not.toContain("flex-col justify-center");
   });
 
@@ -554,6 +554,29 @@ describe("shared product components", () => {
     expect(hidden).not.toContain('data-task-card-start-time="15:20"');
     expect(completed).toContain('data-state="scheduled"');
     expect(completed).not.toContain("text-warning-foreground");
+  });
+
+  it("places independent scheduled-time and duration controls together before the title", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, plannedStartMinutes: 920 }}
+        showPlannedStart
+        plannedStartControl={<button type="button">Scheduled time control</button>}
+        durationControl={<button type="button">Duration control</button>}
+        onEdit={() => undefined}
+      />
+    );
+
+    expect(html.indexOf("Scheduled time control")).toBeLessThan(
+      html.indexOf('data-slot="task-card-time-separator"')
+    );
+    expect(html.indexOf('data-slot="task-card-time-separator"')).toBeLessThan(
+      html.indexOf("Duration control")
+    );
+    expect(html.indexOf("Duration control")).toBeLessThan(
+      html.indexOf(`View details for ${task.title}`)
+    );
+    expect(html).toContain('data-task-card-start-time="15:20"');
   });
 
   it("lets long task titles wrap without clipping", () => {

@@ -9,6 +9,7 @@ import { TaskDayPicker } from "./task-day-picker";
 import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 import { TaskRecurrencePopover } from "./task-recurrence-control";
+import { TaskScheduledTimePicker } from "./task-scheduled-time-picker";
 
 const task = {
   id: "task-1",
@@ -21,6 +22,7 @@ const task = {
 };
 const planTask = fn();
 const updateDuration = fn();
+const updateScheduledTime = fn();
 const updatePriority = fn();
 const updateDue = fn();
 const updateLabels = fn();
@@ -78,21 +80,51 @@ export const FixedStart: Story = {
   ],
   args: {
     task: { ...task, plannedStartMinutes: 920 },
-    showPlannedStart: true
+    showPlannedStart: true,
+    plannedStartControl: (
+      <TaskScheduledTimePicker value={920} taskTitle={task.title} onSelect={updateScheduledTime} />
+    ),
+    durationControl: (
+      <TaskDurationPicker
+        value={task.plannedMinutes}
+        taskTitle={task.title}
+        showIcon={false}
+        onSelect={updateDuration}
+      />
+    )
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const time = canvasElement.querySelector<HTMLElement>('[data-task-card-start-time="15:20"]')!;
     const title = canvas.getByText(task.title, { exact: true });
-    const duration = canvas.getByText("45m", { exact: true });
+    const timeTrigger = canvas.getByRole("button", {
+      name: `Scheduled time for ${task.title}: 15:20`
+    });
+    const duration = canvas.getByRole("button", {
+      name: `Planned time for ${task.title}: 45 minutes`
+    });
+    const separator = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="task-card-time-separator"]'
+    )!;
 
     await expect(time).toBeVisible();
     await expect(time).toHaveAttribute("data-state", "scheduled");
     await expect(getComputedStyle(time).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    await expect(time.contains(timeTrigger)).toBe(true);
+    await expect(timeTrigger.compareDocumentPosition(separator)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    await expect(separator.compareDocumentPosition(duration)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
     await expect(time.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await expect(time.getBoundingClientRect().top).toBeLessThan(title.getBoundingClientRect().top);
     await expect(duration.getBoundingClientRect().top).toBeLessThan(
       title.getBoundingClientRect().top
+    );
+    await userEvent.click(timeTrigger);
+    await expect(within(canvasElement.ownerDocument.body).getByLabelText("Time")).toHaveValue(
+      "15:20"
     );
   }
 };

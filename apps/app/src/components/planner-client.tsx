@@ -181,6 +181,7 @@ import {
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
+  TaskScheduledTimePicker,
   TrialBanner,
   buttonVariants,
   cn,
@@ -1542,6 +1543,7 @@ type SortableTaskProps = {
   onSetSelectionPriority: (priority: PlannerTask["priority"]) => void | Promise<void>;
   onSetSelectionDue: (dueDate: string | null) => void | Promise<void>;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => void | Promise<void>;
+  onSetScheduledTime?: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
   onSetDue: (
     task: PlannerTask,
     dueDate: string | null,
@@ -1599,6 +1601,7 @@ function SortableTask({
   onSetSelectionPriority,
   onSetSelectionDue,
   onUpdate,
+  onSetScheduledTime,
   onSetDue,
   onToggleLabel,
   onAssignList,
@@ -1702,12 +1705,24 @@ function SortableTask({
             keyboardShortcuts={PLANNER_TASK_ARIA_KEYSHORTCUTS}
             onToggle={(_, origin) => onToggle(task, origin)}
             onEdit={(_, event) => onEdit(task, event)}
+            plannedStartControl={
+              readOnly || task.plannedStartMinutes == null || !onSetScheduledTime ? undefined : (
+                <TaskScheduledTimePicker
+                  value={task.plannedStartMinutes}
+                  taskTitle={task.title}
+                  state={projectedTask.plannedStartPassed && !task.completed ? "past" : "scheduled"}
+                  disabled={inlinePropertiesDisabled}
+                  onSelect={(plannedStartMinutes) => onSetScheduledTime(task, plannedStartMinutes)}
+                />
+              )
+            }
             durationControl={
               readOnly ? undefined : (
                 <TaskDurationPicker
                   value={task.plannedMinutes ?? null}
                   taskTitle={task.title}
                   disabled={inlinePropertiesDisabled}
+                  showIcon={task.plannedStartMinutes == null}
                   onSuggest={
                     aiSuggestionsEnabled
                       ? async () => {
@@ -2189,6 +2204,7 @@ export function PlannerClient({
     null
   );
   const inspectedTaskRef = useRef<PlannerTask | null>(null);
+  const inspectedTaskFocusTargetRef = useRef<"card" | "timeline">("card");
   const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
   const [inspectedTaskViewGroup, setInspectedTaskViewGroup] = useState<string | null>(null);
   const desktopFinePointer = useDesktopFinePointer();
@@ -3617,7 +3633,12 @@ export function PlannerClient({
     });
   }
 
-  function openInspectTask(task: PlannerTask, viewGroup = taskGroup(task)) {
+  function openInspectTask(
+    task: PlannerTask,
+    viewGroup = taskGroup(task),
+    focusTarget: "card" | "timeline" = "card"
+  ) {
+    inspectedTaskFocusTargetRef.current = focusTarget;
     setInspectedTaskViewGroup(viewGroup);
     const currentHistoryTaskId = taskInspectorHistoryTaskId(window.history.state);
     const nextState = withTaskInspectorHistory(window.history.state, task.id);
@@ -3633,6 +3654,7 @@ export function PlannerClient({
   function dismissInspector(restoreFocus = true) {
     const currentInspector = inspectedTaskRef.current;
     const taskId = currentInspector?.id;
+    const focusTarget = inspectedTaskFocusTargetRef.current;
     const fallbackGroup =
       inspectedTaskViewGroup ?? (currentInspector ? taskGroup(currentInspector) : BRAINDUMP_GROUP);
     const consumesHistoryEntry = Boolean(taskInspectorHistoryTaskId(window.history.state));
@@ -3642,7 +3664,11 @@ export function PlannerClient({
     }
     setInspectedTask(null);
     if (consumesHistoryEntry) window.history.back();
-    if (restoreFocus) focusTask(taskId, fallbackGroup);
+    if (restoreFocus) {
+      if (focusTarget === "timeline" && taskId) focusTimelineTask(taskId, fallbackGroup);
+      else focusTask(taskId, fallbackGroup);
+    }
+    inspectedTaskFocusTargetRef.current = "card";
   }
 
   function closeInspector() {
@@ -3975,6 +4001,31 @@ export function PlannerClient({
     [focusGroupFallback, resolveTaskId]
   );
 
+  const focusTimelineTask = useCallback(
+    (taskId: string, fallbackGroup: string, attempts = 60) => {
+      const currentTaskId = resolveTaskId(taskId);
+      let remainingAttempts = attempts;
+      const attemptFocus = () => {
+        const taskControl = [
+          ...document.querySelectorAll<HTMLElement>("[data-timeline-task-id]")
+        ].find(
+          (candidate) =>
+            candidate.dataset.timelineTaskId === currentTaskId &&
+            candidate.getClientRects().length > 0
+        );
+        if (taskControl) {
+          taskControl.focus();
+          return;
+        }
+        remainingAttempts -= 1;
+        if (remainingAttempts > 0) requestAnimationFrame(attemptFocus);
+        else focusTask(taskId, fallbackGroup);
+      };
+      requestAnimationFrame(attemptFocus);
+    },
+    [focusTask, resolveTaskId]
+  );
+
   const focusTaskControl = useCallback(
     (
       taskId: string,
@@ -4035,6 +4086,7 @@ export function PlannerClient({
       const resolvedTaskId = resolvePlannerTaskId(taskId, resolvedTaskIdsRef.current);
       const task = findTask(groupsRef.current, resolvedTaskId);
       if (!task) return false;
+      inspectedTaskFocusTargetRef.current = "card";
       setInspectedTask(task);
       focusInspectorClose();
       return true;
@@ -4058,7 +4110,13 @@ export function PlannerClient({
         activeElement.blur();
       }
       setInspectedTask(null);
-      focusTask(closingTask.id, taskGroup(closingTask));
+      const fallbackGroup = taskGroup(closingTask);
+      if (inspectedTaskFocusTargetRef.current === "timeline") {
+        focusTimelineTask(closingTask.id, fallbackGroup);
+      } else {
+        focusTask(closingTask.id, fallbackGroup);
+      }
+      inspectedTaskFocusTargetRef.current = "card";
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -4071,7 +4129,7 @@ export function PlannerClient({
       );
     }
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [focusInspectorClose, focusTask, setInspectedTask]);
+  }, [focusInspectorClose, focusTask, focusTimelineTask, setInspectedTask]);
 
   useEffect(() => {
     const activeTaskId = activeInspectedTask?.id;
@@ -6632,6 +6690,17 @@ export function PlannerClient({
                 onSetSelectionDue={setSelectedTasksDueDate}
                 onMove={moveTaskToGroup}
                 onUpdate={updateTask}
+                onSetScheduledTime={async (selectedTask, plannedStartMinutes) => {
+                  const saved = await setTimelineStart(
+                    selectedTask.id,
+                    plannedStartMinutes,
+                    selectedDate,
+                    { inlineFailure: true }
+                  );
+                  if (!saved) {
+                    throw new Error("The scheduled time could not be changed. Try again.");
+                  }
+                }}
                 onToggleLabel={toggleTaskLabel}
                 onAssignList={assignTaskOrganization}
                 onSetDue={setTaskDue}
@@ -7825,6 +7894,14 @@ export function PlannerClient({
                 await setTimelineStart(taskId, startMinutes);
               }}
               onChangeDuration={setTimelineDuration}
+              onOpenTask={(taskId) => {
+                const task = (groups[selectedDate] ?? []).find(
+                  (candidate) => candidate.id === taskId
+                );
+                if (!task) return;
+                clearTaskSelection();
+                openInspectTask(task, selectedDate, "timeline");
+              }}
               className="h-full min-h-0 flex-1"
             />
           ) : null}
@@ -8186,6 +8263,22 @@ export function PlannerClient({
                                     onUpdate={(selectedTask, values) =>
                                       updateTask(selectedTask as PlannerTask, values)
                                     }
+                                    onSetScheduledTime={async (
+                                      selectedTask,
+                                      plannedStartMinutes
+                                    ) => {
+                                      const saved = await setTimelineStart(
+                                        selectedTask.id,
+                                        plannedStartMinutes,
+                                        date,
+                                        { inlineFailure: true }
+                                      );
+                                      if (!saved) {
+                                        throw new Error(
+                                          "The scheduled time could not be changed. Try again."
+                                        );
+                                      }
+                                    }}
                                     onToggleLabel={(selectedTask, label, isSelected) =>
                                       toggleTaskLabel(
                                         selectedTask as PlannerTask,
@@ -8279,6 +8372,14 @@ export function PlannerClient({
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
                   }
+                  onOpenTask={(taskId) => {
+                    const task = (groups[selectedDate] ?? []).find(
+                      (candidate) => candidate.id === taskId
+                    );
+                    if (!task) return;
+                    clearTaskSelection();
+                    openInspectTask(task, selectedDate, "timeline");
+                  }}
                   className="min-h-0 flex-1"
                 />
               </SidePanel>
