@@ -30,6 +30,7 @@ export function plannerRecurrencePreviewTemplate(series: {
     title: string;
     notes: string | null;
     plannedMinutes: number | null;
+    plannedStartMinutes?: number | null;
     priority: TaskPriority;
     organization: { kind: "braindump" } | { kind: "list"; listId: string };
     labelIds: string[];

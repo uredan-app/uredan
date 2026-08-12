@@ -133,8 +133,10 @@ be generated and offers a separate Stop repeating action.
 
 New occurrences copy organization, priority, duration, notes, labels,
 checklist titles/order, and the reminder rule from the series defaults.
-Checklist completion resets. A non-anchor planned or due date is not inferred
-or copied as a stale absolute date.
+For a planned-date series, they also copy the nullable scheduled Timeline time;
+a due-date series stores no scheduled time because its occurrence has no
+planned day. Checklist completion resets. A non-anchor planned or due date is
+not inferred or copied as a stale absolute date.
 
 ### Reminders and time authority
 

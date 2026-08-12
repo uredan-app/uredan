@@ -132,6 +132,7 @@ function generatedOccurrenceIsUntouched(
     task.title === series.template.title &&
     task.notes === series.template.notes &&
     task.plannedMinutes === series.template.plannedMinutes &&
+    task.plannedStartMinutes === (series.template.plannedStartMinutes ?? null) &&
     task.priority === series.template.priority &&
     task.listId === expectedListId &&
     task.sortKey === 1024 &&
@@ -644,6 +645,9 @@ async function applyRecurrenceTemplateToCurrent(
       title: effect.template.title,
       notes: effect.template.notes,
       plannedMinutes: effect.template.plannedMinutes,
+      ...(series.anchorKind === "planned_date"
+        ? { plannedStartMinutes: effect.template.plannedStartMinutes ?? null }
+        : {}),
       priority: effect.template.priority
     },
     { expectedVersion: task.version }
@@ -768,6 +772,7 @@ async function materializeRecurringOccurrence(
     title: occurrence.task.title,
     notes: occurrence.task.notes,
     plannedMinutes: occurrence.task.plannedMinutes,
+    plannedStartMinutes: plannedDate ? (occurrence.task.plannedStartMinutes ?? null) : null,
     priority: occurrence.task.priority,
     plannedDate,
     sortKey,
@@ -2014,6 +2019,7 @@ export function createAdvancedTaskPersistencePort(
                   title: row.title,
                   notes: row.notes,
                   plannedMinutes: null,
+                  plannedStartMinutes: null,
                   priority: row.priority,
                   organization: listId ? { kind: "list", listId } : { kind: "braindump" },
                   labelIds,

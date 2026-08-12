@@ -23,6 +23,7 @@ const task: PlannerTask = {
   title: "Prepare weekly review",
   notes: "Keep the review concise.",
   plannedMinutes: 45,
+  plannedStartMinutes: 570,
   priority: "none",
   plannedDate: "2026-08-08",
   backlogWeekStart: null,
@@ -54,6 +55,7 @@ function renderInspector(suggestions: boolean, inspectedTask = task): string {
       onClose={vi.fn()}
       onUpdate={vi.fn(async () => undefined)}
       onMove={vi.fn(async () => undefined)}
+      onSetScheduledTime={vi.fn(async () => undefined)}
       onSetDue={vi.fn(async () => undefined)}
       onAssignList={vi.fn(async () => undefined)}
       onAdvancedMetadataChange={vi.fn()}
@@ -97,5 +99,23 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain("Google Calendar");
     expect(html).toContain("Task changes do not update Google Calendar.");
     expect(html).toContain('href="https://calendar.google.com/calendar/event?eid=weekly-review"');
+  });
+
+  it("keeps scheduled time visible and disables it until the task has a planned day", () => {
+    const scheduled = renderInspector(false);
+    expect(scheduled).toContain("Scheduled time");
+    expect(scheduled).toContain('type="time"');
+    expect(scheduled).toContain('value="09:30"');
+    expect(scheduled).not.toContain("Plan this task for a day to set its scheduled time.");
+
+    const unplanned = renderInspector(false, {
+      ...task,
+      plannedDate: null,
+      plannedStartMinutes: null
+    });
+    expect(unplanned).toContain("Scheduled time");
+    expect(unplanned).toContain("Plan this task for a day to set its scheduled time.");
+    expect(unplanned).toContain('type="time"');
+    expect(unplanned).toContain("disabled");
   });
 });

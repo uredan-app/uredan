@@ -87,6 +87,7 @@ type TaskInspectorProps = {
   onClose: () => void;
   onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
+  onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
   onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
   onAdvancedMetadataChange: (
@@ -116,6 +117,7 @@ type TaskInspectorDraft = {
   priority: TaskPriority;
   listId: string | null;
   placementGroup: string | null;
+  scheduledTime: string;
   dueDate: string | null;
   dueTime: string;
 };
@@ -126,6 +128,13 @@ type TaskInspectorSaveError = {
   field: TaskInspectorField;
   message: string;
 };
+
+const PLANNED_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+function isPlannedDay(value: string | null): boolean {
+  return PLANNED_DAY_PATTERN.test(value ?? "");
+}
 
 function taskInspectorError(error: unknown, fallback: string): string {
   return (
@@ -144,6 +153,10 @@ function createDraft(task: PlannerTask): TaskInspectorDraft {
     priority: task.priority,
     listId: task.listId ?? null,
     placementGroup: taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task),
+    scheduledTime:
+      task.plannedStartMinutes == null
+        ? ""
+        : `${String(Math.floor(task.plannedStartMinutes / 60)).padStart(2, "0")}:${String(task.plannedStartMinutes % 60).padStart(2, "0")}`,
     dueDate: task.dueDate ?? null,
     dueTime: task.dueTime ?? ""
   };
@@ -170,6 +183,7 @@ function TaskInspector({
   onClose,
   onUpdate,
   onMove,
+  onSetScheduledTime,
   onSetDue,
   onAssignList,
   onAdvancedMetadataChange,
@@ -193,6 +207,7 @@ function TaskInspector({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const [hasSaved, setHasSaved] = useState(false);
+  const scheduledTimeSavedBeforeBlurRef = useRef(false);
   const dueTimeSavedBeforeBlurRef = useRef(false);
   const dirty =
     draft.title !== committedDraft.title ||
@@ -201,6 +216,7 @@ function TaskInspector({
     draft.priority !== committedDraft.priority ||
     draft.listId !== committedDraft.listId ||
     draft.placementGroup !== committedDraft.placementGroup ||
+    draft.scheduledTime !== committedDraft.scheduledTime ||
     draft.dueDate !== committedDraft.dueDate ||
     draft.dueTime !== committedDraft.dueTime;
 
@@ -488,9 +504,17 @@ function TaskInspector({
 
     try {
       await onMove(task, destination);
-      const nextCommittedDraft = { ...committedDraftRef.current, placementGroup: destination };
+      const scheduledTime = isPlannedDay(destination)
+        ? committedDraftRef.current.scheduledTime
+        : "";
+      const nextCommittedDraft = {
+        ...committedDraftRef.current,
+        placementGroup: destination,
+        scheduledTime
+      };
       committedDraftRef.current = nextCommittedDraft;
       setCommittedDraft(nextCommittedDraft);
+      setDraft((current) => ({ ...current, scheduledTime }));
       clearFieldError("placementGroup");
       setHasSaved(true);
     } catch (moveFailure) {
@@ -500,6 +524,46 @@ function TaskInspector({
           : current
       );
       throw moveFailure;
+    }
+  }
+
+  async function saveScheduledTime(value: string): Promise<void> {
+    if (readOnly || !isPlannedDay(draft.placementGroup)) return;
+    if (value && !LOCAL_TIME_PATTERN.test(value)) {
+      setSaveError({
+        field: "scheduledTime",
+        message: "Scheduled time must use a valid 24-hour time."
+      });
+      return;
+    }
+    const [hours = 0, minutes = 0] = value.split(":").map(Number);
+    const plannedStartMinutes = value ? hours * 60 + minutes : null;
+    if (plannedStartMinutes !== null && plannedStartMinutes % 5 !== 0) {
+      setSaveError({
+        field: "scheduledTime",
+        message: "Scheduled time uses 5-minute increments."
+      });
+      return;
+    }
+    if (value === committedDraftRef.current.scheduledTime) return;
+
+    beginSave("scheduledTime");
+    try {
+      await onSetScheduledTime(task, plannedStartMinutes);
+      const nextCommittedDraft = { ...committedDraftRef.current, scheduledTime: value };
+      committedDraftRef.current = nextCommittedDraft;
+      setCommittedDraft(nextCommittedDraft);
+      clearFieldError("scheduledTime");
+      setHasSaved(true);
+    } catch (scheduledTimeFailure) {
+      setSaveError({
+        field: "scheduledTime",
+        message: taskInspectorError(
+          scheduledTimeFailure,
+          "The scheduled time could not be changed. Try again."
+        )
+      });
+      throw scheduledTimeFailure;
     }
   }
 
@@ -609,6 +673,26 @@ function TaskInspector({
     if (event.key === "Tab") {
       dueTimeSavedBeforeBlurRef.current = true;
       void saveDueTime(event.currentTarget.value).catch(() => undefined);
+      return;
+    }
+    blurOnEnter(event);
+  }
+
+  function handleScheduledTimeKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setDraft((current) => ({
+        ...current,
+        scheduledTime: committedDraftRef.current.scheduledTime
+      }));
+      clearFieldError("scheduledTime");
+      setHasSaved(false);
+      return;
+    }
+    if (event.key === "Tab") {
+      scheduledTimeSavedBeforeBlurRef.current = true;
+      void saveScheduledTime(event.currentTarget.value).catch(() => undefined);
       return;
     }
     blurOnEnter(event);
@@ -961,6 +1045,47 @@ function TaskInspector({
         </div>
 
         <div className="space-y-2">
+          <label htmlFor={`${fieldPrefix}-scheduled-time`} className="block text-sm font-medium">
+            Scheduled time <span className="font-normal text-muted-foreground">optional</span>
+          </label>
+          <Input
+            id={`${fieldPrefix}-scheduled-time`}
+            type="time"
+            step={300}
+            value={draft.scheduledTime}
+            disabled={readOnly || planningDisabled || !isPlannedDay(draft.placementGroup)}
+            aria-describedby={
+              isPlannedDay(draft.placementGroup) ? undefined : `${fieldPrefix}-scheduled-time-help`
+            }
+            onChange={(event) => {
+              const scheduledTime = event.currentTarget.value;
+              setDraft((current) => ({ ...current, scheduledTime }));
+              clearFieldError("scheduledTime");
+              setHasSaved(false);
+            }}
+            onBlur={(event) => {
+              if (scheduledTimeSavedBeforeBlurRef.current) {
+                scheduledTimeSavedBeforeBlurRef.current = false;
+                return;
+              }
+              void saveScheduledTime(event.currentTarget.value).catch(() => undefined);
+            }}
+            onKeyDown={handleScheduledTimeKeyDown}
+          />
+          {saveError?.field === "scheduledTime" ? (
+            <InlineError>{saveError.message}</InlineError>
+          ) : null}
+          {!isPlannedDay(draft.placementGroup) ? (
+            <p
+              id={`${fieldPrefix}-scheduled-time-help`}
+              className="text-xs leading-5 text-muted-foreground"
+            >
+              Plan this task for a day to set its scheduled time.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
           <span className="block text-sm font-medium">
             Due <span className="font-normal text-muted-foreground">optional</span>
           </span>
@@ -1024,7 +1149,9 @@ function TaskInspector({
           </p>
         ) : null}
 
-        {saveError ? <InlineError>{saveError.message}</InlineError> : null}
+        {saveError && saveError.field !== "scheduledTime" ? (
+          <InlineError>{saveError.message}</InlineError>
+        ) : null}
         {deleteError ? <InlineError>{deleteError}</InlineError> : null}
       </div>
 

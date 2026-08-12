@@ -1000,8 +1000,8 @@ same placement control reverses a move. Exact ordering remains a separate drag
 or keyboard action.
 
 The task-details dialog saves title, notes, planned minutes, priority, List,
-execution placement, due date/time, one reminder, recurrence, labels, and
-checklist items as independent field changes. It also groups private task
+execution placement, scheduled time, due date/time, one reminder, recurrence,
+labels, and checklist items as independent field changes. It also groups private task
 attachments after Notes: image attachments use a compact preview grid and
 other files use filename, type, and size rows with labelled open/download and
 remove actions. Title saves on Enter or blur and
@@ -1013,7 +1013,13 @@ and the shared Calendar. Optional Time appears only after a due date exists.
 Planned time and priority reuse the same anchored controls as task cards. The
 planned-time editor exposes separate Hours and Minutes fields so multi-hour
 estimates never require mental conversion to minutes; it still persists one
-bounded total-minute value. The List field needs no explanatory disclaimer.
+bounded total-minute value. Scheduled time remains visibly labelled directly
+after **Plan for** in task details. A planned-day task may set or clear its
+local `HH:mm` value on the saved five-minute grid; an unplanned or weekly-Backlog
+task keeps the empty control visible but disabled with guidance to choose a day
+first. The same owner-scoped Timeline mutation used by pointer and keyboard
+planning saves the field, while failure retains the attempted value and reports
+inline. The List field needs no explanatory disclaimer.
 Keep checklist editing inline, but progressively disclose the less frequent
 advanced properties: Labels opens its searchable multi-select in an anchored
 popover; Repeat and Reminder show only their current summary plus Add/Edit at
@@ -1091,6 +1097,13 @@ Omit previews for past or unavailable days and for
 paused, stopped, due-date-anchored, or after-completion rules. Do not imply that
 a preview is already materialized or that the current one-task-at-a-time rule
 has failed.
+
+A planned-date series may store the nullable scheduled time among its future
+task defaults. The next canonical occurrence materializes with that exact
+five-minute-grid value. Current, Future, and All keep their established scope
+meanings; due-date-anchored series store no scheduled time because they do not
+materialize a planned day. A non-canonical future preview does not gain a
+Timeline block, task-details surface, or mutation path from this default.
 
 Reminder supports an exact local date/time independent of due fields or a
 bounded minutes-before-due rule when both due date and time exist. Setting it

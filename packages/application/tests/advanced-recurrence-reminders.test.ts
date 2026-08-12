@@ -13,6 +13,7 @@ import {
   recurrenceCommandSchema,
   recurrencePreviewDates,
   recurrenceRuleSchema,
+  recurrenceTemplateSchema,
   transitionRecurrence,
   type RecurrenceSeries
 } from "../src/tasks/advanced/recurrence";
@@ -55,6 +56,7 @@ const recurrenceSeries: RecurrenceSeries = {
     title: "Prepare the daily review",
     notes: null,
     plannedMinutes: 20,
+    plannedStartMinutes: 570,
     priority: "medium",
     organization: { kind: "braindump" },
     labelIds: [labelId],
@@ -72,6 +74,13 @@ const recurrenceSeries: RecurrenceSeries = {
 };
 
 describe("advanced recurrence domain", () => {
+  it("accepts legacy templates without a scheduled time", () => {
+    const { plannedStartMinutes: _plannedStartMinutes, ...legacyTemplate } =
+      recurrenceSeries.template;
+
+    expect(recurrenceTemplateSchema.safeParse(legacyTemplate).success).toBe(true);
+  });
+
   it("validates supported bounded rules and rejects duplicate weekdays", () => {
     expect(
       recurrenceRuleSchema.safeParse({
@@ -249,6 +258,9 @@ describe("advanced recurrence domain", () => {
           sequence: 9,
           anchorDate: "2026-07-30",
           anchorKind: "planned_date",
+          task: {
+            plannedStartMinutes: 570
+          },
           checklistTitles: ["Read notes", "Choose priorities"],
           reminderIntent: {
             localDate: "2026-07-29",
