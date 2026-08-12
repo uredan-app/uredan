@@ -45,6 +45,9 @@ export const TaskActions: Story = {
         <ContextMenuCheckboxItem checked icon={<CheckIcon />}>
           Client follow-up
         </ContextMenuCheckboxItem>
+        <ContextMenuCheckboxItem checked="mixed" icon={<CheckIcon />}>
+          Partially assigned
+        </ContextMenuCheckboxItem>
         <ContextMenuCheckboxItem icon={<CheckIcon />}>Waiting</ContextMenuCheckboxItem>
         <ContextMenuSeparator />
         <ContextMenuSub>
@@ -87,6 +90,9 @@ export const TaskActions: Story = {
     await expect(
       documentBody.getByRole("menuitemcheckbox", { name: "Client follow-up" })
     ).toBeChecked();
+    await expect(
+      documentBody.getByRole("menuitemcheckbox", { name: "Partially assigned" })
+    ).toHaveAttribute("aria-checked", "mixed");
     await expect(documentBody.getByRole("menuitemcheckbox", { name: "Waiting" })).not.toBeChecked();
 
     const listSubmenu = documentBody.getByRole("menuitem", { name: "List" });

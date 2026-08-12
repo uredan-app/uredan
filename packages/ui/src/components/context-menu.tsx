@@ -1,7 +1,7 @@
 "use client";
 
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MinusIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -102,19 +102,25 @@ function ContextMenuItem({
   );
 }
 
-type ContextMenuCheckboxItemProps = ContextMenuPrimitive.CheckboxItem.Props & {
+type ContextMenuCheckboxItemProps = Omit<ContextMenuPrimitive.CheckboxItem.Props, "checked"> & {
+  checked?: boolean | "mixed";
   icon: React.ReactNode;
 };
 
 function ContextMenuCheckboxItem({
   children,
+  checked,
   className,
   icon,
   ...props
 }: ContextMenuCheckboxItemProps) {
+  const mixed = checked === "mixed";
   return (
     <ContextMenuPrimitive.CheckboxItem
       data-slot="context-menu-checkbox-item"
+      data-mixed={mixed || undefined}
+      checked={mixed ? false : checked}
+      aria-checked={mixed ? "mixed" : checked}
       className={cn(
         "relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_[data-slot=context-menu-item-icon]_svg]:size-4 [&_[data-slot=context-menu-item-icon]_svg]:shrink-0",
         className
@@ -131,9 +137,16 @@ function ContextMenuCheckboxItem({
       <span className="min-w-0 flex-1 truncate">{children}</span>
       <ContextMenuPrimitive.CheckboxItemIndicator
         keepMounted
-        className="grid size-4 shrink-0 place-items-center opacity-0 data-[checked]:opacity-100"
+        className={cn(
+          "grid size-4 shrink-0 place-items-center opacity-0 data-[checked]:opacity-100",
+          mixed && "opacity-100"
+        )}
       >
-        <CheckIcon aria-hidden="true" className="size-4" />
+        {mixed ? (
+          <MinusIcon aria-hidden="true" className="size-4" />
+        ) : (
+          <CheckIcon aria-hidden="true" className="size-4" />
+        )}
       </ContextMenuPrimitive.CheckboxItemIndicator>
     </ContextMenuPrimitive.CheckboxItem>
   );

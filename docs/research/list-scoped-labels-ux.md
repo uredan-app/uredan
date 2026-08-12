@@ -274,6 +274,12 @@ This prevents a menu choice from becoming a partial or hidden assignment.
 Choosing an unassigned label adds it to the selection through the existing
 scope-aware mutation; choosing an assigned label removes it. Current
 assignment is exposed with the same checked-menu state for both scopes.
+For a multi-selection, no assignment is unchecked, partial assignment is
+indeterminate, and complete assignment is checked. Activating an unchecked or
+indeterminate choice applies the label to every selected task; activating the
+resulting checked choice removes it from every selected task. The menu remains
+open so that authoritative state and the reversible next action are visible
+without reopening the submenu.
 
 ### State, responsive, accessibility, and data contract
 
@@ -288,8 +294,10 @@ assignment is exposed with the same checked-menu state for both scopes.
   unavailable List labels. The inline/details picker remains the existing
   retry surface.
 - The existing Base UI nested submenu provides keyboard traversal, focus,
-  Escape unwinding, viewport collision handling, and checked semantics. Long
-  group and label names truncate inside the existing menu width.
+  Escape unwinding, viewport collision handling, and checked or indeterminate
+  checkbox semantics. Long group and label names truncate inside the existing
+  menu width. Pointer and keyboard activation use the same none or mixed -> all
+  -> none transition; touch remains on the existing inline and details pickers.
 - Context menus remain desktop fine-pointer affordances. Mobile keeps the
   existing inline and details pickers and gains no long-press behavior. Touch,
   reduced-motion, loading skeleton, destructive confirmation, and rollback UI
@@ -305,6 +313,9 @@ assignment is exposed with the same checked-menu state for both scopes.
 - In Tasks desktop coverage, open one listed task's Label submenu and assert
   Global labels appear first, only that List's labels appear second, and both
   scopes reflect and toggle assignment.
+- Select two tasks that share a List and assert a label assigned to one is
+  indeterminate, the first activation applies it to both, and the next
+  activation removes it from both without closing the submenu.
 - Assert a no-List task and a mixed-List selection expose global labels only;
   assert a same-List selection can toggle the shared List-scoped label for
   every selected task.
