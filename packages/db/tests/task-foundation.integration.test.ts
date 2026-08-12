@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createMutationReceiptRepository,
   createProfileRepository,
+  createTaskLabelRepository,
   createTaskListRepository,
   createTaskRepository,
   MutationReceiptConflictError,
@@ -680,6 +681,56 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       limit: 50
     });
     expect(completedBase.tasks.map(({ id }) => id)).toEqual([matching.id]);
+  });
+
+  it("returns active and completed tasks for an unrestricted label view", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const labelRepository = createTaskLabelRepository(harness.database);
+    const active = await taskRepository.create(ownerId, { title: "Active labelled task" });
+    const completed = await taskRepository.create(ownerId, { title: "Completed labelled task" });
+    const label = await labelRepository.create(ownerId, {
+      id: "65000000-0000-4000-8000-000000000001",
+      name: "Lifecycle review",
+      expectedCount: 0
+    });
+    await labelRepository.setTaskLabels(ownerId, active.id, {
+      expectedTaskVersion: active.version,
+      labelIds: [label.id]
+    });
+    const completedAssignment = await labelRepository.setTaskLabels(ownerId, completed.id, {
+      expectedTaskVersion: completed.version,
+      labelIds: [label.id]
+    });
+    await taskRepository.setCompletion(
+      ownerId,
+      completed.id,
+      true,
+      new Date("2026-08-10T10:00:00.000Z"),
+      { expectedVersion: completedAssignment.taskVersion }
+    );
+    const query = (completion?: "active" | "completed") => ({
+      view: "all" as const,
+      query: "",
+      labelIds: [label.id],
+      labelMatch: "any" as const,
+      sort: "default" as const,
+      today: "2026-08-10",
+      limit: 50,
+      ...(completion ? { completion } : {})
+    });
+
+    const unrestricted = await taskRepository.queryLibraryPage(ownerId, query());
+    expect(new Set(unrestricted.tasks.map(({ id }) => id))).toEqual(
+      new Set([active.id, completed.id])
+    );
+    await expect(taskRepository.queryLibraryPage(ownerId, query("active"))).resolves.toMatchObject({
+      tasks: [expect.objectContaining({ id: active.id })]
+    });
+    await expect(
+      taskRepository.queryLibraryPage(ownerId, query("completed"))
+    ).resolves.toMatchObject({
+      tasks: [expect.objectContaining({ id: completed.id })]
+    });
   });
 
   it("replays matching mutation receipts and rejects mutation ID reuse", async () => {

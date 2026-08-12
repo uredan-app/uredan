@@ -379,6 +379,98 @@ Step-count delta:
   read-only, loading, empty/error, accessibility, Quick Add, and Tasks layout
   coverage plus the repository design and capability gates.
 
+## Narrow correction: Any completion in label and List views
+
+### User outcome and frequency
+
+The single Uredan owner can review all tasks that share a label or List,
+including completed history, whenever **Completion: Any** is selected. Opening
+a label or List may be a daily review action. Success means `Any` truthfully
+includes active and completed tasks, while **Active** and **Completed** still
+narrow the same result in one existing filter action.
+
+### Existing journey and regression surface
+
+The current journey remains Tasks -> label or List -> optionally Filters ->
+Completion. The standard-flow step delta is zero. The supplied authenticated
+Edge view was inspected on 2026-08-12: a selected label rendered
+**Completion: Active** and an empty result. Repository code shows that a label
+view is the `All` query plus one label criterion. When the completion control
+is changed to `Any`, the browser removes the completion criterion, but the
+canonical `All` query then applies its active-only default before the label
+criterion. The List query already owns active and completed sections, so the
+two metadata views disagree.
+
+The regression surface is label navigation, List navigation, direct label and
+List filters, saved-view restoration, result counts, pagination, active and
+completed grouping, explicit lifecycle filters, empty results, URL history,
+and browser/MCP query parity. Search, capture, completion/reopening, focus,
+layout, mobile navigation, read-only access, and task mutation rollback must
+remain unchanged. The supplied live evidence covers desktop; repository
+desktop and 375 px end-to-end fixtures cover the responsive interaction because
+no authenticated narrow live session or physical touch device was available.
+
+### Current pattern evidence
+
+The accepted task-library research defines Lists as active and completed
+sections and the labels/saved-views research defines labels as metadata that
+does not change task completion. It also requires every structured criterion
+to execute through the same owner-scoped query capability. This is the exact
+accepted interaction and data model, so another competitor review would not
+change the correction: `Any` must add no lifecycle restriction to a metadata
+view, and no client-only merge may broaden paginated server results.
+
+### Options and rejected alternatives
+
+1. Rename `Any` to `Active`. Rejected because an explicit **Active** option
+   already exists and completed label/List history would remain unreachable
+   through the intended control.
+2. Fetch completed tasks separately and merge them in the browser. Rejected
+   because counts, cursor pagination, ownership, saved views, and MCP results
+   would disagree with the visible browser result.
+3. Treat a label-scoped `All` query and a List query with no completion
+   criterion as inclusive of both lifecycle states. Selected because it makes
+   the existing control truthful at the canonical query boundary without a
+   new route, control, schema, or capability version.
+
+### Recommended integration and before/after steps
+
+Keep the existing URL, filter control, and navigation. A label view continues
+to use `All` plus its stable label ID, and a List continues to use its List
+view. With no completion criterion, both return active and completed tasks;
+an explicit `active` or `completed` criterion narrows them. The unfiltered
+`All`, Today, Upcoming, Important, and Overdue smart views retain their accepted
+active-task defaults, and the dedicated Completed view remains recent-first.
+
+Before and after, opening a label or List takes one navigation action and
+changing completion takes one filter selection. No focus transition, recurring
+step, modal, destination, or visible control changes.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, keyboard, touch, focus, and reduced-motion behavior are
+  unchanged because the existing select and result stack are reused.
+- Loading and error states retain the current result surface and retry path.
+  Empty state and result counts are calculated from the corrected canonical
+  result rather than an active-only subset.
+- Disabled and read-only views remain filterable. There is no mutation,
+  optimistic rollback, destructive action, or new permission state.
+- The server still derives the owner, validates stable label/List IDs, and
+  applies the same owner predicate, ordering, and cursor rules. Browser and MCP
+  adapters call the same query capability; no schema or capability ID changes.
+
+### Verification plan
+
+- Unit-test the fallback/application query with active and completed tasks
+  sharing a label, including explicit Active and Completed narrowing.
+- Integration-test the PostgreSQL repository with the same owner-scoped label
+  fixture and assert deterministic inclusive results when completion is Any.
+- End-to-end test label and List navigation at desktop and 375 px: complete a
+  matching task, select **Completion: Any**, and verify the Reopen task remains
+  visible; then verify Active and Completed still narrow correctly.
+- Re-run focused Tasks filters/navigation plus format, architecture, MCP,
+  lint, typecheck, database, and app build gates.
+
 ## Narrow extension: active-page revalidation
 
 ### User outcome and frequency
