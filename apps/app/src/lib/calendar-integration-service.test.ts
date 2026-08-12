@@ -993,6 +993,140 @@ describe("calendar integration lifecycle service", () => {
     );
   });
 
+  it.each([
+    ["lookup", "unexpected"],
+    ["provider_create", "provider_response"],
+    ["persist", "unexpected"]
+  ] as const)(
+    "keeps authoritative sync successful and reports a bounded %s watch failure",
+    async (stage, reason) => {
+      const rawFailure = `private ${stage} response with access-token and calendar identity`;
+      const pending = calendar({
+        syncClaimToken: "8cd8807c-253d-4f44-8e3b-c179d45b5e2e"
+      }) as CalendarSyncClaim;
+      const claim = { ...pending, claimToken: pending.syncClaimToken! };
+      const repo = repository({
+        claimDueCalendars: vi.fn(async () => [claim]),
+        getConnection: vi.fn(async () => connection()),
+        beginSyncCohort: vi.fn(async () => pending),
+        completeSyncCohort: vi.fn(async () => pending),
+        listWatchChannelsForConnection:
+          stage === "lookup"
+            ? vi.fn(async () => {
+                throw new Error(rawFailure);
+              })
+            : vi.fn(async () => []),
+        saveWatchChannel:
+          stage === "persist"
+            ? vi.fn(async () => {
+                throw new Error(rawFailure);
+              })
+            : vi.fn(async () => watch())
+      });
+      const google = provider({
+        events: vi.fn(async () => ({
+          events: [],
+          nextPageToken: null,
+          nextSyncToken: "sync-token"
+        })),
+        watch:
+          stage === "provider_create"
+            ? vi.fn(async () => {
+                throw new GoogleCalendarProviderError("provider_response", rawFailure);
+              })
+            : vi.fn(async () => ({
+                channelId: randomUUID(),
+                resourceId: "opaque-resource",
+                resourceUri:
+                  "https://www.googleapis.com/calendar/v3/calendars/calendar%40example.test/events?alt=json",
+                expiresAt: new Date(now.getTime() + 60_000)
+              }))
+      });
+      const reportWatchSetupFailure = vi.fn();
+      const service = createCalendarIntegrationService({
+        repository: repo,
+        environment,
+        now: () => now,
+        provider: google,
+        reportWatchSetupFailure,
+        ownerAccess: async () => ({ canWrite: true, timeZone: "Europe/Zagreb" })
+      });
+
+      await expect(service.syncDue()).resolves.toMatchObject({
+        claimed: 1,
+        synced: 1,
+        failed: 0,
+        watchSetup: {
+          attempted: 1,
+          created: 0,
+          failed: 1
+        }
+      });
+      expect(reportWatchSetupFailure).toHaveBeenCalledWith({
+        event: "calendar_watch_setup_failed",
+        stage,
+        reason
+      });
+      const diagnostic = JSON.stringify(reportWatchSetupFailure.mock.calls);
+      expect(diagnostic).not.toContain(rawFailure);
+      expect(diagnostic).not.toContain(ownerId);
+      expect(diagnostic).not.toContain(claim.externalCalendarId);
+    }
+  );
+
+  it("persists a compatible Google watch after successful authoritative sync", async () => {
+    const pending = calendar({
+      syncClaimToken: "8cd8807c-253d-4f44-8e3b-c179d45b5e2e"
+    }) as CalendarSyncClaim;
+    const claim = { ...pending, claimToken: pending.syncClaimToken! };
+    const saveWatchChannel = vi.fn(async () => watch());
+    const repo = repository({
+      claimDueCalendars: vi.fn(async () => [claim]),
+      getConnection: vi.fn(async () => connection()),
+      beginSyncCohort: vi.fn(async () => pending),
+      completeSyncCohort: vi.fn(async () => pending),
+      listWatchChannelsForConnection: vi.fn(async () => []),
+      saveWatchChannel
+    });
+    const google = provider({
+      events: vi.fn(async () => ({
+        events: [],
+        nextPageToken: null,
+        nextSyncToken: "sync-token"
+      })),
+      watch: vi.fn(async () => ({
+        channelId: "c1470dd0-eed2-4bfb-a1d4-64a7d5e39c58",
+        resourceId: "opaque-resource",
+        resourceUri:
+          "https://www.googleapis.com/calendar/v3/calendars/calendar%40example.test/events?alt=json",
+        expiresAt: new Date(now.getTime() + 60_000)
+      }))
+    });
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment,
+      now: () => now,
+      provider: google,
+      ownerAccess: async () => ({ canWrite: true, timeZone: "Europe/Zagreb" })
+    });
+
+    await expect(service.syncDue()).resolves.toMatchObject({
+      synced: 1,
+      failed: 0,
+      watchSetup: { attempted: 1, created: 1, failed: 0 }
+    });
+    expect(saveWatchChannel).toHaveBeenCalledWith(
+      ownerId,
+      connectionId,
+      expect.objectContaining({
+        providerChannelId: "c1470dd0-eed2-4bfb-a1d4-64a7d5e39c58",
+        providerResourceId: "opaque-resource",
+        providerResourceUri:
+          "https://www.googleapis.com/calendar/v3/calendars/calendar%40example.test/events?alt=json"
+      })
+    );
+  });
+
   it("restarts 410 recovery as a fresh Zagreb-local bounded cohort", async () => {
     const stored = connection();
     let claim = calendar({

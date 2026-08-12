@@ -811,11 +811,17 @@ function expectedGoogleEventsResourcePath(calendarExternalId: string): string {
 function isExpectedGoogleEventsResourceUri(resourceUri: URL, calendarExternalId: string): boolean {
   const prefix = "/calendar/v3/calendars/";
   const suffix = "/events";
+  const queryEntries = [...resourceUri.searchParams.entries()];
+  const hasExpectedQuery =
+    queryEntries.length === 0 ||
+    (queryEntries.length === 1 &&
+      queryEntries[0]?.[0] === "alt" &&
+      queryEntries[0]?.[1] === "json");
   if (
     resourceUri.origin !== GOOGLE_CALENDAR_API_ORIGIN ||
     resourceUri.username ||
     resourceUri.password ||
-    resourceUri.search ||
+    !hasExpectedQuery ||
     resourceUri.hash ||
     !resourceUri.pathname.startsWith(prefix) ||
     !resourceUri.pathname.endsWith(suffix)

@@ -556,7 +556,7 @@ describe("Google Calendar provider", () => {
     const channelToken = "opaque-high-entropy-channel-token";
     const resourceId = "opaque-resource-id";
     const resourceUri =
-      "https://www.googleapis.com/calendar/v3/calendars/calendar%40example.com/events";
+      "https://www.googleapis.com/calendar/v3/calendars/calendar%40example.com/events?alt=json";
     const fetchProvider = vi
       .fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>()
       .mockResolvedValueOnce(
@@ -677,6 +677,28 @@ describe("Google Calendar provider", () => {
       })
     ).rejects.toMatchObject({ code: "provider_response" });
   });
+
+  it.each(["?alt=media", "?alt=json&alt=json", "?key=provider-key", "?alt=json#substituted"])(
+    "rejects an unsafe watch resource URI suffix %s",
+    async (suffix) => {
+      const channelId = "c1470dd0-eed2-4bfb-a1d4-64a7d5e39c58";
+      await expect(
+        createGoogleCalendarWatch({
+          accessToken: "access-token",
+          calendarExternalId: "calendar@example.com",
+          channelId,
+          channelToken: "opaque-high-entropy-channel-token",
+          webhookUrl: "https://app.uredan.test/api/integrations/calendar/google/notifications",
+          fetch: async () =>
+            jsonResponse({
+              id: channelId,
+              resourceId: "opaque-resource-id",
+              resourceUri: `https://www.googleapis.com/calendar/v3/calendars/calendar%40example.com/events${suffix}`
+            })
+        })
+      ).rejects.toMatchObject({ code: "provider_response" });
+    }
+  );
 
   it("rejects substituted watch notifications without parsing a body", () => {
     expect(() =>

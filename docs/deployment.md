@@ -293,13 +293,25 @@ Each available-provider cron run records one content-free
 `calendar_integration_cron_health` event and returns the same aggregate health
 snapshot. The snapshot contains counts and ages only: selected/due/unconfirmed
 sources, p50/p95 freshness, open circuits, status totals, storage-limit parking,
-bounded retention work, and per-run discovery/sync/watch outcomes. It contains
+bounded retention work, and per-run discovery/sync/watch outcomes. Initial or
+replacement channel creation failures contribute the
+`watch_setup_failures` reason and a bounded `watchSetup` attempted/created/failed
+count; renewal failures remain `watch_renewal_failures`. It contains
 no owner, connection, provider-resource, calendar, or event identifiers. The
 route returns HTTP `503` and emits the event at `error` level when any provider
 group fails, an open circuit or storage limit is present, the oldest due source
 exceeds 15 minutes, p95 freshness or the oldest initial sync exceeds 30 minutes,
 or retained content is more than five minutes past its 30-day cutoff. Healthy
 runs return HTTP `200` and emit the event at `info` level.
+
+Each failed channel-creation attempt additionally emits one structured
+`calendar_watch_setup_failed` error with only an allowlisted `stage` (`lookup`,
+`provider_create`, or `persist`) and `reason`. Do not add owner, connection,
+account, calendar, channel, resource, URL, token, credential, provider body, or
+raw error fields. Search this event first when selected calendars remain
+healthy but `calendar_watch_channels` is empty. The next authoritative
+reconciliation retries setup automatically; do not disable polling while
+diagnosing push delivery.
 
 Before enabling the provider, inspect the Vercel alert rules for `uredan-app`
 and confirm that an active rule notifies project owners/admins for `error` or
