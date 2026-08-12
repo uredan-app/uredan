@@ -4,6 +4,7 @@ import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/tes
 
 import {
   ContextMenu,
+  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuLabel,
@@ -39,6 +40,12 @@ export const TaskActions: Story = {
           <ContextMenuShortcut keys={["mod", "shift", "C"]} />
         </ContextMenuItem>
         <ContextMenuItem icon={<CheckIcon />}>Mark complete</ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuLabel>Labels</ContextMenuLabel>
+        <ContextMenuCheckboxItem checked icon={<CheckIcon />}>
+          Client follow-up
+        </ContextMenuCheckboxItem>
+        <ContextMenuCheckboxItem icon={<CheckIcon />}>Waiting</ContextMenuCheckboxItem>
         <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger icon={<FolderInputIcon />}>List</ContextMenuSubTrigger>
@@ -77,6 +84,10 @@ export const TaskActions: Story = {
     await expect(
       documentBody.getByRole("menuitem", { name: "Unavailable destination" })
     ).toHaveAttribute("data-disabled");
+    await expect(
+      documentBody.getByRole("menuitemcheckbox", { name: "Client follow-up" })
+    ).toBeChecked();
+    await expect(documentBody.getByRole("menuitemcheckbox", { name: "Waiting" })).not.toBeChecked();
 
     const listSubmenu = documentBody.getByRole("menuitem", { name: "List" });
     listSubmenu.focus();

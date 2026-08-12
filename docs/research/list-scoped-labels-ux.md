@@ -233,3 +233,84 @@ not change the information hierarchy or interaction choice.
 - Re-run selected-List overflow ordering and maintenance, global label
   lifecycle, task picker, architecture and MCP checks, formatting, lint,
   typecheck, focused tests, app build, and browser accessibility coverage.
+
+## Task context-menu assignment parity extension
+
+### Outcome, journey, and accepted pattern evidence
+
+The production Tasks view and current `main` were revalidated on 2026-08-12.
+Right-clicking a task exposes the accepted Properties -> Label submenu, but
+that submenu currently lists only global labels even when the task belongs to
+a List with active List-scoped labels. The same task's inline and details
+pickers already group Global labels before the current List's labels under ADR
+0026 and the product UI guide. This is a frequent point-of-use assignment
+action, so the outcome is to make the existing submenu complete without adding
+a destination, modal, recurring step, or mobile gesture.
+
+ADR 0029 already requires the single-task context menu and multi-selection
+controls to reuse the existing owner-scoped property mutations. The exact
+grouped-picker pattern is already accepted and implemented in Uredan, so
+another competitor comparison would not alter the insertion point or
+information hierarchy. Adjacent regression surfaces are global-label
+assignment, List changes, selection scope, read-only and offline behavior,
+keyboard submenu navigation, and the inline and details label pickers.
+
+### Options and decision
+
+1. Keep the context submenu global-only. Rejected because the same task has a
+   different label vocabulary depending on which accepted control is opened.
+2. Flatten global and List labels into one unlabelled submenu. Rejected because
+   duplicate names become ambiguous and List scope is no longer visible.
+3. Add another context-menu command or manager. Rejected because assignment
+   already has one accepted point-of-use command.
+4. Group Global labels first and the current List's active labels second inside
+   the existing Label submenu. Selected because it matches task pickers,
+   communicates scope before mutation, and adds no standard-flow step.
+
+For one task, the List group is derived from that task's current List. For a
+multi-selection, List-scoped labels appear only when every selected task has
+the same current List; mixed-List and no-List selections remain global-only.
+This prevents a menu choice from becoming a partial or hidden assignment.
+Choosing an unassigned label adds it to the selection through the existing
+scope-aware mutation; choosing an assigned label removes it. Current
+assignment is exposed with the same checked-menu state for both scopes.
+
+### State, responsive, accessibility, and data contract
+
+- Active labels only are actionable. An empty List-label catalog omits that
+  group; an entirely empty applicable catalog disables the Label trigger.
+- Global labels remain available under the existing offline capability. Cached
+  List labels remain visible but disabled while offline because List-scoped
+  assignment is online-only. Read-only and pending tasks disable both scopes.
+- Global-catalog loading disables the Label trigger rather than exposing an
+  unstable global vocabulary. The List group appears when its active catalog
+  is available; catalog failure leaves the global group usable and omits
+  unavailable List labels. The inline/details picker remains the existing
+  retry surface.
+- The existing Base UI nested submenu provides keyboard traversal, focus,
+  Escape unwinding, viewport collision handling, and checked semantics. Long
+  group and label names truncate inside the existing menu width.
+- Context menus remain desktop fine-pointer affordances. Mobile keeps the
+  existing inline and details pickers and gains no long-press behavior. Touch,
+  reduced-motion, loading skeleton, destructive confirmation, and rollback UI
+  otherwise do not change.
+- Browser mutations continue through the existing global-label assignment and
+  `list_labels.assign` application capability. The server derives the owner
+  and validates the task's current List, exact task and label versions,
+  entitlement, and active state. No schema, capability, manifest, or MCP
+  contract change is required.
+
+### Whole-journey verification plan
+
+- In Tasks desktop coverage, open one listed task's Label submenu and assert
+  Global labels appear first, only that List's labels appear second, and both
+  scopes reflect and toggle assignment.
+- Assert a no-List task and a mixed-List selection expose global labels only;
+  assert a same-List selection can toggle the shared List-scoped label for
+  every selected task.
+- Verify the List mutation request carries exact task and label versions,
+  owner/List validation errors do not leave optimistic state behind, and
+  offline List choices are disabled while global choices remain available.
+- Re-run the existing inline/details picker, selection, List movement,
+  read-only, keyboard, narrow-layout, architecture and MCP checks, formatting,
+  lint, typecheck, focused tests, app build, and browser accessibility coverage.
