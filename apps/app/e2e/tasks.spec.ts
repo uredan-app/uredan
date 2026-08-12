@@ -1036,6 +1036,58 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
     workListControl.locator('[data-task-list-icon="calendar-days"][data-task-list-color="violet"]')
   ).toBeVisible();
 
+  const moreTaskViewActions = page.getByRole("button", { name: "More task view actions" });
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Labels", exact: true }).click();
+  const listLabels = page.getByRole("dialog", { name: "Work labels" });
+  await expect(listLabels).toBeVisible();
+  await expect(listLabels.getByText("No labels in this List yet.")).toBeVisible();
+  await listLabels.getByRole("combobox", { name: "New label color" }).click();
+  await page.getByRole("option", { name: "Teal" }).click();
+  await listLabels.getByRole("textbox", { name: "Label name" }).fill("Review");
+  await listLabels.getByRole("button", { name: "Create label" }).click();
+  await expect(listLabels.getByRole("button", { name: "Manage Review" })).toBeVisible();
+
+  await listLabels.getByRole("button", { name: "Manage Review" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await listLabels.getByRole("textbox", { name: "Rename Review" }).fill("Ready");
+  await listLabels.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(listLabels.getByRole("button", { name: "Manage Ready" })).toBeVisible();
+
+  await listLabels.getByRole("button", { name: "Manage Ready" }).click();
+  await page.getByRole("menuitem", { name: "Change color", exact: true }).click();
+  await listLabels.getByRole("combobox", { name: "Color for Ready" }).click();
+  await page.getByRole("option", { name: "Rose" }).click();
+  await listLabels.getByRole("button", { name: "Save", exact: true }).click();
+
+  await listLabels.getByRole("button", { name: "Manage Ready" }).click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  await expect(listLabels.getByRole("heading", { name: "Archived", exact: true })).toBeVisible();
+  await listLabels.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(listLabels.getByRole("button", { name: "Manage Ready" })).toBeVisible();
+
+  await listLabels.getByRole("button", { name: "Manage Ready" }).click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  const deleteArchivedListLabel = listLabels.getByRole("button", {
+    name: "Delete permanently",
+    exact: true
+  });
+  await deleteArchivedListLabel.click();
+  let deleteListLabel = page.getByRole("alertdialog", {
+    name: "Permanently delete this List label?"
+  });
+  await deleteListLabel.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(deleteArchivedListLabel).toBeFocused();
+  await deleteArchivedListLabel.click();
+  deleteListLabel = page.getByRole("alertdialog", {
+    name: "Permanently delete this List label?"
+  });
+  await deleteListLabel.getByRole("textbox", { name: "Label name" }).fill("Ready");
+  await deleteListLabel.getByRole("button", { name: "Delete label permanently" }).click();
+  await expect(listLabels.getByText("No labels in this List yet.")).toBeVisible();
+  await listLabels.getByRole("button", { name: "Close Work labels" }).click();
+  await expect(moreTaskViewActions).toBeFocused();
+
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Edit List" }).click();
   const editList = page.getByRole("dialog", { name: "Edit Work" });

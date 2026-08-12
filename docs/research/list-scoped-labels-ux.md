@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-09
+Reviewed: 2026-08-12
 
 Decision: [ADR 0026](../adr/0026-list-scoped-task-labels.md)
 
@@ -131,3 +131,105 @@ task's List or any other task field.
 - Re-run global label lifecycle, Quick Add, task details, compact cards, batch
   assignment, Planner movement, offline/read-only state, accessibility, MCP
   registry checks, and repository migration gates.
+
+## Contextual List-label management extension
+
+### User outcome and frequency
+
+A user can create and maintain a List's private label vocabulary from that
+List's Tasks view, including before the List contains a task. This is
+occasional List maintenance. Entry is **Labels** in the selected List's existing
+**More task view actions** menu; success keeps the selected List and task
+results in place and makes the updated catalog immediately available to that
+List's task pickers.
+
+### Existing journey and regression surface
+
+The production Tasks view and current `main` were revalidated on 2026-08-12.
+The selected-List overflow currently contains Edit List, Move up, Move down,
+Archive List, Delete List, and Import tasks. A List label can be created only
+from the details picker of a task already assigned to the List, so an empty
+List has no creation path and the accepted contextual lifecycle-management
+entry is missing. The existing task-details creation path remains useful and
+must not gain a step.
+
+The extension touches the selected-List overflow, its existing fixed
+non-modal management editor, active and archived List-label catalogs, exact
+label versions, and destructive confirmation. Adjacent regression surfaces
+are List rename/order/archive/delete, Import placement, global-label
+management, task label assignment, offline and read-only Tasks, task results,
+mobile view selection, and focus return from portalled menus and dialogs.
+
+### Current pattern evidence
+
+ADR 0026 already chooses contextual List management and rejects a separate
+List-label destination. The current Tasks overflow is the accepted home for
+occasional selected-List maintenance under ADRs 0028 and 0029. Global label
+management already establishes named color rows, direct reversible archive and
+restore, and typed confirmation for permanent deletion. These exact Uredan
+patterns remain applicable, so another competitor workflow comparison would
+not change the information hierarchy or interaction choice.
+
+### Options and rejected alternatives
+
+1. Keep task-details creation as the only path. Rejected because empty Lists
+   cannot establish their vocabulary and maintenance is undiscoverable.
+2. Add List labels to the global Labels sidebar. Rejected because it leaks
+   scoped vocabulary into global navigation and conflicts with ADR 0026.
+3. Add another route or modal. Rejected because occasional maintenance does
+   not need a destination or blocking surface.
+4. Add **Labels** to the selected-List overflow and open the existing
+   responsive non-modal management editor. Selected because it preserves List
+   and result context, reuses accepted lifecycle behavior, and adds no
+   recurring step.
+
+### Recommended integration and before/after steps
+
+- Open management: More task view actions -> Labels. The new path is two
+  occasional steps and does not alter ordinary task work.
+- Create: enter name and curated color -> Create label. Creation does not
+  assign the label to a task.
+- Maintain: each active named row exposes Rename, Change color, and Archive;
+  archived rows expose Restore and Delete permanently.
+- Cancel: Close or Escape dismisses the manager and returns focus to the exact
+  More trigger. Cancelling permanent deletion returns to its invoking row.
+- Existing create-and-apply path: task details -> Labels -> Create remains
+  unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Loading keeps the manager and selected List visible while identifying the
+  catalog load; failure keeps prior rows, shows an inline error, and offers
+  Retry.
+- Empty shows one sentence and the creation fields as the next action.
+- Offline and read-only states preserve visible cached labels, disable every
+  mutation, and explain why. The Labels menu entry remains available for
+  inspection.
+- Rename and recolor keep the attempted draft after failure. Archive and
+  restore are direct and reversible. Permanent deletion remains available only
+  for archived labels and requires the full label name.
+- The fixed editor uses the existing 24 rem desktop width and safe-area-aware
+  mobile placement, scrolls internally, retains 44 px touch rows, wraps long
+  names, and introduces no page-level horizontal overflow at 375 px.
+- Keyboard users can traverse named rows and row menus; Escape unwinds a row
+  editor before the manager, and final dismissal returns focus to More.
+  Reduced motion removes the existing editor transform animation.
+- Browser actions continue through `list_labels.list`, `list_labels.apply`,
+  and `list_labels.remove`. The server derives owner and List authority and
+  validates exact versions, entitlement, active/archive state, and idempotency.
+  No capability, schema, database, or MCP change is required.
+
+### Verification plan
+
+- Extend Tasks end-to-end coverage at desktop 1280 px and mobile 375 px for an
+  empty List: open Labels, create, rename, recolor, archive, restore, and
+  permanently delete with confirmation.
+- Assert the manager remains in the selected List, create does not assign a
+  task, task-details creation/application still works, and global labels do
+  not enter the scoped manager.
+- Verify Escape and Close focus return, row-menu keyboard operation, loading,
+  empty, error, offline, read-only, destructive cancellation, long names, and
+  no narrow-layout overflow.
+- Re-run selected-List overflow ordering and maintenance, global label
+  lifecycle, task picker, architecture and MCP checks, formatting, lint,
+  typecheck, focused tests, app build, and browser accessibility coverage.
