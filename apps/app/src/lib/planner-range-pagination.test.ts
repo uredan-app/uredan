@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canReuseInitialPlannerRange,
   collectCompletePlannerRange,
+  plannerRangeFailureMessage,
   plannerRangeLoadMoreNeedsRefresh,
   plannerRangePlacementIsBlocked
 } from "./planner-range-pagination";
@@ -75,6 +76,24 @@ describe("planner range pagination", () => {
     expect(plannerRangeLoadMoreNeedsRefresh(409)).toBe(true);
     expect(plannerRangeLoadMoreNeedsRefresh(500)).toBe(false);
     expect(plannerRangeLoadMoreNeedsRefresh(null)).toBe(false);
+  });
+
+  it("keeps routine range loading visually quiet while retaining failure recovery", () => {
+    expect(
+      plannerRangeFailureMessage({ destination: "day", loaded: false, failed: false })
+    ).toBeNull();
+    expect(
+      plannerRangeFailureMessage({ destination: "backlog", loaded: false, failed: false })
+    ).toBeNull();
+    expect(plannerRangeFailureMessage({ destination: "day", loaded: false, failed: true })).toBe(
+      "Tasks for this day could not be loaded. Change weeks to retry."
+    );
+    expect(
+      plannerRangeFailureMessage({ destination: "backlog", loaded: false, failed: true })
+    ).toBe("This backlog could not be loaded. Change weeks to retry.");
+    expect(
+      plannerRangeFailureMessage({ destination: "day", loaded: true, failed: true })
+    ).toBeNull();
   });
 
   it("loads every page required for an exact off-range destination move", async () => {
