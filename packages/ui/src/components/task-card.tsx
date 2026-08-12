@@ -68,6 +68,7 @@ export type TaskCardProps = {
   onEdit?: (task: TaskCardTask, event: React.MouseEvent<HTMLElement>) => void;
   keyboardShortcuts?: string;
   durationControl?: React.ReactNode;
+  plannedStartControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
   dueControl?: React.ReactNode;
   labelControl?: React.ReactNode;
@@ -135,6 +136,7 @@ function TaskCard({
   onEdit,
   keyboardShortcuts,
   durationControl,
+  plannedStartControl,
   priorityControl,
   dueControl,
   labelControl,
@@ -169,21 +171,6 @@ function TaskCard({
         : "text-[0.4375rem] tracking-[-0.04em]";
   const taskText = (
     <>
-      {plannedStartLabel ? (
-        <span
-          data-slot="task-card-start-time"
-          data-task-card-start-time={plannedStartLabel}
-          data-state={plannedStartPassed ? "past" : "scheduled"}
-          className={cn(
-            "mb-0.5 block w-full bg-transparent text-[0.6875rem] font-semibold leading-4 tabular-nums",
-            plannedStartPassed
-              ? "text-warning-foreground"
-              : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
-          )}
-        >
-          {plannedStartLabel}
-        </span>
-      ) : null}
       <span
         data-slot="task-card-title"
         className="block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5"
@@ -224,54 +211,99 @@ function TaskCard({
         className
       )}
     >
-      <div data-slot="task-card-header" className="flex w-full min-w-0 items-start gap-0.5">
-        <button
-          type="button"
-          data-task-card-details
-          disabled={!onEdit}
-          aria-keyshortcuts={keyboardShortcuts}
-          aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
-          aria-description={
-            plannedStartLabel
-              ? `Scheduled at ${plannedStartLabel}${plannedStartPassed ? ", passed" : ""}`
-              : undefined
-          }
-          aria-pressed={onEdit ? selected : undefined}
-          onClick={(event) => onEdit?.(task, event)}
-          className={cn(
-            "flex min-w-0 flex-1 rounded-md px-1 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default sm:py-2",
-            task.attachmentPreview ? "items-center gap-2" : "flex-col"
-          )}
-        >
-          {task.attachmentPreview ? (
-            <img
-              data-slot="task-card-attachment-preview"
-              src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
-              alt=""
-              className="size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
-            />
-          ) : null}
-          {task.attachmentPreview ? (
-            <span className="flex min-w-0 flex-1 flex-col">{taskText}</span>
-          ) : (
-            taskText
-          )}
-        </button>
-
-        {task.plannedMinutes ? (
-          <span
-            data-task-card-optional-control="duration"
-            data-assigned="true"
-            className="inline-flex min-h-11 shrink-0 items-start sm:min-h-9"
+      <div data-slot="task-card-header" className="flex w-full min-w-0 flex-col">
+        {plannedStartLabel ? (
+          <div
+            data-slot="task-card-time-row"
+            className="flex min-h-11 min-w-0 items-center px-1 sm:min-h-8"
           >
-            {durationControl ?? (
-              <span className="mt-1 inline-flex items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
-                <Clock3Icon className="size-3" aria-hidden="true" />
-                {formatPlannedDuration(task.plannedMinutes)}
-              </span>
-            )}
-          </span>
+            <span
+              data-slot="task-card-start-time"
+              data-task-card-start-time={plannedStartLabel}
+              data-state={plannedStartPassed ? "past" : "scheduled"}
+              className={cn(
+                "inline-flex shrink-0 items-center bg-transparent text-[0.6875rem] font-semibold tabular-nums",
+                plannedStartPassed
+                  ? "text-warning-foreground"
+                  : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
+              )}
+            >
+              {plannedStartControl ?? <span className="px-1.5">{plannedStartLabel}</span>}
+            </span>
+            {task.plannedMinutes ? (
+              <>
+                <span
+                  data-slot="task-card-time-separator"
+                  aria-hidden="true"
+                  className="text-[0.6875rem] text-muted-foreground"
+                >
+                  ·
+                </span>
+                <span
+                  data-task-card-optional-control="duration"
+                  data-assigned="true"
+                  className="inline-flex min-h-11 shrink-0 items-center sm:min-h-8"
+                >
+                  {durationControl ?? (
+                    <span className="inline-flex px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
+                      {formatPlannedDuration(task.plannedMinutes)}
+                    </span>
+                  )}
+                </span>
+              </>
+            ) : null}
+          </div>
         ) : null}
+        <div className="flex w-full min-w-0 items-start gap-0.5">
+          <button
+            type="button"
+            data-task-card-details
+            disabled={!onEdit}
+            aria-keyshortcuts={keyboardShortcuts}
+            aria-label={`View details for ${task.title}${recurrenceLabel ? `. ${recurrenceLabel}` : ""}`}
+            aria-description={
+              plannedStartLabel
+                ? `Scheduled at ${plannedStartLabel}${plannedStartPassed ? ", passed" : ""}`
+                : undefined
+            }
+            aria-pressed={onEdit ? selected : undefined}
+            onClick={(event) => onEdit?.(task, event)}
+            className={cn(
+              "flex min-w-0 flex-1 rounded-md px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
+              plannedStartLabel ? "py-2 sm:py-1" : "py-3 sm:py-2",
+              task.attachmentPreview ? "items-center gap-2" : "flex-col"
+            )}
+          >
+            {task.attachmentPreview ? (
+              <img
+                data-slot="task-card-attachment-preview"
+                src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
+                alt=""
+                className="size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
+              />
+            ) : null}
+            {task.attachmentPreview ? (
+              <span className="flex min-w-0 flex-1 flex-col">{taskText}</span>
+            ) : (
+              taskText
+            )}
+          </button>
+
+          {!plannedStartLabel && task.plannedMinutes ? (
+            <span
+              data-task-card-optional-control="duration"
+              data-assigned="true"
+              className="inline-flex min-h-11 shrink-0 items-start sm:min-h-9"
+            >
+              {durationControl ?? (
+                <span className="mt-1 inline-flex items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
+                  <Clock3Icon className="size-3" aria-hidden="true" />
+                  {formatPlannedDuration(task.plannedMinutes)}
+                </span>
+              )}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <div

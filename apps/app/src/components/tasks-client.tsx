@@ -116,6 +116,7 @@ import {
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
+  TaskScheduledTimePicker,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
@@ -6023,11 +6024,23 @@ export function TasksClient({
               showPlannedStart
               readOnly={taskCardReadOnly}
               keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
+              plannedStartControl={
+                taskCardReadOnly || plannerTask.plannedStartMinutes == null ? undefined : (
+                  <TaskScheduledTimePicker
+                    value={plannerTask.plannedStartMinutes}
+                    taskTitle={plannerTask.title}
+                    onSelect={(plannedStartMinutes) =>
+                      setInspectedTaskScheduledTime(plannerTask, plannedStartMinutes)
+                    }
+                  />
+                )
+              }
               durationControl={
                 taskCardReadOnly ? undefined : (
                   <TaskDurationPicker
                     value={plannerTask.plannedMinutes ?? null}
                     taskTitle={plannerTask.title}
+                    showIcon={plannerTask.plannedStartMinutes == null}
                     onSuggest={
                       aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
                         ? () => suggestDuration(plannerTask)
@@ -8505,11 +8518,24 @@ export function TasksClient({
                                     showPlannedStart
                                     readOnly={taskCardReadOnly}
                                     keyboardShortcuts={TASK_ARIA_KEYSHORTCUTS}
+                                    plannedStartControl={
+                                      taskCardReadOnly ||
+                                      task.plannedStartMinutes == null ? undefined : (
+                                        <TaskScheduledTimePicker
+                                          value={task.plannedStartMinutes}
+                                          taskTitle={task.title}
+                                          onSelect={(plannedStartMinutes) =>
+                                            setInspectedTaskScheduledTime(task, plannedStartMinutes)
+                                          }
+                                        />
+                                      )
+                                    }
                                     durationControl={
                                       taskCardReadOnly ? undefined : (
                                         <TaskDurationPicker
                                           value={task.plannedMinutes ?? null}
                                           taskTitle={task.title}
+                                          showIcon={task.plannedStartMinutes == null}
                                           onSuggest={
                                             aiTaskSuggestionsEnabled &&
                                             mode === "live" &&
