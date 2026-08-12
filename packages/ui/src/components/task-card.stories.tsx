@@ -338,6 +338,28 @@ export const PersonalTaskMetadata: Story = {
   }
 };
 
+export const GoogleCalendarOrigin: Story = {
+  args: {
+    task: {
+      ...task,
+      completed: true,
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=opaque"
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = canvas.getByRole("link", {
+      name: `Open source event for ${task.title} in Google Calendar`
+    });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveTextContent("Google Calendar");
+    await expect(canvas.getByRole("article")).toHaveAttribute("data-completed", "true");
+  }
+};
+
 export const RolloverCounter: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {

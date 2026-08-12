@@ -192,6 +192,36 @@ describe("planner sync protocol", () => {
     ).toMatchObject({ plannedStartMinutes: 935 });
   });
 
+  it("accepts read-only Google Calendar task provenance in synchronized tasks", () => {
+    expect(
+      syncTaskSchema.parse({
+        id: "00000000-0000-4000-8000-000000000003",
+        title: "Calendar task",
+        notes: null,
+        plannedMinutes: 30,
+        plannedStartMinutes: 600,
+        priority: "none",
+        plannedDate: "2026-08-06",
+        backlogWeekStart: null,
+        positionKey: "0000000000000000000000001024000000000000",
+        completedAt: null,
+        rolloverCount: 0,
+        origin: {
+          kind: "google_calendar",
+          externalHref: "https://calendar.google.com/calendar/event?eid=calendar-task"
+        },
+        revision: "4",
+        createdAt: "2026-08-06T10:00:00.000Z",
+        updatedAt: "2026-08-06T10:00:00.000Z"
+      })
+    ).toMatchObject({
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=calendar-task"
+      }
+    });
+  });
+
   it("rejects a patch without the expected value for every changed field", () => {
     expect(() =>
       plannerSyncRequestSchema.parse({

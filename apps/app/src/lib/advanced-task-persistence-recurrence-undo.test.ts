@@ -36,6 +36,8 @@ function generatedTask(version = 1): TaskView {
     ownerId,
     title: template.title,
     notes: template.notes,
+    originKind: null,
+    originUrl: null,
     plannedMinutes: template.plannedMinutes,
     plannedStartMinutes: null,
     priority: template.priority,

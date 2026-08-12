@@ -185,6 +185,8 @@ describe("profile task rollover", () => {
       ownerId: existingProfile.userId,
       title: "Prepare",
       notes: null,
+      originKind: null,
+      originUrl: null,
       plannedMinutes: null,
       plannedStartMinutes: 555,
       priority: "none",

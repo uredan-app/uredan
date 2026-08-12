@@ -96,6 +96,10 @@ export interface CreateTaskSystemMetadataInput extends CreateTaskInput {
   dueTime?: string | null;
 }
 
+export interface CreateCalendarEventTaskInput extends CreateTaskInput {
+  originUrl: string | null;
+}
+
 export type TrashedTaskView = TaskView & {
   deletedAt: Date;
 };
@@ -607,6 +611,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       organizationSortKey?: number;
       dueDate: string | null;
       dueTime: string | null;
+      originKind?: "google_calendar" | null;
+      originUrl?: string | null;
     }
   ): Promise<TaskView> {
     const parsed = createTaskInputSchema.parse(input);
@@ -653,6 +659,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           ownerId,
           title: parsed.title,
           notes: parsed.notes,
+          originKind: metadata.originKind ?? null,
+          originUrl: metadata.originUrl ?? null,
           plannedMinutes: parsed.plannedMinutes,
           plannedStartMinutes: parsed.plannedStartMinutes,
           priority: parsed.priority,
@@ -1076,6 +1084,24 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           listId: null,
           dueDate: null,
           dueTime: null
+        });
+      });
+    },
+
+    async createFromCalendarEvent(
+      ownerId: string,
+      input: CreateCalendarEventTaskInput
+    ): Promise<TaskView> {
+      const { originUrl: originUrlInput, ...taskInput } = input;
+      const originUrl = z.string().url().max(4_096).nullable().parse(originUrlInput);
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await reconcileOwnerTaskChanges(taskDatabase, ownerId);
+        return createTaskRecord(taskDatabase, ownerId, taskInput, {
+          listId: null,
+          dueDate: null,
+          dueTime: null,
+          originKind: "google_calendar",
+          originUrl
         });
       });
     },

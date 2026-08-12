@@ -91,6 +91,10 @@ export type BrowserTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
+  origin?: {
+    kind: "google_calendar";
+    externalHref: string | null;
+  } | null;
 };
 
 export type BrowserTaskListPayload = {
@@ -1211,6 +1215,10 @@ export function createBrowserTaskApplication(
         ...("recurrenceStatus" in task ? { recurrenceStatus: task.recurrenceStatus } : {}),
         ...("reminder" in task ? { reminder: task.reminder } : {}),
         attachmentPreview: attachmentPreviews.get(task.id) ?? null,
+        origin:
+          native.originKind === "google_calendar"
+            ? { kind: "google_calendar", externalHref: native.originUrl }
+            : null,
         ...(task.lifecycle.state === "trashed" ? { deletedAt: task.lifecycle.trashedAt } : {})
       };
     },

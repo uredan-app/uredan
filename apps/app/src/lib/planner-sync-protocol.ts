@@ -76,6 +76,12 @@ const syncTaskAttachmentPreviewSchema = z
     contentType: z.string().trim().min(1).max(200)
   })
   .strict();
+const syncTaskOriginSchema = z
+  .object({
+    kind: z.literal("google_calendar"),
+    externalHref: z.url().max(4_096).nullable()
+  })
+  .strict();
 const syncContinuationSchema = z
   .object({
     revision: revisionSchema,
@@ -157,6 +163,7 @@ const syncTaskObjectSchema = z
     recurrencePreviewTemplate: syncRecurrencePreviewTemplateSchema.optional(),
     reminder: syncTaskReminderSchema.nullable().default(null),
     attachmentPreview: syncTaskAttachmentPreviewSchema.nullable().optional(),
+    origin: syncTaskOriginSchema.nullable().optional(),
     revision: revisionSchema,
     createdAt: instantSchema,
     updatedAt: instantSchema

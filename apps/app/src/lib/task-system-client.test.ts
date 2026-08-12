@@ -49,6 +49,15 @@ describe("task-system client mapping", () => {
     ).toBeNull();
   });
 
+  it("preserves a Google Calendar origin across canonical task responses", () => {
+    const origin = {
+      kind: "google_calendar" as const,
+      externalHref: "https://calendar.google.com/calendar/event?eid=release"
+    };
+
+    expect(taskSystemTaskToPlannerTask({ ...task, origin })).toMatchObject({ origin });
+  });
+
   it("does not clear card metadata when a mutation payload omits query-only fields", () => {
     const mutationPayload = { ...task };
     delete mutationPayload.checklistProgress;

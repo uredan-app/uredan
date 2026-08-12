@@ -69,7 +69,8 @@ function plannerTask(task: BrowserTaskPayload) {
     labels: task.labels?.map(({ name }) => name) ?? [],
     labelIds: task.labels?.map(({ id }) => id) ?? [],
     recurrenceStatus: task.recurrenceStatus ?? null,
-    reminder: task.reminder ?? null
+    reminder: task.reminder ?? null,
+    origin: task.origin ?? null
   };
 }
 
