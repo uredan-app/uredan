@@ -582,7 +582,8 @@ function matchesView(
   view: TaskLibraryView,
   today: string,
   trashedTaskIds?: ReadonlySet<string>,
-  completionOverride?: "active" | "completed"
+  completionOverride?: "active" | "completed",
+  includeCompletedByDefault = false
 ): boolean {
   const trashed = trashedTaskIds?.has(task.id) ?? false;
   if (view === "trash") return trashed;
@@ -591,7 +592,9 @@ function matchesView(
   if (view === "archived") return false;
   if (view === "files") return false;
   if (view === "completed") return completionOverride === undefined ? task.completed : true;
-  if (completionOverride === undefined && task.completed) return false;
+  if (completionOverride === undefined && task.completed && !includeCompletedByDefault) {
+    return false;
+  }
   if (view === "all") return true;
   if (view === "important") return task.priority === "high";
   if (view === "overdue") return Boolean(task.dueDate && task.dueDate < today);
@@ -635,7 +638,8 @@ function filterMockTasks(
           view,
           today,
           trashedTaskIds,
-          filters.completion === "any" ? undefined : filters.completion
+          filters.completion === "any" ? undefined : filters.completion,
+          view === "all" && filters.labelIds.length > 0
         ) &&
         (filters.priorities.length === 0 || filters.priorities.includes(task.priority ?? "none")) &&
         (filters.listIds.length === 0 ||

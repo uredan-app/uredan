@@ -299,6 +299,8 @@ async function runTaskTransaction<TQueryResult extends PgQueryResultHKT, TResult
 function libraryViewCondition(query: TaskLibraryRepositoryQuery): SQL | undefined {
   if (query.view === "trash") return isNotNull(taskTrash.taskId);
   const active = isNull(taskTrash.taskId);
+  const includesCompletedByDefault =
+    query.view === "list" || (query.view === "all" && (query.labelIds?.length ?? 0) > 0);
   const lifecycle =
     query.completion === "active"
       ? isNull(tasks.completedAt)
@@ -306,7 +308,7 @@ function libraryViewCondition(query: TaskLibraryRepositoryQuery): SQL | undefine
         ? isNotNull(tasks.completedAt)
         : query.view === "completed"
           ? isNotNull(tasks.completedAt)
-          : query.view === "list"
+          : includesCompletedByDefault
             ? undefined
             : isNull(tasks.completedAt);
   if (query.view === "completed") return and(active, lifecycle);

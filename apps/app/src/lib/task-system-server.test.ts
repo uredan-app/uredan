@@ -978,6 +978,49 @@ describe("task-library filtering", () => {
     ]);
   });
 
+  it("treats an unrestricted label view as active and completed", () => {
+    const labelId = "55555555-5555-4555-8555-555555555555";
+    const candidates = [
+      task(firstTaskId),
+      task(secondTaskId, { completedAt: new Date("2026-08-10T09:00:00.000Z") }),
+      task(thirdTaskId)
+    ];
+    const matchingLabelTaskIds = new Set([firstTaskId, secondTaskId]);
+    const query = (completion?: "active" | "completed") =>
+      taskLibraryQuerySchema.parse({
+        view: "all",
+        filters: [
+          { field: "label", operator: "has_any", ids: [labelId] },
+          ...(completion ? [{ field: "completion", value: completion }] : [])
+        ],
+        limit: 50
+      });
+
+    expect(
+      filterTaskLibrary(candidates, query(), today, new Set(), matchingLabelTaskIds).tasks.map(
+        ({ id }) => id
+      )
+    ).toEqual([firstTaskId, secondTaskId]);
+    expect(
+      filterTaskLibrary(
+        candidates,
+        query("active"),
+        today,
+        new Set(),
+        matchingLabelTaskIds
+      ).tasks.map(({ id }) => id)
+    ).toEqual([firstTaskId]);
+    expect(
+      filterTaskLibrary(
+        candidates,
+        query("completed"),
+        today,
+        new Set(),
+        matchingLabelTaskIds
+      ).tasks.map(({ id }) => id)
+    ).toEqual([secondTaskId]);
+  });
+
   it("sorts titles A–Z with a deterministic ID tie-breaker", () => {
     const page = filterTaskLibrary(
       [
