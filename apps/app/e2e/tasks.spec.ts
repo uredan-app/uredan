@@ -1158,22 +1158,46 @@ test("creates and restores a label that belongs only to the task's List", async 
   await page.getByRole("option", { name: "Client launch" }).click();
   await selectTaskView(page, "Client launch");
 
+  await openTaskViewActions(page);
+  await page.getByRole("menuitem", { name: "Labels", exact: true }).click();
+  const listLabels = page.getByRole("dialog", { name: "Client launch labels" });
+  await listLabels.getByRole("textbox", { name: "Label name" }).fill("Client follow-up");
+  await listLabels.getByRole("button", { name: "Create label" }).click();
+  await listLabels.getByRole("button", { name: "Close Client launch labels" }).click();
+
   await page.getByRole("button", { name: "View details for Review launch notes" }).click();
   const inspector = page.locator("[data-task-inspector]");
   const labelsField = inspector.getByRole("button", {
     name: "Labels for Review launch notes: No labels"
   });
   await labelsField.click();
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("combobox", { name: "Label scope" }).click();
-  await page.getByRole("option", { name: "Only in Client launch" }).click();
-  await page.getByRole("textbox", { name: "Label name" }).fill("Client follow-up");
-  await page.getByRole("button", { name: "Create and apply" }).click();
+  await page.getByRole("checkbox", { name: "Apply Client follow-up" }).click();
   await expect(
     inspector.getByRole("button", {
-      name: "Labels for Review launch notes: Client follow-up"
+      name: /Labels for Review launch notes:.*Client follow-up/
     })
   ).toBeVisible();
+
+  if (testInfo.project.name === "chromium-desktop-1280") {
+    await inspector.locator("[data-task-inspector-close]").click();
+    const task = page.getByRole("button", { name: "View details for Review launch notes" });
+    await task.click({ button: "right" });
+    await page
+      .getByRole("menu", { name: "Actions for Review launch notes" })
+      .getByRole("menuitem", { name: "Label", exact: true })
+      .hover();
+    const labelMenu = page.getByRole("menu", { name: "Label", exact: true });
+    await expect(labelMenu.getByText("Client launch labels", { exact: true })).toBeVisible();
+    const scopedLabel = labelMenu.getByRole("menuitemcheckbox", { name: "Client follow-up" });
+    await expect(scopedLabel).toBeChecked();
+    await scopedLabel.click();
+    await expect(scopedLabel).not.toBeChecked();
+    await scopedLabel.click();
+    await expect(scopedLabel).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await task.click();
+  }
 
   const taskList = inspector.getByRole("combobox", { name: "Task List" });
   await taskList.click();
@@ -1185,7 +1209,7 @@ test("creates and restores a label that belongs only to the task's List", async 
   await page.getByRole("option", { name: "Client launch" }).click();
   await expect(
     inspector.getByRole("button", {
-      name: "Labels for Review launch notes: Client follow-up"
+      name: /Labels for Review launch notes:.*Client follow-up/
     })
   ).toBeVisible();
 });
