@@ -500,7 +500,8 @@ describePostgres("calendar integration persistence", () => {
       plannedStartMinutes: 600,
       plannedMinutes: 60,
       originKind: "google_calendar",
-      originUrl: "https://calendar.google.com/calendar/event?eid=safe"
+      originUrl: "https://calendar.google.com/calendar/event?eid=safe",
+      originEventId: busyEvent.id
     });
     expect(
       (await tasks.getPlannerRange(ownerId, { startDate: "2026-08-10", days: 1 })).map(
@@ -516,6 +517,66 @@ describePostgres("calendar integration persistence", () => {
     ).resolves.toMatchObject({
       events: expect.arrayContaining([
         expect.objectContaining({ id: busyEvent.id, plannerDisposition: "task_created" })
+      ])
+    });
+
+    const firstCreatedTask = (await tasks.getById(ownerId, created.taskId))!;
+    const epochBeforeTrash = await repository.getCalendarProjectionEpoch(ownerId);
+    const trashedFirstTask = await tasks.trash(ownerId, created.taskId, {
+      expectedVersion: firstCreatedTask.version
+    });
+    expect(await repository.getCalendarProjectionEpoch(ownerId)).not.toBe(epochBeforeTrash);
+    await expect(
+      repository.listEvents(ownerId, {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        now
+      })
+    ).resolves.toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ id: busyEvent.id, plannerDisposition: "visible" })
+      ])
+    });
+
+    const recreated = await repository.createTaskFromEvent(
+      ownerId,
+      busyEvent.id,
+      "2026-08-10",
+      now
+    );
+    expect(recreated.taskId).not.toBe(created.taskId);
+    await expect(
+      repository.createTaskFromEvent(ownerId, busyEvent.id, "2026-08-10", now)
+    ).resolves.toEqual(recreated);
+
+    const restoredFirstTask = await tasks.restore(ownerId, created.taskId, {
+      expectedVersion: trashedFirstTask.version
+    });
+    await expect(
+      repository.createTaskFromEvent(ownerId, busyEvent.id, "2026-08-10", now)
+    ).resolves.toMatchObject({
+      eventId: busyEvent.id,
+      plannerDisposition: "task_created",
+      taskId: restoredFirstTask.id
+    });
+
+    const trashedRestoredTask = await tasks.trash(ownerId, restoredFirstTask.id, {
+      expectedVersion: restoredFirstTask.version
+    });
+    const secondTask = (await tasks.getById(ownerId, recreated.taskId))!;
+    await tasks.trash(ownerId, recreated.taskId, { expectedVersion: secondTask.version });
+    await tasks.permanentlyDelete(ownerId, restoredFirstTask.id, {
+      expectedVersion: trashedRestoredTask.version
+    });
+    await expect(
+      repository.listEvents(ownerId, {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10",
+        now
+      })
+    ).resolves.toMatchObject({
+      events: expect.arrayContaining([
+        expect.objectContaining({ id: busyEvent.id, plannerDisposition: "visible" })
       ])
     });
   });

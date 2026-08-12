@@ -260,3 +260,111 @@ The standard flow remains one action with no focus or step-count change.
 - The existing end-to-end journey verifies Dismiss/Undo and one-click conversion
   remain unchanged; the shared browser story verifies the resulting task shows
   **Google Calendar** and can open the exact validated event URL.
+
+## Linked-task recovery and Timeline deduplication amendment
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+After creating a task from an event, the user sees one Timeline item rather than
+two overlapping copies. The task carries a visible Google Calendar indicator.
+If the final linked task moves to Trash or is permanently deleted, the event
+returns with **Create task** in the Planner card and Timeline block so the user
+can explicitly create a fresh task at the point of use.
+Undo or Restore makes the task authoritative in the projection again. Conversion
+and recovery remain occasional; an ordinary Planner visit gains no step.
+
+### Existing journey and regression surface
+
+The current server stores one event disposition pointing at the first created
+task. Planner hides the event card, but Plan and Timeline continue to render the
+source event beside the linked task. Trash preserves the task row, so the stored
+`task_created` disposition also keeps the event invisible after the user has
+deleted the task from active work. The regression surface is event-to-task
+idempotency, Trash/Undo/Restore/permanent deletion, Planner event caching,
+Timeline Busy placement, task provenance, completed or moved linked tasks,
+owner isolation, and browser/MCP parity.
+
+### Current pattern evidence
+
+The first-party Sunsama and Structured evidence revalidated earlier in this
+brief remains exact: conversion is explicit, imported task provenance stays
+visible, and local removal must not mutate the source calendar. Additional
+competitive research would not change this narrow recovery rule. Uredan's
+existing Trash contract already defines deletion as recoverable and its task
+origin row already defines the quiet provider treatment.
+
+### Options and rejected alternatives
+
+1. Keep the event permanently consumed after the first conversion. Rejected
+   because the user loses the point-of-use recovery path after deleting the
+   task.
+2. Always render both the source event and linked task. Rejected because it
+   duplicates one commitment in Timeline and makes overlap look like two pieces
+   of work.
+3. Treat the validated provider URL as the canonical join key. Rejected because
+   URLs are presentation metadata, not the owner-scoped event identity.
+4. Persist the exact event identity on created tasks, derive visibility from
+   active linked tasks, suppress only the duplicate event block, and keep its
+   Busy interval in placement. Chosen because it preserves independent records,
+   Trash reversibility, and one-item Timeline scanning.
+
+### Recommended integration and before/after steps
+
+Before: **Create task** hides the Planner event forever, while Timeline shows
+both task and event. After: **Create task** produces one active linked task;
+Planner, Plan, and Timeline show that task with a calendar indicator and no
+duplicate event block. An unlinked Timeline block offers the same direct
+**Create task** action as the Planner card. **Move to Trash** restores the event after the
+server-authoritative mutation and refreshes the bounded projection. Activating
+**Create task** again creates a fresh task and hides the event. Undo or restoring
+any linked task hides the event again. The standard conversion remains one
+action and deletion keeps its existing Undo action.
+
+### State, responsive, accessibility, and data contract
+
+- The indicator is visible text plus a calendar icon inside existing task
+  metadata at desktop and 375 px; it is included in the Timeline block's
+  accessible name and adds no focus stop, hover dependency, gesture, or motion.
+- Timed and all-day event blocks expose **Create task** as a labelled 44 px icon
+  button with the validated external link. It follows ordinary tab order,
+  shows the existing pending state, and is disabled for read-only, offline,
+  stale, unloaded, or unavailable calendar states.
+- Loading and failed calendar refresh never remove tasks. After a confirmed
+  Trash/Restore mutation, a failed projection refresh may retain the previous
+  cached state until the existing focus/online/30-second recovery refresh; the
+  task mutation and Undo remain authoritative and available.
+- Read-only access retains the last confirmed task/event choice. Offline Trash
+  may keep a stale suppressed event until synchronization because event creation
+  is online-only; it never claims that a new task was created.
+- Dismissal remains independent: it hides only the ordinary Planner card.
+  Hidden linked Busy events still constrain flexible placement. Unrelated
+  overlapping events remain visible.
+- An additive nullable task column stores only the internal owner-scoped event
+  projection ID. Existing links remain recognized through the current Planner
+  state and receive the internal ID lazily on their next conversion action; the
+  migration performs no data backfill and adds no provider identifier, title, or
+  URL. Task payloads do not expose the internal ID. Multiple historical linked
+  tasks are allowed, while creation is idempotent whenever at least one is
+  active.
+- Rollback promotes the previous compatible application and leaves the nullable
+  column in place. A forward fix can recompute projection state without
+  changing Google Calendar or deleting tasks.
+
+### Verification plan
+
+- Database integration coverage proves an active linked task keeps conversion
+  idempotent, Trash restores the event, a second conversion creates a new task,
+  restoring either historical link hides the event, permanent deletion restores
+  it only when no other active link remains, and owners cannot affect each
+  other's associations.
+- Timeline helper and Storybook interaction coverage proves `task_created`
+  events do not render a block, linked Busy time still constrains automatic
+  placement, unrelated events still render, and linked tasks expose visible and
+  accessible Google Calendar metadata at narrow width.
+- Planner end-to-end coverage proves conversion directly from Timeline leaves one Timeline item,
+  confirmed Trash refetches and restores **Create task**, recreation hides the
+  event again, and task Undo/Restore returns to the one-task projection.
+- Run formatting, architecture, MCP registry, lint, typecheck, database checks,
+  focused repository/UI/browser tests, Storybook, and the app build.

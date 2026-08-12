@@ -3081,14 +3081,16 @@ export function PlannerClient({
     [setFailedDates, setLoadingDates]
   );
 
-  const syncReplica = useCallback(async (): Promise<void> => {
+  const syncReplica = useCallback(async (): Promise<boolean> => {
     const replica = replicaRef.current;
-    if (!replica) return;
+    if (!replica) return false;
     try {
       await replica.sync();
+      return true;
     } catch {
       // The replica publishes a durable error state. Keeping this rejection
       // local prevents connectivity failures from becoming unhandled promises.
+      return false;
     }
   }, []);
 
@@ -5668,7 +5670,15 @@ export function PlannerClient({
         return { task: undefined, nextTask: null };
       });
       confirmMutation(mutationId, trashResult.nextTask ? [trashResult.nextTask] : []);
-      if (usesReplica) void syncReplica();
+      if (usesReplica) {
+        void syncReplica().then((synced) => {
+          if (synced && selectedTask.origin?.kind === "google_calendar") {
+            setCalendarEventsRefreshVersion((current) => current + 1);
+          }
+        });
+      } else if (selectedTask.origin?.kind === "google_calendar") {
+        setCalendarEventsRefreshVersion((current) => current + 1);
+      }
       if (deletingInspectedTask) {
         dismissInspector(false);
       }
@@ -5734,6 +5744,9 @@ export function PlannerClient({
       ];
       const mutationId = beginMutation({ kind: "create", task: restored }, keys);
       confirmMutation(mutationId, [restored]);
+      if (restored.origin?.kind === "google_calendar") {
+        setCalendarEventsRefreshVersion((current) => current + 1);
+      }
       setNotice(null);
       setActionAnnouncement(`Restored ${restored.title} from Trash.`);
       const restoredGroup = taskGroup(restored);
@@ -6599,7 +6612,8 @@ export function PlannerClient({
           labels: task.labels,
           labelColorTokens: task.labelIds?.map(
             (labelId) => allTaskLabelsById.get(labelId)?.colorToken ?? "stone"
-          )
+          ),
+          originLabel: task.origin?.kind === "google_calendar" ? "Google Calendar" : null
         };
       }),
     [allTaskLabelsById, groups, listsById, selectedDate, user.timeZone]
@@ -7890,6 +7904,11 @@ export function PlannerClient({
               currentMinutes={selectedDate === today ? currentLocalMinutes : null}
               readOnly={readOnly}
               pendingTaskIds={timelinePendingTaskIds}
+              pendingEventIds={calendarEventPendingIds}
+              eventActionsDisabled={
+                quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
+              }
+              onCreateTaskFromEvent={(event) => createTaskFromCalendarEvent(event, selectedDate)}
               onChangeStart={async (taskId, startMinutes) => {
                 await setTimelineStart(taskId, startMinutes);
               }}
@@ -8366,6 +8385,13 @@ export function PlannerClient({
                   currentMinutes={selectedDate === today ? currentLocalMinutes : null}
                   readOnly={readOnly}
                   pendingTaskIds={timelinePendingTaskIds}
+                  pendingEventIds={calendarEventPendingIds}
+                  eventActionsDisabled={
+                    quickAddOffline || !selectedPlannerGroupLoaded || !calendarEventsEnabled
+                  }
+                  onCreateTaskFromEvent={(event) =>
+                    createTaskFromCalendarEvent(event, selectedDate)
+                  }
                   onChangeStart={async (taskId, startMinutes) => {
                     await setTimelineStart(taskId, startMinutes, selectedDate);
                   }}

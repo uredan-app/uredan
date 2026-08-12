@@ -1288,16 +1288,24 @@ When identical calendar names need disambiguation, use
 **Calendar · account@example.com**. Render an exact shared provider event once
 even when more than one connected account observes it; optional details and
 accessible metadata may say **Available via 2 accounts**. Never merge by title,
-time, or similarity, and never merge an external event with a Uredan task.
+time, or similarity, and never merge an external event record with a Uredan task
+record. An exact event-to-task association may suppress the event's visual block
+while any linked task is active. In that case render only the task with a visible
+calendar-origin indicator; Trash or permanent deletion of the final active link
+restores the event and its Create task action, while Undo or Restore hides it
+again. An unlinked timed or all-day Timeline block exposes a direct 44 px
+**Create task** icon action with the validated external-event link.
 One combined provider-neutral lane calculation prevents task and event blocks
 from geometrically or interactively covering one another after the existing
 task start-placement calculation completes. Events change no task time or
-order. Event groups have no completion, selection, task details, drag, resize,
+order. A visually suppressed linked Busy event still constrains derived
+automatic placement. Event groups have no completion, selection, task details,
+drag, resize,
 priority, List, label, due, or context-menu controls. The group is not a tab
-stop; its only focusable action is the labelled **Open in Google Calendar**
-link. Its 44 × 44 px effective touch target and explicit z-order never overlap a
-task move/resize control. Event overlap may be shown and described, but never
-moves either object.
+stop; its labelled **Create task** and **Open in Google Calendar** actions are
+independent 44 × 44 px effective touch targets. Their explicit z-order never
+overlaps a task move/resize control. Event overlap may be shown and described,
+but never moves either object.
 
 On an event-only day, render events without placing the centered **Add a
 task...** empty message over the scale; task creation remains available in the

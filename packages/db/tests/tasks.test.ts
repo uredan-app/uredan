@@ -21,6 +21,7 @@ function task(id: string, plannedDate: string | null, sortKey: number): Task {
     notes: null,
     originKind: null,
     originUrl: null,
+    originEventId: null,
     plannedMinutes: null,
     plannedStartMinutes: null,
     priority: "none",

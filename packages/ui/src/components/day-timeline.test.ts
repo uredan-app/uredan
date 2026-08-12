@@ -7,7 +7,8 @@ import {
   layoutDayTimelineIntervals,
   layoutDayTimelineTasks,
   safeExternalEventHref,
-  snapTimelineMinutes
+  snapTimelineMinutes,
+  visibleCalendarTimelineEvents
 } from "./day-timeline";
 
 describe("day timeline helpers", () => {
@@ -94,6 +95,37 @@ describe("day timeline helpers", () => {
         }
       ])
     ).toEqual([{ start: 600, end: 660 }]);
+  });
+
+  it("suppresses only events with an active linked task from Timeline rendering", () => {
+    const events = [
+      {
+        id: "linked",
+        title: "Linked meeting",
+        kind: "timed" as const,
+        startMinutes: 600,
+        endMinutes: 660,
+        providerLabel: "Google Calendar",
+        availability: "busy" as const,
+        plannerDisposition: "task_created" as const
+      },
+      {
+        id: "unlinked",
+        title: "Unlinked meeting",
+        kind: "timed" as const,
+        startMinutes: 720,
+        endMinutes: 780,
+        providerLabel: "Google Calendar",
+        availability: "busy" as const,
+        plannerDisposition: "visible" as const
+      }
+    ];
+
+    expect(visibleCalendarTimelineEvents(events).map(({ id }) => id)).toEqual(["unlinked"]);
+    expect(calendarBusyIntervals(events)).toEqual([
+      { start: 600, end: 660 },
+      { start: 720, end: 780 }
+    ]);
   });
 
   it("keeps an automatic task after the scheduled task that precedes it in list order", () => {

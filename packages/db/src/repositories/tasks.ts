@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   and,
   asc,
@@ -21,6 +23,8 @@ import { getDb } from "../client";
 import { addCalendarDays } from "../date";
 import { positionKeyFromLegacySortKey } from "../position";
 import {
+  calendarEventPlannerStates,
+  calendarProjectionStates,
   taskChecklistItems,
   taskAttachments,
   taskDue,
@@ -97,6 +101,7 @@ export interface CreateTaskSystemMetadataInput extends CreateTaskInput {
 }
 
 export interface CreateCalendarEventTaskInput extends CreateTaskInput {
+  originEventId: string;
   originUrl: string | null;
 }
 
@@ -116,6 +121,46 @@ export type TrashTaskPage = Readonly<{
 }>;
 
 export type ReorderTaskMutationOptions = TaskVersionsOptions;
+
+async function bumpLinkedCalendarProjectionEpoch<TQueryResult extends PgQueryResultHKT>(
+  taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  task: Pick<TaskView, "id" | "originEventId">,
+  now: Date
+): Promise<void> {
+  const linked =
+    task.originEventId !== null ||
+    Boolean(
+      (
+        await taskDatabase
+          .select({ eventId: calendarEventPlannerStates.eventId })
+          .from(calendarEventPlannerStates)
+          .where(
+            and(
+              eq(calendarEventPlannerStates.ownerId, ownerId),
+              eq(calendarEventPlannerStates.taskId, task.id)
+            )
+          )
+          .limit(1)
+      )[0]
+    );
+  if (!linked) return;
+
+  const projectionEpoch = randomUUID();
+  await taskDatabase.execute(sql`
+    insert into ${calendarProjectionStates} (
+      owner_id,
+      projection_generation,
+      projection_epoch,
+      updated_at
+    )
+    values (${ownerId}, 1, ${projectionEpoch}, ${now})
+    on conflict (owner_id) do update
+      set projection_generation = calendar_projection_states.projection_generation + 1,
+          projection_epoch = excluded.projection_epoch,
+          updated_at = excluded.updated_at
+  `);
+}
 
 export type TaskLibraryRepositoryQuery = Readonly<{
   view: "today" | "upcoming" | "all" | "important" | "overdue" | "completed" | "trash" | "list";
@@ -613,6 +658,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       dueTime: string | null;
       originKind?: "google_calendar" | null;
       originUrl?: string | null;
+      originEventId?: string | null;
     }
   ): Promise<TaskView> {
     const parsed = createTaskInputSchema.parse(input);
@@ -661,6 +707,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           notes: parsed.notes,
           originKind: metadata.originKind ?? null,
           originUrl: metadata.originUrl ?? null,
+          originEventId: metadata.originEventId ?? null,
           plannedMinutes: parsed.plannedMinutes,
           plannedStartMinutes: parsed.plannedStartMinutes,
           priority: parsed.priority,
@@ -790,6 +837,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
         { taskId, changeKind: "delete", changedAt: updated.updatedAt }
       ]);
+      await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
 
       const trashed = await getTrashedTaskView(taskDatabase, ownerId, taskId);
       if (!trashed) throw new TaskNotFoundError(taskId);
@@ -1092,7 +1140,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       ownerId: string,
       input: CreateCalendarEventTaskInput
     ): Promise<TaskView> {
-      const { originUrl: originUrlInput, ...taskInput } = input;
+      const { originEventId: originEventIdInput, originUrl: originUrlInput, ...taskInput } = input;
+      const originEventId = z.uuid().parse(originEventIdInput);
       const originUrl = z.string().url().max(4_096).nullable().parse(originUrlInput);
       return runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
@@ -1101,7 +1150,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           dueDate: null,
           dueTime: null,
           originKind: "google_calendar",
-          originUrl
+          originUrl,
+          originEventId
         });
       });
     },
@@ -1561,6 +1611,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: updated.updatedAt }
         ]);
+        await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
@@ -1573,7 +1624,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       const parsedOptions = taskMutationOptionsSchema.parse(options);
       await runTaskTransaction(database, async (taskDatabase) => {
         await reconcileOwnerTaskChanges(taskDatabase, ownerId);
-        await requireCurrentTaskVersion(
+        const current = await requireCurrentTaskVersion(
           taskDatabase,
           ownerId,
           taskId,
@@ -1617,6 +1668,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }
         ]);
+        await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, new Date());
       });
     },
 

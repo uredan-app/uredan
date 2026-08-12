@@ -30,6 +30,7 @@ function importedTask(version = 2): TaskView {
     notes: null,
     originKind: null,
     originUrl: null,
+    originEventId: null,
     plannedMinutes: null,
     plannedStartMinutes: null,
     priority: "none",

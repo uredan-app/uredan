@@ -187,6 +187,7 @@ describe("profile task rollover", () => {
       notes: null,
       originKind: null,
       originUrl: null,
+      originEventId: null,
       plannedMinutes: null,
       plannedStartMinutes: 555,
       priority: "none",

@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  CalendarDaysIcon,
   CalendarClockIcon,
   Clock3Icon,
   ExternalLinkIcon,
   GripHorizontalIcon,
+  LoaderCircleIcon,
   MinusIcon,
   PlusIcon,
   RotateCcwIcon
@@ -32,6 +34,7 @@ const DEFAULT_DURATION_MINUTES = 30;
 const MINIMUM_VISIBLE_BLOCK_MINUTES = 35;
 const MINIMUM_EVENT_TARGET_SIZE_PX = 44;
 const EMPTY_PENDING_TASK_IDS: ReadonlySet<string> = new Set();
+const EMPTY_PENDING_EVENT_IDS: ReadonlySet<string> = new Set();
 const TIMELINE_ZOOM_LEVELS = [0.75, 1, 1.25, 1.5, 2] as const;
 const DEFAULT_TIMELINE_ZOOM_INDEX = 1;
 const timelineFixedSurfaceClassName =
@@ -55,6 +58,7 @@ export type DayTimelineTask = {
   listColorToken?: TaskListColorToken | null;
   labels?: string[];
   labelColorTokens?: TaskLabelColorToken[];
+  originLabel?: string | null;
 };
 
 type DayTimelineEventBase = {
@@ -107,10 +111,13 @@ export type DayTimelineProps = {
   currentMinutes?: number | null;
   readOnly?: boolean;
   pendingTaskIds?: ReadonlySet<string>;
+  pendingEventIds?: ReadonlySet<string>;
+  eventActionsDisabled?: boolean;
   className?: string;
   onChangeStart?: (taskId: string, startMinutes: number | null) => void | Promise<void>;
   onChangeDuration?: (taskId: string, durationMinutes: number) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void;
+  onCreateTaskFromEvent?: (event: DayTimelineEvent) => void | Promise<void>;
 };
 
 export type ArrangedDayTimelineTask = DayTimelineTask & {
@@ -157,13 +164,16 @@ function timelineTaskMetadataDescription(task: DayTimelineTask): string {
   }
   if (task.listName) values.push(`List ${task.listName}`);
   if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
+  if (task.originLabel) values.push(`Created from ${task.originLabel}`);
   return values.length > 0 ? `, ${values.join(", ")}` : "";
 }
 
 function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
   const priority = task.priority ?? "none";
   const visibleLabels = task.labels?.slice(0, 2) ?? [];
-  if (priority === "none" && !task.listName && visibleLabels.length === 0) return null;
+  if (priority === "none" && !task.listName && visibleLabels.length === 0 && !task.originLabel) {
+    return null;
+  }
 
   return (
     <span
@@ -192,6 +202,12 @@ function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
         </span>
       ))}
       {(task.labels?.length ?? 0) > 2 ? <span>+{task.labels!.length - 2}</span> : null}
+      {task.originLabel ? (
+        <span data-timeline-task-origin className="inline-flex min-w-0 items-center gap-1">
+          <CalendarDaysIcon className="size-3 shrink-0" aria-hidden="true" />
+          <span className="max-w-28 truncate">{task.originLabel}</span>
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -294,6 +310,10 @@ export function calendarBusyIntervals(
       ? [{ start: event.startMinutes, end: event.endMinutes }]
       : []
   );
+}
+
+export function visibleCalendarTimelineEvents(events: DayTimelineEvent[]): DayTimelineEvent[] {
+  return events.filter((event) => event.plannerDisposition !== "task_created");
 }
 
 export type DayTimelineTaskLayout = {
@@ -414,6 +434,52 @@ function ExternalEventLink({ event }: { event: DayTimelineEvent }) {
   );
 }
 
+function TimelineEventActions({
+  event,
+  disabled,
+  pending,
+  onCreateTask,
+  stacked = false
+}: {
+  event: DayTimelineEvent;
+  disabled: boolean;
+  pending: boolean;
+  onCreateTask?: (event: DayTimelineEvent) => void | Promise<void>;
+  stacked?: boolean;
+}) {
+  const href = safeExternalEventHref(event.externalHref);
+  if (!onCreateTask && !href) return null;
+  return (
+    <span
+      data-timeline-calendar-event-actions
+      className={cn("pointer-events-auto flex shrink-0 items-start", stacked && "flex-col")}
+    >
+      {onCreateTask ? (
+        <button
+          type="button"
+          className="grid size-11 shrink-0 place-content-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45"
+          disabled={disabled || pending || event.stale}
+          data-calendar-event-action="create-task"
+          aria-label={`Create task from ${event.title}`}
+          aria-busy={pending || undefined}
+          title={`Create task from ${event.title}`}
+          onClick={() => void onCreateTask(event)}
+        >
+          {pending ? (
+            <LoaderCircleIcon
+              className="size-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : (
+            <PlusIcon className="size-4" aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+      {href ? <ExternalEventLink event={{ ...event, externalHref: href }} /> : null}
+    </span>
+  );
+}
+
 function timeValue(value: string | null | undefined): number | null {
   const match = value ? /^(\d{2}):(\d{2})$/.exec(value) : null;
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
@@ -443,10 +509,13 @@ export function DayTimeline({
   currentMinutes = null,
   readOnly = false,
   pendingTaskIds = EMPTY_PENDING_TASK_IDS,
+  pendingEventIds = EMPTY_PENDING_EVENT_IDS,
+  eventActionsDisabled = false,
   className,
   onChangeStart,
   onChangeDuration,
-  onOpenTask
+  onOpenTask,
+  onCreateTaskFromEvent
 }: DayTimelineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const interactionCleanupRef = useRef<(() => void) | null>(null);
@@ -496,14 +565,18 @@ export function DayTimeline({
       ),
     [tasks]
   );
+  const visibleEvents = useMemo(() => visibleCalendarTimelineEvents(events), [events]);
   const timedEvents = useMemo(
     () =>
-      events.filter(
+      visibleEvents.filter(
         (event): event is Extract<DayTimelineEvent, { kind: "timed" }> => event.kind === "timed"
       ),
-    [events]
+    [visibleEvents]
   );
-  const allDayEvents = useMemo(() => events.filter((event) => event.kind === "all-day"), [events]);
+  const allDayEvents = useMemo(
+    () => visibleEvents.filter((event) => event.kind === "all-day"),
+    [visibleEvents]
+  );
   const intervalLayout = useMemo(
     () =>
       layoutDayTimelineIntervals([
@@ -852,7 +925,12 @@ export function DayTimeline({
                           {eventSourceDescription(event)}
                         </p>
                       </div>
-                      <ExternalEventLink event={event} />
+                      <TimelineEventActions
+                        event={event}
+                        disabled={readOnly || eventActionsDisabled}
+                        pending={pendingEventIds.has(event.id)}
+                        onCreateTask={onCreateTaskFromEvent}
+                      />
                     </div>
                   </li>
                 ))}
@@ -1144,7 +1222,6 @@ export function DayTimeline({
                     lane: 0,
                     laneCount: 1
                   };
-                  const href = safeExternalEventHref(event.externalHref);
                   return (
                     <div
                       key={event.id}
@@ -1181,16 +1258,20 @@ export function DayTimeline({
                             {eventSourceDescription(event)}
                           </p>
                         </div>
-                        {href ? (
-                          <span className="pointer-events-auto absolute right-0 top-0">
-                            <ExternalEventLink event={{ ...event, externalHref: href }} />
-                          </span>
-                        ) : null}
+                        <span className="absolute right-0 top-0">
+                          <TimelineEventActions
+                            event={event}
+                            disabled={readOnly || eventActionsDisabled}
+                            pending={pendingEventIds.has(event.id)}
+                            onCreateTask={onCreateTaskFromEvent}
+                            stacked
+                          />
+                        </span>
                       </div>
                     </div>
                   );
                 })}
-                {arrangedTasks.length === 0 && events.length === 0 ? (
+                {arrangedTasks.length === 0 && visibleEvents.length === 0 ? (
                   <p className="absolute left-4 right-4 top-24 rounded-lg border border-dashed bg-background/85 p-4 text-center text-sm text-muted-foreground">
                     Add a task to this day before planning it.
                   </p>

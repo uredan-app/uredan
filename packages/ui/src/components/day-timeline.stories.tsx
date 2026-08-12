@@ -7,6 +7,7 @@ import { TaskCard } from "./task-card";
 const onChangeStart = fn();
 const onChangeDuration = fn();
 const onOpenTask = fn();
+const onCreateTaskFromEvent = fn();
 const tasks: DayTimelineTask[] = [
   {
     id: "brief",
@@ -65,7 +66,8 @@ const meta = {
     planningIncrementMinutes: 5,
     onChangeStart,
     onChangeDuration,
-    onOpenTask
+    onOpenTask,
+    onCreateTaskFromEvent
   }
 } satisfies Meta<typeof DayTimeline>;
 
@@ -226,6 +228,37 @@ export const CompletedHistory: Story = {
   }
 };
 
+export const LinkedCalendarTask: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    currentMinutes: null,
+    tasks: [
+      {
+        id: "linked-task",
+        title: "Weekly planning call",
+        plannedMinutes: 60,
+        plannedStartMinutes: 570,
+        originLabel: "Google Calendar"
+      }
+    ],
+    events: [
+      {
+        ...calendarEvents[0]!,
+        plannerDisposition: "task_created"
+      }
+    ]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const linkedTask = canvas.getByRole("button", {
+      name: /Weekly planning call, scheduled at 09:30.*Created from Google Calendar/
+    });
+    await expect(linkedTask).toBeVisible();
+    await expect(within(linkedTask).getByText("Google Calendar")).toBeVisible();
+    await expect(canvasElement.querySelectorAll("[data-calendar-event]")).toHaveLength(0);
+  }
+};
+
 export const Panel: Story = {
   decorators: [
     (Story) => (
@@ -310,6 +343,12 @@ export const CalendarEvents: Story = {
     });
     await expect(eventLink).toHaveAttribute("target", "_blank");
     await expect(eventLink).toHaveAttribute("rel", "noreferrer");
+    const createEventTask = canvas.getByRole("button", {
+      name: "Create task from Weekly planning call"
+    });
+    await expect(createEventTask).toBeVisible();
+    await userEvent.click(createEventTask);
+    await expect(onCreateTaskFromEvent).toHaveBeenCalledWith(calendarEvents[0]);
     const allDay = canvas.getByRole("group", {
       name: /Company offsite, all day, Work · work@example.com, Busy, Available via 2 accounts/
     });

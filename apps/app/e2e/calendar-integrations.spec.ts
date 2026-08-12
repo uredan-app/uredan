@@ -270,9 +270,14 @@ test("dismisses, restores, and explicitly creates a task from a Planner event", 
   await expect(card.getByRole("button", { name: /Dismiss Partner planning call/ })).toBeFocused();
   expect(visibilityBodies).toEqual([{ visible: false }, { visible: true }]);
 
-  await card.getByRole("button", { name: "Create task from Partner planning call" }).click();
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: /Timeline for/ });
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Create task from Partner planning call" }).click();
   await expect(card).not.toBeVisible();
   expect(createBody).toEqual({ plannedDate: "2026-07-27" });
+  await expect(panel.getByText("Partner planning call", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("Company offsite", { exact: true })).toBeVisible();
 });
 
 test("renders independently managed Google Calendar account rows in Settings", async ({
