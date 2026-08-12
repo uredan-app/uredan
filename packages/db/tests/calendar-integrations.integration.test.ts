@@ -498,7 +498,9 @@ describePostgres("calendar integration persistence", () => {
       title: "Planning review",
       plannedDate: "2026-08-10",
       plannedStartMinutes: 600,
-      plannedMinutes: 60
+      plannedMinutes: 60,
+      originKind: "google_calendar",
+      originUrl: "https://calendar.google.com/calendar/event?eid=safe"
     });
     expect(
       (await tasks.getPlannerRange(ownerId, { startDate: "2026-08-10", days: 1 })).map(

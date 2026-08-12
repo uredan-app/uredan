@@ -870,7 +870,8 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
       recurrencePreviewTemplate: task.recurrencePreviewTemplate,
       reminder: task.reminder,
-      attachmentPreview: task.attachmentPreview ?? null
+      attachmentPreview: task.attachmentPreview ?? null,
+      origin: task.origin ?? null
     };
   });
 }
@@ -909,6 +910,7 @@ function applyMutation(task: SyncTask | null, mutation: SyncMutation, at: string
         labels: [],
         recurrenceStatus: null,
         reminder: null,
+        origin: null,
         revision: "0",
         createdAt: at,
         updatedAt: at
@@ -1122,6 +1124,7 @@ export class PlannerReplica {
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
       recurrencePreviewTemplate: task.recurrencePreviewTemplate,
       reminder: task.reminder ?? null,
+      origin: task.origin ?? null,
       revision: "0",
       createdAt: at,
       updatedAt: at

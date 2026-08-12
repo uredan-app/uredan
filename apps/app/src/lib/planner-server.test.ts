@@ -190,6 +190,8 @@ beforeEach(() => {
         ownerId,
         title: "Test task",
         notes: null,
+        originKind: null,
+        originUrl: null,
         plannedMinutes: null,
         plannedStartMinutes: null,
         priority: "none",
@@ -250,6 +252,30 @@ describe("planner entitlement clock", () => {
       id: "01980000-0000-7000-8000-000000000201",
       filename: "garden.png",
       contentType: "image/png"
+    });
+  });
+
+  it("serializes the durable Google Calendar origin for task cards", async () => {
+    repositoryMocks.getPlannerRangePage.mockResolvedValueOnce({
+      tasks: [
+        {
+          ...(await repositoryMocks.getPlannerRangePage()).tasks[0],
+          originKind: "google_calendar",
+          originUrl: "https://calendar.google.com/calendar/event?eid=test-task"
+        }
+      ],
+      nextCursor: null
+    });
+
+    const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
+      startDate: "2026-07-27",
+      days: 28,
+      limit: 25
+    });
+
+    expect(page.tasks[0]?.origin).toEqual({
+      kind: "google_calendar",
+      externalHref: "https://calendar.google.com/calendar/event?eid=test-task"
     });
   });
 

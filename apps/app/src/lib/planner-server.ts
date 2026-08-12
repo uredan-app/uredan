@@ -185,7 +185,11 @@ function serializeTask(
       ? {}
       : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder,
-    attachmentPreview: metadata.attachmentPreview
+    attachmentPreview: metadata.attachmentPreview,
+    origin:
+      task.originKind === "google_calendar"
+        ? { kind: "google_calendar", externalHref: task.originUrl }
+        : null
   };
 }
 
@@ -226,6 +230,10 @@ function serializeSyncTask(
       : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder ?? null,
     attachmentPreview: metadata.attachmentPreview ?? null,
+    origin:
+      task.originKind === "google_calendar"
+        ? { kind: "google_calendar", externalHref: task.originUrl }
+        : null,
     revision: task.revision.toString(),
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString()

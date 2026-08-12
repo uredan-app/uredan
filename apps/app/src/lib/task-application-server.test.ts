@@ -43,7 +43,9 @@ function task(values: Partial<TaskView> = {}): TaskView {
     ...values,
     plannedStartMinutes: values.plannedStartMinutes ?? null,
     positionKey: values.positionKey ?? null,
-    revision: values.revision ?? null
+    revision: values.revision ?? null,
+    originKind: values.originKind ?? null,
+    originUrl: values.originUrl ?? null
   };
 }
 
@@ -211,6 +213,21 @@ describe("browser TaskApplication composition", () => {
       updatedAt: "2026-08-02T09:00:00.000Z"
     });
     expect(payload).not.toHaveProperty("ownerId");
+  });
+
+  it("keeps Google Calendar provenance in browser task payloads without changing task semantics", async () => {
+    const sourceUrl = "https://calendar.google.com/calendar/event?eid=launch";
+    const getById = vi
+      .fn()
+      .mockResolvedValue(task({ originKind: "google_calendar", originUrl: sourceUrl }));
+    const { context } = contextWith({ baseTaskRepository: { getById } });
+    const browser = createBrowserTaskApplication(context);
+    const result = await browser.application.get(browser.principal, { taskId });
+
+    expect(browser.serializeTask(result.task).origin).toEqual({
+      kind: "google_calendar",
+      externalHref: sourceUrl
+    });
   });
 
   it("serializes batched checklist and recurrence metadata for canonical task queries", async () => {

@@ -82,6 +82,10 @@ export interface PlannerTask {
     filename: string;
     contentType: string;
   } | null;
+  origin?: {
+    kind: "google_calendar";
+    externalHref: string | null;
+  } | null;
   trashed?: boolean;
 }
 

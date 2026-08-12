@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
-- Amended: 2026-08-11 (Planner projection, explicit task creation, and Busy time)
+- Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, and task provenance)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and
@@ -50,7 +50,9 @@ An event:
   Uredan task recurrence, selection, merge, drag, resize, or Trash semantics;
 - becomes a canonical Uredan task only after an explicit owner action, which
   copies its bounded title, selected local day, and available scheduled
-  time/duration into a new task without linking later edits in either direction;
+  time/duration into a new task; the task retains a read-only Google Calendar
+  origin label and validated source link without synchronizing later edits in
+  either direction;
 - may be dismissed from the ordinary Planner through a reversible owner-scoped
   preference without disappearing from Plan/Timeline or changing the provider;
 - cannot be edited, accepted, declined, deleted, or created through Uredan;

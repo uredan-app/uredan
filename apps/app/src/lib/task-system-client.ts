@@ -38,6 +38,10 @@ export type TaskSystemTaskPayload = {
     filename: string;
     contentType: string;
   } | null;
+  origin?: {
+    kind: "google_calendar";
+    externalHref: string | null;
+  } | null;
   deletedAt?: string;
 };
 
@@ -76,6 +80,7 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
       : { recurrencePreviewTemplate: task.recurrencePreviewTemplate }),
     ...("reminder" in task ? { reminder: task.reminder } : {}),
     ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
+    ...("origin" in task ? { origin: task.origin ?? null } : {}),
     ...(task.deletedAt ? { trashed: true } : {})
   };
 }

@@ -87,6 +87,8 @@ export const tasks = pgTable(
       .references(() => profiles.userId, { onDelete: "cascade" }),
     title: text("title").notNull(),
     notes: text("notes"),
+    originKind: text("origin_kind").$type<"google_calendar">(),
+    originUrl: text("origin_url"),
     plannedMinutes: integer("planned_minutes"),
     plannedStartMinutes: integer("planned_start_minutes"),
     priority: taskPriority("priority").notNull().default("none"),

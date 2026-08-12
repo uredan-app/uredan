@@ -28,6 +28,8 @@ function importedTask(version = 2): TaskView {
     ownerId,
     title: "Imported weekly report",
     notes: null,
+    originKind: null,
+    originUrl: null,
     plannedMinutes: null,
     plannedStartMinutes: null,
     priority: "none",
