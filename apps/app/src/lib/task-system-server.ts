@@ -1366,14 +1366,17 @@ function matchesLibraryView(
   task: TaskView,
   view: TaskLibraryQuery["view"],
   today: string,
-  completionOverride?: "active" | "completed"
+  completionOverride?: "active" | "completed",
+  includeCompletedByDefault = false
 ): boolean {
   if (view === "trash") return true;
   if (view === "completed") {
     return completionOverride === undefined ? task.completedAt !== null : true;
   }
   if (view === "list") return true;
-  if (completionOverride === undefined && task.completedAt !== null) return false;
+  if (completionOverride === undefined && task.completedAt !== null && !includeCompletedByDefault) {
+    return false;
+  }
   if (view === "today") {
     return (task.dueDate !== null && task.dueDate <= today) || task.plannedDate === today;
   }
@@ -1470,7 +1473,15 @@ export function filterTaskLibrary(
   const criteria = taskLibraryCriteria(query);
   const normalizedQuery = criteria.search.toLocaleLowerCase("en");
   const tasks = [...candidates]
-    .filter((task) => matchesLibraryView(task, query.view, today, criteria.completion))
+    .filter((task) =>
+      matchesLibraryView(
+        task,
+        query.view,
+        today,
+        criteria.completion,
+        query.view === "all" && criteria.labelIds !== undefined
+      )
+    )
     .filter((task) => matchingLabelTaskIds === null || matchingLabelTaskIds.has(task.id))
     .filter(
       (task) =>

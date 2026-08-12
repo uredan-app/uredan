@@ -539,6 +539,56 @@ test("keeps library filters URL-addressable across views and clears them togethe
   ).toBeVisible();
 });
 
+test("shows completed label and List tasks when completion is Any", async ({ page }, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One desktop and one narrow viewport cover metadata-view completion filtering."
+  );
+  await gotoTasks(page);
+
+  await page.getByRole("button", { name: "Create a List" }).click();
+  await page.getByRole("textbox", { name: "List name" }).fill("Completion review");
+  await page.getByRole("button", { name: "Create List" }).click();
+  await selectTaskView(page, "All");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await selectTask(page, "Review launch notes");
+  await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
+  await page.getByRole("option", { name: "Completion review" }).click();
+
+  await page.getByRole("button", { name: "Create a label" }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Lifecycle review");
+  await page.getByRole("button", { name: "Create label", exact: true }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await selectTask(page, "Review launch notes");
+  await page.getByRole("combobox", { name: "Add label to selected tasks" }).click();
+  await page.getByRole("option", { name: "Lifecycle review" }).click();
+  await page.getByRole("button", { name: "Complete: Review launch notes" }).click();
+
+  await selectTaskView(page, "Completion review");
+  await openTaskFilters(page);
+  await page.getByRole("button", { name: "More filters" }).click();
+  const completion = page.getByRole("combobox", { name: "Filter by completion" });
+  await expect(completion).toContainText("Completion: Any");
+  await expect(page.getByRole("button", { name: "Reopen: Review launch notes" })).toBeVisible();
+
+  await selectTaskView(page, "Lifecycle review");
+  await expect(completion).toContainText("Completion: Any");
+  await expect(page.getByRole("button", { name: "Reopen: Review launch notes" })).toBeVisible();
+
+  await completion.click();
+  await page.getByRole("option", { name: "Active", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Reopen: Review launch notes" })).toHaveCount(0);
+
+  await completion.click();
+  await page.getByRole("option", { name: "Any completion state" }).click();
+  await expect(page.getByRole("button", { name: "Reopen: Review launch notes" })).toBeVisible();
+
+  await completion.click();
+  await page.getByRole("option", { name: "Completed", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Reopen: Review launch notes" })).toBeVisible();
+});
+
 test("groups Today, sorts by title, and keeps Smart View and import maintenance in overflow", async ({
   page
 }, testInfo) => {
