@@ -416,3 +416,97 @@ supplemental to text and icons, and no capability or MCP contract changes.
   retaining its title, description, focus, and dismissal behavior.
 - Re-run passive, action, narrow, scoped-dialog, keyboard, and reduced-motion
   notification coverage plus formatting, lint, typecheck, and builds.
+
+## Narrow follow-up: non-reflowing Tasks lifecycle feedback
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+When a Tasks lifecycle action removes an item from its current context, the
+user receives the same compact recovery notification as Planner without the
+task library shifting vertically. When an archived or deleted List or label
+remains in the current query, one passive notification explains that the
+criterion is still active and results were not broadened. Archive, Trash, and
+device-local deletion are occasional; opening a URL or saved query with a
+stale criterion may happen after any later lifecycle change.
+
+### Existing journey and regression surface
+
+The current Tasks implementation inserts Undo rows for task Trash,
+device-local capture deletion, empty-List removal, and List, label, and saved-
+view archive. It also inserts a warning row for an unavailable label filter.
+These rows move the local navigation and result surface even though the shared
+authenticated toaster already owns equivalent Planner feedback. The standard
+flow remains activate lifecycle action, optionally Undo: the step-count delta
+is zero. The regression surface is each Tasks lifecycle action, stale List and
+label URL criteria, saved-view queries, route cleanup, focus restoration,
+desktop and 375 px layout, keyboard notification access, read-only/offline
+state, and contextual errors that must remain inline.
+
+### Current pattern evidence
+
+The shared notification decision above and its Planner implementation were
+revalidated on 2026-08-12. Planner already presents task Trash and device-local
+delete Undo through stable persistent notification IDs, presents storage
+recovery as a stable notification, and dismisses route-owned feedback on
+cleanup. The labels and saved-views research already requires unavailable
+stable IDs to remain visible without broadening their query. This is a narrow
+application of those exact accepted Uredan patterns, so additional external
+product research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Keep the in-flow rows and restyle them. Rejected because any in-flow
+   treatment still relocates the Tasks surfaces after an action.
+2. Clear unavailable List or label criteria automatically. Rejected because it
+   silently broadens the query and violates the stable-filter contract.
+3. Use the shared notification layer for global lifecycle recovery and stale-
+   criterion explanation while retaining field, editor, list-load, archived-
+   List read-only, and destructive-confirmation feedback in context. Selected
+   because it aligns Tasks with Planner without changing data or steps.
+
+### Recommended integration and before/after steps
+
+Before, the user archives, removes, or trashes an item; Tasks inserts a full-
+width row above the library and may insert another warning row for a retained
+filter. After, the same action leaves the Tasks geometry unchanged and opens
+one persistent notification with Undo. A retained unavailable List or label
+criterion opens one deduplicated passive information notification and remains
+visible in the filter controls. Undo restores through the existing owner-
+scoped command and dismisses its notification. Leaving Tasks dismisses all
+route-owned notifications.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px use the existing bottom notification position, safe-area
+  offsets, opaque semantic surfaces, wrapping, and touch targets. No Tasks
+  surface gains height when feedback appears.
+- Notifications do not take focus. The Sonner polite region announces each
+  message once; Alt+T exposes Close and Undo in the established keyboard order,
+  and successful Undo returns focus through the existing task/List lifecycle
+  path where applicable.
+- Repeated lifecycle feedback replaces the matching stable ID. An unavailable
+  List and label share one passive notification whose copy reflects the active
+  criterion count. Clearing or restoring the final criterion dismisses it.
+- Loading delays stale-criterion feedback until metadata resolves. Empty,
+  read-only, offline, rollback, destructive confirmation, and reduced-motion
+  behavior otherwise retain their existing contract. Archived-List read-only
+  explanation, failed list/page loads, management validation, and confirmation
+  errors remain contextual.
+- No task, List, label, saved-view, owner, entitlement, persistence, browser,
+  application-capability, schema, or MCP contract changes.
+
+### Verification plan
+
+- End-to-end test task Trash, device-local delete, empty-List removal, and List,
+  label, and saved-view archive as persistent action notifications with Undo.
+- Archive a label selected in the URL and assert the task library does not gain
+  an in-flow status row, the filter remains active, the action notification
+  explains that results were not broadened, and Undo restores the label.
+- Exercise an unavailable List filter, multiple stale criteria, clearing,
+  restoration, route cleanup, repeated actions, keyboard notification access,
+  exact focus recovery, 1280 px desktop, and 375 px mobile.
+- Re-run contextual management/list-load/archived-List states to confirm they
+  remain inline, then run format, architecture, MCP, lint, typecheck, focused
+  app tests, the relevant browser matrix, and the app build.
