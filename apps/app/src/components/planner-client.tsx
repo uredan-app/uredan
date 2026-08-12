@@ -79,6 +79,7 @@ import {
 import {
   canReuseInitialPlannerRange,
   collectCompletePlannerRange,
+  plannerRangeFailureMessage,
   plannerRangeLoadMoreNeedsRefresh,
   plannerRangePlacementIsBlocked
 } from "@/lib/planner-range-pagination";
@@ -7154,6 +7155,11 @@ export function PlannerClient({
     const loaded = usesReplica ? storageReady : mode !== "live" || loadedDates.has(weekStart);
     const failed = !loaded && failedDates.has(weekStart);
     const loading = !loaded && (loadingDates.has(weekStart) || !failed);
+    const failureMessage = plannerRangeFailureMessage({
+      destination: "backlog",
+      loaded,
+      failed
+    });
     const remainingMinutes = loaded ? calculateRemainingMinutes(tasks) : null;
     const expanded = !collapsible || expandedDesktopBacklogWeeks.has(weekStart);
     const canExpand = !loaded || tasks.length > 0;
@@ -7264,8 +7270,10 @@ export function PlannerClient({
               ) : undefined
             }
             readOnly={readOnly || !loaded}
-            emptyTitle="Nothing waiting this week"
-            emptyDescription="Keep flexible work here until it belongs on a day."
+            emptyTitle={loaded ? "Nothing waiting this week" : undefined}
+            emptyDescription={
+              loaded ? "Keep flexible work here until it belongs on a day." : undefined
+            }
             onAddTask={
               loaded
                 ? (title, options, operationKeys) =>
@@ -7369,15 +7377,13 @@ export function PlannerClient({
             )}
             className="h-full md:min-h-0"
           >
-            {!loaded ? (
+            {failureMessage && tasks.length === 0 ? (
               <div
                 className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
-                role={failed ? "alert" : "status"}
+                role="alert"
                 aria-live="polite"
               >
-                {failed
-                  ? "This backlog could not be loaded. Change weeks to retry."
-                  : "Loading backlog…"}
+                {failureMessage}
               </div>
             ) : null}
           </DayColumn>
@@ -7957,6 +7963,11 @@ export function PlannerClient({
                         const dateFailed = !dateLoaded && failedDates.has(date);
                         const dateLoading =
                           !dateLoaded && (loadingDates.has(date) || !failedDates.has(date));
+                        const dateFailureMessage = plannerRangeFailureMessage({
+                          destination: "day",
+                          loaded: dateLoaded,
+                          failed: dateFailed
+                        });
                         const dateCalendarEvents = (calendarEventsByDate[date] ?? []).filter(
                           (event) => event.plannerDisposition === "visible"
                         );
@@ -8197,15 +8208,13 @@ export function PlannerClient({
                               )}
                               className="h-full md:min-h-0"
                             >
-                              {!dateLoaded ? (
+                              {dateFailureMessage && dayTasks.length === 0 ? (
                                 <div
                                   className="m-auto max-w-52 px-4 py-10 text-center text-sm leading-6 text-muted-foreground"
-                                  role={dateFailed ? "alert" : "status"}
+                                  role="alert"
                                   aria-live="polite"
                                 >
-                                  {dateFailed
-                                    ? "Tasks for this day could not be loaded. Change weeks to retry."
-                                    : "Loading tasks…"}
+                                  {dateFailureMessage}
                                 </div>
                               ) : null}
                             </DayColumn>

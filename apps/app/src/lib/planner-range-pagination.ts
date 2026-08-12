@@ -31,6 +31,17 @@ export function plannerRangeLoadMoreNeedsRefresh(status: number | null): boolean
   return status === 409;
 }
 
+export function plannerRangeFailureMessage(input: {
+  destination: "day" | "backlog";
+  loaded: boolean;
+  failed: boolean;
+}): string | null {
+  if (input.loaded || !input.failed) return null;
+  return input.destination === "backlog"
+    ? "This backlog could not be loaded. Change weeks to retry."
+    : "Tasks for this day could not be loaded. Change weeks to retry.";
+}
+
 export async function collectCompletePlannerRange<T>(
   loadPage: (cursor?: string) => Promise<{ tasks: T[]; nextCursor: string | null }>,
   maximumPages = 100
