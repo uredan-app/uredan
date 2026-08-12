@@ -156,6 +156,101 @@ async function applyCompletion(options: {
 }
 
 describe("advanced recurrence completion anchor", () => {
+  it("persists the planned-date template time on the next occurrence", async () => {
+    const current = {
+      ...series("planned_date"),
+      template: { ...template, plannedStartMinutes: 570 }
+    };
+    const currentTask = task("2026-08-11", null);
+    const insertedValues: unknown[] = [];
+    const database = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => ({ limit: async () => [] })
+          })
+        })
+      }),
+      insert: () => ({
+        values: async (value: unknown) => {
+          insertedValues.push(value);
+        }
+      })
+    } as unknown as TaskRepositoryDatabase;
+    const scoped = {
+      tasks: {
+        getById: vi.fn().mockResolvedValue(currentTask),
+        setCompletion: vi.fn().mockResolvedValue({ ...currentTask, completedAt: now })
+      },
+      reminders: { getForTask: vi.fn().mockResolvedValue(null) }
+    } as unknown as AdvancedRepositories;
+    const persistTransition = vi.fn(
+      async (
+        _ownerId: string,
+        _seriesId: string,
+        inputValue: (
+          transaction: TaskRepositoryDatabase,
+          lockedCurrent: TaskRecurrenceSeriesView
+        ) => Promise<PersistRecurrenceTransitionInput>,
+        applyEffects: (transaction: TaskRepositoryDatabase) => Promise<void>
+      ) => {
+        const input = await inputValue(database, current);
+        await applyEffects(database);
+        const next = input.occurrence.kind === "close" ? input.occurrence.next : null;
+        return {
+          ...current,
+          status: next ? ("active" as const) : ("stopped" as const),
+          version: current.version + 1,
+          currentOccurrence: next
+            ? {
+                taskId: next.taskId,
+                ownerId,
+                seriesId,
+                sequence: next.sequence,
+                anchorDate: next.anchorDate,
+                status: "active" as const,
+                version: 1,
+                closedAt: null,
+                createdAt: now,
+                updatedAt: now
+              }
+            : null
+        };
+      }
+    );
+    const root = {
+      recurrence: {
+        getById: vi.fn().mockResolvedValue(current),
+        persistTransition
+      }
+    } as unknown as AdvancedRepositories;
+    const port = createAdvancedTaskPersistencePort({
+      repositories: root,
+      repositoriesFor: () => scoped
+    });
+
+    await port.applyRecurrence(ownerId, {
+      seriesId,
+      command: {
+        kind: "complete",
+        expectedVersion: current.version,
+        idempotencyKey: "recurrence-scheduled-time-0001",
+        occurrenceId: taskId,
+        nextOccurrenceId: nextTaskId,
+        localToday: "2026-08-11",
+        actionLocalDate: "2026-08-11"
+      }
+    });
+
+    expect(insertedValues).toContainEqual(
+      expect.objectContaining({
+        id: nextTaskId,
+        plannedDate: "2026-08-12",
+        plannedStartMinutes: 570
+      })
+    );
+  });
+
   it("derives a moved planned-date anchor inside the locked recurrence transition", async () => {
     const { getById, persistedInput } = await applyCompletion({
       anchorKind: "planned_date",

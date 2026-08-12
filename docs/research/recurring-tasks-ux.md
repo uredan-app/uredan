@@ -161,6 +161,117 @@ once and does not move focus away from the initiating completed-task projection.
   change is required because layout, controls, focus, and responsive behavior
   are unchanged.
 
+### Scheduled-time defaults and task-details editing (2026-08-12)
+
+#### User outcome and frequency
+
+A user can inspect, set, change, or clear a task's scheduled Timeline time from
+task details, and a planned-date recurring task keeps that saved time when the
+next canonical occurrence is created. Reading task details is frequent;
+changing an exact start and defining future recurrence defaults are occasional.
+Success means a task scheduled for 09:30 exposes 09:30 in details and its next
+planned-date occurrence materializes at 09:30 unless the future template was
+explicitly changed.
+
+#### Existing journey and regression surface
+
+The shared task-details surface already edits placement, planned duration,
+priority, List, due date/time, and Repeat. A persisted scheduled time is visible
+above Planner card titles and editable through Plan/Timeline drag and keyboard
+movement, but task details omit the field. Recurrence templates also omit the
+scheduled start, so materialization loses it even though the task remains
+planned on an authoritative occurrence date.
+
+The standard journey remains open task details -> inspect or change a field ->
+Close, with a zero-step delta for users who do not edit the value. The affected
+regression surface is Planner and Tasks details, date moves that clear an
+invalid start, Timeline drag/keyboard editing, five-minute validation,
+current/future/all recurrence scopes, planned- versus due-date anchors,
+completion/skip/Trash materialization, recurrence Undo, offline reconciliation,
+read-only access, narrow layouts, and browser/MCP parity.
+
+#### Current pattern evidence
+
+The accepted Timeline research already establishes `planned_start_minutes` as
+the nullable server-authoritative fixed start, its five-minute grid, and its
+visible `HH:mm` presentation. The accepted recurrence research above already
+establishes that planned-date occurrences copy future task defaults while
+due-date series do not infer execution placement. The existing due-time field
+in task details supplies the exact labelled time-input, blur-save, keyboard,
+read-only, and narrow-layout pattern. This is a narrow completion of those
+accepted patterns, so another competitor comparison would not change the
+surface or interaction choice.
+
+#### Options and rejected alternatives
+
+1. Keep scheduled time editable only through Plan/Timeline. Rejected because
+   task details then remain incomplete and the value is undiscoverable outside
+   the planning scale.
+2. Add another task-card clock control. Rejected because cards already expose
+   the persisted time above the title and another compact property action would
+   duplicate a frequent surface.
+3. Put scheduled time inside the Repeat editor. Rejected because the value is a
+   normal task field whether or not the task repeats.
+4. Add one always-visible **Scheduled time** field beneath **Plan for**, reuse
+   the existing owner-scoped Timeline mutation, and include the nullable value
+   in planned-date recurrence defaults. Selected because it completes the
+   existing details hierarchy without a new surface or capability.
+
+#### Recommended integration and before/after steps
+
+Task details always render **Scheduled time** after **Plan for**. An unplanned
+or weekly-Backlog task shows an empty disabled field plus concise guidance to
+plan the task for a day first. A planned task may enter an `HH:mm` value on the
+existing five-minute grid or clear it; blur or Enter saves, Escape restores the
+last confirmed value, and a failed save retains the attempted value with an
+inline retryable error. Successful save stays in details and updates every
+projection through the existing local-first task path.
+
+Creating or updating planned-date recurrence defaults stores the scheduled
+time. **This task**, **Future tasks**, and **All tasks** retain their existing
+scope meanings. Completing, skipping, or trashing the current occurrence
+materializes the next planned-date task with that template time. A due-date
+anchor stores no scheduled time because its next occurrence has no planned day.
+Future non-canonical Planner previews remain outside Timeline and do not become
+editable task instances merely because the template contains a start.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px task details use the same labelled native time control;
+  it wraps with the existing single-column placement section, retains a 44 px
+  touch target, adds no motion, and causes no horizontal overflow.
+- Keyboard order is **Plan for** then **Scheduled time**. Enter saves through
+  blur, Escape restores the confirmed value without dismissing details, and
+  Close retains the existing focus return. Pointer and touch use the same
+  control. Reduced motion does not apply.
+- Loading and empty details keep the stable field. Read-only disables editing
+  while preserving the value. Unplanned and Backlog placement disable the
+  field with its reason. A failed mutation preserves the draft and authoritative
+  task state; moving away from a day clears an invalid saved start through the
+  existing placement invariant. There is no destructive behavior.
+- `plannedStartMinutes` remains nullable, owner-scoped, server-authoritative,
+  and constrained to 0-1439 in five-minute increments. The existing
+  `planning.timeline.set` browser/MCP capability remains the mutation boundary.
+  Recurrence template schemas add the optional nullable default with new schema
+  versions; existing stored templates without the field read as no scheduled
+  time. No database migration, entitlement, timezone, or owner-input change is
+  required.
+
+#### Verification plan
+
+- Add task-details component coverage for visible configured, empty, disabled,
+  read-only, five-minute, clear, Enter, Escape, save-failure, and focus behavior.
+- Extend focused Planner browser coverage at desktop and 375 px to open details,
+  set and clear a scheduled time, observe the card value, reload, and confirm no
+  overflow or console error.
+- Add recurrence domain and persistence coverage proving the next planned-date
+  occurrence copies the template time, old templates default safely, due-date
+  materialization clears it, scope updates remain versioned, and untouched
+  generated-occurrence Undo detection includes it.
+- Re-run Timeline, placement clearing, recurrence completion/skip/Undo,
+  offline-sync, application/MCP schemas, app unit tests, Storybook accessibility,
+  format, architecture, MCP, lint, typecheck, database checks, and the app build.
+
 ## Current pattern evidence
 
 [Todoist's recurring-date guide](https://www.todoist.com/help/articles/introduction-to-recurring-dates-YUYVJJAV)

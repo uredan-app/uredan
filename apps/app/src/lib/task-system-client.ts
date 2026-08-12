@@ -94,6 +94,7 @@ type RecurrenceSeriesPayload = {
     title: string;
     notes: string | null;
     plannedMinutes: number | null;
+    plannedStartMinutes?: number | null;
     priority: PlannerTask["priority"];
     organization: { kind: "braindump" } | { kind: "list"; listId: string };
     labelIds: string[];

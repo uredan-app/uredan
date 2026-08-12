@@ -7007,11 +7007,12 @@ export function PlannerClient({
   async function setTimelineStart(
     taskId: string,
     plannedStartMinutes: number | null,
-    date = selectedDate
-  ) {
-    if (!ensureWritable()) return;
+    date = selectedDate,
+    options: { inlineFailure?: boolean } = {}
+  ): Promise<boolean> {
+    if (!ensureWritable()) return false;
     const selectedTask = (groups[date] ?? []).find((task) => task.id === taskId);
-    if (!selectedTask) return;
+    if (!selectedTask) return false;
     const keys = [taskQueueKey(taskId)];
     const mutationId = beginMutation(
       { kind: "update", taskId, values: { plannedStartMinutes } },
@@ -7028,15 +7029,19 @@ export function PlannerClient({
       });
       confirmMutation(mutationId, saved ? [saved] : []);
       if (usesReplica) void syncReplica();
-      setActionAnnouncement(
-        plannedStartMinutes === null
-          ? `${selectedTask.title} removed from the timeline.`
-          : `${selectedTask.title} moved to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")}.`
-      );
+      if (!options.inlineFailure) {
+        setActionAnnouncement(
+          plannedStartMinutes === null
+            ? `${selectedTask.title} removed from the timeline.`
+            : `${selectedTask.title} moved to ${String(Math.floor(plannedStartMinutes / 60)).padStart(2, "0")}:${String(plannedStartMinutes % 60).padStart(2, "0")}.`
+        );
+      }
+      return true;
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
-      setNotice("Timeline placement was not changed. Try again.");
+      if (!options.inlineFailure) setNotice("Timeline placement was not changed. Try again.");
+      return false;
     } finally {
       setTimelinePendingTaskIds((current) => {
         const next = new Set(current);
@@ -7816,7 +7821,9 @@ export function PlannerClient({
               currentMinutes={selectedDate === today ? currentLocalMinutes : null}
               readOnly={readOnly}
               pendingTaskIds={timelinePendingTaskIds}
-              onChangeStart={setTimelineStart}
+              onChangeStart={async (taskId, startMinutes) => {
+                await setTimelineStart(taskId, startMinutes);
+              }}
               onChangeDuration={setTimelineDuration}
               className="h-full min-h-0 flex-1"
             />
@@ -8266,9 +8273,9 @@ export function PlannerClient({
                   currentMinutes={selectedDate === today ? currentLocalMinutes : null}
                   readOnly={readOnly}
                   pendingTaskIds={timelinePendingTaskIds}
-                  onChangeStart={(taskId, startMinutes) =>
-                    setTimelineStart(taskId, startMinutes, selectedDate)
-                  }
+                  onChangeStart={async (taskId, startMinutes) => {
+                    await setTimelineStart(taskId, startMinutes, selectedDate);
+                  }}
                   onChangeDuration={(taskId, durationMinutes) =>
                     setTimelineDuration(taskId, durationMinutes, selectedDate)
                   }
@@ -8374,6 +8381,22 @@ export function PlannerClient({
                 onClose={closeInspector}
                 onUpdate={updateTask}
                 onMove={moveTaskToGroup}
+                onSetScheduledTime={async (task, plannedStartMinutes) => {
+                  if (!task.plannedDate) {
+                    throw new Error("Plan this task for a day before setting its scheduled time.");
+                  }
+                  const saved = await setTimelineStart(
+                    task.id,
+                    plannedStartMinutes,
+                    task.plannedDate,
+                    {
+                      inlineFailure: true
+                    }
+                  );
+                  if (!saved) {
+                    throw new Error("The scheduled time could not be changed. Try again.");
+                  }
+                }}
                 onSetDue={setTaskDue}
                 onAssignList={assignTaskOrganization}
                 labelOptions={allTaskLabels}

@@ -16,6 +16,7 @@ const originalTemplate = {
   title: "Original title",
   notes: null,
   plannedMinutes: 30,
+  plannedStartMinutes: 540,
   priority: "medium" as const,
   organization: { kind: "braindump" as const },
   labelIds: [],
@@ -27,6 +28,7 @@ const editedTemplate = {
   title: "Edited title",
   notes: "Edited notes",
   plannedMinutes: 45,
+  plannedStartMinutes: 615,
   priority: "high" as const,
   organization: { kind: "braindump" as const },
   labelIds: [labelId],
@@ -179,6 +181,7 @@ describe("advanced recurrence template edit scopes", () => {
             title: editedTemplate.title,
             notes: editedTemplate.notes,
             plannedMinutes: editedTemplate.plannedMinutes,
+            plannedStartMinutes: editedTemplate.plannedStartMinutes,
             priority: editedTemplate.priority
           }),
           { expectedVersion: 2 }

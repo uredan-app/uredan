@@ -5113,6 +5113,37 @@ export function TasksClient({
     }
   }
 
+  async function setInspectedTaskScheduledTime(
+    task: PlannerTask,
+    plannedStartMinutes: number | null
+  ): Promise<void> {
+    if (taskViewReadOnly || selectedView === "trash") {
+      throw new Error("Scheduled time is unavailable while Tasks is read-only.");
+    }
+    if (!task.plannedDate) {
+      throw new Error("Plan this task for a day before setting its scheduled time.");
+    }
+    try {
+      const updated =
+        mode === "mock"
+          ? {
+              ...task,
+              plannedStartMinutes,
+              version: (task.version ?? 0) + 1
+            }
+          : await (async () => {
+              await quickAddReplica.initialize();
+              return quickAddReplica.patch(task.id, { plannedStartMinutes });
+            })();
+      mergeTaskLocally(updated);
+      setError(null);
+      if (mode === "live") void offlineQuickAdd.drain();
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
   async function toggleTaskCardLabel(
     task: PlannerTask,
     label: TaskLibraryLabel,
@@ -8836,6 +8867,7 @@ export function TasksClient({
                 onClose={closeTaskInspector}
                 onUpdate={updateInspectedTask}
                 onMove={moveInspectedTask}
+                onSetScheduledTime={setInspectedTaskScheduledTime}
                 onSetDue={setInspectedTaskDue}
                 onAssignList={assignInspectedTaskList}
                 labelOptions={allActiveLabels}

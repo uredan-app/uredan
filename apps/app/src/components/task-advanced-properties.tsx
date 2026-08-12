@@ -42,6 +42,7 @@ type RecurrenceTemplate = {
   title: string;
   notes: string | null;
   plannedMinutes: number | null;
+  plannedStartMinutes?: number | null;
   priority: PlannerTask["priority"];
   organization: { kind: "braindump" } | { kind: "list"; listId: string };
   labelIds: string[];
@@ -1081,11 +1082,16 @@ function TaskAdvancedProperties({
     return anchorKind === "due_date" && task.dueDate ? task.dueDate : (task.plannedDate ?? today);
   }
 
-  function currentRecurrenceTemplate(anchorDate: string): RecurrenceTemplate {
+  function currentRecurrenceTemplate(
+    anchorDate: string,
+    anchorKind: "planned_date" | "due_date"
+  ): RecurrenceTemplate {
     return {
       title: task.title,
       notes: task.notes ?? null,
       plannedMinutes: task.plannedMinutes ?? null,
+      plannedStartMinutes:
+        anchorKind === "planned_date" ? (task.plannedStartMinutes ?? null) : null,
       priority: task.priority,
       organization: task.listId ? { kind: "list", listId: task.listId } : { kind: "braindump" },
       labelIds: taskLabelsRef.current.map((label) => label.id),
@@ -1107,7 +1113,7 @@ function TaskAdvancedProperties({
           timezone: timeZone,
           anchorKind,
           rule,
-          template: currentRecurrenceTemplate(anchorDate),
+          template: currentRecurrenceTemplate(anchorDate, anchorKind),
           currentOccurrence: recurrence?.currentOccurrence ?? {
             id: task.id,
             sequence: 1,
@@ -1149,7 +1155,7 @@ function TaskAdvancedProperties({
             anchorDate,
             anchorKind,
             rule,
-            template: currentRecurrenceTemplate(anchorDate)
+            template: currentRecurrenceTemplate(anchorDate, anchorKind)
           })
         })
       );
@@ -1173,7 +1179,8 @@ function TaskAdvancedProperties({
     try {
       if (mode === "live") await ensureTaskPrepared();
       const template = currentRecurrenceTemplate(
-        recurrence.currentOccurrence?.anchorDate ?? recurrenceAnchor(recurrence.anchorKind)
+        recurrence.currentOccurrence?.anchorDate ?? recurrenceAnchor(recurrence.anchorKind),
+        recurrence.anchorKind
       );
       if (mode === "mock") {
         const nextRecurrence: RecurrenceSeries = {

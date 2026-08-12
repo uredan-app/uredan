@@ -2395,6 +2395,21 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(title).toHaveValue("Shape the launch plan");
   await expect(page.getByRole("dialog", { name: "Edit task" })).toHaveCount(0);
 
+  const scheduledTime = inspector.getByLabel("Scheduled time");
+  await expect(scheduledTime).toBeEnabled();
+  await expect(scheduledTime).toHaveValue("");
+  await scheduledTime.fill("09:30");
+  await scheduledTime.press("Tab");
+  await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(taskCard.locator('[data-slot="task-card-start-time"]')).toHaveText("09:30");
+  await scheduledTime.fill("");
+  await scheduledTime.press("Tab");
+  await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(taskCard.locator('[data-slot="task-card-start-time"]')).toHaveCount(0);
+  await scheduledTime.fill("09:30");
+  await scheduledTime.press("Tab");
+  await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
+
   await inspector.getByRole("button", { name: "Set due date" }).click();
   await page.getByRole("button", { name: "Tomorrow", exact: true }).click();
   await expect(
@@ -2409,6 +2424,7 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(inspector).toBeHidden();
   const renamedTask = plannerTaskDetails(page, "demo-focus", "Shape the launch plan");
   await expect(renamedTask).toBeVisible();
+  await expect(taskCard.locator('[data-slot="task-card-start-time"]')).toHaveText("09:30");
   await expect(taskCard.locator(":focus")).toHaveCount(1);
 });
 
