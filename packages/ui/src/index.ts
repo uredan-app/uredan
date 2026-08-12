@@ -47,6 +47,7 @@ export * from "./components/task-grouping-dialog";
 export * from "./components/task-library";
 export * from "./components/task-list";
 export * from "./components/task-list-icon";
+export * from "./components/task-origin-link";
 export * from "./components/task-label-picker";
 export * from "./components/task-reminder-control";
 export * from "./components/task-recurrence-control";

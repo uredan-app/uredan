@@ -34,7 +34,9 @@ function task(id: string, values: Partial<TaskView> = {}): TaskView {
     dueTime: null,
     createdAt: new Date("2026-08-01T08:00:00.000Z"),
     updatedAt: new Date("2026-08-02T08:00:00.000Z"),
-    ...values
+    ...values,
+    originKind: values.originKind ?? null,
+    originUrl: values.originUrl ?? null
   };
 }
 

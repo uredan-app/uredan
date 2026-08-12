@@ -83,4 +83,19 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain(`<textarea data-slot="textarea"`);
     expect(html).toContain(`rows="2"`);
   });
+
+  it("explains and links the source of a Google Calendar task", () => {
+    const html = renderInspector(false, {
+      ...task,
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=weekly-review"
+      }
+    });
+
+    expect(html).toContain("Created from");
+    expect(html).toContain("Google Calendar");
+    expect(html).toContain("Task changes do not update Google Calendar.");
+    expect(html).toContain('href="https://calendar.google.com/calendar/event?eid=weekly-review"');
+  });
 });

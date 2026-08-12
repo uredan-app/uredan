@@ -51,7 +51,9 @@ function task(id: string, values: Partial<TaskView> = {}): TaskView {
     ...values,
     plannedStartMinutes: values.plannedStartMinutes ?? null,
     positionKey: values.positionKey ?? null,
-    revision: values.revision ?? null
+    revision: values.revision ?? null,
+    originKind: values.originKind ?? null,
+    originUrl: values.originUrl ?? null
   };
 }
 
@@ -1001,7 +1003,9 @@ describe("task-system error contract", () => {
     const current = task(firstTaskId, {
       positionKey: "a0",
       revision: 42n,
-      version: 4
+      version: 4,
+      originKind: "google_calendar",
+      originUrl: "https://calendar.google.com/calendar/event?eid=current"
     });
     const response = taskSystemRouteError(new TaskVersionConflictError(3, current));
 
@@ -1011,7 +1015,14 @@ describe("task-system error contract", () => {
       code: "version_conflict",
       expectedVersion: 3,
       currentVersion: 4,
-      task: { id: firstTaskId, version: 4 }
+      task: {
+        id: firstTaskId,
+        version: 4,
+        origin: {
+          kind: "google_calendar",
+          externalHref: "https://calendar.google.com/calendar/event?eid=current"
+        }
+      }
     });
     expect(payload.task).not.toHaveProperty("ownerId");
     expect(payload.task).not.toHaveProperty("positionKey");

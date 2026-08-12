@@ -6,7 +6,7 @@ import { getWebPushAvailability } from "./web-push-config";
 
 function configuredEnvironment(): NodeJS.ProcessEnv {
   const keys = createECDH("prime256v1");
-  keys.generateKeys();
+  keys.setPrivateKey(Buffer.alloc(32, 1));
   return {
     NODE_ENV: "test",
     UREDAN_WEB_PUSH_ENABLED: "true",

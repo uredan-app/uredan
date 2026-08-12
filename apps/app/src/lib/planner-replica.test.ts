@@ -15,6 +15,7 @@ import {
   reconcilePlannerReplicaCalendarProjectionEpoch,
   recoverPlannerReplicaSession,
   savePlannerReplicaTaskCreationDraft,
+  syncTasksToPlannerTasks,
   type PlannerReplicaBootstrap,
   type PlannerReplicaOptions
 } from "./planner-replica";
@@ -176,6 +177,15 @@ function jsonResponse(value: unknown): Response {
 }
 
 describe("planner browser replica", () => {
+  it("keeps synchronized Google Calendar provenance on planner tasks", () => {
+    const origin = {
+      kind: "google_calendar" as const,
+      externalHref: "https://calendar.google.com/calendar/event?eid=focus-block"
+    };
+
+    expect(syncTasksToPlannerTasks([task({ origin })])[0]).toMatchObject({ origin });
+  });
+
   it("persists unfinished task creation values only for the active owner and session", async () => {
     const databaseName = `replica-task-draft-${crypto.randomUUID()}`;
     const sessionBinding = "a".repeat(64);

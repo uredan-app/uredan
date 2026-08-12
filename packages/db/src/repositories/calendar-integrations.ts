@@ -4450,15 +4450,19 @@ export function createCalendarIntegrationRepository(
           plannedDate,
           ianaTimezoneSchema.parse(profile.timezone)
         );
-        const task = await createTaskRepository(transaction as never).create(ownerId, {
-          title: event.title,
-          notes: null,
-          plannedMinutes: fields.plannedMinutes,
-          plannedStartMinutes: fields.plannedStartMinutes,
-          priority: "none",
-          plannedDate,
-          backlogWeekStart: null
-        });
+        const task = await createTaskRepository(transaction as never).createFromCalendarEvent(
+          ownerId,
+          {
+            title: event.title,
+            notes: null,
+            originUrl: event.source.externalUrl,
+            plannedMinutes: fields.plannedMinutes,
+            plannedStartMinutes: fields.plannedStartMinutes,
+            priority: "none",
+            plannedDate,
+            backlogWeekStart: null
+          }
+        );
         await transaction
           .insert(calendarEventPlannerStates)
           .values({

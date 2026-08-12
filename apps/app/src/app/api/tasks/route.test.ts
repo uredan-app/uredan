@@ -54,7 +54,11 @@ describe("planner task range route", () => {
       updatedAt: "2026-08-02T08:00:00.000Z",
       checklistProgress: { completed: 1, total: 2 },
       labels: [{ id: "33333333-3333-4333-8333-333333333333", name: "Focus" }],
-      recurrenceStatus: "paused"
+      recurrenceStatus: "paused",
+      origin: {
+        kind: "google_calendar",
+        externalHref: "https://calendar.google.com/calendar/event?eid=launch"
+      }
     });
     routeMocks.getReadableBrowserTaskApplication.mockResolvedValue({
       application: { list },
@@ -86,7 +90,11 @@ describe("planner task range route", () => {
           checklistProgress: { completed: 1, total: 2 },
           labels: ["Focus"],
           labelIds: ["33333333-3333-4333-8333-333333333333"],
-          recurrenceStatus: "paused"
+          recurrenceStatus: "paused",
+          origin: {
+            kind: "google_calendar",
+            externalHref: "https://calendar.google.com/calendar/event?eid=launch"
+          }
         })
       ],
       nextCursor: "next-page"

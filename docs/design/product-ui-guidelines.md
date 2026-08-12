@@ -731,8 +731,11 @@ A compact task row contains:
 8. A mobile ellipsis control for execution placement and other overflow
    actions when needed.
 
-Optional List, repeat, reminder, checklist progress, and label metadata share
-one quiet metadata region. Planner rows omit label chips but may use the compact
+Optional List, repeat, reminder, checklist progress, label, and read-only task
+origin metadata share one quiet metadata region. A calendar-created task shows
+a visible provider name with a calendar icon and links only to its validated
+source event; the treatment never implies that task edits synchronize back to
+the provider. Planner rows omit label chips but may use the compact
 named Labels action accepted by ADR 0021. Task-library rows show at most two
 neutral label names plus a count. A compact due control may communicate overdue or due-today
 state with restrained semantic text color while keeping the full state in its

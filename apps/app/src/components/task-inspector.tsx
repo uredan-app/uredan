@@ -26,6 +26,7 @@ import {
   TaskDayPicker,
   TaskDurationPicker,
   TaskListIcon,
+  TaskOriginLink,
   TaskPriorityPicker,
   Textarea,
   type TaskAttachmentDraft,
@@ -691,6 +692,18 @@ function TaskInspector({
             onPaste={handleAttachmentPaste}
           />
         </div>
+
+        {task.origin ? (
+          <section aria-labelledby={`${titleId}-origin-heading`} className="space-y-1.5">
+            <h3 id={`${titleId}-origin-heading`} className="text-sm font-medium">
+              Created from
+            </h3>
+            <TaskOriginLink origin={task.origin} taskTitle={task.title} />
+            <p className="text-xs leading-5 text-muted-foreground">
+              Task changes do not update Google Calendar.
+            </p>
+          </section>
+        ) : null}
 
         <div className="space-y-2">
           <label htmlFor={notesId} className="text-sm font-medium">

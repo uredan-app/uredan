@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
+import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
 
 const taskCardSurfaceClassName =
@@ -58,6 +59,7 @@ export type TaskCardTask = {
     filename: string;
     contentType: string;
   } | null;
+  origin?: TaskOrigin | null;
 };
 
 export type TaskCardProps = {
@@ -123,6 +125,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
   }
   if (task.labels?.length) values.push(`Labels ${task.labels.join(", ")}`);
   if (task.attachmentPreview) values.push(`Image attachment ${task.attachmentPreview.filename}`);
+  if (task.origin?.kind === "google_calendar") values.push("Created from Google Calendar");
   return values;
 }
 
@@ -429,6 +432,7 @@ function TaskCard({
               {task.checklistProgress.completed}/{task.checklistProgress.total}
             </span>
           ) : null}
+          {task.origin ? <TaskOriginLink origin={task.origin} taskTitle={task.title} /> : null}
           {!labelControl
             ? task.labels?.slice(0, 2).map((label, index) => (
                 <span

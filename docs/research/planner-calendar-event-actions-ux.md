@@ -2,7 +2,7 @@
 
 Status: decision brief
 
-Reviewed: 2026-08-11
+Reviewed: 2026-08-12
 
 Decisions: [ADR 0027](../adr/0027-read-only-calendar-integrations.md),
 [ADR 0022](../adr/0022-day-timeline-planning.md), and
@@ -172,3 +172,91 @@ reviewed contract migration after all compatible versions stop using it.
 - Planner Playwright coverage at desktop and 375 px verifies initial event
   loading, card hierarchy and targets, Create task, Dismiss/Undo, focus return,
   Plan/Timeline retention, and task-only fallback when Calendar is unavailable.
+
+## Calendar-created task provenance amendment
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+After explicitly creating a task from an event, the user can still recognize
+the task as originating in Google Calendar and can open the exact source event.
+Conversion remains occasional and gains no additional step. Success means the
+origin is visible on task cards and in task details across Planner and Tasks,
+including after the task is moved or completed.
+
+### Existing journey and regression surface
+
+The current one-click conversion copies title, selected day, scheduled start,
+and duration, then hides the external Planner card. The resulting task has no
+visible provenance, although conversion started from a validated Google event
+URL. The affected surface is the shared task card, task inspector, browser task
+payload, offline replica, conversion transaction, and additive task
+persistence. Manual tasks, event cards, task editing, Google Calendar read-only
+behavior, and conversion idempotency must remain unchanged.
+
+### Current pattern evidence
+
+The first-party evidence already accepted above remains directly applicable:
+Sunsama preserves source-calendar context after explicit import, while
+Structured keeps imported events legible in its task hierarchy. Additional
+competitive research would not change this narrow provenance correction. The
+existing Uredan task metadata row already communicates List, labels,
+recurrence, reminder, and rollover without adding a new surface; provenance
+belongs in that same quiet hierarchy.
+
+### Options and rejected alternatives
+
+1. Put the event URL in editable task notes. Rejected because it conflates user
+   content with system provenance and can disappear through ordinary note
+   editing.
+2. Keep provenance only in the temporary calendar projection. Rejected because
+   disconnect and retention cleanup could erase the explanation from a durable
+   task.
+3. Add a new inspector tab, modal, or conversion confirmation. Rejected because
+   origin is compact read-only metadata and needs no recurring step.
+4. Persist a bounded task origin and render one shared Google Calendar link in
+   card metadata and details. Chosen because it is durable, direct, and does
+   not imply two-way synchronization.
+
+### Recommended integration and before/after steps
+
+Before: choose **Create task**, then see an ordinary task with no source
+explanation. After: choose **Create task**, then see the same task with a quiet
+calendar icon and **Google Calendar** link. Opening the link is optional and
+uses the existing validated external URL. Task title, notes, time, completion,
+movement, and deletion retain their current behavior and never modify Google.
+The standard flow remains one action with no focus or step-count change.
+
+### State, responsive, accessibility, and data contract
+
+- The shared origin link uses visible text plus a calendar icon, never color
+  alone. Its accessible name identifies both the task and Google Calendar.
+- Cards wrap the origin with existing metadata at desktop and 375 px without
+  horizontal overflow. The inspector displays the same read-only link. Touch
+  uses the surrounding card/detail geometry; no gesture, hover-only action, or
+  motion is introduced.
+- A missing or invalid external URL keeps the visible **Google Calendar** origin
+  as non-interactive text. Loading, read-only entitlement, completion, Trash,
+  and offline display do not hide provenance. There is no destructive state.
+- Additive nullable task columns retain only the provider kind and previously
+  validated external URL. Existing tasks remain null. Browser payloads and the
+  offline replica receive presentation-safe origin metadata; task create and
+  update inputs cannot set or modify it. Google remains authoritative for the
+  source event while the Uredan task remains independently editable.
+- Rollback promotes the previous compatible application and leaves nullable
+  columns in place. A forward fix may correct presentation without rewriting
+  tasks or provider events.
+
+### Verification plan
+
+- Repository integration coverage proves conversion persists owner-scoped
+  origin and remains idempotent.
+- Browser and replica tests prove origin survives task serialization and local
+  caching while manual tasks remain unchanged.
+- Shared Storybook interaction and accessibility coverage verifies linked and
+  link-unavailable variants, keyboard access, completed state, and narrow
+  overflow. Inspector coverage verifies the read-only source treatment.
+- The existing end-to-end journey verifies Dismiss/Undo and one-click conversion
+  remain unchanged; the shared browser story verifies the resulting task shows
+  **Google Calendar** and can open the exact validated event URL.
