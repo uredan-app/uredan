@@ -329,6 +329,7 @@ export type CalendarIntegrationServiceOptions = {
   ownerAccess?: (ownerId: string, now: Date) => Promise<OwnerAccess>;
   accountDeletionRemoteBudgetMs?: number;
   reportAuthorizationFailure?: (failure: CalendarAuthorizationFailure) => void;
+  reportWatchSetupFailure?: (failure: CalendarWatchSetupFailure) => void;
 };
 
 export type CalendarAuthorizationFailure = {
@@ -342,6 +343,12 @@ export type CalendarAuthorizationFailure = {
   reason:
     GoogleCalendarProviderError["code"] | "connection_limit" | "ownership_conflict" | "unexpected";
   connectionPersisted: boolean;
+};
+
+export type CalendarWatchSetupFailure = {
+  event: "calendar_watch_setup_failed";
+  stage: "lookup" | "provider_create" | "persist";
+  reason: GoogleCalendarProviderError["code"] | "unexpected";
 };
 
 type OAuthPayload = {
@@ -431,6 +438,10 @@ function authorizationFailureReason(error: unknown): CalendarAuthorizationFailur
   if (error instanceof CalendarConnectionOwnershipConflictError) return "ownership_conflict";
   if (error instanceof CalendarConnectionLimitError) return "connection_limit";
   return "unexpected";
+}
+
+function watchSetupFailureReason(error: unknown): CalendarWatchSetupFailure["reason"] {
+  return error instanceof GoogleCalendarProviderError ? error.code : "unexpected";
 }
 
 function containsIdentityHash(
@@ -601,6 +612,11 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     options.reportAuthorizationFailure ??
     ((failure: CalendarAuthorizationFailure) => {
       if (process.env.NODE_ENV !== "test") console.warn(failure.event, failure);
+    });
+  const reportWatchSetupFailure =
+    options.reportWatchSetupFailure ??
+    ((failure: CalendarWatchSetupFailure) => {
+      if (process.env.NODE_ENV !== "test") console.error(failure.event, failure);
     });
 
   function configuration() {
@@ -1584,23 +1600,42 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     if (!config.googleEnabled || config.google.mode !== "live") return;
     const channelId = randomUUID();
     const channelToken = randomBytes(32).toString("base64url");
-    const watch = await provider.watch({
-      accessToken,
-      calendarExternalId: claim.externalCalendarId,
-      channelId,
-      channelToken,
-      webhookUrl: config.google.webhookUrl,
-      ttlSeconds: WATCH_LIFETIME_MILLISECONDS / 1_000
-    });
-    await repository.saveWatchChannel(claim.ownerId, claim.connectionId, {
-      externalCalendarId: claim.externalCalendarId,
-      providerChannelId: watch.channelId,
-      providerResourceId: watch.resourceId,
-      providerResourceUri: watch.resourceUri,
-      channelTokenHash: digest("watch-token", channelToken),
-      expiresAt: watch.expiresAt ?? new Date(now.getTime() + WATCH_LIFETIME_MILLISECONDS),
-      now
-    });
+    let watch: GoogleCalendarWatchChannel;
+    try {
+      watch = await provider.watch({
+        accessToken,
+        calendarExternalId: claim.externalCalendarId,
+        channelId,
+        channelToken,
+        webhookUrl: config.google.webhookUrl,
+        ttlSeconds: WATCH_LIFETIME_MILLISECONDS / 1_000
+      });
+    } catch (error) {
+      reportWatchSetupFailure({
+        event: "calendar_watch_setup_failed",
+        stage: "provider_create",
+        reason: watchSetupFailureReason(error)
+      });
+      throw error;
+    }
+    try {
+      await repository.saveWatchChannel(claim.ownerId, claim.connectionId, {
+        externalCalendarId: claim.externalCalendarId,
+        providerChannelId: watch.channelId,
+        providerResourceId: watch.resourceId,
+        providerResourceUri: watch.resourceUri,
+        channelTokenHash: digest("watch-token", channelToken),
+        expiresAt: watch.expiresAt ?? new Date(now.getTime() + WATCH_LIFETIME_MILLISECONDS),
+        now
+      });
+    } catch (error) {
+      reportWatchSetupFailure({
+        event: "calendar_watch_setup_failed",
+        stage: "persist",
+        reason: watchSetupFailureReason(error)
+      });
+      throw error;
+    }
   }
 
   async function syncDue(limit = 8) {
@@ -1617,6 +1652,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     let failed = 0;
     let skipped = 0;
     let observations = 0;
+    const watchSetup = { attempted: 0, created: 0, failed: 0 };
     async function recordFailure(
       claim: CalendarSyncClaim,
       input: Parameters<CalendarLifecycleRepository["markCalendarSyncFailure"]>[3]
@@ -1680,16 +1716,36 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
         const accessToken = await accessTokenPromise;
         observations += await syncClaim(claim, accessToken, access.timeZone, now, mockProvider);
         synced += 1;
+        let watchChannels: CalendarWatchChannel[];
         try {
-          if (
-            (
-              await repository.listWatchChannelsForConnection(claim.ownerId, claim.connectionId)
-            ).every((channel) => channel.externalCalendarHash !== claim.externalCalendarHash)
-          ) {
-            await ensureWatch(claim, accessToken, config, now);
-          }
-        } catch {
+          watchChannels = await repository.listWatchChannelsForConnection(
+            claim.ownerId,
+            claim.connectionId
+          );
+        } catch (error) {
+          watchSetup.attempted += 1;
+          watchSetup.failed += 1;
+          reportWatchSetupFailure({
+            event: "calendar_watch_setup_failed",
+            stage: "lookup",
+            reason: watchSetupFailureReason(error)
+          });
           // Periodic synchronization remains authoritative when watch setup fails.
+          return;
+        }
+        if (
+          watchChannels.every(
+            (channel) => channel.externalCalendarHash !== claim.externalCalendarHash
+          )
+        ) {
+          watchSetup.attempted += 1;
+          try {
+            await ensureWatch(claim, accessToken, config, now);
+            watchSetup.created += 1;
+          } catch {
+            watchSetup.failed += 1;
+            // Periodic synchronization remains authoritative when watch setup fails.
+          }
         }
       } catch (error) {
         if (error instanceof CalendarIntegrationConflictError) {
@@ -1727,7 +1783,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
       await Promise.all(wave.map((claim) => processClaim(claim, waveNow)));
       if (wave.length < waveLimit) break;
     }
-    return { claimed, synced, failed, skipped, observations };
+    return { claimed, synced, failed, skipped, observations, watchSetup };
   }
 
   async function renewWatches(limit = 20) {

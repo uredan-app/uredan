@@ -16,7 +16,7 @@ const RETENTION_BACKLOG_ALERT_SECONDS = 5 * 60;
 
 type CalendarCronResults = {
   discovery: { failed: number };
-  sync: { failed: number };
+  sync: { failed: number; watchSetup: { failed: number } };
   watches: { failed: number };
   maintenance: {
     retention: {
@@ -56,6 +56,7 @@ function calendarCronAlertReasons(results: CalendarCronResults): string[] {
   const reasons: string[] = [];
   if (results.discovery.failed > 0) reasons.push("discovery_failures");
   if (results.sync.failed > 0) reasons.push("sync_failures");
+  if (results.sync.watchSetup.failed > 0) reasons.push("watch_setup_failures");
   if (results.watches.failed > 0) reasons.push("watch_renewal_failures");
   if ((results.operational.oldestDueAgeSeconds ?? 0) > DUE_BACKLOG_ALERT_SECONDS) {
     reasons.push("due_backlog");

@@ -11,6 +11,83 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Google watch compatibility and diagnostics addendum
+
+Reviewed: 2026-08-12
+
+### User outcome, frequency, and existing journey
+
+Connected calendar changes should reach Planner promptly when Google push
+delivery is available, while the existing fifteen-minute authoritative
+reconciliation remains the correctness fallback. This affects background sync
+after initial connection and every selected calendar; it adds no destination,
+control, prompt, consent scope, or standard-flow step.
+
+The accepted journey remains Settings -> Integrations -> Connect -> Google
+consent -> connected primary calendar. Healthy watch creation is invisible.
+Watch setup failure must not mark otherwise healthy event data stale, block
+tasks, move focus, or ask the user to configure infrastructure they do not
+control. The regression surface is initial and incremental sync, channel
+creation and renewal, notification validation, provider fallback, cron health,
+and privacy-safe production diagnosis.
+
+### Current evidence and selected correction
+
+Google's current
+[push-notification guide](https://developers.google.com/workspace/calendar/api/guides/push)
+defines `resourceUri` as the version-specific canonical URI returned for the
+watched resource and requires notifications to be treated as content-free
+change hints. Google's current
+[system-parameter reference](https://cloud.google.com/apis/docs/system-parameters)
+defines `alt=json` as the ordinary JSON response format across Google REST
+APIs. A successful watch response may therefore preserve the exact Calendar
+Events resource while adding that bounded parameter.
+
+Three options were considered:
+
+1. Accept any query string on the returned resource URI. Rejected because API
+   keys, callbacks, field masks, or unknown parameters would weaken the
+   substitution boundary.
+2. Remove resource-URI validation. Rejected because channel ID, token,
+   resource ID, and the exact watched resource remain necessary defenses for
+   an unsigned webhook.
+3. Continue validating HTTPS origin, exact Calendar Events path, exact decoded
+   calendar identity, credentials, fragment, and every query entry, while
+   accepting only one `alt=json` parameter. Selected because it matches the
+   provider response without broadening authority.
+
+### State, accessibility, privacy, and recovery contract
+
+- Successful setup and renewal remain visually quiet on desktop, mobile, and
+  at 200% zoom. Pointer, touch, keyboard, focus, screen-reader, reduced-motion,
+  loading, empty, read-only, rollback, and destructive behavior do not change.
+- A setup failure leaves the completed authoritative sync successful and is
+  retried after the next normal reconciliation. It contributes a bounded
+  `watch_setup_failures` cron-health reason without changing account health.
+- Diagnostics record only an allowlisted stage (`lookup`, `provider_create`,
+  or `persist`) and failure class. They never record an owner, connection,
+  account, calendar, channel, resource, event, URL, token, credential, provider
+  body, or raw error message.
+- The notification remains a hint. Uredan validates the persisted channel and
+  then schedules the existing authoritative fetch; polling remains available
+  if creation, renewal, or delivery fails.
+
+### Whole-journey verification plan
+
+- Contract-test raw and percent-encoded calendar paths plus the documented
+  `alt=json` variant; reject duplicates, other values, unknown parameters,
+  credentials, fragments, origins, paths, and calendar substitutions.
+- Prove watch creation and persistence after a successful initial sync, and
+  prove provider or persistence failure does not fail that sync.
+- Assert the structured failure event and aggregate cron health contain only
+  the bounded stage/class and counts, return an alertable unhealthy snapshot,
+  and exclude fixture secrets and identifiers.
+- Re-run provider, lifecycle, notification-route, cron, application/MCP,
+  architecture, formatting, lint, type, and relevant build gates. After the
+  protected release, verify a selected production calendar has an active watch
+  row, two consecutive cron snapshots recover to healthy, and a privacy-safe
+  test change becomes visible without waiting for the polling interval.
+
 ## Compact Planner event actions addendum
 
 Reviewed: 2026-08-11

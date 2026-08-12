@@ -89,7 +89,13 @@ describe("calendar synchronization cron", () => {
       failed: 0
     });
     cronMocks.rollout.mockReturnValue({ enabled: true, available: true });
-    cronMocks.syncDue.mockResolvedValue({ claimed: 1, synced: 1, failed: 0, observations: 2 });
+    cronMocks.syncDue.mockResolvedValue({
+      claimed: 1,
+      synced: 1,
+      failed: 0,
+      observations: 2,
+      watchSetup: { attempted: 0, created: 0, failed: 0 }
+    });
     cronMocks.renewWatches.mockResolvedValue({ due: 0, renewed: 0, failed: 0 });
   });
 
@@ -138,7 +144,8 @@ describe("calendar synchronization cron", () => {
       synced: 0,
       failed: 1,
       skipped: 0,
-      observations: 0
+      observations: 0,
+      watchSetup: { attempted: 1, created: 0, failed: 1 }
     });
     cronMocks.operationalHealth.mockResolvedValueOnce({
       selectedSources: 2,
@@ -166,6 +173,7 @@ describe("calendar synchronization cron", () => {
         healthy: false,
         reasons: [
           "sync_failures",
+          "watch_setup_failures",
           "due_backlog",
           "freshness_slo",
           "initial_sync_backlog",
@@ -179,7 +187,7 @@ describe("calendar synchronization cron", () => {
       "calendar_integration_cron_health",
       expect.objectContaining({
         healthy: false,
-        reasons: expect.arrayContaining(["sync_failures", "open_circuits"])
+        reasons: expect.arrayContaining(["sync_failures", "watch_setup_failures", "open_circuits"])
       })
     );
     error.mockRestore();
@@ -260,7 +268,14 @@ describe("calendar synchronization cron", () => {
     cronMocks.syncDue.mockImplementation(
       () =>
         new Promise((resolve) => {
-          finishSync = () => resolve({ claimed: 0, synced: 0, failed: 0, observations: 0 });
+          finishSync = () =>
+            resolve({
+              claimed: 0,
+              synced: 0,
+              failed: 0,
+              observations: 0,
+              watchSetup: { attempted: 0, created: 0, failed: 0 }
+            });
         })
     );
     cronMocks.renewWatches.mockImplementation(
