@@ -42,6 +42,10 @@ async function openTaskViewActions(page: Page) {
   await expect(page.getByRole("menu")).toBeVisible();
 }
 
+function taskNotification(page: Page, title: string): Locator {
+  return page.locator("[data-sonner-toast]").filter({ hasText: title });
+}
+
 test("stages clipboard images in task capture and keeps the Files library central", async ({
   page
 }, testInfo) => {
@@ -917,8 +921,10 @@ test("offers immediate Trash undo and restores focus to the task", async ({ page
     .getByRole("dialog", { name: "Task details for Review launch notes" })
     .getByRole("button", { name: "Move to Trash" })
     .click();
-  const undoStatus = page.getByText("Moved “Review launch notes” to Trash.").locator("..");
-  await undoStatus.getByRole("button", { name: "Undo" }).click();
+  const undoNotification = taskNotification(page, "Moved “Review launch notes” to Trash");
+  await expect(undoNotification).toBeVisible();
+  await expect(undoNotification).toHaveAttribute("data-y-position", "bottom");
+  await undoNotification.getByRole("button", { name: "Undo" }).click();
 
   await expect(
     page.getByRole("button", { name: "View details for Review launch notes" })
@@ -1110,7 +1116,8 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Delete List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
-  const removeUndo = page.getByText("Removed empty List “Focus”.").locator("..");
+  const removeUndo = taskNotification(page, "Removed empty List “Focus”");
+  await expect(removeUndo).toContainText("Undo restores the List.");
   await removeUndo.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("heading", { name: "Focus", exact: true })).toBeVisible();
   await expect(page).toHaveURL(focusListUrl);
@@ -1118,11 +1125,25 @@ test("creates, renames, archives, undoes, and restores a List", async ({ page },
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const archiveListUndo = taskNotification(page, "Archived List “Focus”");
+  await expect(archiveListUndo).toContainText("Its tasks remain available in Archived items.");
+  await archiveListUndo.getByRole("button", { name: "Undo", exact: true }).click();
 
   await selectTaskView(page, "Focus");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive List" }).click();
+  const focusListId = decodeURIComponent(new URL(focusListUrl).pathname.split("/").at(-1)!).replace(
+    /^list:/,
+    ""
+  );
+  await page.evaluate((listId) => {
+    window.history.pushState({}, "", `/tasks/all?list=${listId}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, focusListId);
+  const unavailableListNotification = taskNotification(page, "A filter is unavailable");
+  await expect(unavailableListNotification).toContainText(
+    "1 List filter remains active, and results were not broadened."
+  );
   await selectTaskView(page, "Archived items");
   await expect(page.getByText("Focus", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open Focus", exact: true }).click();
@@ -1347,10 +1368,16 @@ test("creates a colored label, assigns it from a task card, and preserves its li
   await page.getByRole("menuitem", { name: "Archive label" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks\/all\?label=[0-9a-f-]+$/);
+  const archiveLabelUndo = taskNotification(page, "Archived label “Deep work”");
+  await expect(archiveLabelUndo).toContainText(
+    "Its filter remains active, and results were not broadened."
+  );
   await expect(
-    page.getByText(/The filter remains active and has not been broadened/)
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+    page
+      .locator('[data-tasks-ready="true"]')
+      .getByText("Its filter remains active, and results were not broadened.")
+  ).toHaveCount(0);
+  await archiveLabelUndo.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Deep work", exact: true })).toBeVisible();
 
   await selectTaskView(page, "Deep work");
@@ -1395,7 +1422,11 @@ test("saves a structured view and restores it through navigation and browser his
 
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive saved view" }).click();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const archiveSavedViewUndo = taskNotification(page, "Archived saved view “Deep focus”");
+  await expect(archiveSavedViewUndo).toContainText(
+    "Its saved filters remain available in Archived items."
+  );
+  await archiveSavedViewUndo.getByRole("button", { name: "Undo", exact: true }).click();
   await selectTaskView(page, "Deep focus");
   await openTaskViewActions(page);
   await page.getByRole("menuitem", { name: "Archive saved view" }).click();

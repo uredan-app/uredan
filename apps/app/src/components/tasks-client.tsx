@@ -123,6 +123,7 @@ import {
   taskListIconOptions,
   buttonVariants,
   cn,
+  notifications,
   type QuickAddFollowUp,
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
@@ -453,6 +454,18 @@ function restoreTaskLibraryBackgroundFocus(snapshot: BackgroundRefreshFocusSnaps
   });
 }
 
+function focusTaskLibraryTask(taskId: string): void {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          `[data-task-library-task="${taskId}"] button[aria-label^="View details"]`
+        )
+        ?.focus();
+    });
+  });
+}
+
 export type TaskLibraryGroup = {
   id: "tasks" | "overdue" | "due-today" | "planned-today" | "active" | "completed";
   label: string;
@@ -475,6 +488,17 @@ export function isPredefinedSmartViewId(value: string): value is PredefinedSmart
 }
 
 export const HIDDEN_SMART_VIEWS_STORAGE_KEY = "uredan:tasks:hidden-smart-views:v1";
+
+const TASKS_NOTIFICATION_IDS = [
+  "tasks-offline-capture-error",
+  "tasks-offline-delete-undo",
+  "tasks-task-trash-undo",
+  "tasks-list-archive-undo",
+  "tasks-list-remove-undo",
+  "tasks-label-undo",
+  "tasks-saved-view-undo",
+  "tasks-unavailable-filters"
+] as const;
 
 export function parseHiddenSmartViews(value: string | null): Set<PredefinedSmartViewId> {
   if (!value) return new Set();
@@ -1308,6 +1332,7 @@ export function TasksClient({
   const selectAllControllerRef = useRef<AbortController | null>(null);
   const successfulTaskQueryRef = useRef<string | null>(null);
   const replicaTaskQueryRef = useRef<string | null>(null);
+  const tasksNotificationsActiveRef = useRef(false);
   const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const requestedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const hydratedSavedViewIdRef = useRef<string | null>(null);
@@ -1444,7 +1469,6 @@ export function TasksClient({
   const [savedViewRenameOpen, setSavedViewRenameOpen] = useState(false);
   const [savedViewRename, setSavedViewRename] = useState("");
   const [savedViewSaving, setSavedViewSaving] = useState(false);
-  const [savedViewUndo, setSavedViewUndo] = useState<TaskLibrarySavedView | null>(null);
   const [managementError, setManagementError] = useState<string | null>(null);
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1487,6 +1511,18 @@ export function TasksClient({
     selectedTaskOrderRef.current = null;
     setSelectionMode(false);
     setSelectedTaskIds(new Set());
+  }, []);
+
+  const showTasksNotification = useCallback((show: () => void) => {
+    if (tasksNotificationsActiveRef.current) show();
+  }, []);
+
+  useEffect(() => {
+    tasksNotificationsActiveRef.current = true;
+    return () => {
+      tasksNotificationsActiveRef.current = false;
+      for (const id of TASKS_NOTIFICATION_IDS) notifications.dismiss(id);
+    };
   }, []);
 
   useEffect(() => {
@@ -1756,6 +1792,41 @@ export function TasksClient({
     const available = new Set(activeLabels.map(({ id }) => id));
     return labelIds.filter((labelId) => !available.has(labelId));
   }, [activeLabels, labelIds, metadataLoading]);
+  const unavailableListFilterIds = useMemo(() => {
+    if (listsLoading) return [];
+    const available = new Set(activeLists.map(({ id }) => id));
+    return listFilterIds.filter((listId) => !available.has(listId));
+  }, [activeLists, listFilterIds, listsLoading]);
+  const unreportedUnavailableLabelIds = useMemo(
+    () =>
+      labelUndo
+        ? unavailableLabelIds.filter((labelId) => labelId !== labelUndo.id)
+        : unavailableLabelIds,
+    [labelUndo, unavailableLabelIds]
+  );
+
+  useEffect(() => {
+    const labelCount = unreportedUnavailableLabelIds.length;
+    const listCount = unavailableListFilterIds.length;
+    const unavailableCount = labelCount + listCount;
+    if (unavailableCount === 0) {
+      notifications.dismiss("tasks-unavailable-filters");
+      return;
+    }
+    const criteria = [
+      ...(listCount > 0 ? [`${listCount} List ${listCount === 1 ? "filter" : "filters"}`] : []),
+      ...(labelCount > 0 ? [`${labelCount} label ${labelCount === 1 ? "filter" : "filters"}`] : [])
+    ].join(" and ");
+    showTasksNotification(() => {
+      notifications.info(
+        unavailableCount === 1 ? "A filter is unavailable" : "Some filters are unavailable",
+        {
+          id: "tasks-unavailable-filters",
+          description: `${criteria} ${unavailableCount === 1 ? "remains" : "remain"} active, and results were not broadened.`
+        }
+      );
+    });
+  }, [showTasksNotification, unavailableListFilterIds, unreportedUnavailableLabelIds]);
 
   const planningOptions = useMemo<TaskDayOption[]>(
     () => [
@@ -1825,6 +1896,9 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  const offlineCaptureError = offlineCaptureEnabled
+    ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
+    : null;
   const taskCreationDrafts = useTaskCreationDrafts({
     ownerId: offlineReplicaOwnerId ?? null,
     sessionBinding: offlineReplicaSessionBinding ?? null,
@@ -1858,6 +1932,20 @@ export function TasksClient({
   }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
 
   useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
+
+  useEffect(() => {
+    if (!offlineCaptureError) {
+      notifications.dismiss("tasks-offline-capture-error");
+      return;
+    }
+    showTasksNotification(() => {
+      notifications.error("Offline capture needs attention", {
+        id: "tasks-offline-capture-error",
+        description: offlineCaptureError.message,
+        duration: Number.POSITIVE_INFINITY
+      });
+    });
+  }, [offlineCaptureError, showTasksNotification]);
 
   const focusInspectorClose = useCallback(() => {
     requestAnimationFrame(() => {
@@ -3303,7 +3391,21 @@ export function TasksClient({
     setListSaving(true);
     try {
       const archivedList = await mutateList(selectedList, "archive");
-      setListUndo({ kind: "archive", list: archivedList });
+      const undo: ListUndo = { kind: "archive", list: archivedList };
+      setListUndo(undo);
+      showTasksNotification(() => {
+        notifications.action(`Archived List “${archivedList.name}”`, {
+          id: "tasks-list-archive-undo",
+          description: "Its tasks remain available in Archived items.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              notifications.dismiss("tasks-list-archive-undo");
+              void undoListChange(undo);
+            }
+          }
+        });
+      });
       setError(null);
       navigateToView("all");
     } catch (archiveError) {
@@ -3321,6 +3423,7 @@ export function TasksClient({
     try {
       await mutateList(list, "restore");
       setListUndo(null);
+      notifications.dismiss("tasks-list-archive-undo");
       setError(null);
       setRefreshRevision((current) => current + 1);
     } catch (restoreError) {
@@ -3332,10 +3435,10 @@ export function TasksClient({
     }
   }
 
-  async function undoListChange() {
-    if (!listUndo || listSaving || readOnly) return;
-    if (listUndo.kind === "archive") {
-      await restoreList(listUndo.list);
+  async function undoListChange(change: ListUndo | null = listUndo) {
+    if (!change || listSaving || readOnly) return;
+    if (change.kind === "archive") {
+      await restoreList(change.list);
       return;
     }
 
@@ -3344,7 +3447,7 @@ export function TasksClient({
       const restored =
         mode === "mock"
           ? {
-              ...listUndo.list,
+              ...change.list,
               archivedAt: null,
               version: 1
             }
@@ -3355,18 +3458,19 @@ export function TasksClient({
                   headers: { "content-type": "application/json" },
                   body: JSON.stringify({
                     mutationId: createMutationId(),
-                    name: listUndo.list.name,
-                    icon: listUndo.list.icon,
-                    colorToken: listUndo.list.colorToken,
-                    listId: listUndo.list.id,
-                    restoreMutationId: listUndo.restoreMutationId,
-                    sortKey: listUndo.list.sortKey
+                    name: change.list.name,
+                    icon: change.list.icon,
+                    colorToken: change.list.colorToken,
+                    listId: change.list.id,
+                    restoreMutationId: change.restoreMutationId,
+                    sortKey: change.list.sortKey
                   })
                 })
               )
             ).list;
       mergeList(restored);
       setListUndo(null);
+      notifications.dismiss("tasks-list-remove-undo");
       setStatusMessage(`Restored empty List ${restored.name}.`);
       setError(null);
       navigateToView(`list:${restored.id}`);
@@ -3472,11 +3576,26 @@ export function TasksClient({
       );
     }
     removeListLocally(intent.list.id);
-    setListUndo(
+    const undo: ListUndo | null =
       intent.taskCount === 0
         ? { kind: "remove_empty", list: intent.list, restoreMutationId: removalMutationId }
-        : null
-    );
+        : null;
+    setListUndo(undo);
+    if (undo) {
+      showTasksNotification(() => {
+        notifications.action(`Removed empty List “${intent.list.name}”`, {
+          id: "tasks-list-remove-undo",
+          description: "Undo restores the List.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              notifications.dismiss("tasks-list-remove-undo");
+              void undoListChange(undo);
+            }
+          }
+        });
+      });
+    }
     setListRemovalIntent(null);
     setListRemovalConfirmation("");
     setError(null);
@@ -4523,6 +4642,19 @@ export function TasksClient({
         expectedVersion: selectedLabel.version
       });
       setLabelUndo(archived);
+      showTasksNotification(() => {
+        notifications.action(`Archived label “${archived.name}”`, {
+          id: "tasks-label-undo",
+          description: "Its filter remains active, and results were not broadened.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              notifications.dismiss("tasks-label-undo");
+              void restoreLabel(archived);
+            }
+          }
+        });
+      });
       setLabelRenameOpen(false);
       setLabelColorOpen(false);
       setError(null);
@@ -4546,6 +4678,7 @@ export function TasksClient({
         expectedVersion: label.version
       });
       setLabelUndo(null);
+      notifications.dismiss("tasks-label-undo");
       setError(null);
     } catch (restoreError) {
       setError(
@@ -4814,7 +4947,19 @@ export function TasksClient({
         viewId: selectedSavedView.id,
         expectedVersion: selectedSavedView.version
       });
-      setSavedViewUndo(archived);
+      showTasksNotification(() => {
+        notifications.action(`Archived saved view “${archived.name}”`, {
+          id: "tasks-saved-view-undo",
+          description: "Its saved filters remain available in Archived items.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              notifications.dismiss("tasks-saved-view-undo");
+              void restoreSavedView(archived);
+            }
+          }
+        });
+      });
       setActiveSavedViewId(null);
       setSavedViewRenameOpen(false);
       setError(null);
@@ -4840,7 +4985,7 @@ export function TasksClient({
         viewId: view.id,
         expectedVersion: view.version
       });
-      setSavedViewUndo(null);
+      notifications.dismiss("tasks-saved-view-undo");
       setError(null);
     } catch (restoreError) {
       setError(
@@ -5091,7 +5236,20 @@ export function TasksClient({
     if (!item) return;
     try {
       await offlineQuickAdd.deleteCapture(itemId);
-      setOfflineDeleteUndo({ id: item.id, title: item.title });
+      const undo = { id: item.id, title: item.title };
+      setOfflineDeleteUndo(undo);
+      showTasksNotification(() => {
+        notifications.action(`Deleted “${item.title}” from this device`, {
+          id: "tasks-offline-delete-undo",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              notifications.dismiss("tasks-offline-delete-undo");
+              void undoOfflineCaptureDelete(undo);
+            }
+          }
+        });
+      });
       setError(null);
     } catch (deleteError) {
       setError(
@@ -5102,11 +5260,14 @@ export function TasksClient({
     }
   }
 
-  async function undoOfflineCaptureDelete() {
-    if (!offlineDeleteUndo) return;
+  async function undoOfflineCaptureDelete(
+    deletedCapture: { id: string; title: string } | null = offlineDeleteUndo
+  ) {
+    if (!deletedCapture) return;
     try {
-      await offlineQuickAdd.undoDelete(offlineDeleteUndo.id);
+      await offlineQuickAdd.undoDelete(deletedCapture.id);
       setOfflineDeleteUndo(null);
+      notifications.dismiss("tasks-offline-delete-undo");
       setError(null);
     } catch (undoError) {
       setError(
@@ -5615,7 +5776,10 @@ export function TasksClient({
             }
           );
           if (recurring.handled) {
-            if (action === "trash") setTrashUndo(null);
+            if (action === "trash") {
+              setTrashUndo(null);
+              notifications.dismiss("tasks-task-trash-undo");
+            }
             setError(null);
             setStatusMessage(
               action === "complete"
@@ -5664,8 +5828,26 @@ export function TasksClient({
         if (action === "trash") removeBraindumpTaskLocally(savedTask.id);
         else mergeTaskLocally(savedTask);
       }
-      if (action === "trash" && savedTask) setTrashUndo(savedTask);
-      if (action === "restore" && trashUndo?.id === task.id) setTrashUndo(null);
+      if (action === "trash" && savedTask) {
+        setTrashUndo(savedTask);
+        showTasksNotification(() => {
+          notifications.action(`Moved “${savedTask.title}” to Trash`, {
+            id: "tasks-task-trash-undo",
+            description: "Undo restores its previous placement.",
+            action: {
+              label: "Undo",
+              onClick: () => {
+                notifications.dismiss("tasks-task-trash-undo");
+                void undoTaskTrash(savedTask);
+              }
+            }
+          });
+        });
+      }
+      if (action === "restore" && trashUndo?.id === task.id) {
+        setTrashUndo(null);
+        notifications.dismiss("tasks-task-trash-undo");
+      }
       setError(null);
       setStatusMessage(
         action === "complete"
@@ -5693,13 +5875,15 @@ export function TasksClient({
     if (await mutateTask(task, "trash")) closeTaskInspector();
   }
 
-  async function undoTaskTrash() {
-    const task = trashUndo;
+  async function undoTaskTrash(trashedTask: PlannerTask | null = trashUndo) {
+    const task = trashedTask;
     if (!task) return;
     restoredTaskFocusRef.current = task.id;
     if (await mutateTask(task, "restore")) {
       setTrashUndo(null);
+      notifications.dismiss("tasks-task-trash-undo");
       setStatusMessage(`Restored ${task.title}.`);
+      focusTaskLibraryTask(task.id);
     } else {
       restoredTaskFocusRef.current = null;
     }
@@ -6991,47 +7175,6 @@ export function TasksClient({
         </QuickAddPopup>
       ) : null}
 
-      {offlineDeleteUndo ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="min-w-0 truncate">
-            Deleted device-local capture “{offlineDeleteUndo.title}”.
-          </span>
-          <Button type="button" variant="outline" size="sm" onClick={undoOfflineCaptureDelete}>
-            Undo
-          </Button>
-        </div>
-      ) : null}
-
-      {trashUndo ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="min-w-0 truncate">Moved “{trashUndo.title}” to Trash.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={serverOnlyTaskChangesDisabled || pendingTaskId === trashUndo.id}
-            onClick={() => void undoTaskTrash()}
-          >
-            Undo
-          </Button>
-        </div>
-      ) : null}
-
-      {offlineCaptureEnabled && (offlineQuickAdd.storageError || offlineQuickAdd.lastError) ? (
-        <div
-          role="alert"
-          className="mx-auto mt-3 max-w-4xl rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning-foreground"
-        >
-          {(offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)?.message}
-        </div>
-      ) : null}
-
       {listRenameOpen && selectedList ? (
         <form
           role="dialog"
@@ -7160,27 +7303,6 @@ export function TasksClient({
         />
       ) : null}
 
-      {listUndo ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="min-w-0 truncate">
-            {listUndo.kind === "archive" ? "Archived" : "Removed empty List"} “{listUndo.list.name}
-            ”.
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={listSaving || readOnly}
-            onClick={() => void undoListChange()}
-          >
-            Undo
-          </Button>
-        </div>
-      ) : null}
-
       {labelRenameOpen && selectedLabel ? (
         <form
           role="dialog"
@@ -7279,24 +7401,6 @@ export function TasksClient({
         </form>
       ) : null}
 
-      {labelUndo ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="min-w-0 truncate">Archived “{labelUndo.name}”.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={labelChangesDisabled}
-            onClick={() => void restoreLabel(labelUndo)}
-          >
-            Undo
-          </Button>
-        </div>
-      ) : null}
-
       {savedViewComposerOpen ? (
         <form
           role="dialog"
@@ -7383,34 +7487,6 @@ export function TasksClient({
             </Button>
           </div>
         </form>
-      ) : null}
-
-      {savedViewUndo ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="min-w-0 truncate">Archived “{savedViewUndo.name}”.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={savedViewChangesDisabled}
-            onClick={() => void restoreSavedView(savedViewUndo)}
-          >
-            Undo
-          </Button>
-        </div>
-      ) : null}
-
-      {unavailableLabelIds.length > 0 ? (
-        <div
-          role="status"
-          className="mx-auto mt-3 max-w-4xl rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning-foreground"
-        >
-          This view references {unavailableLabelIds.length === 1 ? "a label" : "labels"} that cannot
-          be selected now. The filter remains active and has not been broadened.
-        </div>
       ) : null}
 
       {statusMessage ? (
