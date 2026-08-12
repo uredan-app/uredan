@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
-- Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, and task provenance)
+- Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and
@@ -52,7 +52,9 @@ An event:
   copies its bounded title, selected local day, and available scheduled
   time/duration into a new task; the task retains a read-only Google Calendar
   origin label and validated source link without synchronizing later edits in
-  either direction;
+  either direction; creation is idempotent while any linked task remains active,
+  but moving every linked task to Trash or permanently deleting it makes the
+  event eligible for another explicit task creation;
 - may be dismissed from the ordinary Planner through a reversible owner-scoped
   preference without disappearing from Plan/Timeline or changing the provider;
 - cannot be edited, accepted, declined, deleted, or created through Uredan;
@@ -253,13 +255,15 @@ projection.
 When the same shared Google calendar is selected through more than one account,
 each connection may synchronize it independently but the exact calendar/event
 identity renders once. Uredan never fuzzy-merges events by title, time, or
-similarity and never merges an event with a Uredan task. It retains separate
-source observations and selects one complete, fresh, authorized observation
-deterministically rather than combining fields. If that observation disappears,
-the remaining authorized observation takes over; a less-permissive remaining
-source causes immediate redaction. Calendar selection explains when the exact
-calendar is also enabled through another account, so disabling one source may
-legitimately leave the event visible.
+similarity and never merges an event record with a Uredan task record. A task
+created explicitly from an event retains an exact owner/event association used
+only for provenance, idempotency, and projection deduplication. Uredan retains
+separate source observations and selects one complete, fresh, authorized
+observation deterministically rather than combining fields. If that observation
+disappears, the remaining authorized observation takes over; a less-permissive
+remaining source causes immediate redaction. Calendar selection explains when
+the exact calendar is also enabled through another account, so disabling one
+source may legitimately leave the event visible.
 
 Provider summaries, calendar labels, status fields, and URLs are untrusted
 boundary input. Normalize and length-limit strings and render them only as text.
@@ -271,26 +275,36 @@ non-color-only state. When calendar labels are ambiguous, provenance includes
 the verified account email. An exact event reachable through more than one
 account may expose **Available via 2 accounts** in details and accessible
 metadata without rendering a duplicate block. Events remain structurally and
-behaviorally distinct from task blocks. Overlap between events and tasks is
-visible and accessible but does not mutate either object.
+behaviorally distinct from task blocks. Unrelated overlap between events and
+tasks is visible and accessible but does not mutate either object. When an
+active task is linked through explicit event-to-task creation, Plan and Timeline
+render only the task and give it a visible calendar-origin indicator; the
+external event remains a separate read-only record and still contributes its
+Busy interval to derived placement.
 
 In the ordinary Planner, the same projection uses a compact task-like card with
 its local scheduled time or **All day**, source, and visible **Busy** or **Free**
 state. The card has explicit **Create task** and labelled **Dismiss** actions,
 plus the existing validated Google link when available. It never renders a task
-checkbox or task property controls. Creating a task or dismissing the card hides
-that event only from the ordinary Planner; Plan and Timeline retain the source
-event and its Busy-time effect. Dismiss offers Undo and is persisted per owner
-and exact canonical event identity.
+checkbox or task property controls. Creating a task hides the event card and its
+Plan/Timeline block only while at least one exactly linked task remains active.
+Moving the last linked task to recoverable Trash, or permanently deleting it,
+restores the event and its **Create task** action; Undo or an ordinary Trash
+restore hides it again. Dismissing the event hides only its ordinary Planner
+card, not its Plan/Timeline block or Busy-time effect. Plan and Timeline expose
+the same direct **Create task** action on an unlinked event without adding a
+modal or changing the external event. Dismiss offers Undo and is persisted per
+owner and exact canonical event identity.
 
 The shared `@uredan/ui` `DayTimeline` owns one provider-neutral interval model
 and combined task/event lane calculation. Busy timed event intervals participate
-in derived automatic task placement after fixed tasks are known; Free events do
-not. Fixed task starts remain user-authoritative, task order never changes, and
-no inferred start is persisted. No event may geometrically cover or hit-test
-above task move/resize controls. An event is a non-focusable semantic group
-whose only Timeline tab stop is its validated external link with a 44 × 44 px
-effective touch target. An event-only day suppresses the centered task-empty
+in derived automatic task placement after fixed tasks are known even when an
+exact linked task suppresses the event's visual block; Free events do not. Fixed
+task starts remain user-authoritative, task order never changes, and no inferred
+start is persisted. No event may geometrically cover or hit-test above task
+move/resize controls. An event is a non-focusable semantic group; its direct
+**Create task** action and validated external link are independent 44 × 44 px
+effective touch targets. An event-only day suppresses the centered task-empty
 message over the scale while leaving ordinary Plan task creation available.
 
 ### Provider-neutral data and synchronization

@@ -36,7 +36,8 @@ function task(id: string, values: Partial<TaskView> = {}): TaskView {
     updatedAt: new Date("2026-08-02T08:00:00.000Z"),
     ...values,
     originKind: values.originKind ?? null,
-    originUrl: values.originUrl ?? null
+    originUrl: values.originUrl ?? null,
+    originEventId: values.originEventId ?? null
   };
 }
 

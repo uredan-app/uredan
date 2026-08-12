@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "origin_event_id" uuid;

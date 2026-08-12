@@ -53,7 +53,8 @@ function task(id: string, values: Partial<TaskView> = {}): TaskView {
     positionKey: values.positionKey ?? null,
     revision: values.revision ?? null,
     originKind: values.originKind ?? null,
-    originUrl: values.originUrl ?? null
+    originUrl: values.originUrl ?? null,
+    originEventId: values.originEventId ?? null
   };
 }
 

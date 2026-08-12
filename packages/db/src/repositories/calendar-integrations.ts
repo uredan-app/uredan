@@ -36,12 +36,15 @@ import {
   calendarProjectionStates,
   calendarWatchChannels,
   profiles,
+  taskTrash,
+  tasks,
   type CalendarConnection,
   type CalendarConnectionCalendar,
   type CalendarOAuthTransaction,
   type CalendarProviderSubjectQuarantine,
   type CalendarWatchChannel
 } from "../schema";
+import { lockTaskSyncOwner } from "../task-sync";
 import { ianaTimezoneSchema } from "../timezone";
 import { createTaskRepository } from "./tasks";
 
@@ -4353,6 +4356,7 @@ export function createCalendarIntegrationRepository(
         await transaction.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
         );
+        await lockTaskSyncOwner(transaction as never, ownerId);
         const [event] = await transaction
           .select({ id: calendarEvents.id })
           .from(calendarEvents)
@@ -4371,7 +4375,13 @@ export function createCalendarIntegrationRepository(
           )
           .for("update")
           .limit(1);
-        if (current?.disposition === "task_created") {
+        const activeLinkedTaskId = await findActiveLinkedCalendarTaskId(
+          transaction as unknown as Database,
+          ownerId,
+          eventId,
+          current?.taskId
+        );
+        if (activeLinkedTaskId) {
           throw new CalendarIntegrationConflictError(
             "An event with a created task cannot be restored to the Planner."
           );
@@ -4417,6 +4427,7 @@ export function createCalendarIntegrationRepository(
         await transaction.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
         );
+        await lockTaskSyncOwner(transaction as never, ownerId);
         const [current] = await transaction
           .select()
           .from(calendarEventPlannerStates)
@@ -4428,8 +4439,26 @@ export function createCalendarIntegrationRepository(
           )
           .for("update")
           .limit(1);
-        if (current?.disposition === "task_created" && current.taskId) {
-          return { eventId, plannerDisposition: "task_created", taskId: current.taskId };
+        if (current?.taskId) {
+          await transaction
+            .update(tasks)
+            .set({ originEventId: eventId })
+            .where(
+              and(
+                eq(tasks.ownerId, ownerId),
+                eq(tasks.id, current.taskId),
+                isNull(tasks.originEventId)
+              )
+            );
+        }
+        const activeLinkedTaskId = await findActiveLinkedCalendarTaskId(
+          transaction as unknown as Database,
+          ownerId,
+          eventId,
+          current?.taskId
+        );
+        if (activeLinkedTaskId) {
+          return { eventId, plannerDisposition: "task_created", taskId: activeLinkedTaskId };
         }
 
         const projection = await listCalendarEventProjections(
@@ -4455,6 +4484,7 @@ export function createCalendarIntegrationRepository(
           {
             title: event.title,
             notes: null,
+            originEventId: eventId,
             originUrl: event.source.externalUrl,
             plannedMinutes: fields.plannedMinutes,
             plannedStartMinutes: fields.plannedStartMinutes,
@@ -4584,6 +4614,35 @@ async function readCalendarProjectionEpoch(
     : EMPTY_CALENDAR_PROJECTION_EPOCH;
 }
 
+async function findActiveLinkedCalendarTaskId(
+  database: Database,
+  ownerId: string,
+  eventId: string,
+  legacyTaskId: string | null | undefined
+): Promise<string | null> {
+  const linkCondition = legacyTaskId
+    ? or(eq(tasks.originEventId, eventId), eq(tasks.id, legacyTaskId))
+    : eq(tasks.originEventId, eventId);
+  const [linkedTask] = await database
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.ownerId, ownerId),
+        linkCondition,
+        sql`not exists (
+          select 1
+          from ${taskTrash}
+          where ${taskTrash.ownerId} = ${ownerId}
+            and ${taskTrash.taskId} = ${tasks.id}
+        )`
+      )
+    )
+    .orderBy(asc(tasks.createdAt), asc(tasks.id))
+    .limit(1);
+  return linkedTask?.id ?? null;
+}
+
 async function listCalendarEventProjections(
   database: Database,
   ownerIdValue: string,
@@ -4621,6 +4680,27 @@ async function listCalendarEventProjections(
     or ${calendarConnectionCalendars.status} not in ('healthy', 'syncing')
     or ${calendarConnections.status} not in ('healthy', 'syncing')
   )`;
+  const plannerDispositionSql = sql<"visible" | "dismissed" | "task_created">`
+    case
+      when exists (
+        select 1
+        from ${tasks}
+        where ${tasks.ownerId} = ${calendarEventObservations.ownerId}
+          and (
+            ${tasks.originEventId} = ${calendarEvents.id}
+            or ${tasks.id} = ${calendarEventPlannerStates.taskId}
+          )
+          and not exists (
+            select 1
+            from ${taskTrash}
+            where ${taskTrash.ownerId} = ${tasks.ownerId}
+              and ${taskTrash.taskId} = ${tasks.id}
+          )
+      ) then 'task_created'
+      when ${calendarEventPlannerStates.disposition} = 'dismissed' then 'dismissed'
+      else 'visible'
+    end
+  `;
   const eligibleRows = database.$with("eligible_calendar_projection_rows").as(
     database
       .select({
@@ -4641,7 +4721,7 @@ async function listCalendarEventProjections(
         externalUrl: calendarEventObservations.externalUrl,
         projectionStale: projectionStaleSql.as("projection_stale"),
         lastConfirmedAt: calendarEventObservations.lastConfirmedAt,
-        plannerDisposition: calendarEventPlannerStates.disposition
+        plannerDisposition: plannerDispositionSql.as("planner_disposition")
       })
       .from(calendarEventObservations)
       .innerJoin(

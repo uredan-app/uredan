@@ -38,6 +38,7 @@ function generatedTask(version = 1): TaskView {
     notes: template.notes,
     originKind: null,
     originUrl: null,
+    originEventId: null,
     plannedMinutes: template.plannedMinutes,
     plannedStartMinutes: null,
     priority: template.priority,

@@ -89,6 +89,7 @@ export const tasks = pgTable(
     notes: text("notes"),
     originKind: text("origin_kind").$type<"google_calendar">(),
     originUrl: text("origin_url"),
+    originEventId: uuid("origin_event_id"),
     plannedMinutes: integer("planned_minutes"),
     plannedStartMinutes: integer("planned_start_minutes"),
     priority: taskPriority("priority").notNull().default("none"),
