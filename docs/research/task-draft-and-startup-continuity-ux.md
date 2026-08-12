@@ -234,3 +234,74 @@ navigation, and Today recovery retain their current controls and step counts.
   recycling, and mobile's independent selected-day behavior.
 - Run formatting, architecture, MCP parity, lint, typecheck, focused Planner
   Chromium coverage, and the app build.
+
+## Narrow follow-up: keep Planner range refresh visually quiet
+
+Reviewed: 2026-08-12
+
+### User outcome and frequency
+
+People should keep reading and using the Planner without task rows moving when
+its active date range refreshes. Range refresh runs during ordinary Planner use,
+including range navigation and server reconciliation. Success means loading adds
+no visible row or copy above the task stack and changes no column geometry.
+
+### Existing journey and regression surface
+
+Planner day and weekly Backlog columns currently replace their task stack with
+visible `Loading tasks` or `Loading backlog` copy while a previously unloaded
+part of the range resolves. That temporary row changes the list position before
+disappearing. The standard flow remains open or navigate Planner -> read or act
+on tasks, with a step delta of zero. The regression surface is day and Backlog
+range loading, retained task projections, disabled placement controls, focus,
+mobile and desktop geometry, contextual failures, and assistive loading state.
+
+### Current pattern evidence
+
+This document already requires the live Planner to reveal content without a
+second visible list-level loading phase. The product UI guidelines also require
+current application content to remain mounted after initial load and reserve
+visible feedback for actionable failures. The Tasks library already keeps its
+rows in place during a background refresh. This is a narrow correction to that
+accepted pattern, so external workflow research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Keep the loading row but reserve permanent space for it. Rejected because it
+   leaves routine synchronization competing with the user's tasks.
+2. Replace the row with a spinner or skeleton. Rejected because it still makes
+   background work visible and can replace confirmed task content.
+3. Keep the existing column geometry and task projection visually unchanged,
+   expose only the existing non-visual busy state, and render contextual copy
+   only if loading fails. Selected because it removes the distraction without
+   hiding recovery.
+
+### Recommended integration and before/after steps
+
+Day and weekly Backlog range loading adds no visible content. Existing tasks,
+headers, totals, and focus remain where they were; unavailable mutation controls
+retain their current disabled boundary until the range is authoritative. A
+failed unresolved range still shows its existing inline error and retry guidance.
+Initial route loading keeps the one route-shaped Planner skeleton.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, keyboard, touch, focus, and reduced-motion behavior
+  keep the same controls and geometry. Loading moves no focus.
+- Empty unresolved ranges do not show a false empty-state message. Loaded empty
+  ranges retain their ordinary empty treatment.
+- Error feedback remains visible and announced; read-only, rollback,
+  destructive, and disabled behavior is unchanged.
+- The range keeps its existing `aria-busy` state while unresolved, without a
+  duplicate live-region announcement for routine loading.
+- Task data, replica synchronization, ownership, entitlement, browser and MCP
+  capabilities, and server authority do not change.
+
+### Verification plan
+
+- Unit-test that unresolved loading produces no visible range message while an
+  unresolved failure retains the correct day or Backlog error.
+- Assert no visible `Loading tasks` or `Loading backlog` copy remains in the
+  Planner implementation, while route skeleton and contextual failure copy stay.
+- Run focused Planner unit and Chromium coverage plus formatting, architecture,
+  MCP parity, lint, typecheck, and the app build.
