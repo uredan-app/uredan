@@ -182,6 +182,7 @@ import {
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
+import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
 import { TasksLoadingSkeleton } from "./tasks-loading-skeleton";
@@ -1416,6 +1417,10 @@ export function TasksClient({
   const [labelComposerSurface, setLabelComposerSurface] = useState<TaskLibraryActionSurface | null>(
     null
   );
+  const [listLabelManagerOpen, setListLabelManagerOpen] = useState(false);
+  const [listLabelManagerLoading, setListLabelManagerLoading] = useState(false);
+  const [listLabelManagerError, setListLabelManagerError] = useState<string | null>(null);
+  const [listLabelSaving, setListLabelSaving] = useState(false);
   const [labelName, setLabelName] = useState("");
   const [labelColorToken, setLabelColorToken] = useState<TaskLabelColorToken>("stone");
   const [labelRenameOpen, setLabelRenameOpen] = useState(false);
@@ -1490,6 +1495,8 @@ export function TasksClient({
   function closeManagementEditors(restoreFocus = true) {
     setListComposerSurface(null);
     setListRenameOpen(false);
+    setListLabelManagerOpen(false);
+    setListLabelManagerError(null);
     setLabelComposerSurface(null);
     setLabelRenameOpen(false);
     setLabelColorOpen(false);
@@ -2850,6 +2857,7 @@ export function TasksClient({
       pendingTaskId !== null ||
       batchSaving ||
       listSaving ||
+      listLabelSaving ||
       labelSaving ||
       savedViewSaving ||
       selectingAllFiltered ||
@@ -2868,6 +2876,9 @@ export function TasksClient({
   const selectedList = selectedView.startsWith("list:")
     ? lists.find((list) => list.id === selectedView.slice("list:".length))
     : undefined;
+  const selectedListLabels = selectedList
+    ? listLabels.filter((label) => label.listId === selectedList.id)
+    : [];
   const selectedSavedView =
     activeSavedViewId === null
       ? undefined
@@ -3981,6 +3992,229 @@ export function TasksClient({
     } finally {
       setBatchSaving(false);
     }
+  }
+
+  async function loadListLabelCatalog(list: TaskLibraryList) {
+    setListLabelManagerError(null);
+    if (mode === "mock" || !offlineQuickAdd.online) {
+      setListLabelManagerLoading(false);
+      return;
+    }
+    setListLabelManagerLoading(true);
+    try {
+      const payload = await readJson<{ labels: TaskLibraryLabel[] }>(
+        await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=all`, {
+          cache: "no-store"
+        })
+      );
+      setListLabels((current) => [
+        ...current.filter((label) => label.listId !== list.id),
+        ...payload.labels
+      ]);
+    } catch (loadError) {
+      setListLabelManagerError(
+        loadError instanceof Error ? loadError.message : "List labels could not be loaded."
+      );
+    } finally {
+      setListLabelManagerLoading(false);
+    }
+  }
+
+  function mergeListLabel(nextLabel: TaskLibraryLabel) {
+    setListLabels((current) => [
+      ...current.filter((label) => label.id !== nextLabel.id),
+      nextLabel
+    ]);
+  }
+
+  async function applyListLabelCommand(
+    list: TaskLibraryList,
+    command:
+      | {
+          kind: "create";
+          expectedCount: number;
+          idempotencyKey: string;
+          id: string;
+          name: string;
+          colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "rename";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          name: string;
+        }
+      | {
+          kind: "set_color";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+          colorToken: TaskLabelColorToken;
+        }
+      | {
+          kind: "archive" | "restore";
+          idempotencyKey: string;
+          labelId: string;
+          expectedVersion: number;
+        }
+  ): Promise<TaskLibraryLabel> {
+    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+      throw new Error("List-label changes are unavailable while Tasks is read-only or offline.");
+    }
+    if (mode === "live") {
+      const { label } = await readJson<{ label: TaskLibraryLabel }>(
+        await fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ command })
+        })
+      );
+      mergeListLabel(label);
+      return label;
+    }
+
+    if (command.kind === "create") {
+      const label: TaskLibraryLabel = {
+        id: command.id,
+        name: command.name,
+        normalizedName: command.name.trim().toLocaleLowerCase("en"),
+        colorToken: command.colorToken,
+        listId: list.id,
+        archived: false,
+        version: 1
+      };
+      mergeListLabel(label);
+      return label;
+    }
+
+    const current = listLabels.find(
+      (label) => label.id === command.labelId && label.listId === list.id
+    );
+    if (!current) throw new Error("The List label is unavailable.");
+    const label: TaskLibraryLabel = {
+      ...current,
+      ...(command.kind === "rename"
+        ? {
+            name: command.name,
+            normalizedName: command.name.trim().toLocaleLowerCase("en")
+          }
+        : {}),
+      ...(command.kind === "set_color" ? { colorToken: command.colorToken } : {}),
+      ...(command.kind === "archive"
+        ? { archived: true }
+        : command.kind === "restore"
+          ? { archived: false }
+          : {}),
+      version: current.version + 1
+    };
+    mergeListLabel(label);
+    return label;
+  }
+
+  async function withListLabelSaving<T>(action: () => Promise<T>): Promise<T> {
+    if (listLabelSaving) throw new Error("Another List-label change is still saving.");
+    setListLabelSaving(true);
+    try {
+      return await action();
+    } finally {
+      setListLabelSaving(false);
+    }
+  }
+
+  async function createManagedListLabel(
+    name: string,
+    colorToken: TaskLabelColorToken
+  ): Promise<TaskLibraryLabel> {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    return withListLabelSaving(async () => {
+      const label = await applyListLabelCommand(selectedList, {
+        kind: "create",
+        expectedCount: selectedListLabels.length,
+        idempotencyKey: createMutationId(),
+        id: createMutationId(),
+        name,
+        colorToken
+      });
+      setStatusMessage(`Created ${label.name} for ${selectedList.name}.`);
+      return label;
+    });
+  }
+
+  async function renameManagedListLabel(label: ListLabelManagerLabel, name: string) {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    await withListLabelSaving(async () => {
+      await applyListLabelCommand(selectedList, {
+        kind: "rename",
+        idempotencyKey: createMutationId(),
+        labelId: label.id,
+        expectedVersion: label.version,
+        name
+      });
+      setStatusMessage(`Renamed the List label to ${name}.`);
+    });
+  }
+
+  async function recolorManagedListLabel(
+    label: ListLabelManagerLabel,
+    colorToken: TaskLabelColorToken
+  ) {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    await withListLabelSaving(async () => {
+      await applyListLabelCommand(selectedList, {
+        kind: "set_color",
+        idempotencyKey: createMutationId(),
+        labelId: label.id,
+        expectedVersion: label.version,
+        colorToken
+      });
+      setStatusMessage(`Changed ${label.name} to ${TASK_LABEL_COLOR_NAMES[colorToken]}.`);
+    });
+  }
+
+  async function setManagedListLabelArchived(label: ListLabelManagerLabel, archived: boolean) {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    await withListLabelSaving(async () => {
+      await applyListLabelCommand(selectedList, {
+        kind: archived ? "archive" : "restore",
+        idempotencyKey: createMutationId(),
+        labelId: label.id,
+        expectedVersion: label.version
+      });
+      setStatusMessage(`${archived ? "Archived" : "Restored"} ${label.name}.`);
+    });
+  }
+
+  async function permanentlyRemoveManagedListLabel(label: ListLabelManagerLabel) {
+    if (!selectedList) throw new Error("The selected List is no longer available.");
+    await withListLabelSaving(async () => {
+      if (mode === "live") {
+        await readJson<{ labelId: string; removed: true; version: number }>(
+          await fetch(`/api/task-system/list-labels/${encodeURIComponent(label.id)}`, {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createMutationId(),
+              expectedVersion: label.version
+            })
+          })
+        );
+      }
+      setListLabels((current) => current.filter((candidate) => candidate.id !== label.id));
+      setTasks((current) => current.map((task) => removeLabelAssignmentFromTask(task, label.id)));
+      setBraindumpTasks((current) =>
+        current.map((task) => removeLabelAssignmentFromTask(task, label.id))
+      );
+      setCompletedBraindumpTasks((current) =>
+        current.map((task) => removeLabelAssignmentFromTask(task, label.id))
+      );
+      mockTasksRef.current = mockTasksRef.current.map((task) =>
+        removeLabelAssignmentFromTask(task, label.id)
+      );
+      setStatusMessage(
+        `Permanently deleted ${label.name}. Its assignments were removed; tasks were preserved.`
+      );
+    });
   }
 
   function mergeLabel(nextLabel: TaskLibraryLabel) {
@@ -6336,6 +6570,20 @@ export function TasksClient({
               Edit List
             </DropdownMenuItem>
             <DropdownMenuItem
+              disabled={listSaving || listLabelSaving}
+              onClick={() => {
+                const trigger = taskLibraryOverflowTriggerRef.current;
+                if (!trigger) return;
+                openManagementEditor(trigger, () => {
+                  setListLabelManagerOpen(true);
+                  void loadListLabelCatalog(selectedList);
+                });
+              }}
+            >
+              <TagIcon />
+              Labels
+            </DropdownMenuItem>
+            <DropdownMenuItem
               disabled={readOnly || listSaving || selectedListIndex <= 0}
               onClick={() => void moveSelectedList(-1)}
             >
@@ -6736,6 +6984,39 @@ export function TasksClient({
             </Button>
           </div>
         </form>
+      ) : null}
+
+      {listLabelManagerOpen && selectedList ? (
+        <ListLabelManager
+          listName={selectedList.name}
+          labels={selectedListLabels}
+          loading={listLabelManagerLoading}
+          pending={listLabelSaving}
+          disabled={
+            readOnly ||
+            (mode === "live" && !offlineQuickAdd.online) ||
+            Boolean(listLabelManagerError)
+          }
+          disabledReason={
+            readOnly
+              ? "List labels are read-only."
+              : mode === "live" && !offlineQuickAdd.online
+                ? "Connect to the internet to change List labels."
+                : listLabelManagerError
+                  ? "Retry loading before changing List labels."
+                  : undefined
+          }
+          error={listLabelManagerError}
+          className={TASK_LIBRARY_EDITOR_CLASS_NAME}
+          onRetry={() => void loadListLabelCatalog(selectedList)}
+          onClose={() => closeManagementEditors()}
+          onCreate={createManagedListLabel}
+          onRename={renameManagedListLabel}
+          onSetColor={recolorManagedListLabel}
+          onArchive={(label) => setManagedListLabelArchived(label, true)}
+          onRestore={(label) => setManagedListLabelArchived(label, false)}
+          onRemove={permanentlyRemoveManagedListLabel}
+        />
       ) : null}
 
       {listUndo ? (
