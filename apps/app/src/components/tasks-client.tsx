@@ -34,7 +34,7 @@ import {
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { copyTasksToClipboard } from "@/lib/task-copy";
-import { sharedTaskListId } from "@/lib/task-label-context";
+import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
 import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
 import {
@@ -5821,21 +5821,24 @@ export function TasksClient({
     const contextLabelsLoading = metadataLoading;
     const contextLabelsAvailable = activeLabels.length + contextListLabels.length > 0;
 
-    const renderLabelChoice = (labelOption: TaskLibraryLabel) => (
-      <ContextMenuCheckboxItem
-        key={labelOption.id}
-        checked={contextTasks.every((candidate) => candidate.labelIds?.includes(labelOption.id))}
-        icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
-        disabled={
-          contextMutationDisabled ||
-          contextLabelsLoading ||
-          (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
-        }
-        onCheckedChange={(checked) => void toggleLabelForSelectedTasks(labelOption.id, checked)}
-      >
-        {labelOption.name}
-      </ContextMenuCheckboxItem>
-    );
+    const renderLabelChoice = (labelOption: TaskLibraryLabel) => {
+      const selectionState = taskLabelSelectionState(contextTasks, labelOption.id);
+      return (
+        <ContextMenuCheckboxItem
+          key={labelOption.id}
+          checked={selectionState === "mixed" ? "mixed" : selectionState === "all"}
+          icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
+          disabled={
+            contextMutationDisabled ||
+            contextLabelsLoading ||
+            (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+          }
+          onCheckedChange={(checked) => void toggleLabelForSelectedTasks(labelOption.id, checked)}
+        >
+          {labelOption.name}
+        </ContextMenuCheckboxItem>
+      );
+    };
 
     return (
       <ContextMenuContent

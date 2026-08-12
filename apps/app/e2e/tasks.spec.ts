@@ -1154,6 +1154,7 @@ test("creates and restores a label that belongs only to the task's List", async 
   await selectTaskView(page, "All");
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await selectTask(page, "Review launch notes");
+  await selectTask(page, "Shape the day before it shapes you");
   await page.getByRole("combobox", { name: "Assign selected tasks" }).click();
   await page.getByRole("option", { name: "Client launch" }).click();
   await selectTaskView(page, "Client launch");
@@ -1180,15 +1181,39 @@ test("creates and restores a label that belongs only to the task's List", async 
 
   if (testInfo.project.name === "chromium-desktop-1280") {
     await inspector.locator("[data-task-inspector-close]").click();
-    const task = page.getByRole("button", { name: "View details for Review launch notes" });
-    await task.click({ button: "right" });
+    const reviewTask = page.getByRole("button", {
+      name: "View details for Review launch notes"
+    });
+    await reviewTask.click({ button: "right" });
     await page
       .getByRole("menu", { name: "Actions for Review launch notes" })
+      .getByRole("menuitem", { name: "Label", exact: true })
+      .hover();
+    const singleTaskLabel = page
+      .getByRole("menu", { name: "Label", exact: true })
+      .getByRole("menuitemcheckbox", { name: "Client follow-up" });
+    await expect(singleTaskLabel).toBeChecked();
+    await singleTaskLabel.click();
+    await expect(singleTaskLabel).not.toBeChecked();
+    await singleTaskLabel.click();
+    await expect(singleTaskLabel).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+
+    await selectTask(page, "Shape the day before it shapes you");
+    const task = page.getByRole("button", {
+      name: "View details for Shape the day before it shapes you"
+    });
+    await task.click({ button: "right" });
+    await page
+      .getByRole("menu", { name: "Actions for 2 selected tasks" })
       .getByRole("menuitem", { name: "Label", exact: true })
       .hover();
     const labelMenu = page.getByRole("menu", { name: "Label", exact: true });
     await expect(labelMenu.getByText("Client launch labels", { exact: true })).toBeVisible();
     const scopedLabel = labelMenu.getByRole("menuitemcheckbox", { name: "Client follow-up" });
+    await expect(scopedLabel).toHaveAttribute("aria-checked", "mixed");
+    await scopedLabel.click();
     await expect(scopedLabel).toBeChecked();
     await scopedLabel.click();
     await expect(scopedLabel).not.toBeChecked();
@@ -1196,7 +1221,8 @@ test("creates and restores a label that belongs only to the task's List", async 
     await expect(scopedLabel).toBeChecked();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await task.click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await reviewTask.click();
   }
 
   const taskList = inspector.getByRole("combobox", { name: "Task List" });
