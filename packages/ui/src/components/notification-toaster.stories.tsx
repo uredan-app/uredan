@@ -5,6 +5,7 @@ import { Button } from "./button";
 import { NotificationToaster, notifications } from "./notification-toaster";
 
 const undoMove = fn();
+const timedUndoMove = fn();
 
 const meta = {
   title: "Primitives/NotificationToaster",
@@ -117,6 +118,45 @@ export const UndoAction: Story = {
       ).not.toBeInTheDocument();
     });
     await waitFor(() => expect(trigger).toHaveFocus());
+  }
+};
+
+export const AutoDismissAction: Story = {
+  render: () => (
+    <>
+      <NotificationToaster />
+      <Button
+        type="button"
+        onClick={() => {
+          notifications.action("Moved “Review launch notes” to Trash", {
+            id: "storybook-auto-dismiss-action",
+            action: {
+              label: "Undo",
+              onClick: timedUndoMove
+            }
+          });
+        }}
+      >
+        Move task to Trash
+      </Button>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Move task to Trash" }));
+    const notificationTitle = await documentBody.findByText("Moved “Review launch notes” to Trash");
+    await waitFor(() => expect(notificationTitle).toBeVisible());
+    await waitFor(
+      () => {
+        expect(
+          documentBody.queryByText("Moved “Review launch notes” to Trash")
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 6_000 }
+    );
+    await expect(timedUndoMove).not.toHaveBeenCalled();
   }
 };
 

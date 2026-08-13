@@ -40,6 +40,7 @@ import {
   TaskStatusPicker,
   Textarea,
   type TaskAttachmentDraft,
+  type TaskCompletionOrigin,
   type TaskDayOption,
   type TaskLabelOption,
   type TaskListColorToken,
@@ -47,10 +48,12 @@ import {
 } from "@uredan/ui";
 import {
   ArrowLeftIcon,
+  CheckIcon,
   DownloadIcon,
   FileIcon,
   LoaderCircleIcon,
   PaperclipIcon,
+  RotateCcwIcon,
   Trash2Icon,
   XIcon
 } from "lucide-react";
@@ -58,6 +61,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
   useCallback,
   useEffect,
   useId,
@@ -121,6 +125,7 @@ type TaskInspectorProps = {
     >
   ) => void;
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
+  onToggleComplete: (task: PlannerTask, origin: TaskCompletionOrigin) => Promise<boolean>;
   onDelete: (task: PlannerTask) => void | Promise<void>;
 };
 
@@ -203,6 +208,7 @@ function TaskInspector({
   onAssignList,
   onAdvancedMetadataChange,
   onTaskCreated,
+  onToggleComplete,
   onDelete
 }: TaskInspectorProps) {
   const effectiveStatus = effectivePlannerTaskStatus(task);
@@ -216,6 +222,8 @@ function TaskInspector({
   const advancedMetadataChangeRef = useRef(onAdvancedMetadataChange);
   const [draft, setDraft] = useState(() => createDraft(task));
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
+  const [completionError, setCompletionError] = useState<string | null>(null);
+  const [completionPending, setCompletionPending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deletePendingRef = useRef(false);
   const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
@@ -705,6 +713,35 @@ function TaskInspector({
     }
   }
 
+  async function toggleCompletion(event: MouseEvent<HTMLButtonElement>): Promise<void> {
+    if (readOnly || completionPending) return;
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const completing = !task.completed;
+    setCompletionError(null);
+    setCompletionPending(true);
+    try {
+      const changed = await onToggleComplete(task, {
+        x: bounds.left + bounds.width / 2,
+        y: bounds.top + bounds.height / 2
+      });
+      if (!changed) {
+        setCompletionError(
+          `The task could not be ${completing ? "completed" : "reopened"}. Try again.`
+        );
+      }
+    } catch (completionFailure) {
+      setCompletionError(
+        taskInspectorError(
+          completionFailure,
+          `The task could not be ${completing ? "completed" : "reopened"}. Try again.`
+        )
+      );
+    } finally {
+      setCompletionPending(false);
+    }
+  }
+
   function blurOnEnter(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -759,15 +796,21 @@ function TaskInspector({
 
   const status = readOnly
     ? "Read only"
-    : deleteError
-      ? "Task not moved"
-      : saveError
-        ? "Changes not saved"
-        : dirty
-          ? "Unsaved changes"
-          : hasSaved
-            ? "Saved"
-            : "Changes save automatically";
+    : completionPending
+      ? task.completed
+        ? "Reopening task…"
+        : "Completing task…"
+      : completionError
+        ? "Task not changed"
+        : deleteError
+          ? "Task not moved"
+          : saveError
+            ? "Changes not saved"
+            : dirty
+              ? "Unsaved changes"
+              : hasSaved
+                ? "Saved"
+                : "Changes save automatically";
 
   return (
     <aside
@@ -1218,25 +1261,57 @@ function TaskInspector({
         {saveError && saveError.field !== "scheduledTime" ? (
           <InlineError>{saveError.message}</InlineError>
         ) : null}
+        {completionError ? <InlineError>{completionError}</InlineError> : null}
         {deleteError ? <InlineError>{deleteError}</InlineError> : null}
       </div>
 
-      <footer className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <p className="mr-auto flex min-w-0 flex-1 basis-24 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="truncate">{status}</span>
         </p>
-        <Button
-          data-task-inspector-trash
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={readOnly}
-          onClick={() => void moveToTrash()}
-          className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
-        >
-          <Trash2Icon aria-hidden="true" />
-          Move to Trash
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            data-task-inspector-completion
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={readOnly}
+            aria-disabled={readOnly || completionPending || undefined}
+            aria-busy={completionPending || undefined}
+            onClick={(event) => void toggleCompletion(event)}
+            className={completionPending ? "pointer-events-none opacity-50" : undefined}
+          >
+            {completionPending ? (
+              <LoaderCircleIcon
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : task.completed ? (
+              <RotateCcwIcon aria-hidden="true" />
+            ) : (
+              <CheckIcon aria-hidden="true" />
+            )}
+            {completionPending
+              ? task.completed
+                ? "Reopening…"
+                : "Completing…"
+              : task.completed
+                ? "Reopen task"
+                : "Complete task"}
+          </Button>
+          <Button
+            data-task-inspector-trash
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={readOnly || completionPending}
+            onClick={() => void moveToTrash()}
+            className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
+          >
+            <Trash2Icon aria-hidden="true" />
+            Move to Trash
+          </Button>
+        </div>
       </footer>
     </aside>
   );
