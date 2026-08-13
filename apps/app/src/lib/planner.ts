@@ -72,6 +72,12 @@ export interface PlannerTask {
   dueDate?: string | null;
   dueTime?: string | null;
   checklistProgress?: { completed: number; total: number } | null;
+  checklistItems?: Array<{
+    id: string;
+    title: string;
+    completed: boolean;
+    version: number;
+  }>;
   labels?: string[];
   labelIds?: string[];
   recurrenceStatus?: "active" | "paused" | null;

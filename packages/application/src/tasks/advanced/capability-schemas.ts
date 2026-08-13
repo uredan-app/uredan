@@ -225,6 +225,26 @@ const applyChecklistInputSchema = z
   })
   .strict();
 
+const convertChecklistItemToTaskInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    expectedTaskVersion: taskVersionSchema,
+    itemId: advancedEntityIdSchema,
+    expectedItemVersion: entityVersionSchema,
+    createdTaskId: taskIdSchema
+  })
+  .strict();
+
+const convertChecklistItemToTaskOutputSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    items: checklistSchema,
+    createdTaskId: taskIdSchema
+  })
+  .strict();
+
 const groupTasksAsChecklistInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -503,6 +523,10 @@ export const advancedCapabilitySchemasById = {
     input: applyChecklistInputSchema,
     output: checklistResultSchema
   },
+  "checklists.convert_to_task": {
+    input: convertChecklistItemToTaskInputSchema,
+    output: convertChecklistItemToTaskOutputSchema
+  },
   "tasks.group_as_checklist": {
     input: groupTasksAsChecklistInputSchema,
     output: groupTasksAsChecklistOutputSchema
@@ -608,6 +632,7 @@ export {
   cancelImportInputSchema,
   cancelReminderInputSchema,
   commitImportInputSchema,
+  convertChecklistItemToTaskInputSchema,
   createRecurrenceInputSchema,
   getChecklistInputSchema,
   groupTasksAsChecklistInputSchema,

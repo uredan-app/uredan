@@ -172,6 +172,7 @@ import {
   SidePanel,
   LabelColorIcon,
   TaskCard,
+  TaskChecklistPopover,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
@@ -1573,6 +1574,7 @@ type SortableTaskProps = {
   onAssignList: (task: PlannerTask, listId: string | null) => void | Promise<void>;
   onMove: (task: PlannerTask, destination: string | null) => void | Promise<void>;
   renderRecurrenceControl?: (disabled: boolean) => ReactNode;
+  renderChecklistControl?: (disabled: boolean) => ReactNode;
 };
 
 function SortableTask({
@@ -1623,7 +1625,8 @@ function SortableTask({
   onToggleLabel,
   onAssignList,
   onMove,
-  renderRecurrenceControl
+  renderRecurrenceControl,
+  renderChecklistControl
 }: SortableTaskProps) {
   const dimension = taskDragDimension(group);
   const dragDisabled = readOnly || placementPending || (selected && !bulkSelected);
@@ -1830,6 +1833,11 @@ function SortableTask({
               readOnly || !task.recurrenceStatus
                 ? undefined
                 : renderRecurrenceControl?.(inlinePropertiesDisabled)
+            }
+            checklistControl={
+              task.checklistProgress
+                ? renderChecklistControl?.(inlinePropertiesDisabled)
+                : undefined
             }
             listControl={
               readOnly ? undefined : (
@@ -4944,6 +4952,7 @@ export function PlannerClient({
           PlannerTask,
           | "version"
           | "checklistProgress"
+          | "checklistItems"
           | "labels"
           | "labelIds"
           | "recurrenceStatus"
@@ -4958,6 +4967,42 @@ export function PlannerClient({
     },
     [setMutationState]
   );
+
+  const mergeChecklistCreatedTask = useCallback(
+    async (task: PlannerTask) => {
+      setMutationState((current) => ({
+        ...current,
+        authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
+      }));
+      setActionAnnouncement(`Created task ${task.title} from a checklist item.`);
+    },
+    [setMutationState]
+  );
+
+  function renderTaskChecklistControl(task: PlannerTask, disabled: boolean): ReactNode {
+    const progress = task.checklistProgress;
+    if (!progress) return null;
+    return (
+      <TaskChecklistPopover
+        taskTitle={task.title}
+        completed={progress.completed}
+        total={progress.total}
+      >
+        <TaskAdvancedProperties
+          task={task}
+          today={today}
+          timeZone={user.timeZone}
+          mode={mode}
+          readOnly={disabled}
+          online={mode === "mock" || offlineQuickAdd.online}
+          display="checklist"
+          prepareTask={prepareTaskForCanonicalMutation}
+          onTaskCreated={mergeChecklistCreatedTask}
+          onTaskMetadataChange={updateAdvancedTaskMetadata}
+        />
+      </TaskChecklistPopover>
+    );
+  }
 
   function renderTaskRecurrenceControl(task: PlannerTask, disabled: boolean): ReactNode {
     if (!task.recurrenceStatus) return null;
@@ -6806,6 +6851,7 @@ export function PlannerClient({
                 onAssignList={assignTaskOrganization}
                 onSetDue={setTaskDue}
                 renderRecurrenceControl={(disabled) => renderTaskRecurrenceControl(task, disabled)}
+                renderChecklistControl={(disabled) => renderTaskChecklistControl(task, disabled)}
               />
               {entryIndex === selectedPlanTaskEntries.length - 1 ? (
                 <PlanningInsertionSlot
@@ -7305,6 +7351,7 @@ export function PlannerClient({
           onToggleLabel={toggleTaskLabel}
           onAssignList={assignTaskOrganization}
           renderRecurrenceControl={(disabled) => renderTaskRecurrenceControl(plannerTask, disabled)}
+          renderChecklistControl={(disabled) => renderTaskChecklistControl(plannerTask, disabled)}
         />
         {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
           <PlanningInsertionSlot
@@ -7541,6 +7588,9 @@ export function PlannerClient({
                   }
                   renderRecurrenceControl={(disabled) =>
                     renderTaskRecurrenceControl(task as PlannerTask, disabled)
+                  }
+                  renderChecklistControl={(disabled) =>
+                    renderTaskChecklistControl(task as PlannerTask, disabled)
                   }
                 />
                 {index === tasks.length - 1 ? (
@@ -8408,6 +8458,9 @@ export function PlannerClient({
                                     renderRecurrenceControl={(disabled) =>
                                       renderTaskRecurrenceControl(task as PlannerTask, disabled)
                                     }
+                                    renderChecklistControl={(disabled) =>
+                                      renderTaskChecklistControl(task as PlannerTask, disabled)
+                                    }
                                   />
                                   {index === dayTasks.length - 1 ? (
                                     <PlanningInsertionSlot
@@ -8623,6 +8676,7 @@ export function PlannerClient({
                 labelOptions={allTaskLabels}
                 onSetLabels={setInspectorTaskLabels}
                 onAdvancedMetadataChange={updateAdvancedTaskMetadata}
+                onTaskCreated={mergeChecklistCreatedTask}
                 onDelete={requestDeleteTask}
               />
             </DialogContent>

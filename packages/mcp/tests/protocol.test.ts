@@ -78,6 +78,7 @@ const applicationMethodByCapability = {
   "reminders.dismiss": "dismissReminder",
   "checklists.get": "getChecklist",
   "checklists.apply": "applyChecklist",
+  "checklists.convert_to_task": "convertChecklistItemToTask",
   "tasks.group_as_checklist": "groupTasksAsChecklist",
   "labels.list": "listLabels",
   "labels.reorder": "reorderLabels",

@@ -110,6 +110,7 @@ describe("advanced capability contracts", () => {
       "reminders.dismiss",
       "checklists.get",
       "checklists.apply",
+      "checklists.convert_to_task",
       "tasks.group_as_checklist",
       "labels.list",
       "labels.reorder",
@@ -212,6 +213,42 @@ describe("advanced capability contracts", () => {
         ownerId,
         idempotencyKey,
         operation: "tasks.group_as_checklist"
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it("validates and dispatches checklist-item conversion as one task write", async () => {
+    const input = {
+      idempotencyKey,
+      taskId,
+      expectedTaskVersion: 3,
+      itemId: entityId,
+      expectedItemVersion: 2,
+      createdTaskId: nextTaskId
+    };
+    const convertChecklistItemToTask = vi.fn().mockResolvedValue({
+      taskId,
+      taskVersion: 4,
+      items: [],
+      createdTaskId: nextTaskId
+    });
+    const { application, executeIdempotently } = createHarness({
+      convertChecklistItemToTask
+    });
+
+    await expect(application.convertChecklistItemToTask(principal, input)).resolves.toEqual({
+      taskId,
+      taskVersion: 4,
+      items: [],
+      createdTaskId: nextTaskId
+    });
+    expect(convertChecklistItemToTask).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId,
+        idempotencyKey,
+        operation: "checklists.convert_to_task"
       }),
       expect.any(Function)
     );

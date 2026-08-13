@@ -106,6 +106,7 @@ import {
   SelectTrigger,
   SelectValue,
   TaskCard,
+  TaskChecklistPopover,
   TaskDayPicker,
   TaskDurationPicker,
   TaskGroupingDialog,
@@ -2049,6 +2050,7 @@ export function TasksClient({
         PlannerTask,
         | "version"
         | "checklistProgress"
+        | "checklistItems"
         | "labels"
         | "labelIds"
         | "recurrenceStatus"
@@ -2075,6 +2077,43 @@ export function TasksClient({
     );
     setCompletedBraindumpTasks((current) =>
       current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
+    );
+  }
+
+  async function mergeChecklistCreatedTask(task: PlannerTask) {
+    if (mode === "mock") {
+      mockTasksRef.current = mergeTasksInStableOrder(mockTasksRef.current, [task], "prepend");
+    }
+    const visible = filterMockTasks([task], selectedView, query, today, filters);
+    if (visible.length > 0) {
+      setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
+    }
+    mergeBraindumpTaskLocally(task);
+    setStatusMessage(`Created task ${task.title} from a checklist item.`);
+    setRefreshRevision((current) => current + 1);
+  }
+
+  function renderTaskChecklistControl(task: PlannerTask, disabled: boolean) {
+    const progress = task.checklistProgress;
+    if (!progress) return null;
+    return (
+      <TaskChecklistPopover
+        taskTitle={task.title}
+        completed={progress.completed}
+        total={progress.total}
+      >
+        <TaskAdvancedProperties
+          task={task}
+          today={today}
+          timeZone={timeZone}
+          mode={mode}
+          readOnly={disabled}
+          online={mode === "mock" || offlineQuickAdd.online}
+          display="checklist"
+          onTaskCreated={mergeChecklistCreatedTask}
+          onTaskMetadataChange={updateTaskMetadata}
+        />
+      </TaskChecklistPopover>
     );
   }
 
@@ -6343,6 +6382,11 @@ export function TasksClient({
                   ? undefined
                   : renderTaskRecurrenceControl(plannerTask, false)
               }
+              checklistControl={
+                plannerTask.checklistProgress
+                  ? renderTaskChecklistControl(plannerTask, taskCardReadOnly)
+                  : undefined
+              }
               listControl={
                 taskCardReadOnly ? undefined : (
                   <Select
@@ -8749,6 +8793,11 @@ export function TasksClient({
                                         ? undefined
                                         : renderTaskRecurrenceControl(task, false)
                                     }
+                                    checklistControl={
+                                      task.checklistProgress
+                                        ? renderTaskChecklistControl(task, taskCardReadOnly)
+                                        : undefined
+                                    }
                                     planningControl={
                                       taskCardReadOnly ? undefined : (
                                         <TaskDayPicker
@@ -8899,6 +8948,7 @@ export function TasksClient({
                 labelOptions={allActiveLabels}
                 onSetLabels={setInspectedTaskLabels}
                 onAdvancedMetadataChange={updateTaskMetadata}
+                onTaskCreated={mergeChecklistCreatedTask}
                 onDelete={trashInspectedTask}
               />
             </DialogContent>

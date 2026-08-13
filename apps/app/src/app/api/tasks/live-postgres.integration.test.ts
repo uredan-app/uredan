@@ -15,6 +15,11 @@ import {
 import { PUT as reorderVersionedTasks } from "../task-system/planning/reorder/route";
 import { POST as createVersionedTask } from "../task-system/tasks/route";
 import { POST as groupTasksAsChecklist } from "../task-system/tasks/group-as-checklist/route";
+import {
+  GET as getChecklist,
+  PATCH as applyChecklist,
+  POST as convertChecklistItemToTask
+} from "../task-system/tasks/[taskId]/checklist/route";
 import { GET } from "./route";
 
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
@@ -303,6 +308,80 @@ describePostgres("canonical planner-range route with disposable PostgreSQL", () 
         expect.objectContaining({ id: second.id, trashed: true })
       ])
     );
+  });
+
+  it("atomically converts a checklist item to an owner task and replays idempotently", async () => {
+    const repository = createTaskRepository();
+    const parent = await repository.create(ownerA, {
+      title: "Prepare the launch",
+      plannedDate: currentDay,
+      backlogWeekStart: null
+    });
+    const itemId = mutationId(92);
+    const context = { params: Promise.resolve({ taskId: parent.id }) };
+    const added = await applyChecklist(
+      routeRequest(`/api/task-system/tasks/${parent.id}/checklist`, "PATCH", ownerA, {
+        expectedTaskVersion: parent.version,
+        command: {
+          kind: "add_many",
+          expectedItemCount: 0,
+          idempotencyKey: mutationId(93),
+          items: [{ id: itemId, title: "Share the launch brief" }]
+        }
+      }),
+      context
+    );
+    const addedPayload = await added.json();
+    expect(added.status, JSON.stringify(addedPayload)).toBe(200);
+
+    const createdTaskId = mutationId(94);
+    const body = {
+      idempotencyKey: mutationId(95),
+      expectedTaskVersion: addedPayload.taskVersion,
+      itemId,
+      expectedItemVersion: 1,
+      createdTaskId
+    };
+    const foreign = await convertChecklistItemToTask(
+      routeRequest(`/api/task-system/tasks/${parent.id}/checklist`, "POST", ownerB, {
+        ...body,
+        idempotencyKey: mutationId(96)
+      }),
+      context
+    );
+    expect(foreign.status).toBe(404);
+    await expect(repository.getById(ownerB, createdTaskId)).resolves.toBeNull();
+
+    const converted = await convertChecklistItemToTask(
+      routeRequest(`/api/task-system/tasks/${parent.id}/checklist`, "POST", ownerA, body),
+      context
+    );
+    const convertedPayload = await converted.json();
+    expect(converted.status, JSON.stringify(convertedPayload)).toBe(201);
+    expect(convertedPayload).toMatchObject({
+      taskId: parent.id,
+      createdTaskId,
+      items: []
+    });
+    await expect(repository.getById(ownerA, createdTaskId)).resolves.toMatchObject({
+      id: createdTaskId,
+      title: "Share the launch brief",
+      plannedDate: currentDay,
+      priority: "none",
+      dueDate: null
+    });
+    const checklist = await getChecklist(
+      routeRequest(`/api/task-system/tasks/${parent.id}/checklist`, "GET", ownerA),
+      context
+    );
+    await expect(checklist.json()).resolves.toMatchObject({ items: [] });
+
+    const replay = await convertChecklistItemToTask(
+      routeRequest(`/api/task-system/tasks/${parent.id}/checklist`, "POST", ownerA, body),
+      context
+    );
+    expect(replay.status).toBe(201);
+    await expect(replay.json()).resolves.toEqual(convertedPayload);
   });
 
   it("keeps unauthenticated planner data private", async () => {

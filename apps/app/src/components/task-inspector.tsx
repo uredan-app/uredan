@@ -14,6 +14,7 @@ import {
 import { taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
+  draftsFromDataTransfer,
   InlineError,
   Input,
   Select,
@@ -48,6 +49,7 @@ import {
 } from "lucide-react";
 import {
   type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   useCallback,
   useEffect,
@@ -99,6 +101,7 @@ type TaskInspectorProps = {
         PlannerTask,
         | "version"
         | "checklistProgress"
+        | "checklistItems"
         | "labels"
         | "labelIds"
         | "recurrenceStatus"
@@ -109,6 +112,7 @@ type TaskInspectorProps = {
       >
     >
   ) => void;
+  onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
   onDelete: (task: PlannerTask) => void | Promise<void>;
 };
 
@@ -189,6 +193,7 @@ function TaskInspector({
   onSetDue,
   onAssignList,
   onAdvancedMetadataChange,
+  onTaskCreated,
   onDelete
 }: TaskInspectorProps) {
   const fieldPrefix = useId();
@@ -367,6 +372,32 @@ function TaskInspector({
     if (drafts.length === 0) return;
     event.preventDefault();
     void addAttachments(drafts);
+  }
+
+  function handleAttachmentDrop(event: DragEvent<HTMLTextAreaElement>) {
+    if (readOnly || !online || mode !== "live" || !ownerId) return;
+    const drafts = draftsFromDataTransfer(event.dataTransfer);
+    if (drafts.length === 0) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    void addAttachments(drafts);
+    requestAnimationFrame(() => input.focus());
+  }
+
+  function allowAttachmentDrop(event: DragEvent<HTMLTextAreaElement>) {
+    if (
+      readOnly ||
+      !online ||
+      mode !== "live" ||
+      !ownerId ||
+      !Array.from(event.dataTransfer.types).some((type) =>
+        ["Files", "text/uri-list"].includes(type)
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
   }
 
   async function removeAttachment(attachment: ClientTaskAttachmentItem) {
@@ -771,6 +802,8 @@ function TaskInspector({
             onBlur={(event) => void saveTitle(event.currentTarget.value)}
             onKeyDown={handleTitleKeyDown}
             onPaste={handleAttachmentPaste}
+            onDragOver={allowAttachmentDrop}
+            onDrop={handleAttachmentDrop}
           />
         </div>
 
@@ -805,6 +838,8 @@ function TaskInspector({
             }}
             onBlur={(event) => void saveNotes(event.currentTarget.value)}
             onPaste={handleAttachmentPaste}
+            onDragOver={allowAttachmentDrop}
+            onDrop={handleAttachmentDrop}
           />
         </div>
 
@@ -1137,6 +1172,7 @@ function TaskInspector({
           labelOptions={labelOptions}
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}
+          onTaskCreated={onTaskCreated}
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
 

@@ -374,6 +374,25 @@ export const ReadOnly: Story = {
   }
 };
 
+export const DroppedAttachment: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["brief"], "project-brief.pdf", { type: "application/pdf" }));
+
+    title.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    title.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+
+    await expect(await canvas.findByText("project-brief.pdf")).toBeVisible();
+    await waitFor(() => expect(title).toHaveFocus());
+  }
+};
+
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
 };

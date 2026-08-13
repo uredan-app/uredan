@@ -1082,6 +1082,26 @@
       "exemption": null
     },
     {
+      "id": "checklists.convert_to_task",
+      "description": "Atomically convert one checklist item into an ordinary task in the parent task's List and execution placement.",
+      "application": "checklists.convert_to_task",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "checklists.convert_to_task.input.v1",
+      "outputSchema": "checklists.convert_to_task.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist/route.ts",
+        "operation": "POST:convert_item"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_item_convert_to_task",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.suggest",
       "description": "Generate a bounded duration, existing-label, or grouping-title suggestion without mutating task data.",
       "application": "tasks.suggest",

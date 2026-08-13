@@ -40,3 +40,17 @@ export async function PATCH(request: Request, routeContext: RouteContext): Promi
     return advancedTaskSystemRouteError(error);
   }
 }
+
+export async function POST(request: Request, routeContext: RouteContext): Promise<Response> {
+  try {
+    const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
+    const body = await readAdvancedTaskJsonObject(request);
+    const result = await browser.application.convertChecklistItemToTask(browser.principal, {
+      ...body,
+      taskId: await taskIdFrom(routeContext)
+    });
+    return Response.json(result, { status: 201 });
+  } catch (error) {
+    return advancedTaskSystemRouteError(error);
+  }
+}

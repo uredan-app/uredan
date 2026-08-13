@@ -264,6 +264,26 @@ export const ClipboardImageFile: Story = {
   }
 };
 
+export const DroppedImageFile: Story = {
+  args: { onSubmit: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["image-data"], "dropped-garden.png", { type: "image/png" }));
+
+    input.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    input.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+
+    await expect(await canvas.findByText("dropped-garden.png")).toBeVisible();
+    await waitFor(() => expect(input).toHaveFocus());
+  }
+};
+
 export const PointerSubmitRestoresFocus: Story = {
   args: { onSubmit: pointerSubmit },
   play: async ({ canvasElement, args }) => {

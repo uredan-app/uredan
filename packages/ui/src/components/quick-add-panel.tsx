@@ -3,6 +3,7 @@
 import { ChevronDownIcon, PaperclipIcon, PlusIcon } from "lucide-react";
 import {
   type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   useEffect,
@@ -21,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import {
   appendAttachmentDrafts,
   draftForImageUrl,
+  draftsFromDataTransfer,
   draftsForFiles,
   releaseAttachmentDraft,
   TaskAttachmentDraftList,
@@ -267,6 +269,15 @@ function QuickAddPanel({
     addAttachments([draft]);
   }
 
+  function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
+    if (readOnly || offline || submittingRef.current) return;
+    const drafts = draftsFromDataTransfer(event.dataTransfer);
+    if (drafts.length === 0) return;
+    event.preventDefault();
+    addAttachments(drafts);
+    requestAnimationFrame(() => titleRef.current?.focus());
+  }
+
   useLayoutEffect(() => {
     const input = titleRef.current;
     if (!input) return;
@@ -410,6 +421,20 @@ function QuickAddPanel({
               setError(null);
             }}
             onPaste={handlePaste}
+            onDragOver={(event) => {
+              if (
+                !readOnly &&
+                !offline &&
+                !submittingRef.current &&
+                Array.from(event.dataTransfer.types).some((type) =>
+                  ["Files", "text/uri-list"].includes(type)
+                )
+              ) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={handleDrop}
             onKeyDown={handleTitleKeyDown}
             className="min-h-11 max-h-40 resize-none py-3 leading-5"
           />
