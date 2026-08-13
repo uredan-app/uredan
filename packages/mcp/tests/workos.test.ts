@@ -4,6 +4,7 @@ import type { WorkosMcpConfig } from "../src/config";
 import {
   completeStandaloneConnect,
   deleteStandaloneConnectUser,
+  resolveStandaloneConnectOwnerId,
   revokeAuthorizedMcpApplication
 } from "../src/workos";
 
@@ -51,24 +52,43 @@ describe("WorkOS Standalone Connect adapter", () => {
       user: {
         id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
         email: "person@example.com"
-      },
-      user_consent_options: [
-        {
-          claim: "urn:uredan:owner_id",
-          type: "enum",
-          label: "Uredan account",
-          choices: [
-            {
-              value: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
-              label: "person@example.com"
-            }
-          ]
-        }
-      ]
+      }
     });
     expect(init?.headers).toMatchObject({
       Authorization: "Bearer sk_test",
       "Content-Type": "application/json"
+    });
+  });
+
+  it("resolves a verified WorkOS user subject to its Uredan external owner ID", async () => {
+    const request = vi.fn(async () =>
+      json({
+        id: "user_workos",
+        external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+      })
+    );
+
+    await expect(resolveStandaloneConnectOwnerId(config, "user_workos", request)).resolves.toBe(
+      "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+    );
+    expect(request).toHaveBeenCalledWith(
+      "https://api.workos.com/user_management/users/user_workos",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer sk_test" })
+      })
+    );
+  });
+
+  it("fails closed when the WorkOS user has no valid Uredan external owner ID", async () => {
+    await expect(
+      resolveStandaloneConnectOwnerId(config, "user_workos", async () =>
+        json({ id: "user_workos", external_id: "not-an-owner-uuid" })
+      )
+    ).rejects.toMatchObject({
+      name: "McpProviderError",
+      operation: "get-user-response",
+      status: 200
     });
   });
 

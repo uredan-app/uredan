@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
 import { uredanMcpScopes } from "./metadata";
+import { resolveStandaloneConnectOwnerId } from "./workos";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const providerIdSchema = z.string().trim().min(1).max(500);
@@ -53,6 +54,7 @@ export interface VerifiedMcpPrincipal {
 export interface WorkosTokenVerifierDependencies {
   readonly grantStore: McpGrantStore;
   readonly introspect?: (token: string) => Promise<unknown>;
+  readonly resolveOwnerId?: (providerUserId: string) => Promise<unknown>;
   readonly verifyJwt?: (token: string, config: WorkosMcpConfig) => Promise<JWTPayload>;
 }
 
@@ -144,7 +146,6 @@ export async function verifyWorkosMcpToken(
     const payload = await (dependencies.verifyJwt ?? defaultVerifyJwt)(token, config);
     const sub = providerIdSchema.parse(payload.sub);
     const sid = providerIdSchema.parse(payload.sid);
-    const ownerId = ownerClaimSchema.parse(payload["urn:uredan:owner_id"]);
     const scopes = parseScopes(payload);
     if (scopes.length === 0) throw new McpAuthenticationError();
 
@@ -162,6 +163,16 @@ export async function verifyWorkosMcpToken(
     ) {
       throw new McpAuthenticationError();
     }
+
+    const ownerClaim = payload["urn:uredan:owner_id"];
+    const ownerId = ownerClaimSchema.parse(
+      ownerClaim === undefined
+        ? await (
+            dependencies.resolveOwnerId ??
+            ((providerUserId) => resolveStandaloneConnectOwnerId(config, providerUserId))
+          )(sub)
+        : ownerClaim
+    );
 
     const tokenSubjectHash = digestSchema.parse(
       opaqueDigest(sub, config.grantHashSecret, "subject")
