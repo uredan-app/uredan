@@ -143,4 +143,18 @@ describe("TaskInspector AI suggestions", () => {
 
     expect(completion).toContain("disabled");
   });
+
+  it("uses a native button for the attachment file picker", () => {
+    const html = renderInspector(false);
+    const addFilesIndex = html.indexOf("Add files");
+    const triggerStart = html.lastIndexOf("<button", addFilesIndex);
+    const triggerEnd = html.indexOf(">", triggerStart);
+    const trigger = html.slice(triggerStart, triggerEnd + 1);
+
+    expect(addFilesIndex).toBeGreaterThan(-1);
+    expect(triggerStart).toBeGreaterThan(-1);
+    expect(trigger).toContain('type="button"');
+    expect(html).toContain('aria-label="Choose files to attach"');
+    expect(html).toContain('tabindex="-1"');
+  });
 });
