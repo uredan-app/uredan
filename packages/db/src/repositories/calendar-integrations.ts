@@ -4766,7 +4766,10 @@ async function listCalendarEventProjections(
         provider: calendarEvents.provider,
         connectionId: sql<string>`${calendarConnections.id}`.as("connection_id"),
         accountLabel: calendarConnections.accountLabel,
-        calendarLabel: sql<string>`coalesce(${calendarConnectionCalendars.displayLabel}, ${calendarConnectionCalendars.label})`,
+        calendarLabel:
+          sql<string>`coalesce(${calendarConnectionCalendars.displayLabel}, ${calendarConnectionCalendars.label})`.as(
+            "calendar_label"
+          ),
         title: calendarEventObservations.title,
         visibility: calendarEventObservations.visibility,
         availability: calendarEventObservations.availability,
@@ -4881,7 +4884,7 @@ async function listCalendarEventProjections(
   const labelAvailability = database.$with("calendar_label_availability").as(
     database
       .select({
-        calendarLabel: eligibleRows.calendarLabel,
+        calendarLabel: sql<string>`${eligibleRows.calendarLabel}`.as("availability_calendar_label"),
         connectionCount: countDistinct(eligibleRows.connectionId).as("connection_count")
       })
       .from(eligibleRows)
