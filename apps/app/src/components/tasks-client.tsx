@@ -120,6 +120,7 @@ import {
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
+  TaskStatusContextMenu,
   TaskStatusPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
@@ -6263,6 +6264,14 @@ export function TasksClient({
               ))}
             </ContextMenuSubContent>
           </ContextMenuSub>
+          {!multipleTasksSelected ? (
+            <TaskStatusContextMenu
+              value={effectivePlannerTaskStatus(task) ?? null}
+              options={task.statusOptions ?? []}
+              disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+              onSelect={(status) => setInspectedTaskStatus(task, status)}
+            />
+          ) : null}
           <ContextMenuSub>
             <ContextMenuSubTrigger icon={<CalendarDaysIcon />} disabled={contextMutationDisabled}>
               Plan

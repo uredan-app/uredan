@@ -793,9 +793,26 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const singleMenu = page.getByRole("menu", {
     name: "Actions for Book the dentist appointment"
   });
-  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+  for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
+  await singleMenu.getByRole("menuitem", { name: "Status", exact: true }).hover();
+  const statusMenu = page.getByRole("menu", { name: "Status", exact: true });
+  await expect(statusMenu.getByText("Not started", { exact: true })).toBeVisible();
+  await expect(statusMenu.getByText("In progress", { exact: true })).toBeVisible();
+  await expect(statusMenu.getByText("Complete", { exact: true })).toBeVisible();
+  await expect(
+    statusMenu
+      .getByRole("menuitem", { name: "New", exact: true })
+      .locator("[data-task-status-current]")
+  ).toHaveCount(1);
+  await statusMenu.getByRole("menuitem", { name: "Doing", exact: true }).click();
+  await expect(
+    page.locator('[data-desktop-braindump-task="demo-book"]').getByText("Doing", { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Book the dentist appointment moved to Doing." })
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await firstBraindumpTask.click({ modifiers: ["Meta"] });
@@ -855,6 +872,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
     await expect(menu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
+  await expect(menu.getByRole("menuitem", { name: "Status", exact: true })).toHaveCount(0);
   await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("- [ ] Review launch notes");

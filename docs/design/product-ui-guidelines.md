@@ -138,6 +138,12 @@ visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
 **In progress**, and **Complete**, returns focus to its trigger, and uses the
 existing field-scoped pending, failure, read-only, and rollback behavior.
+The desktop single-task context menu repeats Status as a nested property
+submenu with the same category grouping, named color cues, lifecycle mutation,
+read-only/offline disabling, and focus-return behavior. Multi-task menus do not
+offer Status because selected tasks may resolve to different List-specific
+workflow catalogs. Mobile keeps the visible card and details pickers instead of
+gaining a long-press context menu.
 
 Status and completion are one lifecycle truth. Choosing a Complete status uses
 the canonical completion path; choosing a non-complete status reopens the task.

@@ -1,10 +1,17 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, CircleDotIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../lib/utils";
 import { buttonVariants } from "./button";
+import {
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger
+} from "./context-menu";
 import { InlineError } from "./inline-error";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { TASK_LABEL_COLOR_CLASS_NAMES, type TaskLabelColorToken } from "./task-label-picker";
@@ -25,6 +32,7 @@ const categoryLabels: Record<TaskStatusCategory, string> = {
   in_progress: "In progress",
   complete: "Complete"
 };
+const statusCategories = ["not_started", "in_progress", "complete"] as const;
 
 function TaskStatusIndicator({
   colorToken,
@@ -59,6 +67,68 @@ export type TaskStatusPickerProps = {
   trigger?: "compact" | "field";
   className?: string;
 };
+
+export type TaskStatusContextMenuProps = {
+  value: TaskStatusOption | null;
+  options: readonly TaskStatusOption[];
+  onSelect: (status: TaskStatusOption) => void | Promise<void>;
+  disabled?: boolean;
+};
+
+function TaskStatusContextMenu({
+  value,
+  options,
+  onSelect,
+  disabled = false
+}: TaskStatusContextMenuProps) {
+  const unavailable = disabled || options.length === 0;
+
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger icon={<CircleDotIcon />} disabled={unavailable}>
+        Status
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent aria-label="Status">
+        {statusCategories.map((category) => {
+          const statuses = options.filter((option) => option.category === category);
+          if (statuses.length === 0) return null;
+          return (
+            <div key={category} role="group" aria-label={categoryLabels[category]}>
+              <ContextMenuLabel>{categoryLabels[category]}</ContextMenuLabel>
+              {statuses.map((status) => (
+                <ContextMenuItem
+                  key={status.id}
+                  icon={
+                    <CircleIcon
+                      className={cn(
+                        "fill-current stroke-current",
+                        TASK_LABEL_COLOR_CLASS_NAMES[status.colorToken]
+                      )}
+                    />
+                  }
+                  disabled={unavailable}
+                  aria-current={status.id === value?.id ? "true" : undefined}
+                  onClick={() => {
+                    void Promise.resolve(onSelect(status)).catch(() => undefined);
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{status.name}</span>
+                  {status.id === value?.id ? (
+                    <CheckIcon
+                      aria-hidden="true"
+                      data-task-status-current
+                      className="ml-auto size-4 shrink-0"
+                    />
+                  ) : null}
+                </ContextMenuItem>
+              ))}
+            </div>
+          );
+        })}
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  );
+}
 
 function TaskStatusPicker({
   taskTitle,
@@ -138,7 +208,7 @@ function TaskStatusPicker({
           <p className="text-sm font-semibold">Status</p>
           <p className="mt-0.5 text-xs text-muted-foreground">Complete statuses finish the task.</p>
         </div>
-        {(["not_started", "in_progress", "complete"] as const).map((category) => {
+        {statusCategories.map((category) => {
           const statuses = options.filter((option) => option.category === category);
           if (statuses.length === 0) return null;
           return (
@@ -176,4 +246,4 @@ function TaskStatusPicker({
   );
 }
 
-export { TaskStatusIndicator, TaskStatusPicker };
+export { TaskStatusContextMenu, TaskStatusIndicator, TaskStatusPicker };

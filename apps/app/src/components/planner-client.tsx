@@ -186,6 +186,7 @@ import {
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
+  TaskStatusContextMenu,
   TaskStatusPicker,
   TrialBanner,
   buttonVariants,
@@ -2061,6 +2062,14 @@ function SortableTask({
                 ))}
               </ContextMenuSubContent>
             </ContextMenuSub>
+            {!multipleTasksSelected ? (
+              <TaskStatusContextMenu
+                value={projectedTask.status ?? null}
+                options={task.statusOptions ?? []}
+                disabled={readOnly || listLabelsOffline}
+                onSelect={(status) => onSetStatus(task, status)}
+              />
+            ) : null}
             <ContextMenuSub>
               <ContextMenuSubTrigger
                 icon={<CalendarDaysIcon />}
