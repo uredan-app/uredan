@@ -218,6 +218,77 @@ flag, and the correction adds no stored data or migration.
 - Reconfirm unauthenticated `/mcp` remains fail-closed and that no token,
   authorization code, raw provider body, or user content appears in logs.
 
+## Production dynamic consent compatibility correction
+
+Reviewed: 2026-08-13
+
+### User outcome and existing journey
+
+An authenticated Uredan owner can finish the existing external-client OAuth
+journey when the WorkOS authorization session does not support dynamic user
+consent options. The entry point, Google sign-in continuation, WorkOS scope
+consent, cancellation, external-client return, Settings connection management,
+and planner journey remain unchanged. The standard-flow step delta is zero.
+
+Two production retries on the protected 2026-08-13 deployment reached the
+server-validated Uredan session and failed at the WorkOS Standalone Connect
+completion endpoint with HTTP 400 and the allowlisted
+`user_consent_options_not_supported` code. The current
+[WorkOS Standalone Connect guide](https://workos.com/docs/authkit/connect/standalone)
+documents `user_consent_options` as optional resource or context choices and
+separately states that AuthKit owns the ordinary OAuth scope-consent screen.
+Uredan is single-user and offers only the already-authenticated account, so the
+additional one-choice selector does not represent a user decision.
+
+### Options and decision
+
+1. Keep the dynamic one-choice account option. Rejected because the observed
+   production authorization sessions reject it and it adds no meaningful
+   choice.
+2. Remove the option and use the WorkOS token `sub` directly as the Uredan owner
+   ID. Rejected because `sub` is a WorkOS user ID, not the owner UUID.
+3. Depend on a dashboard-only JWT template for the owner claim. Rejected as the
+   only path because it would make owner isolation depend on mutable external
+   configuration that is not represented by the protected repository release.
+4. Omit the optional dynamic option, retain a valid namespaced owner claim when
+   present, and otherwise resolve the verified WorkOS subject through the
+   server-authenticated User Management API to the external ID assigned from
+   the validated Neon owner during completion. Selected because it removes only
+   the incompatible presentation input while keeping owner resolution
+   server-authoritative and fail closed.
+
+### State, accessibility, and data contract
+
+There is no Uredan-rendered layout or interaction change. Desktop, 375 px
+mobile, keyboard, touch, focus, reduced motion, loading, empty, disabled,
+read-only, rollback, and destructive behavior remain as accepted above. WorkOS
+continues to own requested-scope consent; Uredan does not silently broaden a
+grant. Provider completion, user-resolution, JWT, introspection, scope, and
+local-grant failures retain the same generic unavailable response and disclose
+no identity or provider body.
+
+The validated Neon session still supplies the owner UUID and email to
+completion. WorkOS stores that UUID as the user's external ID. On MCP requests,
+the signed token subject and active introspection result must match before a
+missing owner claim can be resolved to that external ID. The external ID must
+be a UUID, and the existing owner-scoped local grant remains required. No
+client input supplies an owner, no stored Uredan data changes, and rollback
+remains the production MCP feature flag.
+
+### Verification plan
+
+- Assert completion sends only the external authorization ID and validated
+  owner identity, without `user_consent_options`.
+- Assert a token without the custom owner claim resolves its verified WorkOS
+  subject to the expected external owner ID before local-grant authorization.
+- Reject missing, malformed, or non-UUID external IDs and retain legacy valid
+  namespaced claims without a provider lookup.
+- Re-run the WorkOS adapter, bearer verification, completion route, MCP parity,
+  architecture, formatting, lint, typecheck, tests, and production builds.
+- After protected production promotion, retry real authorization, confirm the
+  callback no longer emits `user_consent_options_not_supported`, and complete
+  an authenticated tool read before declaring the OAuth journey complete.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief

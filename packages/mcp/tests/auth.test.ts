@@ -86,6 +86,32 @@ describe("MCP bearer verification", () => {
     });
   });
 
+  it("resolves a missing custom owner claim from the verified WorkOS subject", async () => {
+    const store = grantStore();
+    const resolveOwnerId = vi.fn(async () => ownerId);
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: store,
+      introspect: vi.fn(async () => introspection()),
+      resolveOwnerId,
+      verifyJwt: vi.fn(async () => payload({ "urn:uredan:owner_id": undefined }))
+    });
+
+    expect(resolveOwnerId).toHaveBeenCalledWith("user_workos");
+    expect(result.ownerId).toBe(ownerId);
+    expect(store.authorize).toHaveBeenCalledWith(expect.objectContaining({ ownerId }));
+  });
+
+  it("rejects an invalid provider owner mapping", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        introspect: vi.fn(async () => introspection()),
+        resolveOwnerId: vi.fn(async () => "not-an-owner-uuid"),
+        verifyJwt: vi.fn(async () => payload({ "urn:uredan:owner_id": undefined }))
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
   it("ignores standard OAuth scopes while retaining Uredan capabilities", async () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {

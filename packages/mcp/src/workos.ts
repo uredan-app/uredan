@@ -146,15 +146,7 @@ export async function completeStandaloneConnect(
         user: {
           id: ownerId,
           email
-        },
-        user_consent_options: [
-          {
-            claim: "urn:uredan:owner_id",
-            type: "enum",
-            label: "Uredan account",
-            choices: [{ value: ownerId, label: email }]
-          }
-        ]
+        }
       })
     },
     request
@@ -174,6 +166,28 @@ export async function completeStandaloneConnect(
     throw new McpProviderError("unsafe-redirect");
   }
   return redirect.toString();
+}
+
+export async function resolveStandaloneConnectOwnerId(
+  config: WorkosMcpConfig,
+  providerUserId: string,
+  request: typeof fetch = fetch
+): Promise<string> {
+  const userId = providerIdSchema.parse(providerUserId);
+  const response = await workosRequest(
+    config,
+    `https://api.workos.com/user_management/users/${encodeURIComponent(userId)}`,
+    { method: "GET" },
+    request
+  );
+  if (!response.ok) throw new McpProviderError("get-user", response.status);
+  try {
+    const user = workosUserSchema.parse(await response.json());
+    if (user.id !== userId) throw new Error("Unexpected WorkOS user.");
+    return ownerIdSchema.parse(user.external_id);
+  } catch {
+    throw new McpProviderError("get-user-response", response.status);
+  }
 }
 
 async function getWorkosUser(
