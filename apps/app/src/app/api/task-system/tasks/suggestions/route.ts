@@ -1,7 +1,6 @@
 import { assertSameOrigin } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
-import { getReadableBrowserTaskApplication } from "@/lib/task-application-server";
-import { taskSystemRouteError } from "@/lib/task-system-server";
+import { getReadableBrowserTaskApplication, taskSystemRouteError } from "@/lib/task-server";
 
 export async function POST(request: Request): Promise<Response> {
   try {

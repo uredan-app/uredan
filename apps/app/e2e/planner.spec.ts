@@ -498,6 +498,46 @@ test("duplicates one task from its desktop context menu", async ({ page }, testI
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toBeVisible();
 });
 
+test("uses the same reversible label state in the Planner task menu", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The fine-pointer context-menu reference covers Planner label parity."
+  );
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const details = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  await details.click();
+  const inspector = plannerTaskInspector(page);
+  await inspector.getByRole("button", { name: `Labels for ${title}: No labels` }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Deep work");
+  await page.getByRole("button", { name: "Create and apply" }).click();
+  await page.keyboard.press("Escape");
+  await inspector.locator("[data-task-inspector-close]").click();
+  await expect(inspector).toBeHidden();
+  await expect(
+    plannerTask(page, "demo-focus", "2026-07-27").getByText("Deep work", { exact: true })
+  ).toBeVisible();
+
+  await details.click({ button: "right" });
+  const taskMenu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(taskMenu).toHaveCount(1);
+  const labelMenuTrigger = taskMenu.getByRole("menuitem", { name: "Label", exact: true });
+  await expect(labelMenuTrigger).toBeEnabled();
+  await labelMenuTrigger.hover();
+  const labelChoice = page
+    .getByRole("menu", { name: "Label", exact: true })
+    .getByRole("menuitemcheckbox", { name: "Deep work" });
+  await expect(labelChoice).toBeChecked();
+  await labelChoice.click();
+  await expect(labelChoice).not.toBeChecked();
+  await labelChoice.click();
+  await expect(labelChoice).toBeChecked();
+});
+
 test("enters the recycled desktop rail at its leading visible day without repagination", async ({
   page
 }, testInfo) => {

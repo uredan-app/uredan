@@ -9,10 +9,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 
 import { RouteQuickAdd, type RouteQuickAddProps } from "@/components/route-quick-add";
-import {
-  getReadableBrowserTaskApplication,
-  type BrowserTaskPayload
-} from "@/lib/task-application-server";
+import { getReadableBrowserTaskApplication, type BrowserTaskPayload } from "@/lib/task-server";
 import {
   getReadablePlannerContext,
   loadPlanner,

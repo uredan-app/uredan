@@ -5,11 +5,7 @@ import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import { createPlannerMutationQueue } from "@/lib/planner-mutations";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
-import {
-  isTaskSystemConflict,
-  readTaskSystemJson,
-  taskSystemConflictMessage
-} from "@/lib/task-system-request";
+import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   TaskChecklist,
   TaskLabelPickerPopover,
@@ -24,6 +20,8 @@ import {
   type TaskReminderValue
 } from "@uredan/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import { readTaskPropertyJson } from "./task-client/task-client-request";
 
 type RecurrenceSeries = {
   id: string;
@@ -152,8 +150,7 @@ function createUuid(): string {
   )}-${value.slice(20)}`;
 }
 
-const readJson = <T,>(response: Response) =>
-  readTaskSystemJson<T>(response, "The task property request could not be completed.");
+const readJson = <T,>(response: Response) => readTaskPropertyJson<T>(response);
 
 function recurrenceSummary(rule: TaskRecurrenceRule): string {
   const base =
@@ -1538,18 +1535,18 @@ function TaskAdvancedProperties({
     try {
       const payload = await enqueueLabelMutationRef.current([`task:${task.id}`], async () => {
         const version = expectedTaskVersion();
-        if (mode === "mock") {
-          return {
-            taskId: task.id,
-            taskVersion: version + 1,
-            labels: optimisticLabels
-          };
-        }
         if (onSetLabels) {
           const saved = await onSetLabels(taskRef.current, optimisticLabels, changedScopeListId);
           return {
             taskId: saved.id,
             taskVersion: saved.version ?? version,
+            labels: optimisticLabels
+          };
+        }
+        if (mode === "mock") {
+          return {
+            taskId: task.id,
+            taskVersion: version + 1,
             labels: optimisticLabels
           };
         }

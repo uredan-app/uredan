@@ -2,7 +2,7 @@ import {
   advancedTaskSystemRouteError,
   getReadableAdvancedBrowserTaskApplication,
   readAdvancedTaskJsonObject
-} from "@/lib/advanced-task-system-server";
+} from "@/lib/task-server";
 
 export async function POST(request: Request): Promise<Response> {
   try {

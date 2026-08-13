@@ -18,12 +18,16 @@ import {
 } from "./popover";
 import type { TaskPriority } from "./task-card";
 
-const priorityLabels: Record<TaskPriority, string> = {
-  none: "No priority",
-  low: "Low priority",
-  medium: "Medium priority",
-  high: "High priority"
-};
+export const TASK_PRIORITY_OPTIONS = [
+  { value: "none", label: "No priority" },
+  { value: "low", label: "Low priority" },
+  { value: "medium", label: "Medium priority" },
+  { value: "high", label: "High priority" }
+] as const satisfies ReadonlyArray<{ value: TaskPriority; label: string }>;
+
+const priorityLabels = Object.fromEntries(
+  TASK_PRIORITY_OPTIONS.map(({ value, label }) => [value, label])
+) as Record<TaskPriority, string>;
 
 const priorityDotClasses: Record<TaskPriority, string> = {
   none: "border-2 border-current bg-background",

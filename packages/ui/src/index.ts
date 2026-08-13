@@ -33,8 +33,10 @@ export * from "./components/side-panel";
 export * from "./components/task-card";
 export { draftsFromDataTransfer } from "./components/task-attachment-drafts";
 export * from "./components/task-completion-celebration";
+export * from "./components/task-context-menu-actions";
 export {
   formatPlannedDuration,
+  TASK_PRIORITY_OPTIONS,
   TaskDurationPicker,
   TaskPriorityIndicator,
   TaskPriorityPicker,
@@ -45,6 +47,7 @@ export {
 export * from "./components/task-checklist";
 export * from "./components/task-composer";
 export * from "./components/task-day-picker";
+export * from "./components/task-details-dialog";
 export * from "./components/task-grouping-dialog";
 export * from "./components/task-library";
 export * from "./components/task-list";

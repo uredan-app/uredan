@@ -1,8 +1,9 @@
 import {
+  assignOrganizationMutationSchema,
   canonicalOrganization,
-  prepareBrowserTaskApplicationMutation
-} from "@/lib/task-application-server";
-import { assignOrganizationMutationSchema, taskSystemRouteError } from "@/lib/task-system-server";
+  prepareBrowserTaskApplicationMutation,
+  taskSystemRouteError
+} from "@/lib/task-server";
 
 export async function PUT(request: Request): Promise<Response> {
   try {

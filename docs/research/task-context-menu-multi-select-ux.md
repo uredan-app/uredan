@@ -560,3 +560,94 @@ read-only copy access.
   listed task and same-List selection; retain mixed-List and offline coverage.
 - Re-run context-menu keyboard, read-only, mobile, formatting, architecture,
   MCP, lint, typecheck, focused tests, Storybook, and the app build.
+
+## 2026-08-14 shared task interaction composition follow-up
+
+### User outcome and frequency
+
+Planner and Tasks should present the same task action, property, details-dialog,
+selection, suggestion, and conflict behavior wherever the underlying capability
+is the same. These interactions occur throughout daily planning. Success means
+the two surfaces share one UI composition and one behavioral helper for each
+common outcome while retaining Planner-only drag/timeline behavior and
+Tasks-only filtering, saved-view, and catalog-management behavior.
+
+### Existing journey and regression surface
+
+The standard desktop path remains **right-click task -> action or property ->
+choice** and the ordinary path remains **open task -> edit in details -> close
+back to the originating task**. The step-count delta is zero. The affected
+regression surface is single and multi-selection, duplicate, completion, copy,
+List, Label, Priority, Status, Plan, Due date, dialog focus/history, AI
+suggestions, conflict refresh, read-only/offline disabling, optimistic rollback,
+and the existing mobile visible-control path.
+
+### Current pattern evidence
+
+The accepted research above already requires Planner and Tasks to expose the
+same applicable Global/current-List label vocabulary, mixed assignment state,
+nested property order, and owner-scoped mutations. The current Tasks menu has
+the accepted reversible checkbox behavior while Planner still exposes add-only
+items. The shared Base UI context-menu, task-details dialog, and picker patterns
+were revalidated in code, stories, and the focused Planner/Tasks browser tests
+on 2026-08-14. This is an implementation-alignment pass over an accepted exact
+pattern, so additional competitor research would not change the decision.
+
+### Options and rejected alternatives
+
+1. Keep copying the complete menu and dialog into each client. Rejected because
+   command order, accessibility labels, disabled rules, and focus behavior can
+   drift independently.
+2. Build one universal task-card component with Planner/Tasks mode flags.
+   Rejected because drag geometry, query rows, Trash actions, and inline
+   controls have genuinely different owners.
+3. Share small cohesive compositions for core actions and individual property
+   submenus, with children for the label catalog rows, plus focused hooks and
+   request helpers for selection, history, suggestions, notifications, and
+   conflict reconciliation. Selected because each abstraction has one outcome
+   and the surface adapters retain their distinct persistence concerns.
+
+### Recommended integration and before/after steps
+
+Both desktop context menus use the same core action composition and the same
+List, Label, Priority, Plan, and Due date submenu components. Both single-task
+menus retain Open details and Duplicate; multi-selection retains Group as
+checklist. Planner adopts the Tasks checkbox/mixed-state Label behavior, using
+the existing reversible label mutation. Both details surfaces use one responsive
+dialog shell and one focus/history helper. No new destination, modal, toolbar,
+confirmation, or standard-flow step is added.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop fine-pointer and keyboard users retain Base UI submenu traversal,
+  visible names/icons, shortcuts, Escape, and focus return. Mobile and touch
+  keep visible card/details controls without a long-press dependency.
+- Loading, empty catalog, read-only, offline, and in-flight states disable the
+  same property triggers without hiding their meaning. Label rows expose
+  `none`, `mixed`, and `all` assignment through menuitem-checkbox semantics.
+- Duplicate keeps task content, List, labels, deadline, and incomplete
+  checklist titles while clearing lifecycle, fixed timeline, recurrence, and
+  reminder state. Partial metadata failure remains non-destructive and visible.
+- The shared advanced-properties editor always calls an injected label adapter,
+  including in mock/local mode, so the task and its surface-level label catalog
+  cannot diverge after creating or applying a label.
+- Mutations continue through existing owner-scoped browser/application paths;
+  optimistic failure restores the prior projection and conflicts refresh the
+  authoritative task. No schema, owner input, route, capability, MCP, billing,
+  or entitlement contract changes.
+- No new animation is introduced; shared Base UI reduced-motion behavior and
+  viewport-bounded menu/dialog behavior remain authoritative.
+
+### Verification plan
+
+- Storybook-test the shared single/multi-task actions, property submenu order,
+  mixed Labels, disabled state, keyboard traversal, responsive details dialog,
+  focus return, and reduced motion.
+- Unit-test shared suggestion, duplication, selection, and conflict helpers,
+  including partial metadata failure and authoritative conflict refresh.
+- Browser-test Planner and Tasks single-task Duplicate and reversible Label
+  choices, multi-selection property actions, details history/focus, read-only
+  suppression, and the unchanged 375 px visible-control journey.
+- Run format, architecture, MCP, lint, typecheck, app/UI tests, Storybook
+  accessibility/interactions/build, the app build, and focused Planner/Tasks
+  Playwright coverage.

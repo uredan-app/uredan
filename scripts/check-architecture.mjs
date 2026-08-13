@@ -47,6 +47,16 @@ for (const path of files) {
     if (/from\s+["'](?:@radix-ui\/|radix-ui["'])/.test(source)) {
       violations.push(`${name}: Radix imports are forbidden; use Base UI.`);
     }
+    if (
+      /^apps\/app\/src\/app\/api\/.+\/route\.(?:ts|tsx)$/.test(name) &&
+      /from\s+["']@\/lib\/(?:advanced-task-system-server|task-application-server|task-system-server)["']/.test(
+        source
+      )
+    ) {
+      violations.push(
+        `${name}: task route handlers must use @/lib/task-server so transport and application boundaries remain explicit.`
+      );
+    }
   }
 }
 

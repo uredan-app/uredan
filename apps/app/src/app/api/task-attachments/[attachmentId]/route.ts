@@ -1,5 +1,4 @@
-import { prepareBrowserTaskApplicationMutation } from "@/lib/task-application-server";
-import { taskSystemRouteError } from "@/lib/task-system-server";
+import { prepareBrowserTaskApplicationMutation, taskSystemRouteError } from "@/lib/task-server";
 import { z } from "zod";
 
 type RouteContext = { params: Promise<{ attachmentId: string }> };

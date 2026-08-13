@@ -1,0 +1,403 @@
+"use client";
+
+import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
+import type { BillingMode } from "@/lib/billing-mode";
+import {
+  BRAINDUMP_GROUP,
+  flattenTaskGroups,
+  isWeeklyBacklogGroup,
+  type EntitlementView,
+  type PlannerTask
+} from "@/lib/planner";
+import {
+  createPlannerMutationState,
+  mergePlannerReplicaSnapshotTask,
+  type PlannerMutationState,
+  type PlannerTaskGroups
+} from "@/lib/planner-mutations";
+import {
+  createPlannerReplica,
+  type PlannerReplica,
+  type PlannerReplicaSnapshot
+} from "@/lib/planner-replica";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { PlannerUser } from "../planner-types";
+import { LOCAL_STORAGE_VERSION, isStoredTask } from "./planner-core";
+
+type SetPlannerMutationState = (
+  next: PlannerMutationState | ((current: PlannerMutationState) => PlannerMutationState)
+) => void;
+
+type UsePlannerSessionOptions = {
+  billingMode: BillingMode;
+  dates: string[];
+  entitlement: EntitlementView;
+  initialDates: string[];
+  initialTasks: PlannerTask[];
+  materializedGroups: PlannerTaskGroups;
+  mode: "mock" | "live";
+  offlineAccessEndsAt: string;
+  offlineRestore: boolean;
+  persistenceKey?: string;
+  setMutationState: SetPlannerMutationState;
+  syncScopeToken?: string | null;
+  user: PlannerUser;
+  usesLocalPersistence: boolean;
+  usesReplica: boolean;
+};
+
+export function usePlannerSession({
+  billingMode,
+  dates,
+  entitlement,
+  initialDates,
+  initialTasks,
+  materializedGroups,
+  mode,
+  offlineAccessEndsAt,
+  offlineRestore,
+  persistenceKey,
+  setMutationState,
+  syncScopeToken,
+  user,
+  usesLocalPersistence,
+  usesReplica
+}: UsePlannerSessionOptions) {
+  const [storageReady, setStorageReady] = useState(!usesReplica && mode !== "mock");
+  const [replicaStartupReady, setReplicaStartupReady] = useState(!usesReplica);
+  const [localRestoreError, setLocalRestoreError] = useState<string | null>(null);
+  const [localSaveError, setLocalSaveError] = useState<string | null>(null);
+  const replicaRef = useRef<PlannerReplica | null>(null);
+  const replicaInitializedRef = useRef(false);
+  const signOutInProgressRef = useRef(false);
+  const [replicaSnapshot, setReplicaSnapshot] = useState<PlannerReplicaSnapshot | null>(null);
+  const [replicaAccessExpired, setReplicaAccessExpired] = useState(false);
+  const [offlineLeaseExpired, setOfflineLeaseExpired] = useState(false);
+  const [calendarEventPurgeRevision, setCalendarEventPurgeRevision] = useState(0);
+
+  const persistenceIdentity = persistenceKey ?? user.id ?? user.email;
+  const localStorageKey = `uredan:planner:v${LOCAL_STORAGE_VERSION}:${persistenceIdentity}`;
+  const legacyLocalStorageKey = `nunc:planner:v${LOCAL_STORAGE_VERSION}:${persistenceIdentity}`;
+  const replicaOwnerId = user.id ?? persistenceKey ?? user.email;
+  const replicaBootstrap = useMemo(
+    () => ({
+      schemaVersion: 1 as const,
+      user: {
+        id: replicaOwnerId,
+        name: user.name ?? null,
+        email: user.email,
+        avatarUrl: user.avatarUrl ?? null,
+        timeZone: user.timeZone
+      },
+      billingMode,
+      mode,
+      offlineAccessEndsAt
+    }),
+    [
+      billingMode,
+      mode,
+      offlineAccessEndsAt,
+      replicaOwnerId,
+      user.avatarUrl,
+      user.email,
+      user.name,
+      user.timeZone
+    ]
+  );
+  const quickAddReplica = useMemo(
+    () =>
+      createPlannerReplica({
+        ownerId: replicaOwnerId,
+        mode,
+        initialTasks,
+        entitlement,
+        bootstrap: replicaBootstrap,
+        syncScopeToken,
+        online: offlineRestore ? () => false : undefined
+      }),
+    [
+      entitlement,
+      initialTasks,
+      mode,
+      offlineRestore,
+      replicaBootstrap,
+      replicaOwnerId,
+      syncScopeToken
+    ]
+  );
+
+  const syncReplica = useCallback(async (): Promise<boolean> => {
+    const replica = replicaRef.current;
+    if (!replica) return false;
+    try {
+      await replica.sync();
+      return true;
+    } catch {
+      // The replica publishes a durable error state. Keeping this rejection
+      // local prevents connectivity failures from becoming unhandled promises.
+      return false;
+    }
+  }, []);
+
+  useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
+
+  useEffect(() => {
+    if (!usesReplica) return;
+
+    let cancelled = false;
+    const replica = createPlannerReplica({
+      ownerId: replicaOwnerId,
+      mode,
+      initialTasks,
+      entitlement,
+      bootstrap: replicaBootstrap,
+      syncScopeToken,
+      online: offlineRestore ? () => false : undefined
+    });
+    replicaRef.current = replica;
+    replicaInitializedRef.current = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setStorageReady(false);
+        setReplicaStartupReady(false);
+      }
+    });
+
+    const applySnapshot = () => {
+      if (cancelled) return;
+      const snapshot = replica.getSnapshot();
+      setReplicaSnapshot(snapshot);
+      if (!snapshot.initialized) {
+        if (replicaInitializedRef.current) {
+          setStorageReady(false);
+          setMutationState(createPlannerMutationState([], initialDates));
+          if (!signOutInProgressRef.current) window.location.replace("/sign-in");
+        }
+        return;
+      }
+
+      replicaInitializedRef.current = true;
+      setStorageReady(true);
+      setMutationState((current) => {
+        const currentTasks = new Map(
+          flattenTaskGroups(current.authoritative).map((task) => [task.id, task])
+        );
+        const tasks = snapshot.tasks.map((task) =>
+          mergePlannerReplicaSnapshotTask(task, currentTasks.get(task.id))
+        );
+        return {
+          ...current,
+          authoritative: createPlannerMutationState(
+            tasks,
+            Object.keys(current.authoritative).filter(
+              (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+            )
+          ).authoritative
+        };
+      });
+    };
+    const unsubscribe = replica.subscribe(applySnapshot);
+    const unsubscribeCalendarEventPurges = replica.subscribeCalendarEventPurges(() => {
+      if (!cancelled) setCalendarEventPurgeRevision((current) => current + 1);
+    });
+    const requestSync = () => {
+      if (replicaInitializedRef.current) void syncReplica();
+    };
+    const requestVisibleSync = () => {
+      if (document.visibilityState === "visible") requestSync();
+    };
+
+    void replica
+      .initialize()
+      .then(() => {
+        if (!cancelled) setReplicaStartupReady(true);
+      })
+      .catch(() => {
+        applySnapshot();
+        if (!cancelled) setReplicaStartupReady(true);
+      });
+
+    if (!offlineRestore) {
+      window.addEventListener("online", requestSync);
+      window.addEventListener("offline", requestSync);
+      window.addEventListener("focus", requestSync);
+      document.addEventListener("visibilitychange", requestVisibleSync);
+    }
+    const intervalId = offlineRestore ? null : window.setInterval(requestVisibleSync, 30_000);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      unsubscribeCalendarEventPurges();
+      if (!offlineRestore) {
+        window.removeEventListener("online", requestSync);
+        window.removeEventListener("offline", requestSync);
+        window.removeEventListener("focus", requestSync);
+        document.removeEventListener("visibilitychange", requestVisibleSync);
+      }
+      if (intervalId !== null) window.clearInterval(intervalId);
+      if (replicaRef.current === replica) replicaRef.current = null;
+      replica.close();
+    };
+  }, [
+    entitlement,
+    initialDates,
+    initialTasks,
+    mode,
+    offlineRestore,
+    replicaBootstrap,
+    replicaOwnerId,
+    setMutationState,
+    syncReplica,
+    syncScopeToken,
+    usesReplica
+  ]);
+
+  useEffect(() => {
+    if (!usesReplica || !replicaStartupReady || offlineRestore) return;
+    void syncReplica();
+  }, [offlineRestore, replicaStartupReady, syncReplica, usesReplica]);
+
+  useEffect(() => {
+    if (!offlineRestore) return;
+    const validateSession = () => window.location.assign("/planner");
+    window.addEventListener("online", validateSession);
+    return () => window.removeEventListener("online", validateSession);
+  }, [offlineRestore]);
+
+  useEffect(() => {
+    if (!offlineRestore) return;
+    let timeoutId = 0;
+    const enforceLease = () => {
+      const remaining = new Date(offlineAccessEndsAt).getTime() - Date.now();
+      if (remaining <= 0) {
+        setOfflineLeaseExpired(true);
+        window.location.replace("/offline");
+        return;
+      }
+      setOfflineLeaseExpired(false);
+      timeoutId = window.setTimeout(enforceLease, Math.min(remaining + 50, 2_147_000_000));
+    };
+    enforceLease();
+    return () => window.clearTimeout(timeoutId);
+  }, [offlineAccessEndsAt, offlineRestore]);
+
+  useEffect(() => {
+    const writeEndsAt = replicaSnapshot?.entitlement?.writeEndsAt;
+    if (!writeEndsAt || replicaSnapshot?.entitlement?.canWrite === false) {
+      queueMicrotask(() => setReplicaAccessExpired(false));
+      return;
+    }
+
+    let timeoutId = 0;
+    const update = () => {
+      const remaining = new Date(writeEndsAt).getTime() - Date.now();
+      if (remaining <= 0) {
+        setReplicaAccessExpired(true);
+        return;
+      }
+      setReplicaAccessExpired(false);
+      timeoutId = window.setTimeout(update, Math.min(remaining + 50, 2_147_000_000));
+    };
+    update();
+    return () => window.clearTimeout(timeoutId);
+  }, [replicaSnapshot?.entitlement?.canWrite, replicaSnapshot?.entitlement?.writeEndsAt]);
+
+  useEffect(() => {
+    if (!usesLocalPersistence) return;
+
+    let cancelled = false;
+    let restoredGroups: PlannerTaskGroups | null = null;
+    let restoreFailed = false;
+
+    try {
+      const migration = readAndMigrateStorageValue(
+        window.localStorage,
+        localStorageKey,
+        legacyLocalStorageKey
+      );
+      const stored = migration.value;
+      restoreFailed = migration.migrationFailed;
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.every(isStoredTask)) {
+          restoredGroups = createPlannerMutationState(
+            parsed.map((task) => ({
+              ...task,
+              backlogWeekStart: task.backlogWeekStart ?? null
+            })),
+            dates
+          ).authoritative;
+        }
+      }
+    } catch {
+      restoreFailed = true;
+    }
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (restoredGroups) {
+        setMutationState({ authoritative: restoredGroups, pending: [] });
+      }
+      setLocalRestoreError(
+        restoreFailed
+          ? "Local preview tasks could not be restored. Reload the planner to try again."
+          : null
+      );
+      setStorageReady(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dates, legacyLocalStorageKey, localStorageKey, setMutationState, usesLocalPersistence]);
+
+  useEffect(() => {
+    if (!storageReady || !usesLocalPersistence) return;
+    let cancelled = false;
+    let saveFailed = false;
+    try {
+      window.localStorage.setItem(
+        localStorageKey,
+        JSON.stringify(flattenTaskGroups(materializedGroups))
+      );
+      window.localStorage.removeItem(legacyLocalStorageKey);
+    } catch {
+      saveFailed = true;
+    }
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLocalSaveError(
+        saveFailed
+          ? "Local preview changes could not be saved. Keep this planner open and try the action again."
+          : null
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    legacyLocalStorageKey,
+    localStorageKey,
+    materializedGroups,
+    storageReady,
+    usesLocalPersistence
+  ]);
+
+  return {
+    calendarEventPurgeRevision,
+    localRestoreError,
+    localSaveError,
+    offlineLeaseExpired,
+    quickAddReplica,
+    replicaAccessExpired,
+    replicaOwnerId,
+    replicaRef,
+    replicaSnapshot,
+    replicaStartupReady,
+    signOutInProgressRef,
+    storageReady,
+    syncReplica
+  };
+}
