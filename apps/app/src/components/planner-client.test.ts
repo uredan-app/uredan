@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
 
-import { placeTaskBlockInGroup } from "./planner-client";
+import { placeTaskBlockInGroup, taskContextLabelGroups } from "./planner-client";
 
 function task(id: string, title: string, plannedDate: string | null): PlannerTask {
   return {
@@ -56,5 +56,54 @@ describe("Planner selected-task placement", () => {
         "2026-08-11"
       )
     ).toBe(groups);
+  });
+});
+
+describe("Planner task context labels", () => {
+  const labels = [
+    {
+      id: "global",
+      name: "Global",
+      version: 1,
+      archived: false,
+      colorToken: "stone" as const
+    },
+    {
+      id: "planning",
+      name: "Planning",
+      version: 1,
+      archived: false,
+      colorToken: "blue" as const,
+      listId: "list-planning"
+    },
+    {
+      id: "personal",
+      name: "Personal",
+      version: 1,
+      archived: false,
+      colorToken: "green" as const,
+      listId: "list-personal"
+    },
+    {
+      id: "archived",
+      name: "Archived",
+      version: 1,
+      archived: true,
+      colorToken: "stone" as const
+    }
+  ];
+
+  it("shows only active global labels when the task has no List", () => {
+    expect(taskContextLabelGroups(labels, null)).toEqual({
+      globalLabels: [labels[0]],
+      listLabels: []
+    });
+  });
+
+  it("groups global labels with labels from the task's List only", () => {
+    expect(taskContextLabelGroups(labels, "list-planning")).toEqual({
+      globalLabels: [labels[0]],
+      listLabels: [labels[1]]
+    });
   });
 });

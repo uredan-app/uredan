@@ -305,3 +305,72 @@ Initial route loading keeps the one route-shaped Planner skeleton.
   Planner implementation, while route skeleton and contextual failure copy stay.
 - Run focused Planner unit and Chromium coverage plus formatting, architecture,
   MCP parity, lint, typecheck, and the app build.
+
+## 2026-08-13 shell-first Braindump startup follow-up
+
+### User outcome, journey, and existing evidence
+
+Opening an authenticated product route prioritizes usable structure: the
+persistent shell renders first, Braindump capture becomes available second,
+and task-library or Planner server reconciliation starts only after the local
+replica is ready. This affects every cold open and refresh. Success means a
+user can begin typing into the owner/session-bound Braindump draft while the
+remaining task data is unresolved, without seeing false empty content or a
+second task store.
+
+ADR 0025 already requires a persistent shell and immediate IndexedDB projection;
+this document already requires one stable loading geometry and late-read draft
+protection. Current code was revalidated on 2026-08-13: Planner waits for a
+server task range and then for replica sync before revealing its client, while
+Tasks hides its complete client until both the selected task view and
+Braindump network reads resolve. This is a lifecycle correction to the exact
+accepted flow, so more external workflow research would not alter the order.
+
+### Options and decision
+
+1. Put a second unpartitioned composer into route loading files. Rejected
+   because it cannot safely identify the owner/session or share the durable
+   draft and outbox.
+2. Keep the full skeleton until every read resolves. Rejected because it makes
+   capture depend on unrelated task-library latency.
+3. Render false empty Planner/Tasks lists immediately. Rejected because empty
+   is a data conclusion, not a loading state.
+4. Load only validated shell/session context on the server, initialize the
+   canonical owner/session replica, reveal the existing Braindump composer,
+   then start server reconciliation while the remaining route retains its
+   shaped loading state. Selected because it preserves one replica, one draft,
+   one composer, and server authority.
+
+### Before/after, state, and accessibility
+
+Before: shell -> full route skeleton -> server task read -> replica sync ->
+Braindump. After: shell -> local replica and existing Braindump composer ->
+background server task read -> reconciled Planner/Tasks. The capture step count
+remains one focus plus typing; waiting is removed.
+
+- Typing before draft hydration wins over a late stored read. Submission waits
+  for the canonical local replica transaction and never claims success before
+  durability. Storage failure keeps the draft visible with existing recovery.
+- Cached Braindump rows may appear with the composer as soon as the replica is
+  initialized. Unresolved Planner or Tasks data keeps its route-shaped loading
+  treatment; no false empty message or focus movement appears.
+- Shell navigation, desktop Braindump toggle, mobile Braindump destination,
+  keyboard focus, 44 px touch targets, safe areas, read-only authority,
+  offline lease, reduced motion, sign-out fencing, and errors retain their
+  existing contracts.
+- The server still validates the session, owner, entitlement, and sync scope
+  before activating the replica. Task reconciliation remains background work;
+  no new browser queue, database schema, capability, or MCP semantic is added.
+
+### Verification plan
+
+- Route-test that Planner requests shell context without a blocking task-range
+  read and begins sync only after local initialization exposes Braindump.
+- Browser-delay Planner and Tasks task endpoints; assert the persistent header
+  appears, then the existing Braindump composer accepts and preserves typing,
+  while the remaining data region stays loading and later reconciles once.
+- Cover desktop and 375 px mobile, fresh and cached replica, offline, storage
+  error, read-only, reload, keyboard focus, no content reversal, and no visible
+  nested `Loading Braindump` message.
+- Run formatting, architecture, MCP, lint, typecheck, focused unit and browser
+  tests, Storybook where shared surfaces change, and the app build.

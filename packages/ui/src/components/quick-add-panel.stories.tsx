@@ -138,8 +138,15 @@ export const WrappedTitle: Story = {
 };
 
 export const ProgressiveDetails: Story = {
+  args: {
+    labelOptions: [
+      ...labelOptions,
+      { id: "label-review", name: "Review", version: 1, listId: "work" }
+    ]
+  },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "Add details" }));
 
     await expect(canvas.getByText("List")).toBeVisible();
@@ -151,6 +158,11 @@ export const ProgressiveDetails: Story = {
     await expect(canvas.getByText("Planned time")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Planned time: Not set" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Labels" })).toBeVisible();
+    await userEvent.click(listTrigger);
+    await userEvent.click(await body.findByRole("option", { name: "Work" }));
+    await expect(canvas.getByRole("group", { name: "Global labels" })).toBeVisible();
+    await expect(canvas.getByRole("group", { name: "Work labels" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Apply Review" }));
     await userEvent.type(canvas.getByRole("searchbox", { name: "Search labels" }), "Focus{enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
   }

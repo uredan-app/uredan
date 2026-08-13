@@ -276,3 +276,42 @@ Verification covers static/component rendering of the textarea and wrapped
 header, desktop and 375 px browser measurements for a long title, Enter/blur
 save, Escape revert, read-only display, focus return, accessibility, and the
 existing task-details regression suite.
+
+## 2026-08-13 task text capacity and details-header follow-up
+
+### Outcome, journey, and accepted evidence
+
+Users can keep more context directly on a task: titles grow from 240 to 360
+characters and notes from 2,000 to 4,000 characters. Opening details shows the
+single editable Task field without repeating the same title as a visual
+subheader. The accepted wrapping title field, focused dialog, autosave, and
+storage schemas already support these values; this is a bounded capacity and
+hierarchy correction, not a new workflow. Additional product research would
+not change the existing field or modal insertion point.
+
+The standard journey remains **open details -> edit Task or Notes -> Enter or
+blur**, with a step delta of zero. Contextual composers, Quick Add, grouping,
+browser routes, local drafts, and browser/MCP application inputs use the same
+360-character title boundary. Notes accept 4,000 characters through browser
+and MCP task create/update paths. Persisted legacy reads retain their wider
+500/10,000 compatibility ceiling.
+
+### State and verification contract
+
+- The visible details header contains only **Task details** and Close/Back; the
+  modal's screen-reader title may still include the task title so simultaneous
+  dialogs remain distinguishable.
+- Long title and notes fields wrap and scroll inside the existing bounded
+  desktop/full-screen mobile dialog without page overflow at 375 px and 200%
+  zoom. Touch targets and focus order do not change.
+- Exact-limit input succeeds; one character over is blocked or rejected at
+  UI, draft, browser, application, and MCP boundaries. Existing stored values
+  up to the legacy read ceiling remain readable.
+- Empty, read-only, pending, error, rollback, attachment paste, reduced motion,
+  destructive behavior, owner authority, and entitlement behavior are
+  unchanged.
+- Unit-test application schemas and draft parsing at both boundaries; update
+  shared component/static coverage; browser-test the visible header, exact
+  limits, save/reload, mobile wrapping, and accessibility; run architecture,
+  MCP, database, formatting, lint, typecheck, relevant tests, Storybook, and
+  app build gates.

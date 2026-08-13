@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { ApplicationError, notFoundError } from "../errors";
 import { requireTaskScope, type ApplicationPrincipal, type TaskScope } from "../principal";
+import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "../task-content-limits";
 import {
   createAdvancedTaskApplication,
   type AdvancedTaskApplicationPort
@@ -349,8 +350,8 @@ function requireExpectedTaskVersion(task: Task, expectedVersion: number): void {
 
 function suggestionTaskContext(task: Task): { title: string; notes: string | null } {
   return {
-    title: task.title.slice(0, 240),
-    notes: task.notes?.slice(0, 2_000) ?? null
+    title: task.title.slice(0, TASK_TITLE_MAX_LENGTH),
+    notes: task.notes?.slice(0, TASK_NOTES_MAX_LENGTH) ?? null
   };
 }
 
@@ -536,7 +537,7 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         }
         const draft = await suggestionPort.generate(principal.ownerId, {
           kind: "grouping_title",
-          taskTitles: tasks.map((task) => task.title.slice(0, 240))
+          taskTitles: tasks.map((task) => task.title.slice(0, TASK_TITLE_MAX_LENGTH))
         });
         if (draft.kind !== "grouping_title") {
           throw new ApplicationError("UNAVAILABLE", "AI suggestions are currently unavailable.");

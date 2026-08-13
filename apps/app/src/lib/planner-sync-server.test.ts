@@ -1,4 +1,5 @@
 import type { Entitlement } from "@uredan/billing";
+import { TASK_TITLE_MAX_LENGTH } from "@uredan/application";
 import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
@@ -81,7 +82,7 @@ describe("planner sync server", () => {
     expect(
       canonicalSyncCreateInput({
         ...create,
-        task: { ...create.task, title: "x".repeat(241) }
+        task: { ...create.task, title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1) }
       })
     ).toBeNull();
   });

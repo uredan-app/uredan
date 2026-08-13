@@ -23,6 +23,8 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
+  TASK_NOTES_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
   TaskDayPicker,
   TaskDurationPicker,
   TaskListIcon,
@@ -733,14 +735,9 @@ function TaskInspector({
       className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background"
     >
       <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <h2 id={inspectorTitleId} className="text-sm font-semibold">
-            Task details
-          </h2>
-          <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-4 text-muted-foreground">
-            {task.title}
-          </p>
-        </div>
+        <h2 id={inspectorTitleId} className="text-sm font-semibold">
+          Task details
+        </h2>
         <Button data-task-inspector-close type="button" size="sm" variant="ghost" onClick={onClose}>
           <ArrowLeftIcon className="md:hidden" aria-hidden="true" />
           <XIcon className="hidden md:block" aria-hidden="true" />
@@ -761,7 +758,7 @@ function TaskInspector({
             id={titleId}
             rows={2}
             value={draft.title}
-            maxLength={240}
+            maxLength={TASK_TITLE_MAX_LENGTH}
             disabled={readOnly}
             className="min-h-20 whitespace-pre-wrap break-words"
             aria-invalid={!draft.title.trim() || undefined}
@@ -796,7 +793,7 @@ function TaskInspector({
           <Textarea
             id={notesId}
             value={draft.notes}
-            maxLength={2_000}
+            maxLength={TASK_NOTES_MAX_LENGTH}
             disabled={readOnly}
             placeholder="A useful next step, link, or reminder"
             className="min-h-28"

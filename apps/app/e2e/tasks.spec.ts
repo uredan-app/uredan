@@ -818,6 +818,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("- [ ] Review launch notes");
   expect(copied).toContain("- [ ] Shape the day before it shapes you");
+  expect(copied).toContain("    Choose the one outcome that would make today feel complete.");
 
   await second.click({ button: "right" });
   const propertyMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });

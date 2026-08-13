@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "../task-content-limits";
+
 const MAX_BATCH_SIZE = 100;
 const MAX_LIST_REMOVAL_SCOPE = 10_000;
 
@@ -138,8 +140,8 @@ export const taskLifecycleSchema = z.discriminatedUnion("state", [
     .strict()
 ]);
 
-const taskTitleInputSchema = z.string().trim().min(1).max(240);
-const taskNotesInputSchema = z.string().max(2_000).nullable();
+const taskTitleInputSchema = z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH);
+const taskNotesInputSchema = z.string().max(TASK_NOTES_MAX_LENGTH).nullable();
 const legacyTaskTitleSchema = z.string().trim().min(1).max(500);
 const legacyTaskNotesSchema = z.string().max(10_000).nullable();
 const plannedMinutesSchema = z.number().int().min(1).max(1440).nullable();

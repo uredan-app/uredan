@@ -22,6 +22,7 @@ export {
   type TaskCapabilityRegistryEntry,
   type TaskReadCapabilityId
 } from "./capabilities";
+export { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "./task-content-limits";
 export {
   CALENDAR_PROJECTION_UTF8_BYTE_LIMIT,
   calendarCapabilitySchemasById,

@@ -31,6 +31,8 @@ import {
   type TaskView
 } from "@uredan/db";
 import {
+  TASK_NOTES_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
   taskListColorTokenSchema,
   taskListIconSchema,
   taskQueryFilterSchema
@@ -241,8 +243,8 @@ export const taskVersionMutationSchema = z
 export const quickAddTaskMutationSchema = z
   .object({
     mutationId: mutationIdSchema,
-    title: z.string().trim().min(1).max(240),
-    notes: z.string().max(2_000).nullable().optional().default(null),
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+    notes: z.string().max(TASK_NOTES_MAX_LENGTH).nullable().optional().default(null),
     plannedMinutes: z.number().int().min(1).max(1440).nullable().optional().default(null),
     priority: taskPrioritySchema,
     listId: z.uuid().nullable(),

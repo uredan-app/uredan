@@ -8,6 +8,7 @@ import {
 import {
   EMPTY_QUICK_ADD_VALUE,
   EMPTY_TASK_COMPOSER_DRAFT,
+  TASK_TITLE_MAX_LENGTH,
   type QuickAddDraftOperation,
   type QuickAddValue,
   type TaskComposerDraftOperation,
@@ -38,7 +39,7 @@ const optionalDateSchema = z
 
 const contextualValueSchema = z
   .object({
-    title: z.string().max(240),
+    title: z.string().max(TASK_TITLE_MAX_LENGTH),
     priority: prioritySchema,
     plannedMinutes: z.number().int().min(1).max(1_440).nullable(),
     listId: z.string().max(200).nullable(),

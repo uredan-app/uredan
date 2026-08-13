@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   backlogWeekStartSchema,
+  TASK_NOTES_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
   taskCreateInputSchema,
   taskMoveInputSchema,
   taskSchema,
@@ -15,19 +17,19 @@ describe("canonical application schemas", () => {
   it("enforces the canonical title and notes limits", () => {
     expect(
       taskCreateInputSchema.safeParse({
-        title: "t".repeat(240),
-        notes: "n".repeat(2000)
+        title: "t".repeat(TASK_TITLE_MAX_LENGTH),
+        notes: "n".repeat(TASK_NOTES_MAX_LENGTH)
       }).success
     ).toBe(true);
     expect(
       taskCreateInputSchema.safeParse({
-        title: "t".repeat(241)
+        title: "t".repeat(TASK_TITLE_MAX_LENGTH + 1)
       }).success
     ).toBe(false);
     expect(
       taskCreateInputSchema.safeParse({
         title: "Task",
-        notes: "n".repeat(2001)
+        notes: "n".repeat(TASK_NOTES_MAX_LENGTH + 1)
       }).success
     ).toBe(false);
   });

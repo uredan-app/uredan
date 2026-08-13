@@ -12,13 +12,18 @@ import {
   useState
 } from "react";
 
+import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { taskCardSurfaceClassName, type TaskPriority } from "./task-card";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
-import { TaskLabelPickerPopover, type TaskLabelOption } from "./task-label-picker";
+import {
+  taskLabelIdsForList,
+  TaskLabelPickerPopover,
+  type TaskLabelOption
+} from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import {
   appendAttachmentDrafts,
@@ -96,6 +101,7 @@ export type TaskComposerProps = {
   labelOptions?: TaskLabelOption[];
   labelsLoading?: boolean;
   metadataOffline?: boolean;
+  listLabelsOffline?: boolean;
   attachmentsOffline?: boolean;
   readOnly?: boolean;
   value?: TaskComposerDraftValue;
@@ -139,6 +145,7 @@ function TaskComposer({
   labelOptions = [],
   labelsLoading = false,
   metadataOffline = false,
+  listLabelsOffline = false,
   attachmentsOffline = false,
   readOnly = false,
   value: controlledValue,
@@ -424,7 +431,7 @@ function TaskComposer({
           data-task-composer-title
           rows={1}
           value={title}
-          maxLength={240}
+          maxLength={TASK_TITLE_MAX_LENGTH}
           placeholder={placeholder}
           disabled={readOnly}
           aria-describedby={error || draftStorageError ? errorId : undefined}
@@ -470,9 +477,11 @@ function TaskComposer({
               disabled={readOnly || metadataOffline}
               onValueChange={(value) => {
                 if (value) {
+                  const nextListId = value === "none" ? null : value;
                   updateDraft((current) => ({
                     ...current,
-                    listId: value === "none" ? null : value
+                    listId: nextListId,
+                    labelIds: taskLabelIdsForList(labelOptions, current.labelIds, nextListId)
                   }));
                 }
               }}
@@ -531,6 +540,7 @@ function TaskComposer({
               pending={false}
               readOnly={readOnly}
               offline={metadataOffline}
+              listLabelsOffline={listLabelsOffline}
               allowCreate={false}
               onToggle={(label, selected) => {
                 updateDraft((current) => ({

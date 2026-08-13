@@ -75,6 +75,7 @@ import {
   getWritablePlannerContext,
   loadActivePlannerRangePage,
   loadPlanner,
+  loadPlannerShell,
   localDate,
   PlannerReadOnlyError
 } from "./planner-server";
@@ -217,6 +218,21 @@ beforeEach(() => {
 });
 
 describe("planner entitlement clock", () => {
+  it("loads authenticated shell context without blocking on the task range", async () => {
+    const payload = await loadPlannerShell(requestHeaders(trialStartedAt), "2026-07-27");
+
+    expect(payload).toMatchObject({
+      mode: "live",
+      startDate: "2026-07-27",
+      today: "2026-07-27",
+      tasks: [],
+      nextCursor: null
+    });
+    expect(repositoryMocks.getPlannerRangePage).not.toHaveBeenCalled();
+    expect(repositoryMocks.getChecklistProgress).not.toHaveBeenCalled();
+    expect(repositoryMocks.getLabelsForTasks).not.toHaveBeenCalled();
+  });
+
   it("keeps deferred completed Braindump pagination on the same filtered query", async () => {
     const page = await loadActivePlannerRangePage(requestHeaders(trialStartedAt), {
       startDate: "2026-07-27",
