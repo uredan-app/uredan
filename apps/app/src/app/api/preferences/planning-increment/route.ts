@@ -1,10 +1,9 @@
 import { updatePlanningIncrementInputSchema } from "@uredan/application";
 
-import { getReadableBrowserTaskApplication } from "@/lib/task-application-server";
 import { assertSameOrigin } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
-import { taskSystemRouteError } from "@/lib/task-system-server";
+import { getReadableBrowserTaskApplication, taskSystemRouteError } from "@/lib/task-server";
 
 const defaults = { planningIncrementMinutes: 5 as const };
 

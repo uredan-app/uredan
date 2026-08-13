@@ -3,7 +3,7 @@ import {
   parseAdvancedTaskRouteId,
   prepareAdvancedBrowserTaskApplicationMutation,
   readAdvancedTaskJsonObject
-} from "@/lib/advanced-task-system-server";
+} from "@/lib/task-server";
 
 type RouteContext = {
   params: Promise<{ seriesId: string }>;

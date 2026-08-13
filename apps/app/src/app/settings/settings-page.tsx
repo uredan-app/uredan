@@ -21,7 +21,7 @@ import {
 } from "@/lib/planner-server";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { getBillingMode, getViewerSession, isMockAuthMode } from "@/lib/runtime";
-import { getReadableBrowserTaskApplication } from "@/lib/task-application-server";
+import { getReadableBrowserTaskApplication } from "@/lib/task-server";
 
 import SettingsLoading from "./loading";
 import { SettingsClient } from "./settings-client";

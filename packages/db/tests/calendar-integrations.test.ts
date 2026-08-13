@@ -11,7 +11,8 @@ import {
   CALENDAR_SOURCE_EVENT_LIMIT,
   CALENDAR_SOURCE_OBSERVATION_LIMIT,
   CalendarConnectionOwnershipConflictError,
-  calendarExternalIdHash
+  calendarExternalIdHash,
+  createCalendarIntegrationRepositories
 } from "../src";
 
 describe("calendar integration inputs", () => {
@@ -29,6 +30,24 @@ describe("calendar integration inputs", () => {
     expect(new CalendarConnectionOwnershipConflictError().message).toBe(
       "This calendar account could not be connected."
     );
+  });
+
+  it("exposes bounded repositories for each calendar subdomain", () => {
+    const repositories = createCalendarIntegrationRepositories({} as never);
+
+    expect(Object.keys(repositories).sort()).toEqual([
+      "connections",
+      "maintenance",
+      "oauth",
+      "projections",
+      "sync",
+      "watches"
+    ]);
+    expect(repositories.connections.listConnections).toBeTypeOf("function");
+    expect(repositories.oauth.createOAuthTransaction).toBeTypeOf("function");
+    expect(repositories.sync.upsertObservationPage).toBeTypeOf("function");
+    expect(repositories.watches.saveWatchChannel).toBeTypeOf("function");
+    expect(repositories.projections.listEvents).toBeTypeOf("function");
   });
 
   it("keeps calendar capacity and maintenance budgets explicit and internally consistent", () => {

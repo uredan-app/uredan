@@ -3,7 +3,7 @@ import {
   getReadableAdvancedBrowserTaskApplication,
   prepareAdvancedBrowserTaskApplicationMutation,
   readAdvancedTaskJsonObject
-} from "@/lib/advanced-task-system-server";
+} from "@/lib/task-server";
 import { z } from "zod";
 
 export async function GET(request: Request): Promise<Response> {

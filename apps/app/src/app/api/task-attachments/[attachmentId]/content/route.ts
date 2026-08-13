@@ -1,5 +1,5 @@
 import { readPrivateTaskAttachment } from "@/lib/task-attachment-storage";
-import { getReadableTaskSystemContext, taskSystemRouteError } from "@/lib/task-system-server";
+import { getReadableTaskSystemContext, taskSystemRouteError } from "@/lib/task-server";
 import { z } from "zod";
 
 type RouteContext = { params: Promise<{ attachmentId: string }> };

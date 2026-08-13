@@ -530,7 +530,10 @@ test("opens Task Library details, saves changes, and restores row focus", async 
     .toEqual({ wraps: true, noHorizontalOverflow: true });
   await title.blur();
   await expect(title).toHaveValue(longTitle);
-  await expect(inspector.locator("header").getByText(longTitle)).toBeVisible();
+  await expect(
+    inspector.locator("header").getByText("Task details", { exact: true })
+  ).toBeVisible();
+  await expect(inspector.locator("header").getByText(longTitle)).toHaveCount(0);
 
   await inspector.locator("[data-task-inspector-close]").click();
   await expect(inspector).toHaveCount(0);
@@ -743,6 +746,26 @@ test("uses explicit selection to assign tasks and safely removes a nonempty List
   await removal.getByRole("textbox", { name: "List name" }).fill("Work");
   await removal.getByRole("button", { name: "Remove List" }).click();
   await expect(page.getByRole("heading", { name: "All tasks", exact: true })).toBeVisible();
+});
+
+test("duplicates one task from the shared desktop task menu", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "The fine-pointer context-menu reference covers Tasks duplication."
+  );
+  await gotoTasks(page);
+
+  const title = "Review launch notes";
+  const matchingTasks = page.locator("[data-task-library-task]").filter({ hasText: title });
+  await expect(matchingTasks).toHaveCount(1);
+  await page.getByRole("button", { name: `View details for ${title}` }).click({ button: "right" });
+  await page
+    .getByRole("menu", { name: `Actions for ${title}` })
+    .getByRole("menuitem", { name: "Duplicate task" })
+    .click();
+
+  await expect(matchingTasks).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: `Duplicated ${title}.` })).toBeVisible();
 });
 
 test("activates Tasks batch selection from native modifiers and right-click", async ({

@@ -1,0 +1,3 @@
+import { TASK_PRIORITY_OPTIONS } from "@uredan/ui";
+
+export const TASK_CLIENT_PRIORITY_OPTIONS = TASK_PRIORITY_OPTIONS;

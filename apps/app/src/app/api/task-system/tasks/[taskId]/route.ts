@@ -1,13 +1,11 @@
 import {
   canonicalPlacement,
   getReadableBrowserTaskApplication,
-  prepareBrowserTaskApplicationMutation
-} from "@/lib/task-application-server";
-import {
+  prepareBrowserTaskApplicationMutation,
   taskActionMutationSchema,
   taskSystemRouteError,
   taskVersionMutationSchema
-} from "@/lib/task-system-server";
+} from "@/lib/task-server";
 import { z } from "zod";
 
 type RouteContext = {

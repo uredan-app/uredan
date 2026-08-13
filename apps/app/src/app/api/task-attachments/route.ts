@@ -1,8 +1,8 @@
 import {
   getReadableBrowserTaskApplication,
-  prepareBrowserTaskApplicationMutation
-} from "@/lib/task-application-server";
-import { taskSystemRouteError } from "@/lib/task-system-server";
+  prepareBrowserTaskApplicationMutation,
+  taskSystemRouteError
+} from "@/lib/task-server";
 
 function withContentUrl<T extends { id: string }>(attachment: T) {
   return {

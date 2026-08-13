@@ -2,12 +2,12 @@ import { getTimelineInputSchema, setTaskTimelineInputSchema } from "@uredan/appl
 
 import {
   getReadableBrowserTaskApplication,
-  prepareBrowserTaskApplicationMutation
-} from "@/lib/task-application-server";
+  prepareBrowserTaskApplicationMutation,
+  taskSystemRouteError
+} from "@/lib/task-server";
 import { assertSameOrigin } from "@/lib/http";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
-import { taskSystemRouteError } from "@/lib/task-system-server";
 
 export async function GET(request: Request): Promise<Response> {
   try {

@@ -32,18 +32,11 @@ import {
   transitionRecurringTask,
   type TaskSystemTaskPayload
 } from "@/lib/task-system-client";
-import {
-  isTaskSystemConflict,
-  readTaskSystemJson,
-  taskSystemConflictMessage,
-  taskSystemConflictTask
-} from "@/lib/task-system-request";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
-import { requestTaskSuggestion } from "@/lib/task-ai-suggestions-client";
-import { changeTaskSelection, selectionForContextMenu, visibleTaskIds } from "@/lib/task-selection";
+import { visibleTaskIds } from "@/lib/task-selection";
 import {
   openTaskContextMenuFromKeyboard,
   TASK_ARIA_KEYSHORTCUTS,
@@ -51,7 +44,6 @@ import {
 } from "@/lib/task-keyboard-shortcuts";
 import {
   taskInspectorHistoryTaskId,
-  withTaskInspectorHistory,
   withoutTaskInspectorHistory
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
@@ -113,14 +105,21 @@ import {
   SelectTrigger,
   SelectValue,
   TaskCard,
+  TaskActionsContextMenuContent,
   TaskChecklistPopover,
   TaskDayPicker,
+  TaskDetailsDialog,
+  TaskDueContextMenuSubmenu,
   TaskDurationPicker,
   TaskGroupingDialog,
   LabelColorIcon,
   TaskLabelPickerPopover,
+  TaskLabelContextMenuSubmenu,
   TaskListIcon,
+  TaskListContextMenuSubmenu,
   TaskList,
+  TaskPlanContextMenuSubmenu,
+  TaskPriorityContextMenuSubmenu,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
@@ -199,1103 +198,95 @@ import type { UpdateTaskInput } from "./planner-types";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
-
-type TaskLibraryUrlState = {
-  query: string;
-  priorities: TaskLibraryPriority[];
-  listIds: string[];
-  placement: TaskLibraryPlacementFilter;
-  due: TaskLibraryDueFilter;
-  plannedDate: TaskLibraryDateCriterion | null;
-  dueDate: TaskLibraryDateCriterion | null;
-  completion: TaskLibraryCompletionFilter;
-  labelIds: string[];
-  labelMatch: "any" | "all";
-  sort: TaskLibrarySort;
-  savedViewId?: string | null;
-};
-
-type TaskLibraryPriority = Exclude<TaskLibraryPriorityFilter, "any">;
-type TaskLibraryCompletionFilter = "any" | "active" | "completed";
-type TaskLibraryDateCriterion = {
-  operator: "before" | "on" | "after" | "between";
-  date: string;
-  through?: string;
-};
-
-const PRIORITY_FILTER_VALUE_LABELS: Record<TaskLibraryPriorityFilter, string> = {
-  any: "Any",
-  none: "No priority",
-  low: "Low",
-  medium: "Medium",
-  high: "High"
-};
-
-const BULK_PRIORITY_OPTIONS = [
-  { value: "none", label: "No priority" },
-  { value: "low", label: "Low priority" },
-  { value: "medium", label: "Medium priority" },
-  { value: "high", label: "High priority" }
-] as const;
-
-const PLACEMENT_FILTER_VALUE_LABELS: Record<TaskLibraryPlacementFilter, string> = {
-  any: "Any",
-  unscheduled: "Unscheduled",
-  planned: "Planned",
-  backlog: "Weekly backlog"
-};
-
-const DUE_FILTER_VALUE_LABELS: Record<TaskLibraryDueFilter, string> = {
-  any: "Any",
-  none: "No due date",
-  overdue: "Overdue",
-  today: "Today",
-  upcoming: "Later"
-};
-
-const SORT_VALUE_LABELS: Record<TaskLibrarySort, string> = {
-  default: "Default",
-  title_asc: "Title A–Z",
-  planned_asc: "Planned date",
-  due_asc: "Due date",
-  priority_desc: "Priority",
-  completed_desc: "Completion",
-  created_desc: "Newest created"
-};
-
-const COMPLETION_FILTER_VALUE_LABELS: Record<TaskLibraryCompletionFilter, string> = {
-  any: "Any",
-  active: "Active",
-  completed: "Completed"
-};
-
-const TASK_LIBRARY_EDITOR_CLASS_NAME =
-  "fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto grid max-h-[min(32rem,calc(100dvh-7rem))] w-auto max-w-md gap-3 overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 md:inset-x-auto md:bottom-auto md:right-5 md:top-[calc(5rem+env(safe-area-inset-top))] md:w-[24rem]";
-
-type TaskLoadRequest = {
-  key: string;
-  controller: AbortController;
-  promise: Promise<void>;
-};
-
-export type TaskLibraryList = {
-  id: string;
-  name: string;
-  icon: TaskListIconName | null;
-  colorToken: TaskListColorToken | null;
-  sortKey: number;
-  archivedAt: string | null;
-  version: number;
-};
-
-type ListUndo =
-  | { kind: "archive"; list: TaskLibraryList }
-  | {
-      kind: "remove_empty";
-      list: TaskLibraryList;
-      restoreMutationId: string;
-    };
-
-type TaskLibraryLabel = {
-  id: string;
-  name: string;
-  normalizedName: string;
-  colorToken: TaskLabelColorToken;
-  listId?: string | null;
-  archived: boolean;
-  version: number;
-};
-
-type SavedViewFilter =
-  | { field: "search"; query: string }
-  | { field: "label"; operator: "has_any" | "has_all"; ids: string[] }
-  | { field: "placement"; value: Exclude<TaskLibraryPlacementFilter, "any"> }
-  | { field: "due_state"; value: Exclude<TaskLibraryDueFilter, "any"> }
-  | { field: "priority"; values: Exclude<TaskLibraryPriorityFilter, "any">[] }
-  | {
-      field: "list";
-      operator: "is_any_of";
-      ids: string[];
-    }
-  | {
-      field: "planned_date" | "due_date";
-      operator: "before" | "on" | "after" | "between";
-      date: string;
-      through?: string;
-    }
-  | { field: "completion"; value: "active" | "completed" };
-
-type SavedViewDefinition = {
-  base: "today" | "upcoming" | "all" | "important" | "overdue" | "completed";
-  filters: SavedViewFilter[];
-  sort: TaskLibrarySort;
-};
-
-type TaskLibrarySavedView = {
-  id: string;
-  name: string;
-  normalizedName: string;
-  definition: SavedViewDefinition;
-  archived: boolean;
-  version: number;
-};
-
-type TasksClientProps = {
-  initialTasks: PlannerTask[];
-  aiTaskSuggestionsEnabled?: boolean;
-  initialView: TaskLibraryView;
-  initialQuery?: string;
-  initialPriorities?: TaskLibraryPriority[];
-  initialListIds?: string[];
-  initialPlacement?: TaskLibraryPlacementFilter;
-  initialDue?: TaskLibraryDueFilter;
-  initialPlannedDate?: TaskLibraryDateCriterion | null;
-  initialDueDate?: TaskLibraryDateCriterion | null;
-  initialCompletion?: TaskLibraryCompletionFilter;
-  initialLabelIds?: string[];
-  initialLabelMatch?: "any" | "all";
-  initialSort?: TaskLibrarySort;
-  initialSavedViewId?: string;
-  initialPageCount?: number;
-  today: string;
-  timeZone: string;
-  mode: "mock" | "live";
-  entitlement: EntitlementView;
-  offlineReplicaOwnerId?: string | null;
-  offlineReplicaSessionBinding?: string | null;
-  offlineRestore?: boolean;
-};
-
-type TaskPagePayload = {
-  tasks: TaskSystemTaskPayload[];
-  nextCursor: string | null;
-  total?: number;
-};
-
-type LoadedTaskPageWindow = {
-  tasks: PlannerTask[];
-  nextCursor: string | null;
-  total?: number;
-  loadedPageCount: number;
-};
-
-const MAX_TASK_SELECTION_SIZE = 10_000;
-
-export function resolveLoadedTaskPageCount(
-  currentPageCount: number,
-  options: { append: boolean; replacementPageCount: number }
-): number {
-  return options.append
-    ? Math.max(1, currentPageCount) + 1
-    : Math.max(1, options.replacementPageCount);
-}
-
-function captureTaskLibraryBackgroundFocus(): BackgroundRefreshFocusSnapshot | null {
-  const activeElement = document.activeElement;
-  if (!(activeElement instanceof HTMLElement)) return null;
-
-  const taskRow = activeElement.closest<HTMLElement>("[data-task-library-view]");
-  const itemId = taskRow?.dataset.taskLibraryView;
-  if (!itemId) return null;
-  const group = activeElement.closest<HTMLElement>("[data-task-library-group]");
-
-  return {
-    itemId,
-    orderedItemIds: Array.from(
-      group?.querySelectorAll<HTMLElement>("[data-task-library-view]") ?? []
-    ).flatMap((row) => (row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []))
-  };
-}
-
-function captureTaskLibraryTaskFocus(taskId: string): BackgroundRefreshFocusSnapshot | null {
-  const taskRow = Array.from(
-    document.querySelectorAll<HTMLElement>("[data-task-library-task]")
-  ).find((row) => row.dataset.taskLibraryTask === taskId);
-  const itemId = taskRow?.dataset.taskLibraryView;
-  const group = taskRow?.closest<HTMLElement>("[data-task-library-group]");
-  if (!itemId || !group) return null;
-
-  return {
-    itemId,
-    orderedItemIds: Array.from(
-      group.querySelectorAll<HTMLElement>("[data-task-library-view]")
-    ).flatMap((row) => (row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []))
-  };
-}
-
-function restoreTaskLibraryBackgroundFocus(snapshot: BackgroundRefreshFocusSnapshot): void {
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      const activeElement = document.activeElement;
-      if (
-        activeElement instanceof HTMLElement &&
-        activeElement !== document.body &&
-        activeElement !== document.documentElement &&
-        document.contains(activeElement)
-      ) {
-        return;
-      }
-
-      const taskRows = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-task-library-view]")
-      );
-      const targetId = resolveBackgroundRefreshFocusTarget(
-        snapshot,
-        taskRows.flatMap((row) =>
-          row.dataset.taskLibraryView ? [row.dataset.taskLibraryView] : []
-        )
-      );
-      const targetRow = targetId
-        ? taskRows.find((row) => row.dataset.taskLibraryView === targetId)
-        : null;
-      const taskControl = targetRow?.querySelector<HTMLElement>(
-        'button[aria-label^="View details"]:not([disabled]), button:not([disabled]), input:not([disabled])'
-      );
-      if (taskControl?.getClientRects().length) {
-        taskControl.focus();
-        return;
-      }
-
-      document
-        .querySelector<HTMLElement>("[data-task-library-add-control]:not([disabled])")
-        ?.focus();
-    });
-  });
-}
-
-function focusTaskLibraryTask(taskId: string): void {
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLButtonElement>(
-          `[data-task-library-task="${taskId}"] button[aria-label^="View details"]`
-        )
-        ?.focus();
-    });
-  });
-}
-
-export type TaskLibraryGroup = {
-  id: "tasks" | "overdue" | "due-today" | "planned-today" | "active" | "completed";
-  label: string;
-  tasks: PlannerTask[];
-};
-
-export const SMART_VIEW_ITEMS = [
-  { id: "today", label: "Today" },
-  { id: "upcoming", label: "Upcoming" },
-  { id: "all", label: "All" },
-  { id: "important", label: "Important" },
-  { id: "overdue", label: "Overdue" },
-  { id: "completed", label: "Completed" }
-] as const;
-
-export type PredefinedSmartViewId = (typeof SMART_VIEW_ITEMS)[number]["id"];
-
-export function isPredefinedSmartViewId(value: string): value is PredefinedSmartViewId {
-  return SMART_VIEW_ITEMS.some(({ id }) => id === value);
-}
-
-export const HIDDEN_SMART_VIEWS_STORAGE_KEY = "uredan:tasks:hidden-smart-views:v1";
-
-const TASKS_NOTIFICATION_IDS = [
-  "tasks-offline-capture-error",
-  "tasks-offline-delete-undo",
-  "tasks-task-trash-undo",
-  "tasks-list-archive-undo",
-  "tasks-list-remove-undo",
-  "tasks-label-undo",
-  "tasks-saved-view-undo",
-  "tasks-unavailable-filters"
-] as const;
-
-export function parseHiddenSmartViews(value: string | null): Set<PredefinedSmartViewId> {
-  if (!value) return new Set();
-  try {
-    const parsed = JSON.parse(value) as { version?: unknown; ids?: unknown };
-    if (parsed.version !== 1 || !Array.isArray(parsed.ids)) return new Set();
-    const validIds = new Set<string>(SMART_VIEW_ITEMS.map(({ id }) => id));
-    return new Set(
-      parsed.ids.filter(
-        (id): id is PredefinedSmartViewId => typeof id === "string" && validIds.has(id)
-      )
-    );
-  } catch {
-    return new Set();
-  }
-}
-
-export function serializeHiddenSmartViews(ids: ReadonlySet<PredefinedSmartViewId>): string {
-  return JSON.stringify({
-    version: 1,
-    ids: SMART_VIEW_ITEMS.flatMap(({ id }) => (ids.has(id) ? [id] : []))
-  });
-}
-
-export function exactListVersions(
-  lists: ReadonlyArray<Pick<TaskLibraryList, "id" | "version">>
-): Record<string, number> {
-  return Object.fromEntries(lists.map(({ id, version }) => [id, version]));
-}
-
-export function exactLabelVersions(
-  labels: ReadonlyArray<Pick<TaskLibraryLabel, "id" | "version">>
-): Record<string, number> {
-  return Object.fromEntries(labels.map(({ id, version }) => [id, version]));
-}
-
-const VIEW_COPY: Record<
-  (typeof TASK_LIBRARY_VIEWS)[number],
-  { title: string; description: string }
-> = {
-  today: {
-    title: "Today",
-    description: "Overdue, due today, and planned today—each task shown once."
-  },
-  upcoming: {
-    title: "Upcoming",
-    description: "Active work with a future due or planned date."
-  },
-  all: {
-    title: "All tasks",
-    description: "Every active task, independent of List or planning placement."
-  },
-  important: {
-    title: "Important",
-    description: "Incomplete high-priority tasks."
-  },
-  overdue: {
-    title: "Overdue",
-    description: "Incomplete tasks whose due date has passed."
-  },
-  completed: {
-    title: "Completed",
-    description: "Recently completed work, newest first."
-  },
-  files: {
-    title: "Files",
-    description: "Photos and files from active, completed, and trashed tasks."
-  },
-  archived: {
-    title: "Archived items",
-    description: "Restore Lists, labels, and saved views without changing their tasks or filters."
-  },
-  trash: {
-    title: "Trash",
-    description: "Restore tasks or permanently delete them."
-  }
-};
-
-function isTaskLabelColorToken(value: string | null): value is TaskLabelColorToken {
-  return TASK_LABEL_COLOR_TOKENS.some((token) => token === value);
-}
-
-function LabelColorOption({ colorToken }: { colorToken: TaskLabelColorToken }) {
-  return (
-    <span className="flex items-center gap-2">
-      <LabelColorIcon colorToken={colorToken} />
-      {TASK_LABEL_COLOR_NAMES[colorToken]}
-    </span>
-  );
-}
-
-function createMutationId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu'], [role='listbox']"
-    )
-  );
-}
-
-function matchesView(
-  task: PlannerTask,
-  view: TaskLibraryView,
-  today: string,
-  trashedTaskIds?: ReadonlySet<string>,
-  completionOverride?: "active" | "completed",
-  includeCompletedByDefault = false
-): boolean {
-  const trashed = trashedTaskIds?.has(task.id) ?? false;
-  if (view === "trash") return trashed;
-  if (trashed) return false;
-  if (view.startsWith("list:")) return task.listId === view.slice("list:".length);
-  if (view === "archived") return false;
-  if (view === "files") return false;
-  if (view === "completed") return completionOverride === undefined ? task.completed : true;
-  if (completionOverride === undefined && task.completed && !includeCompletedByDefault) {
-    return false;
-  }
-  if (view === "all") return true;
-  if (view === "important") return task.priority === "high";
-  if (view === "overdue") return Boolean(task.dueDate && task.dueDate < today);
-  if (view === "today") {
-    return Boolean((task.dueDate && task.dueDate <= today) || task.plannedDate === today);
-  }
-  if (view === "upcoming") {
-    return Boolean(
-      (task.dueDate && task.dueDate > today) || (task.plannedDate && task.plannedDate > today)
-    );
-  }
-  return false;
-}
-
-function filterMockTasks(
-  tasks: PlannerTask[],
-  view: TaskLibraryView,
-  query: string,
-  today: string,
-  filters: {
-    priorities: TaskLibraryPriority[];
-    listIds: string[];
-    placement: TaskLibraryPlacementFilter;
-    due: TaskLibraryDueFilter;
-    plannedDate: TaskLibraryDateCriterion | null;
-    dueDate: TaskLibraryDateCriterion | null;
-    completion: TaskLibraryCompletionFilter;
-    labelIds: string[];
-    labelMatch: "any" | "all";
-    sort: TaskLibrarySort;
-  },
-  trashedTaskIds?: ReadonlySet<string>
-): PlannerTask[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const priorityRank = { none: 0, low: 1, medium: 2, high: 3 };
-  return tasks
-    .filter(
-      (task) =>
-        matchesView(
-          task,
-          view,
-          today,
-          trashedTaskIds,
-          filters.completion === "any" ? undefined : filters.completion,
-          view === "all" && filters.labelIds.length > 0
-        ) &&
-        (filters.priorities.length === 0 || filters.priorities.includes(task.priority ?? "none")) &&
-        (filters.listIds.length === 0 ||
-          (typeof task.listId === "string" && filters.listIds.includes(task.listId))) &&
-        (filters.placement === "any" ||
-          (filters.placement === "unscheduled" &&
-            task.plannedDate === null &&
-            task.backlogWeekStart === null) ||
-          (filters.placement === "planned" && task.plannedDate !== null) ||
-          (filters.placement === "backlog" && task.backlogWeekStart !== null)) &&
-        (filters.due === "any" ||
-          (filters.due === "none" && !task.dueDate) ||
-          (filters.due === "overdue" && Boolean(task.dueDate && task.dueDate < today)) ||
-          (filters.due === "today" && task.dueDate === today) ||
-          (filters.due === "upcoming" && Boolean(task.dueDate && task.dueDate > today))) &&
-        matchesClientDateCriterion(task.plannedDate ?? null, filters.plannedDate) &&
-        matchesClientDateCriterion(task.dueDate ?? null, filters.dueDate) &&
-        (filters.completion === "any" ||
-          (filters.completion === "active" && !task.completed) ||
-          (filters.completion === "completed" && task.completed)) &&
-        (filters.labelIds.length === 0 ||
-          (filters.labelMatch === "any"
-            ? filters.labelIds.some((labelId) => task.labelIds?.includes(labelId))
-            : filters.labelIds.every((labelId) => task.labelIds?.includes(labelId)))) &&
-        (!normalizedQuery ||
-          task.title.toLocaleLowerCase().includes(normalizedQuery) ||
-          task.notes?.toLocaleLowerCase().includes(normalizedQuery))
-    )
-    .sort((left, right) => {
-      if (filters.sort === "title_asc") {
-        return (
-          left.title.localeCompare(right.title, "en", { sensitivity: "base" }) ||
-          left.id.localeCompare(right.id)
-        );
-      }
-      if (filters.sort === "planned_asc") {
-        return (
-          (left.plannedDate ?? "9999-12-31").localeCompare(right.plannedDate ?? "9999-12-31") ||
-          left.sortKey - right.sortKey
-        );
-      }
-      if (filters.sort === "due_asc") {
-        return (
-          (left.dueDate ?? "9999-12-31").localeCompare(right.dueDate ?? "9999-12-31") ||
-          (left.dueTime ?? "23:59").localeCompare(right.dueTime ?? "23:59")
-        );
-      }
-      if (filters.sort === "priority_desc") {
-        return priorityRank[right.priority] - priorityRank[left.priority];
-      }
-      if (filters.sort === "completed_desc") {
-        return Number(right.completed) - Number(left.completed);
-      }
-      if (filters.sort === "created_desc") return right.id.localeCompare(left.id);
-      return 0;
-    });
-}
-
-function matchesClientDateCriterion(
-  value: string | null,
-  criterion: TaskLibraryDateCriterion | null
-): boolean {
-  if (!criterion) return true;
-  if (!value) return false;
-  if (criterion.operator === "before") return value < criterion.date;
-  if (criterion.operator === "on") return value === criterion.date;
-  if (criterion.operator === "after") return value > criterion.date;
-  return value >= criterion.date && value <= criterion.through!;
-}
-
-function clientDateCriterionFromUrl(
-  parameters: URLSearchParams,
-  prefix: "planned" | "dueDate"
-): TaskLibraryDateCriterion | null {
-  const operator = parameters.get(`${prefix}Op`);
-  const date = parameters.get(prefix === "planned" ? "plannedDate" : "dueDate");
-  const through = parameters.get(`${prefix}Through`);
-  if (
-    !date ||
-    !["before", "on", "after", "between"].includes(operator ?? "") ||
-    (operator === "between" && !through)
-  ) {
-    return null;
-  }
-  return {
-    operator: operator as TaskLibraryDateCriterion["operator"],
-    date,
-    ...(operator === "between" && through ? { through } : {})
-  };
-}
-
-function TaskLibraryDateFilterControl({
-  label,
-  value,
-  options,
-  onChange
-}: {
-  label: string;
-  value: TaskLibraryDateCriterion | null;
-  options: TaskDayOption[];
-  onChange: (value: TaskLibraryDateCriterion | null) => void;
-}) {
-  return (
-    <fieldset className="grid gap-2 rounded-md border border-border p-2">
-      <legend className="px-1 text-xs font-medium">{label}</legend>
-      <Select
-        value={value?.operator ?? "on"}
-        onValueChange={(operator) => {
-          if (!value || !operator) return;
-          const nextOperator = operator as TaskLibraryDateCriterion["operator"];
-          onChange({
-            operator: nextOperator,
-            date: value.date,
-            ...(nextOperator === "between" ? { through: value.through ?? value.date } : {})
-          });
-        }}
-      >
-        <SelectTrigger size="sm" aria-label={`${label} operator`}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="start">
-          <SelectItem value="before">Before</SelectItem>
-          <SelectItem value="on">On</SelectItem>
-          <SelectItem value="after">After</SelectItem>
-          <SelectItem value="between">Between</SelectItem>
-        </SelectContent>
-      </Select>
-      <TaskDayPicker
-        value={value?.date ?? null}
-        options={options}
-        triggerLabel={`Choose ${label.toLocaleLowerCase()} date`}
-        title={label}
-        customDateLabel="Choose a date"
-        onSelect={(date) =>
-          onChange(
-            date
-              ? {
-                  operator: value?.operator ?? "on",
-                  date,
-                  ...(value?.operator === "between" ? { through: value.through ?? date } : {})
-                }
-              : null
-          )
-        }
-      />
-      {value?.operator === "between" ? (
-        <TaskDayPicker
-          value={value.through ?? value.date}
-          options={options.filter(({ value: optionValue }) => optionValue !== null)}
-          triggerLabel={`Choose ${label.toLocaleLowerCase()} ending date`}
-          title={`${label} ending date`}
-          customDateLabel="Choose an ending date"
-          onSelect={(through) => {
-            if (!through || through < value.date) return;
-            onChange({ ...value, through });
-          }}
-        />
-      ) : null}
-    </fieldset>
-  );
-}
-
-export function taskLibraryGroups(
-  tasks: PlannerTask[],
-  view: TaskLibraryView,
-  today: string
-): TaskLibraryGroup[] {
-  if (view === "today") {
-    const overdue: PlannerTask[] = [];
-    const dueToday: PlannerTask[] = [];
-    const plannedToday: PlannerTask[] = [];
-    for (const task of tasks) {
-      if (task.dueDate && task.dueDate < today) {
-        overdue.push(task);
-      } else if (task.dueDate === today) {
-        dueToday.push(task);
-      } else if (task.plannedDate === today) {
-        plannedToday.push(task);
-      }
-    }
-    return [
-      { id: "overdue", label: "Overdue", tasks: overdue },
-      { id: "due-today", label: "Due today", tasks: dueToday },
-      { id: "planned-today", label: "Planned today", tasks: plannedToday }
-    ].filter((group) => group.tasks.length > 0) as TaskLibraryGroup[];
-  }
-  if (view.startsWith("list:")) {
-    return [
-      {
-        id: "active",
-        label: "Active",
-        tasks: tasks.filter((task) => !task.completed)
-      },
-      {
-        id: "completed",
-        label: "Completed",
-        tasks: tasks.filter((task) => task.completed)
-      }
-    ];
-  }
-  return [{ id: "tasks", label: "Tasks", tasks }];
-}
-
-export function exactTaskVersions(tasks: PlannerTask[]): Record<string, number> {
-  return Object.fromEntries(tasks.map((task) => [task.id, task.version ?? 0]));
-}
-
-export function taskLibraryUrl(
-  view: TaskLibraryView,
-  state: TaskLibraryUrlState,
-  loadedPageCount = 1
-): string {
-  const parameters = new URLSearchParams();
-  const query = state.query.trim();
-  if (query) parameters.set("query", query);
-  for (const priority of state.priorities) parameters.append("priority", priority);
-  for (const listId of state.listIds) parameters.append("list", listId);
-  if (state.placement !== "any") parameters.set("placement", state.placement);
-  if (state.due !== "any") parameters.set("due", state.due);
-  if (state.plannedDate) {
-    parameters.set("plannedOp", state.plannedDate.operator);
-    parameters.set("plannedDate", state.plannedDate.date);
-    if (state.plannedDate.through) {
-      parameters.set("plannedThrough", state.plannedDate.through);
-    }
-  }
-  if (state.dueDate) {
-    parameters.set("dueDateOp", state.dueDate.operator);
-    parameters.set("dueDate", state.dueDate.date);
-    if (state.dueDate.through) parameters.set("dueDateThrough", state.dueDate.through);
-  }
-  if (state.completion !== "any") parameters.set("completion", state.completion);
-  for (const labelId of state.labelIds) parameters.append("label", labelId);
-  if (state.labelIds.length > 0 && state.labelMatch !== "any") {
-    parameters.set("labelMatch", state.labelMatch);
-  }
-  if (state.sort !== "default") parameters.set("sort", state.sort);
-  if (state.savedViewId) parameters.set("saved", state.savedViewId);
-  const pageCount = taskLibraryPageCount(String(loadedPageCount));
-  if (pageCount > 1) parameters.set("pages", String(pageCount));
-  return `/tasks/${encodeURIComponent(view)}${parameters.size ? `?${parameters}` : ""}`;
-}
-
-export function taskLibraryQueryParameters(
-  view: TaskLibraryView,
-  state: TaskLibraryUrlState,
-  limit = 50
-): URLSearchParams {
-  const parameters = new URLSearchParams({
-    view: view.startsWith("list:") ? "list" : view,
-    limit: String(limit)
-  });
-  if (view.startsWith("list:")) parameters.set("listId", view.slice("list:".length));
-  if (state.savedViewId) parameters.set("saved", state.savedViewId);
-  const query = state.query.trim();
-  if (query) parameters.set("query", query);
-  for (const priority of state.priorities) parameters.append("priority", priority);
-  for (const listId of state.listIds) parameters.append("list", listId);
-  if (state.placement !== "any") parameters.set("placement", state.placement);
-  if (state.due !== "any") parameters.set("due", state.due);
-  if (state.plannedDate) {
-    parameters.set("plannedOp", state.plannedDate.operator);
-    parameters.set("plannedDate", state.plannedDate.date);
-    if (state.plannedDate.through) parameters.set("plannedThrough", state.plannedDate.through);
-  }
-  if (state.dueDate) {
-    parameters.set("dueDateOp", state.dueDate.operator);
-    parameters.set("dueDate", state.dueDate.date);
-    if (state.dueDate.through) parameters.set("dueDateThrough", state.dueDate.through);
-  }
-  if (state.completion !== "any") parameters.set("completion", state.completion);
-  for (const labelId of state.labelIds) parameters.append("label", labelId);
-  if (state.labelIds.length > 0 && state.labelMatch !== "any") {
-    parameters.set("labelMatch", state.labelMatch);
-  }
-  if (state.sort !== "default") parameters.set("sort", state.sort);
-  return parameters;
-}
-
-function mergeTaskRecord(existing: PlannerTask, incoming: PlannerTask): PlannerTask {
-  return {
-    ...incoming,
-    ...(incoming.checklistProgress === undefined
-      ? { checklistProgress: existing.checklistProgress }
-      : {}),
-    ...(incoming.labels === undefined ? { labels: existing.labels } : {}),
-    ...(incoming.labelIds === undefined ? { labelIds: existing.labelIds } : {}),
-    ...(incoming.recurrenceStatus === undefined
-      ? { recurrenceStatus: existing.recurrenceStatus }
-      : {}),
-    ...(incoming.reminder === undefined ? { reminder: existing.reminder } : {}),
-    ...(!Object.hasOwn(incoming, "status") ? { status: existing.status } : {}),
-    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {})
-  };
-}
-
-export function savedViewDefinition(
-  view: TaskLibraryView,
-  state: TaskLibraryUrlState
-): SavedViewDefinition | null {
-  if (
-    view === "archived" ||
-    view === "trash" ||
-    view.startsWith("list:") ||
-    !SMART_VIEW_ITEMS.some(({ id }) => id === view)
-  ) {
-    return null;
-  }
-  const base = view as SavedViewDefinition["base"];
-
-  const filters: SavedViewFilter[] = [];
-  const query = state.query.trim();
-  if (query) filters.push({ field: "search", query });
-  if (state.priorities.length > 0) {
-    filters.push({ field: "priority", values: state.priorities });
-  }
-  if (state.listIds.length > 0) {
-    filters.push({ field: "list", operator: "is_any_of", ids: state.listIds });
-  }
-  if (state.placement !== "any") {
-    filters.push({ field: "placement", value: state.placement });
-  }
-  if (state.due !== "any") {
-    filters.push({ field: "due_state", value: state.due });
-  }
-  if (state.plannedDate) {
-    filters.push({ field: "planned_date", ...state.plannedDate });
-  }
-  if (state.dueDate) {
-    filters.push({ field: "due_date", ...state.dueDate });
-  }
-  if (state.completion !== "any") {
-    filters.push({ field: "completion", value: state.completion });
-  }
-  if (state.labelIds.length > 0) {
-    filters.push({
-      field: "label",
-      operator: state.labelMatch === "all" ? "has_all" : "has_any",
-      ids: state.labelIds
-    });
-  }
-  return {
-    base,
-    filters,
-    sort: state.sort
-  };
-}
-
-export function urlStateFromSavedView(
-  view: TaskLibrarySavedView
-): { view: TaskLibraryView; state: TaskLibraryUrlState } | { error: string } {
-  const state: TaskLibraryUrlState = {
-    query: "",
-    priorities: [],
-    listIds: [],
-    placement: "any",
-    due: "any",
-    plannedDate: null,
-    dueDate: null,
-    completion: "any",
-    labelIds: [],
-    labelMatch: "any",
-    sort: view.definition.sort,
-    savedViewId: view.id
-  };
-
-  for (const filter of view.definition.filters) {
-    if (filter.field === "search") {
-      state.query = filter.query;
-    } else if (filter.field === "priority") {
-      state.priorities = filter.values;
-    } else if (filter.field === "list") {
-      state.listIds = filter.ids;
-    } else if (filter.field === "placement") {
-      state.placement = filter.value;
-    } else if (filter.field === "due_state") {
-      state.due = filter.value;
-    } else if (filter.field === "label") {
-      state.labelIds = filter.ids;
-      state.labelMatch = filter.operator === "has_all" ? "all" : "any";
-    } else if (filter.field === "planned_date") {
-      state.plannedDate = {
-        operator: filter.operator,
-        date: filter.date,
-        ...(filter.through ? { through: filter.through } : {})
-      };
-    } else if (filter.field === "due_date") {
-      state.dueDate = {
-        operator: filter.operator,
-        date: filter.date,
-        ...(filter.through ? { through: filter.through } : {})
-      };
-    } else if (filter.field === "completion") {
-      state.completion = filter.value;
-    }
-  }
-
-  return { view: view.definition.base, state };
-}
-
-export function mergeUniqueTasks(
-  current: PlannerTask[],
-  incoming: PlannerTask[],
-  placement: "append" | "prepend"
-): PlannerTask[] {
-  const incomingIds = new Set(incoming.map((task) => task.id));
-  const currentById = new Map(current.map((task) => [task.id, task]));
-  const mergedIncoming = incoming.map((task) => {
-    const existing = currentById.get(task.id);
-    if (!existing) return task;
-    return mergeTaskRecord(existing, task);
-  });
-  const retained = current.filter((task) => !incomingIds.has(task.id));
-  return placement === "append"
-    ? [...retained, ...mergedIncoming]
-    : [...mergedIncoming, ...retained];
-}
-
-export function mergeTasksInStableOrder(
-  current: PlannerTask[],
-  incoming: PlannerTask[],
-  newTaskPlacement: "prepend" | "append" = "prepend",
-  removeMissing = false
-): PlannerTask[] {
-  const incomingById = new Map(incoming.map((task) => [task.id, task] as const));
-  const currentIds = new Set(current.map((task) => task.id));
-  const retained = current.flatMap((task) => {
-    const replacement = incomingById.get(task.id);
-    if (replacement) return [mergeTaskRecord(task, replacement)];
-    return removeMissing ? [] : [task];
-  });
-  const added = incoming.filter((task) => !currentIds.has(task.id));
-  return newTaskPlacement === "prepend" ? [...added, ...retained] : [...retained, ...added];
-}
-
-export function removeLabelAssignmentFromTask(task: PlannerTask, labelId: string): PlannerTask {
-  const assignedIds = task.labelIds ?? [];
-  if (!assignedIds.includes(labelId)) return task;
-  const retainedIndexes = assignedIds.flatMap((id, index) => (id === labelId ? [] : [index]));
-  return {
-    ...task,
-    labelIds: retainedIndexes.map((index) => assignedIds[index]!),
-    ...(task.labels
-      ? {
-          labels: retainedIndexes.flatMap((index) => {
-            const name = task.labels?.[index];
-            return name === undefined ? [] : [name];
-          })
-        }
-      : {}),
-    version: (task.version ?? 0) + 1
-  };
-}
-
-export async function synchronizeTaskLibraryCanonicalTask(
-  task: PlannerTask,
-  replica: Pick<PlannerReplica, "sync">
-): Promise<PlannerTask> {
-  const snapshot = await replica.sync();
-  if (snapshot.pendingCreates.some(({ taskId }) => taskId === task.id)) {
-    throw new Error("This task is still being saved. Try again when synchronization finishes.");
-  }
-  const syncedTask = snapshot.tasks.find(({ id }) => id === task.id);
-  if (!syncedTask) {
-    throw new Error("This task could not be prepared for the recurring change.");
-  }
-  return mergePlannerReplicaSnapshotTask(syncedTask, task);
-}
-
-export function archivedLabelFocusAfterRemoval(
-  visibleLabelIds: readonly string[],
-  removedLabelId: string
-): string | null {
-  const removedIndex = visibleLabelIds.indexOf(removedLabelId);
-  if (removedIndex < 0) return null;
-  return visibleLabelIds[removedIndex + 1] ?? visibleLabelIds[removedIndex - 1] ?? null;
-}
-
-export function taskLibraryTaskReadOnly(
-  entitlementReadOnly: boolean,
-  view: TaskLibraryView,
-  lists: readonly Pick<TaskLibraryList, "archivedAt" | "id">[],
-  listMetadataResolved = true
-): boolean {
-  if (entitlementReadOnly) return true;
-  if (!view.startsWith("list:")) return false;
-  if (!listMetadataResolved) return true;
-  const listId = view.slice("list:".length);
-  return Boolean(lists.find((candidate) => candidate.id === listId)?.archivedAt);
-}
-
-const readJson = <T,>(response: Response) =>
-  readTaskSystemJson<T>(response, "The task request could not be completed.");
-
-type TaskLibraryRequest = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-
-export async function loadTaskPageWindow(
-  parameters: URLSearchParams,
-  pageCount: number,
-  request: TaskLibraryRequest = fetch,
-  signal?: AbortSignal
-): Promise<LoadedTaskPageWindow> {
-  let tasks: PlannerTask[] = [];
-  let cursor: string | null = null;
-  let nextCursor: string | null = null;
-  let total: number | undefined;
-  let loadedPageCount = 0;
-  const seenCursors = new Set<string>();
-
-  for (let pageIndex = 0; pageIndex < Math.max(1, Math.floor(pageCount)); pageIndex += 1) {
-    const pageParameters = new URLSearchParams(parameters);
-    if (cursor) pageParameters.set("cursor", cursor);
-    else pageParameters.delete("cursor");
-
-    const payload = await readJson<TaskPagePayload>(
-      await request(`/api/task-system/tasks?${pageParameters}`, {
-        cache: "no-store",
-        signal
-      })
-    );
-    const pageTasks = await enrichPlannerTasksWithStatuses(
-      payload.tasks.map(taskSystemTaskToPlannerTask)
-    );
-    tasks = mergeUniqueTasks(tasks, pageTasks, "append");
-    loadedPageCount += 1;
-    nextCursor = payload.nextCursor;
-    total = payload.total ?? total;
-
-    if (!nextCursor) break;
-    if (seenCursors.has(nextCursor)) {
-      throw new Error("The task list returned a repeated page. Refresh and try again.");
-    }
-    seenCursors.add(nextCursor);
-    cursor = nextCursor;
-  }
-
-  return { tasks, nextCursor, total, loadedPageCount };
-}
-
-export async function loadEveryTaskPage(
-  parameters: URLSearchParams,
-  request: TaskLibraryRequest = fetch,
-  maximumTaskCount = Number.POSITIVE_INFINITY
-): Promise<PlannerTask[]> {
-  let loaded: PlannerTask[] = [];
-  const seenCursors = new Set<string>();
-  let cursor: string | null = null;
-  do {
-    const pageParameters = new URLSearchParams(parameters);
-    pageParameters.set("limit", "100");
-    if (cursor) pageParameters.set("cursor", cursor);
-    const payload = await readJson<TaskPagePayload>(
-      await request(`/api/task-system/tasks?${pageParameters}`, { cache: "no-store" })
-    );
-    if (payload.total !== undefined && payload.total > maximumTaskCount) {
-      throw new Error(
-        `Select all supports up to ${maximumTaskCount.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
-      );
-    }
-    const pageTasks = await enrichPlannerTasksWithStatuses(
-      payload.tasks.map(taskSystemTaskToPlannerTask)
-    );
-    loaded = mergeUniqueTasks(loaded, pageTasks, "append");
-    if (loaded.length > maximumTaskCount) {
-      throw new Error(
-        `Select all supports up to ${maximumTaskCount.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
-      );
-    }
-    cursor = payload.nextCursor;
-    if (cursor && seenCursors.has(cursor)) {
-      throw new Error("The task list returned a repeated page. Refresh and try again.");
-    }
-    if (cursor) seenCursors.add(cursor);
-  } while (cursor);
-  return loaded;
-}
-
-export async function resolveListTaskScope(
-  listId: string,
-  request: TaskLibraryRequest = fetch
-): Promise<{ expectedTaskVersions: Record<string, number>; taskCount: number }> {
-  const [active, trash] = await Promise.all([
-    loadEveryTaskPage(new URLSearchParams({ view: "list", listId }), request),
-    loadEveryTaskPage(new URLSearchParams({ view: "trash" }), request)
-  ]);
-  const members = [...active, ...trash.filter((task) => task.listId === listId)];
-  if (members.length > 10_000) {
-    throw new Error("This List is too large to remove safely in one operation.");
-  }
-  return {
-    expectedTaskVersions: exactTaskVersions(members),
-    taskCount: members.length
-  };
-}
-
-function taskDueLabel(
-  task: PlannerTask,
-  today: string
-): {
-  label: string;
-  state: "overdue" | "today" | "upcoming";
-} | null {
-  if (!task.dueDate) return null;
-  return {
-    label: format(parseISO(task.dueDate), "MMM d"),
-    state: task.dueDate < today ? "overdue" : task.dueDate === today ? "today" : "upcoming"
-  };
-}
-
-function isBraindumpProjection(task: PlannerTask): boolean {
-  return task.plannedDate === null && (task.backlogWeekStart ?? null) === null;
-}
-
-function sortBraindumpProjection(tasks: PlannerTask[]): PlannerTask[] {
-  return [...tasks].sort(
-    (left, right) =>
-      (left.organizationSortKey ?? left.sortKey) - (right.organizationSortKey ?? right.sortKey) ||
-      left.id.localeCompare(right.id)
-  );
-}
+import { useTaskClientSelection } from "./task-client/use-task-client-selection";
+import {
+  blurTaskInspectorFocus,
+  consumeTaskInspectorHistory,
+  focusTaskInspectorClose,
+  openTaskInspectorHistory
+} from "./task-client/task-client-inspector-history";
+import {
+  duplicateCanonicalTask,
+  duplicateTaskProjection
+} from "./task-client/task-client-duplication";
+import { taskClientConflict } from "./task-client/task-client-conflict";
+import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
+import {
+  suggestTaskDuration,
+  suggestTaskGroupingTitle,
+  suggestTaskLabels
+} from "./task-client/task-client-suggestions";
+import { useTaskLibraryNavigation } from "./tasks/use-task-library-navigation";
+import { useTaskLibraryManagement } from "./tasks/use-task-library-management";
+import {
+  BULK_PRIORITY_OPTIONS,
+  COMPLETION_FILTER_VALUE_LABELS,
+  DUE_FILTER_VALUE_LABELS,
+  HIDDEN_SMART_VIEWS_STORAGE_KEY,
+  LabelColorOption,
+  MAX_TASK_SELECTION_SIZE,
+  PLACEMENT_FILTER_VALUE_LABELS,
+  PRIORITY_FILTER_VALUE_LABELS,
+  SMART_VIEW_ITEMS,
+  SORT_VALUE_LABELS,
+  TASKS_NOTIFICATION_IDS,
+  TASK_LIBRARY_EDITOR_CLASS_NAME,
+  TaskLibraryDateFilterControl,
+  VIEW_COPY,
+  archivedLabelFocusAfterRemoval,
+  captureTaskLibraryBackgroundFocus,
+  captureTaskLibraryTaskFocus,
+  clientDateCriterionFromUrl,
+  createMutationId,
+  exactLabelVersions,
+  exactListVersions,
+  exactTaskVersions,
+  filterMockTasks,
+  focusTaskLibraryTask,
+  isBraindumpProjection,
+  isEditableTarget,
+  isPredefinedSmartViewId,
+  isTaskLabelColorToken,
+  loadEveryTaskPage,
+  loadTaskPageWindow,
+  matchesView,
+  mergeTaskRecord,
+  mergeTasksInStableOrder,
+  mergeUniqueTasks,
+  parseHiddenSmartViews,
+  readJson,
+  removeLabelAssignmentFromTask,
+  resolveListTaskScope,
+  resolveLoadedTaskPageCount,
+  restoreTaskLibraryBackgroundFocus,
+  restoreTaskLibraryCapturedFocus,
+  savedViewDefinition,
+  serializeHiddenSmartViews,
+  sortBraindumpProjection,
+  synchronizeTaskLibraryCanonicalTask,
+  taskDueLabel,
+  taskLibraryGroups,
+  taskLibraryQueryParameters,
+  taskLibraryTaskReadOnly,
+  taskLibraryUrl,
+  urlStateFromSavedView,
+  type ListUndo,
+  type LoadedTaskPageWindow,
+  type PredefinedSmartViewId,
+  type SavedViewDefinition,
+  type SavedViewFilter,
+  type TaskLibraryCompletionFilter,
+  type TaskLibraryDateCriterion,
+  type TaskLibraryGroup,
+  type TaskLibraryLabel,
+  type TaskLibraryList,
+  type TaskLibraryPriority,
+  type TaskLibrarySavedView,
+  type TaskLibraryUrlState,
+  type TaskLoadRequest,
+  type TaskPagePayload,
+  type TasksClientProps
+} from "./tasks/task-library-core";
 
 export function TasksClient({
   initialTasks,
@@ -1350,7 +341,6 @@ export function TasksClient({
   const selectAllControllerRef = useRef<AbortController | null>(null);
   const successfulTaskQueryRef = useRef<string | null>(null);
   const replicaTaskQueryRef = useRef<string | null>(null);
-  const tasksNotificationsActiveRef = useRef(false);
   const loadedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const requestedTaskPageCountRef = useRef(taskLibraryPageCount(String(initialPageCount)));
   const hydratedSavedViewIdRef = useRef<string | null>(null);
@@ -1358,28 +348,74 @@ export function TasksClient({
   const pendingArchivedLabelFocusRef = useRef<{ labelId: string | null } | null>(null);
   const mockTasksRef = useRef([...initialTasks]);
   const mockTrashIdsRef = useRef(new Set<string>());
-  const [selectedView, setSelectedView] = useState<TaskLibraryView>(initialView);
-  const [queryDraft, setQueryDraft] = useState(initialQuery);
-  const [query, setQuery] = useState(initialQuery);
-  const [priorityFilters, setPriorityFilters] = useState<TaskLibraryPriority[]>(initialPriorities);
-  const [listFilterIds, setListFilterIds] = useState(initialListIds);
-  const [placementFilter, setPlacementFilter] =
-    useState<TaskLibraryPlacementFilter>(initialPlacement);
-  const [dueFilter, setDueFilter] = useState<TaskLibraryDueFilter>(initialDue);
-  const [plannedDateFilter, setPlannedDateFilter] = useState<TaskLibraryDateCriterion | null>(
-    initialPlannedDate
-  );
-  const [dueDateFilter, setDueDateFilter] = useState<TaskLibraryDateCriterion | null>(
-    initialDueDate
-  );
-  const [completionFilter, setCompletionFilter] =
-    useState<TaskLibraryCompletionFilter>(initialCompletion);
-  const [labelIds, setLabelIds] = useState(initialLabelIds);
-  const [labelMatch, setLabelMatch] = useState<"any" | "all">(initialLabelMatch);
-  const [sort, setSort] = useState<TaskLibrarySort>(initialSort);
-  const [activeSavedViewId, setActiveSavedViewId] = useState<string | null>(
-    initialSavedViewId ?? null
-  );
+  const {
+    activeSavedViewId,
+    advancedFiltersOpen,
+    changeDue,
+    changeLabelCriteria,
+    changeLabels,
+    changePlacement,
+    changePriority,
+    changeSort,
+    changeStructuredFilters,
+    clearFilters,
+    completionFilter,
+    currentUrlState,
+    dueDateFilter,
+    dueFilter,
+    filtersOpen,
+    labelIds,
+    labelMatch,
+    listFilterIds,
+    nextCursor,
+    placementFilter,
+    plannedDateFilter,
+    priorityFilters,
+    pushLibraryUrl,
+    query,
+    queryDraft,
+    replaceLibraryUrl,
+    resetTaskPageWindow,
+    selectedView,
+    setActiveSavedViewId,
+    setAdvancedFiltersOpen,
+    setCompletionFilter,
+    setDueDateFilter,
+    setDueFilter,
+    setFiltersOpen,
+    setLabelIds,
+    setLabelMatch,
+    setListFilterIds,
+    setNextCursor,
+    setPlacementFilter,
+    setPlannedDateFilter,
+    setPriorityFilters,
+    setQuery,
+    setQueryDraft,
+    setSelectedView,
+    setSort,
+    sort,
+    submitSearch
+  } = useTaskLibraryNavigation({
+    initial: {
+      view: initialView,
+      query: initialQuery,
+      priorities: initialPriorities,
+      listIds: initialListIds,
+      placement: initialPlacement,
+      due: initialDue,
+      plannedDate: initialPlannedDate,
+      dueDate: initialDueDate,
+      completion: initialCompletion,
+      labelIds: initialLabelIds,
+      labelMatch: initialLabelMatch,
+      sort: initialSort,
+      savedViewId: initialSavedViewId
+    },
+    loadedPageCountRef: loadedTaskPageCountRef,
+    mode,
+    requestedPageCountRef: requestedTaskPageCountRef
+  });
   const [tasks, setTasks] = useState<PlannerTask[]>(() =>
     mode === "mock"
       ? filterMockTasks(initialTasks, initialView, initialQuery, today, {
@@ -1415,7 +451,6 @@ export function TasksClient({
   const [labels, setLabels] = useState<TaskLibraryLabel[]>([]);
   const [listLabels, setListLabels] = useState<TaskLibraryLabel[]>([]);
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | undefined>(tasks.length);
   const [fileCategory, setFileCategory] = useState<"photos" | "files">("photos");
   const [fileItems, setFileItems] = useState<ClientTaskAttachment[]>([]);
@@ -1430,82 +465,99 @@ export function TasksClient({
   const [metadataLoading, setMetadataLoading] = useState(mode === "live");
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(
-    initialQuery.trim().length > 0 ||
-      initialPriorities.length > 0 ||
-      initialListIds.length > 0 ||
-      initialPlacement !== "any" ||
-      initialDue !== "any" ||
-      initialPlannedDate !== null ||
-      initialDueDate !== null ||
-      initialCompletion !== "any" ||
-      initialLabelIds.length > 0 ||
-      initialSort !== "default"
-  );
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
-    initialListIds.length > 0 ||
-      initialPriorities.length > 1 ||
-      initialPlannedDate !== null ||
-      initialDueDate !== null ||
-      initialCompletion !== "any"
-  );
   const [taskViewLoadResolved, setTaskViewLoadResolved] = useState(mode === "mock");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
-  const [listComposerSurface, setListComposerSurface] = useState<TaskLibraryActionSurface | null>(
-    null
-  );
-  const [listName, setListName] = useState("");
-  const [listIcon, setListIcon] = useState<TaskListIconName | null>(null);
-  const [listColorToken, setListColorToken] = useState<TaskListColorToken | null>(null);
-  const [listSaving, setListSaving] = useState(false);
-  const [listRenameOpen, setListRenameOpen] = useState(false);
-  const [listRename, setListRename] = useState("");
-  const [listRenameIcon, setListRenameIcon] = useState<TaskListIconName | null>(null);
-  const [listRenameColorToken, setListRenameColorToken] = useState<TaskListColorToken | null>(null);
-  const [listUndo, setListUndo] = useState<ListUndo | null>(null);
-  const [labelComposerSurface, setLabelComposerSurface] = useState<TaskLibraryActionSurface | null>(
-    null
-  );
-  const [listLabelManagerOpen, setListLabelManagerOpen] = useState(false);
-  const [listLabelManagerLoading, setListLabelManagerLoading] = useState(false);
-  const [listLabelManagerError, setListLabelManagerError] = useState<string | null>(null);
-  const [listLabelSaving, setListLabelSaving] = useState(false);
-  const [labelName, setLabelName] = useState("");
-  const [labelColorToken, setLabelColorToken] = useState<TaskLabelColorToken>("stone");
-  const [labelRenameOpen, setLabelRenameOpen] = useState(false);
-  const [labelRename, setLabelRename] = useState("");
-  const [labelColorOpen, setLabelColorOpen] = useState(false);
-  const [labelRecolorToken, setLabelRecolorToken] = useState<TaskLabelColorToken>("stone");
-  const [labelSaving, setLabelSaving] = useState(false);
-  const [labelUndo, setLabelUndo] = useState<TaskLibraryLabel | null>(null);
-  const [labelRemovalIntent, setLabelRemovalIntent] = useState<TaskLibraryLabel | null>(null);
-  const [labelRemovalConfirmation, setLabelRemovalConfirmation] = useState("");
-  const [retainArchivedLabelsHeading, setRetainArchivedLabelsHeading] = useState(false);
-  const [savedViewComposerOpen, setSavedViewComposerOpen] = useState(false);
-  const [savedViewName, setSavedViewName] = useState("");
-  const [savedViewRenameOpen, setSavedViewRenameOpen] = useState(false);
-  const [savedViewRename, setSavedViewRename] = useState("");
-  const [savedViewSaving, setSavedViewSaving] = useState(false);
-  const [managementError, setManagementError] = useState<string | null>(null);
+  const {
+    labelColorOpen,
+    labelColorToken,
+    labelComposerSurface,
+    labelName,
+    labelRecolorToken,
+    labelRemovalConfirmation,
+    labelRemovalIntent,
+    labelRename,
+    labelRenameOpen,
+    labelSaving,
+    labelUndo,
+    listColorToken,
+    listComposerSurface,
+    listIcon,
+    listLabelManagerError,
+    listLabelManagerLoading,
+    listLabelManagerOpen,
+    listLabelSaving,
+    listName,
+    listRemovalConfirmation,
+    listRemovalIntent,
+    listRename,
+    listRenameColorToken,
+    listRenameIcon,
+    listRenameOpen,
+    listSaving,
+    listUndo,
+    managementError,
+    permanentDeleteConfirmation,
+    permanentDeleteTask,
+    retainArchivedLabelsHeading,
+    savedViewComposerOpen,
+    savedViewName,
+    savedViewRename,
+    savedViewRenameOpen,
+    savedViewSaving,
+    setLabelColorOpen,
+    setLabelColorToken,
+    setLabelComposerSurface,
+    setLabelName,
+    setLabelRecolorToken,
+    setLabelRemovalConfirmation,
+    setLabelRemovalIntent,
+    setLabelRename,
+    setLabelRenameOpen,
+    setLabelSaving,
+    setLabelUndo,
+    setListColorToken,
+    setListComposerSurface,
+    setListIcon,
+    setListLabelManagerError,
+    setListLabelManagerLoading,
+    setListLabelManagerOpen,
+    setListLabelSaving,
+    setListName,
+    setListRemovalConfirmation,
+    setListRemovalIntent,
+    setListRename,
+    setListRenameColorToken,
+    setListRenameIcon,
+    setListRenameOpen,
+    setListSaving,
+    setListUndo,
+    setManagementError,
+    setPermanentDeleteConfirmation,
+    setPermanentDeleteTask,
+    setRetainArchivedLabelsHeading,
+    setSavedViewComposerOpen,
+    setSavedViewName,
+    setSavedViewRename,
+    setSavedViewRenameOpen,
+    setSavedViewSaving
+  } = useTaskLibraryManagement();
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
   const [inspectedTask, setInspectedTaskValue] = useState<PlannerTask | null>(null);
-  const [permanentDeleteTask, setPermanentDeleteTask] = useState<PlannerTask | null>(null);
-  const [permanentDeleteConfirmation, setPermanentDeleteConfirmation] = useState("");
-  const [listRemovalIntent, setListRemovalIntent] = useState<{
-    list: TaskLibraryList;
-    expectedTaskVersions: Record<string, number>;
-    taskCount: number;
-  } | null>(null);
-  const [listRemovalConfirmation, setListRemovalConfirmation] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
   const desktopFinePointer = useDesktopFinePointer();
-  const taskSelectionScopeRef = useRef<HTMLDivElement>(null);
-  const selectionAnchorRef = useRef<string | null>(null);
+  const {
+    activateTaskSelection,
+    clearSelection: clearSelectedTaskIds,
+    selectedTaskIds,
+    selectionAnchorRef,
+    selectionScopeRef: taskSelectionScopeRef,
+    selectTaskForContextMenu,
+    setSelectedTaskIds
+  } = useTaskClientSelection();
   const selectedTaskOrderRef = useRef<string[] | null>(null);
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [groupingTasks, setGroupingTasks] = useState<PlannerTask[]>([]);
   const [groupingDialogOpen, setGroupingDialogOpen] = useState(false);
   const [groupingSaving, setGroupingSaving] = useState(false);
@@ -1525,23 +577,12 @@ export function TasksClient({
     selectAllControllerRef.current?.abort();
     selectAllControllerRef.current = null;
     setSelectingAllFiltered(false);
-    selectionAnchorRef.current = null;
     selectedTaskOrderRef.current = null;
     setSelectionMode(false);
-    setSelectedTaskIds(new Set());
-  }, []);
+    clearSelectedTaskIds();
+  }, [clearSelectedTaskIds]);
 
-  const showTasksNotification = useCallback((show: () => void) => {
-    if (tasksNotificationsActiveRef.current) show();
-  }, []);
-
-  useEffect(() => {
-    tasksNotificationsActiveRef.current = true;
-    return () => {
-      tasksNotificationsActiveRef.current = false;
-      for (const id of TASKS_NOTIFICATION_IDS) notifications.dismiss(id);
-    };
-  }, []);
+  const showTasksNotification = useTaskClientNotifications(TASKS_NOTIFICATION_IDS);
 
   useEffect(() => {
     try {
@@ -1776,6 +817,7 @@ export function TasksClient({
       ? archivedLabels.filter((label) => label.name.toLocaleLowerCase().includes(normalizedQuery))
       : archivedLabels;
   }, [archivedLabels, query]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the visible list is an intentional focus-restoration trigger and the management setter is stable.
   useEffect(() => {
     const pendingFocus = pendingArchivedLabelFocusRef.current;
     if (!pendingFocus || labelRemovalIntent) return;
@@ -1903,7 +945,7 @@ export function TasksClient({
       });
       setRefreshRevision((current) => current + 1);
     },
-    [filters, query, selectedView, setRefreshRevision, today]
+    [filters, query, selectedView, today]
   );
   const offlineQuickAdd = useOfflineQuickAdd({
     replica: quickAddReplica,
@@ -1964,14 +1006,6 @@ export function TasksClient({
     });
   }, [offlineCaptureError, showTasksNotification]);
 
-  const focusInspectorClose = useCallback(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLButtonElement>("[data-task-inspector-close]")?.focus();
-      });
-    });
-  }, []);
-
   function openTaskInspector(task: PlannerTask) {
     const activeElement = document.activeElement;
     const braindumpTrigger =
@@ -1982,15 +1016,9 @@ export function TasksClient({
     inspectorFocusSnapshotRef.current = braindumpTrigger
       ? null
       : (captureTaskLibraryBackgroundFocus() ?? captureTaskLibraryTaskFocus(task.id));
-    const currentHistoryTaskId = taskInspectorHistoryTaskId(window.history.state);
-    const nextState = withTaskInspectorHistory(window.history.state, task.id);
-    if (currentHistoryTaskId) {
-      window.history.replaceState(nextState, "", window.location.href);
-    } else {
-      window.history.pushState(nextState, "", window.location.href);
-    }
+    openTaskInspectorHistory(task.id);
     setInspectedTask(task);
-    focusInspectorClose();
+    focusTaskInspectorClose();
   }
 
   function closeTaskInspector() {
@@ -1998,13 +1026,9 @@ export function TasksClient({
     const focusSnapshot =
       inspectorFocusSnapshotRef.current ??
       (currentInspector ? captureTaskLibraryTaskFocus(currentInspector.id) : null);
-    const consumesHistoryEntry = Boolean(taskInspectorHistoryTaskId(window.history.state));
-    const activeElement = document.activeElement;
-    if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
-      activeElement.blur();
-    }
+    blurTaskInspectorFocus();
     setInspectedTask(null);
-    if (consumesHistoryEntry) window.history.back();
+    consumeTaskInspectorHistory();
     const trigger = inspectorTriggerRef.current;
     inspectorTriggerRef.current = null;
     if (trigger) {
@@ -2012,7 +1036,7 @@ export function TasksClient({
         if (trigger?.isConnected) trigger.focus();
       });
     } else if (focusSnapshot) {
-      restoreTaskLibraryBackgroundFocus(focusSnapshot);
+      restoreTaskLibraryCapturedFocus(focusSnapshot);
     }
   }
 
@@ -2162,15 +1186,10 @@ export function TasksClient({
     error: unknown,
     options: { draftPreserved?: boolean; surfaceError?: boolean } = {}
   ): string | null {
-    if (!isTaskSystemConflict(error)) return null;
-
-    const currentPayload = taskSystemConflictTask<TaskSystemTaskPayload>(error);
-    if (currentPayload) {
-      mergeTaskLocally(taskSystemTaskToPlannerTask({ ...currentPayload }));
-    }
-    const message =
-      taskSystemConflictMessage(error, { draftPreserved: options.draftPreserved }) ??
-      "This item changed elsewhere. Review the latest version and try again.";
+    const conflict = taskClientConflict(error, { draftPreserved: options.draftPreserved });
+    if (!conflict) return null;
+    if (conflict.task) mergeTaskLocally(conflict.task);
+    const message = conflict.message;
     if (options.surfaceError !== false) {
       setError(message);
       setStatusMessage(null);
@@ -2179,6 +1198,7 @@ export function TasksClient({
     return message;
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cursor setter returned by the navigation hook is stable.
   const loadTasks = useCallback(
     async (
       options: {
@@ -2462,6 +1482,8 @@ export function TasksClient({
   );
 
   useEffect(() => {
+    void braindumpRefreshRevision;
+    void refreshRevision;
     if (mode === "mock") {
       const visible = mockTasksRef.current.filter(
         (task) => !mockTrashIdsRef.current.has(task.id) && isBraindumpProjection(task)
@@ -2505,6 +1527,7 @@ export function TasksClient({
   }, [braindumpRefreshRevision, localReplicaSnapshot.initialized, mode, refreshRevision]);
 
   useEffect(() => {
+    void tasks;
     const taskId = restoredTaskFocusRef.current;
     if (!taskId) return;
     const trigger = document.querySelector<HTMLButtonElement>(
@@ -2647,6 +1670,7 @@ export function TasksClient({
     return () => controller.abort();
   }, [mode, refreshRevision]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: navigation setters returned by the focused hook are stable.
   useEffect(() => {
     if (!activeSavedViewId) {
       hydratedSavedViewIdRef.current = null;
@@ -2789,6 +1813,7 @@ export function TasksClient({
     return () => document.removeEventListener("keydown", onTaskShortcut);
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selection refs and setters returned by the shared hook are stable.
   useEffect(() => {
     if (!desktopFinePointer || selectedTaskIds.size === 0) return;
 
@@ -2830,7 +1855,7 @@ export function TasksClient({
       if (!task) return false;
       inspectorFocusSnapshotRef.current ??= captureTaskLibraryTaskFocus(task.id);
       setInspectedTask(task);
-      focusInspectorClose();
+      focusTaskInspectorClose();
       return true;
     }
 
@@ -2849,10 +1874,7 @@ export function TasksClient({
       if (!closingTask) return;
       const focusSnapshot =
         inspectorFocusSnapshotRef.current ?? captureTaskLibraryTaskFocus(closingTask.id);
-      const activeElement = document.activeElement;
-      if (activeElement instanceof HTMLElement && activeElement.closest("[data-task-inspector]")) {
-        activeElement.blur();
-      }
+      blurTaskInspectorFocus();
       setInspectedTask(null);
       const trigger = inspectorTriggerRef.current;
       inspectorTriggerRef.current = null;
@@ -2861,7 +1883,7 @@ export function TasksClient({
           if (trigger.isConnected) trigger.focus();
         });
       } else if (focusSnapshot) {
-        restoreTaskLibraryBackgroundFocus(focusSnapshot);
+        restoreTaskLibraryCapturedFocus(focusSnapshot);
       }
     }
 
@@ -2875,7 +1897,7 @@ export function TasksClient({
       );
     }
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [focusInspectorClose, setInspectedTask]);
+  }, [setInspectedTask]);
 
   useEffect(() => {
     function restorePaginationWindow() {
@@ -2929,6 +1951,7 @@ export function TasksClient({
     sort
   ]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: URL restoration intentionally uses stable setters exposed by the navigation hook.
   useEffect(() => {
     if (mode !== "mock") return;
     function restoreUrlState() {
@@ -3066,46 +2089,6 @@ export function TasksClient({
           }
         : VIEW_COPY[selectedView as (typeof TASK_LIBRARY_VIEWS)[number]];
 
-  function currentUrlState(overrides: Partial<TaskLibraryUrlState> = {}): TaskLibraryUrlState {
-    return {
-      query,
-      priorities: priorityFilters,
-      listIds: listFilterIds,
-      placement: placementFilter,
-      due: dueFilter,
-      plannedDate: plannedDateFilter,
-      dueDate: dueDateFilter,
-      completion: completionFilter,
-      labelIds,
-      labelMatch,
-      sort,
-      savedViewId: activeSavedViewId,
-      ...overrides
-    };
-  }
-
-  function resetTaskPageWindow() {
-    requestedTaskPageCountRef.current = 1;
-    loadedTaskPageCountRef.current = 1;
-    setNextCursor(null);
-  }
-
-  function pushLibraryUrl(url: string) {
-    if (mode === "mock") {
-      window.history.pushState({}, "", url);
-    } else {
-      router.push(url);
-    }
-  }
-
-  function replaceLibraryUrl(url: string) {
-    if (mode === "mock") {
-      window.history.replaceState({}, "", url);
-    } else {
-      router.replace(url);
-    }
-  }
-
   function navigateToView(nextId: string) {
     setRetainArchivedLabelsHeading(false);
     clearTaskSelection();
@@ -3207,124 +2190,6 @@ export function TasksClient({
             : "archived";
       navigateToView(fallback);
     }
-  }
-
-  function submitSearch(nextQuery: string) {
-    setQuery(nextQuery);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ query: nextQuery, savedViewId: null }))
-    );
-  }
-
-  function changePriority(nextPriority: TaskLibraryPriorityFilter) {
-    const priorities = nextPriority === "any" ? [] : [nextPriority];
-    setPriorityFilters(priorities);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ priorities, savedViewId: null }))
-    );
-  }
-
-  function changeStructuredFilters(
-    changes: Pick<
-      TaskLibraryUrlState,
-      "priorities" | "listIds" | "plannedDate" | "dueDate" | "completion"
-    >
-  ) {
-    setPriorityFilters(changes.priorities);
-    setListFilterIds(changes.listIds);
-    setPlannedDateFilter(changes.plannedDate);
-    setDueDateFilter(changes.dueDate);
-    setCompletionFilter(changes.completion);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ ...changes, savedViewId: null }))
-    );
-  }
-
-  function changePlacement(nextPlacement: TaskLibraryPlacementFilter) {
-    setPlacementFilter(nextPlacement);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ placement: nextPlacement, savedViewId: null }))
-    );
-  }
-
-  function changeDue(nextDue: TaskLibraryDueFilter) {
-    setDueFilter(nextDue);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ due: nextDue, savedViewId: null }))
-    );
-  }
-
-  function changeLabels(nextLabelIds: string[]) {
-    changeLabelCriteria(nextLabelIds, "any");
-  }
-
-  function changeLabelCriteria(nextLabelIds: string[], nextLabelMatch: "any" | "all") {
-    setLabelIds(nextLabelIds);
-    setLabelMatch(nextLabelMatch);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(
-        selectedView,
-        currentUrlState({
-          labelIds: nextLabelIds,
-          labelMatch: nextLabelMatch,
-          savedViewId: null
-        })
-      )
-    );
-  }
-
-  function changeSort(nextSort: TaskLibrarySort) {
-    setSort(nextSort);
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, currentUrlState({ sort: nextSort, savedViewId: null }))
-    );
-  }
-
-  function clearFilters() {
-    setQueryDraft("");
-    setQuery("");
-    setPriorityFilters([]);
-    setListFilterIds([]);
-    setPlacementFilter("any");
-    setDueFilter("any");
-    setPlannedDateFilter(null);
-    setDueDateFilter(null);
-    setCompletionFilter("any");
-    setLabelIds([]);
-    setLabelMatch("any");
-    setSort("default");
-    setActiveSavedViewId(null);
-    resetTaskPageWindow();
-    replaceLibraryUrl(
-      taskLibraryUrl(selectedView, {
-        query: "",
-        priorities: [],
-        listIds: [],
-        placement: "any",
-        due: "any",
-        plannedDate: null,
-        dueDate: null,
-        completion: "any",
-        labelIds: [],
-        labelMatch: "any",
-        sort: "default",
-        savedViewId: null
-      })
-    );
   }
 
   async function createList(event: FormEvent<HTMLFormElement>) {
@@ -3812,18 +2677,10 @@ export function TasksClient({
     if (event && desktopFinePointer && (event.metaKey || event.ctrlKey || event.shiftKey)) {
       event.preventDefault();
       selectedTaskOrderRef.current = null;
-      const next = changeTaskSelection(
-        selectedTaskIds,
-        task.id,
-        visibleTaskIds(taskSelectionScopeRef.current),
-        selectionAnchorRef.current,
-        event
-      );
-      selectionAnchorRef.current = next.anchorId;
-      setSelectionMode(next.selectedIds.size > 0);
-      setSelectedTaskIds(next.selectedIds);
+      const selectedIds = activateTaskSelection(task.id, event);
+      setSelectionMode(selectedIds.size > 0);
       setStatusMessage(
-        `${next.selectedIds.size} ${next.selectedIds.size === 1 ? "task" : "tasks"} selected.`
+        `${selectedIds.size} ${selectedIds.size === 1 ? "task" : "tasks"} selected.`
       );
       return;
     }
@@ -3834,10 +2691,8 @@ export function TasksClient({
 
   function handleTaskContextMenuOpen(task: PlannerTask) {
     if (!selectedTaskIds.has(task.id)) selectedTaskOrderRef.current = null;
-    const next = selectionForContextMenu(selectedTaskIds, task.id);
-    selectionAnchorRef.current = next.anchorId;
-    setSelectionMode(true);
-    setSelectedTaskIds(next.selectedIds);
+    const selectedIds = selectTaskForContextMenu(task.id);
+    setSelectionMode(selectedIds.size > 0);
   }
 
   async function copySelectedTasks(format: "markdown" | "plain") {
@@ -3862,33 +2717,15 @@ export function TasksClient({
   }
 
   async function suggestDuration(task: PlannerTask): Promise<number> {
-    const result = await requestTaskSuggestion({
-      kind: "duration",
-      taskId: task.id,
-      expectedVersion: task.version ?? 0
-    });
-    if (result.kind !== "duration") throw new Error("Unexpected suggestion");
-    return result.minutes;
+    return suggestTaskDuration(task);
   }
 
   async function suggestLabels(task: PlannerTask): Promise<readonly string[]> {
-    const result = await requestTaskSuggestion({
-      kind: "labels",
-      taskId: task.id,
-      expectedVersion: task.version ?? 0
-    });
-    if (result.kind !== "labels") throw new Error("Unexpected suggestion");
-    return result.labels.map(({ id }) => id);
+    return suggestTaskLabels(task);
   }
 
   async function suggestGroupingTitle(): Promise<string> {
-    const result = await requestTaskSuggestion({
-      kind: "grouping_title",
-      sourceTaskIds: groupingTasks.map(({ id }) => id),
-      expectedVersions: exactTaskVersions(groupingTasks)
-    });
-    if (result.kind !== "grouping_title") throw new Error("Unexpected suggestion");
-    return result.title;
+    return suggestTaskGroupingTitle(groupingTasks);
   }
 
   async function submitTaskGrouping(title: string) {
@@ -6243,6 +5080,74 @@ export function TasksClient({
     );
   }
 
+  async function duplicateTask(task: PlannerTask): Promise<void> {
+    if (taskViewReadOnly || pendingTaskId === task.id || batchSaving) return;
+    if (mode === "live" && !offlineQuickAdd.online) {
+      setStatusMessage("Duplicate is unavailable while offline.");
+      return;
+    }
+
+    setPendingTaskId(task.id);
+    try {
+      if (mode === "mock") {
+        const duplicated = duplicateTaskProjection(task, createMutationId);
+        mockTasksRef.current = mergeTasksInStableOrder(
+          mockTasksRef.current,
+          [duplicated],
+          "prepend"
+        );
+        const visible = filterMockTasks(
+          [duplicated],
+          selectedView,
+          query,
+          today,
+          filters,
+          mockTrashIdsRef.current
+        );
+        if (visible.length > 0) {
+          setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
+        }
+        mergeBraindumpTaskLocally(duplicated);
+        setStatusMessage(`Duplicated ${task.title}.`);
+        return;
+      }
+
+      const sourceLabelIds = task.labelIds ?? [];
+      const { task: duplicated, metadataFailures } = await duplicateCanonicalTask({
+        source: task,
+        globalLabelIds: sourceLabelIds.filter((labelId) => !allLabelsById.get(labelId)?.listId),
+        listLabelIds: sourceLabelIds.filter((labelId) =>
+          Boolean(allLabelsById.get(labelId)?.listId)
+        ),
+        createId: createMutationId
+      });
+      const visible = filterMockTasks([duplicated], selectedView, query, today, filters);
+      if (visible.length > 0) {
+        setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
+      }
+      mergeBraindumpTaskLocally(duplicated);
+      setRefreshRevision((current) => current + 1);
+      setStatusMessage(`Duplicated ${task.title}.`);
+      if (metadataFailures.length > 0) {
+        showTasksNotification(() => {
+          notifications.error("Task duplicated with fewer details", {
+            id: "tasks-task-duplicate",
+            description: `Its ${metadataFailures.join(" and ")} could not be copied. The original task was not changed.`
+          });
+        });
+      }
+    } catch {
+      showTasksNotification(() => {
+        notifications.error("Task wasn’t duplicated", {
+          id: "tasks-task-duplicate",
+          description: "The original task was not changed. Try again."
+        });
+      });
+    } finally {
+      setPendingTaskId(null);
+    }
+  }
+
   function renderTaskContextMenuContent(task: PlannerTask, contextMutationDisabled: boolean) {
     const selected = selectedTaskIds.has(task.id);
     const contextTaskCount = selected ? selectedTaskIds.size : 1;
@@ -6283,157 +5188,72 @@ export function TasksClient({
     };
 
     return (
-      <ContextMenuContent
-        aria-label={`Actions for ${multipleTasksSelected ? `${contextTaskCount} selected tasks` : task.title}`}
+      <TaskActionsContextMenuContent
+        taskTitle={task.title}
+        selectionCount={contextTaskCount}
+        allCompleted={contextSelectionAllCompleted}
+        mutationDisabled={contextMutationDisabled}
+        duplicate={{
+          disabled: contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online),
+          onSelect: () => duplicateTask(task)
+        }}
+        group={{
+          disabled: contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online,
+          onSelect: openGroupingDialog
+        }}
+        onOpenDetails={() => handleTaskActivation(task)}
+        onToggleCompletion={toggleSelectedTasksCompletion}
+        onCopy={copySelectedTasks}
       >
-        <ContextMenuLabel className="max-w-72 truncate">
-          {multipleTasksSelected ? `${contextTaskCount} tasks selected` : task.title}
-        </ContextMenuLabel>
-        {!multipleTasksSelected ? (
-          <ContextMenuItem icon={<FileTextIcon />} onClick={() => handleTaskActivation(task)}>
-            Open details
-          </ContextMenuItem>
-        ) : null}
-        {multipleTasksSelected ? (
-          <ContextMenuItem
-            icon={<ListChecksIcon />}
-            disabled={contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online}
-            onClick={openGroupingDialog}
-          >
-            Group as checklist
-          </ContextMenuItem>
-        ) : null}
-        <ContextMenuItem
-          icon={<CheckIcon />}
+        <TaskListContextMenuSubmenu
+          options={activeLists}
           disabled={contextMutationDisabled}
-          onClick={() => void toggleSelectedTasksCompletion()}
+          onSelect={assignSelectedTasks}
+        />
+        <TaskLabelContextMenuSubmenu
+          disabled={contextMutationDisabled || contextLabelsLoading || !contextLabelsAvailable}
         >
-          {contextSelectionAllCompleted ? "Reopen" : "Mark complete"}
-          <ContextMenuShortcut keys={["E"]} />
-        </ContextMenuItem>
-        <ContextMenuItem icon={<CopyIcon />} onClick={() => void copySelectedTasks("markdown")}>
-          Copy as Markdown
-          <ContextMenuShortcut keys={["mod", "C"]} />
-        </ContextMenuItem>
-        <ContextMenuItem icon={<CopyIcon />} onClick={() => void copySelectedTasks("plain")}>
-          Copy as plain text
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <>
-          <ContextMenuLabel>Properties</ContextMenuLabel>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<FolderInputIcon />} disabled={contextMutationDisabled}>
-              List
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent aria-label="Assign List">
-              <ContextMenuItem
-                icon={<TaskListIcon variant="none" />}
-                disabled={contextMutationDisabled}
-                onClick={() => void assignSelectedTasks(null)}
-              >
-                No list
-              </ContextMenuItem>
-              {activeLists.map((listOption) => (
-                <ContextMenuItem
-                  key={listOption.id}
-                  icon={<TaskListIcon icon={listOption.icon} colorToken={listOption.colorToken} />}
-                  disabled={contextMutationDisabled}
-                  onClick={() => void assignSelectedTasks(listOption.id)}
-                >
-                  {listOption.name}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger
-              icon={<TagIcon />}
-              disabled={contextMutationDisabled || contextLabelsLoading || !contextLabelsAvailable}
-            >
-              Label
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent aria-label="Change labels">
-              {activeLabels.length > 0 ? (
-                <>
-                  <ContextMenuLabel>Global labels</ContextMenuLabel>
-                  {activeLabels.map(renderLabelChoice)}
-                </>
-              ) : null}
-              {activeLabels.length > 0 && contextListLabels.length > 0 ? (
-                <ContextMenuSeparator />
-              ) : null}
-              {sharedList && contextListLabels.length > 0 ? (
-                <>
-                  <ContextMenuLabel className="max-w-72 truncate">
-                    {sharedList.name} labels
-                  </ContextMenuLabel>
-                  {contextListLabels.map(renderLabelChoice)}
-                </>
-              ) : null}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<FlagIcon />} disabled={contextMutationDisabled}>
-              Priority
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent aria-label="Set priority">
-              {BULK_PRIORITY_OPTIONS.map((priorityOption) => (
-                <ContextMenuItem
-                  key={priorityOption.value}
-                  icon={<TaskPriorityIndicator priority={priorityOption.value} decorative />}
-                  disabled={contextMutationDisabled}
-                  onClick={() => void setPriorityForSelectedTasks(priorityOption.value)}
-                >
-                  {priorityOption.label}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-          {!multipleTasksSelected ? (
-            <TaskStatusContextMenu
-              value={effectivePlannerTaskStatus(task) ?? null}
-              options={task.statusOptions ?? []}
-              disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
-              onSelect={(status) => setInspectedTaskStatus(task, status)}
-            />
+          {activeLabels.length > 0 ? (
+            <>
+              <ContextMenuLabel>Global labels</ContextMenuLabel>
+              {activeLabels.map(renderLabelChoice)}
+            </>
           ) : null}
-          <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<CalendarDaysIcon />} disabled={contextMutationDisabled}>
-              Plan
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent aria-label="Set planned date">
-              {planningOptions.map((option) => (
-                <ContextMenuItem
-                  key={option.value ?? "none"}
-                  icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
-                  disabled={contextMutationDisabled}
-                  onClick={() => void moveSelectedTasks(option.value)}
-                >
-                  {option.label}
-                  {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<CalendarClockIcon />} disabled={contextMutationDisabled}>
-              Due date
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent aria-label="Set due date">
-              {dueOptions.map((option) => (
-                <ContextMenuItem
-                  key={option.value ?? "none"}
-                  icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
-                  disabled={contextMutationDisabled}
-                  onClick={() => void setDueDateForSelectedTasks(option.value)}
-                >
-                  {option.label}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
-        </>
-      </ContextMenuContent>
+          {activeLabels.length > 0 && contextListLabels.length > 0 ? (
+            <ContextMenuSeparator />
+          ) : null}
+          {sharedList && contextListLabels.length > 0 ? (
+            <>
+              <ContextMenuLabel className="max-w-72 truncate">
+                {sharedList.name} labels
+              </ContextMenuLabel>
+              {contextListLabels.map(renderLabelChoice)}
+            </>
+          ) : null}
+        </TaskLabelContextMenuSubmenu>
+        <TaskPriorityContextMenuSubmenu
+          disabled={contextMutationDisabled}
+          onSelect={setPriorityForSelectedTasks}
+        />
+        {!multipleTasksSelected ? (
+          <TaskStatusContextMenu
+            value={effectivePlannerTaskStatus(task) ?? null}
+            options={task.statusOptions ?? []}
+            disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+            onSelect={(status) => setInspectedTaskStatus(task, status)}
+          />
+        ) : null}
+        <TaskPlanContextMenuSubmenu
+          options={planningOptions}
+          disabled={contextMutationDisabled}
+          onSelect={moveSelectedTasks}
+        />
+        <TaskDueContextMenuSubmenu
+          options={dueOptions}
+          disabled={contextMutationDisabled}
+          onSelect={setDueDateForSelectedTasks}
+        />
+      </TaskActionsContextMenuContent>
     );
   }
 
@@ -9106,77 +7926,89 @@ export function TasksClient({
           onSubmit={submitTaskGrouping}
         />
 
-        <Dialog
-          open={Boolean(activeInspectedTask)}
-          onOpenChange={(open) => {
-            if (!open && activeInspectedTask) closeTaskInspector();
-          }}
-        >
-          {activeInspectedTask ? (
-            <DialogContent
-              data-task-details-dialog
-              aria-modal="true"
-              showCloseButton={false}
-              className="gap-0 overflow-hidden p-0 max-md:left-0 max-md:top-0 max-md:h-[100dvh] max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)] md:h-[min(46rem,calc(100dvh-3rem))] md:max-h-[calc(100dvh-3rem)] md:max-w-2xl"
-            >
-              <DialogTitle className="sr-only">
-                Task details for {activeInspectedTask.title}
-              </DialogTitle>
-              <TaskInspector
-                key={activeInspectedTask.id}
-                task={activeInspectedTask}
-                today={today}
-                timeZone={timeZone}
-                mode={mode}
-                online={mode === "mock" || offlineQuickAdd.online}
-                ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
-                dayOptions={planningOptions}
-                dueDayOptions={dueOptions}
-                listOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
-                  id,
-                  name,
-                  icon,
-                  colorToken
-                }))}
-                readOnly={taskViewReadOnly || selectedView === "trash"}
-                onSuggestDuration={
-                  aiTaskSuggestionsEnabled &&
-                  mode === "live" &&
-                  offlineQuickAdd.online &&
-                  !taskViewReadOnly &&
-                  selectedView !== "trash"
-                    ? () => suggestDuration(activeInspectedTask)
-                    : undefined
-                }
-                onSuggestLabels={
-                  aiTaskSuggestionsEnabled &&
-                  mode === "live" &&
-                  offlineQuickAdd.online &&
-                  !taskViewReadOnly &&
-                  selectedView !== "trash"
-                    ? () => suggestLabels(activeInspectedTask)
-                    : undefined
-                }
-                onClose={closeTaskInspector}
-                onUpdate={updateInspectedTask}
-                onMove={moveInspectedTask}
-                onSetScheduledTime={setInspectedTaskScheduledTime}
-                onSetDue={setInspectedTaskDue}
-                onSetStatus={setInspectedTaskStatus}
-                onAssignList={assignInspectedTaskList}
-                labelOptions={allActiveLabels}
-                onSetLabels={setInspectedTaskLabels}
-                onAdvancedMetadataChange={updateTaskMetadata}
-                onTaskCreated={mergeChecklistCreatedTask}
-                onToggleComplete={(task) =>
-                  mutateTask(task, "complete", { completed: !task.completed }, true, false)
-                }
-                onDelete={trashInspectedTask}
-              />
-            </DialogContent>
-          ) : null}
-        </Dialog>
+        {activeInspectedTask ? (
+          <TaskDetailsDialog
+            open
+            taskTitle={activeInspectedTask.title}
+            onClose={closeTaskInspector}
+          >
+            <TaskInspector
+              key={activeInspectedTask.id}
+              task={activeInspectedTask}
+              today={today}
+              timeZone={timeZone}
+              mode={mode}
+              online={mode === "mock" || offlineQuickAdd.online}
+              ownerId={mode === "live" ? (offlineReplicaOwnerId ?? null) : null}
+              dayOptions={planningOptions}
+              dueDayOptions={dueOptions}
+              listOptions={activeLists.map(({ id, name, icon, colorToken }) => ({
+                id,
+                name,
+                icon,
+                colorToken
+              }))}
+              readOnly={taskViewReadOnly || selectedView === "trash"}
+              onSuggestDuration={
+                aiTaskSuggestionsEnabled &&
+                mode === "live" &&
+                offlineQuickAdd.online &&
+                !taskViewReadOnly &&
+                selectedView !== "trash"
+                  ? () => suggestDuration(activeInspectedTask)
+                  : undefined
+              }
+              onSuggestLabels={
+                aiTaskSuggestionsEnabled &&
+                mode === "live" &&
+                offlineQuickAdd.online &&
+                !taskViewReadOnly &&
+                selectedView !== "trash"
+                  ? () => suggestLabels(activeInspectedTask)
+                  : undefined
+              }
+              onClose={closeTaskInspector}
+              onUpdate={updateInspectedTask}
+              onMove={moveInspectedTask}
+              onSetScheduledTime={setInspectedTaskScheduledTime}
+              onSetDue={setInspectedTaskDue}
+              onSetStatus={setInspectedTaskStatus}
+              onAssignList={assignInspectedTaskList}
+              labelOptions={allActiveLabels}
+              onSetLabels={setInspectedTaskLabels}
+              onAdvancedMetadataChange={updateTaskMetadata}
+              onTaskCreated={mergeChecklistCreatedTask}
+              onToggleComplete={(task) =>
+                mutateTask(task, "complete", { completed: !task.completed }, true, false)
+              }
+              onDelete={trashInspectedTask}
+            />
+          </TaskDetailsDialog>
+        ) : null}
       </div>
     </div>
   );
 }
+
+export {
+  archivedLabelFocusAfterRemoval,
+  exactLabelVersions,
+  exactListVersions,
+  exactTaskVersions,
+  loadEveryTaskPage,
+  loadTaskPageWindow,
+  mergeTasksInStableOrder,
+  mergeUniqueTasks,
+  parseHiddenSmartViews,
+  removeLabelAssignmentFromTask,
+  resolveListTaskScope,
+  resolveLoadedTaskPageCount,
+  savedViewDefinition,
+  serializeHiddenSmartViews,
+  synchronizeTaskLibraryCanonicalTask,
+  taskLibraryGroups,
+  taskLibraryQueryParameters,
+  taskLibraryTaskReadOnly,
+  taskLibraryUrl,
+  urlStateFromSavedView
+} from "./tasks/task-library-core";
