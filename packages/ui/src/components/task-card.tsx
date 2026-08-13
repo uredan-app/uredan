@@ -73,6 +73,7 @@ export type TaskCardProps = {
   labelControl?: React.ReactNode;
   listControl?: React.ReactNode;
   recurrenceControl?: React.ReactNode;
+  checklistControl?: React.ReactNode;
   planningControl?: React.ReactNode;
   showPlannedStart?: boolean;
   deemphasized?: boolean;
@@ -141,6 +142,7 @@ function TaskCard({
   labelControl,
   listControl,
   recurrenceControl,
+  checklistControl,
   planningControl,
   showPlannedStart = false,
   deemphasized = false,
@@ -444,7 +446,11 @@ function TaskCard({
               </span>
             </span>
           ) : null}
-          {task.checklistProgress ? (
+          {task.checklistProgress && checklistControl ? (
+            <span data-task-card-property-control="checklist" className="inline-flex">
+              {checklistControl}
+            </span>
+          ) : task.checklistProgress ? (
             <span
               className="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
               aria-label={`${task.checklistProgress.completed} of ${task.checklistProgress.total} checklist items complete`}

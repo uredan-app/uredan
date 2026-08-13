@@ -742,7 +742,10 @@ A compact task row contains:
    actions when needed.
 
 Optional List, repeat, reminder, checklist progress, label, and read-only task
-origin metadata share one quiet metadata region. A calendar-created task shows
+origin metadata share one quiet metadata region. Checklist progress is a
+labelled action that opens the same checklist editor in a bounded anchored
+popover; it still renders only completed/total progress in the card and never
+expands children there. A calendar-created task shows
 a visible provider name with a calendar icon and links only to its validated
 source event; the treatment never implies that task edits synchronize back to
 the provider. Planner rows omit label chips but may use the compact
@@ -1039,7 +1042,7 @@ Loading, saved summaries, errors, Undo, and read-only state remain truthful
 without forcing the full editor open. Show saving and inline failure state
 inside the dialog without replacing the form.
 
-Existing task title and notes fields accept pasted clipboard images/files and
+Existing task title and notes fields accept pasted or dropped images/files and
 an exact HTTPS image URL. Inline composers and Quick Add stage the same inputs
 inside their existing card before submission. Text-only capture keeps its
 current step count; mixed prose and URLs remain text. The first retained image
@@ -1123,11 +1126,18 @@ delivery, Snooze, and Dismiss. Show Notifications off, Permission denied,
 Unsupported, scheduled, delivered, dismissed, snoozed, and suspended read-only
 states honestly.
 
-Checklist items remain one level deep in details. They have only title,
-completion, and order; parent completion never blocks on item state. Task rows
-show completed/total progress, never expanded children. Item addition,
-completion, rename, reorder, and deletion use the same inline, focus, Undo, and
-rollback rules as other task fields.
+Checklist items remain one level deep in details and the card's anchored
+checklist editor. They have only title, completion, and order; parent completion
+never blocks on item state. Task rows show completed/total progress, never
+expanded children. Long item titles wrap in full. Pointer and touch reorder use
+a labelled drag handle; the item More menu keeps Convert to task, Move up, Move
+down, and Delete together as the complete keyboard/no-drag path. Conversion
+atomically removes the item and creates an active ordinary task with the stored
+title plus the parent's List and execution placement. Item addition,
+completion, rename, reorder, conversion, and deletion use the same inline,
+focus, Undo, and rollback rules as other task fields. The Checklist header
+offers Copy before Add item, and task Markdown nests item titles and completion
+under the parent so exported context is not lost.
 
 Labels are flat named metadata independent of List and placement. Each label
 may use one curated Stone, blue, teal, green, amber, orange, rose, or violet

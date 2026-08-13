@@ -3,6 +3,8 @@
 import { plannerRecurrencePreviewTemplate, type PlannerTask } from "@/lib/planner";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import { createPlannerMutationQueue } from "@/lib/planner-mutations";
+import { checklistItemsAsMarkdown } from "@/lib/task-copy";
+import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -107,7 +109,7 @@ type TaskAdvancedPropertiesProps = {
   mode: "mock" | "live";
   readOnly: boolean;
   online: boolean;
-  display?: "all" | "recurrence";
+  display?: "all" | "recurrence" | "checklist";
   recurrenceInitiallyEditing?: boolean;
   prepareTask?: (task: PlannerTask) => Promise<PlannerTask>;
   list?: { id: string; name: string } | null;
@@ -118,6 +120,7 @@ type TaskAdvancedPropertiesProps = {
     changedScopeListId?: string | null
   ) => Promise<PlannerTask>;
   onSuggestLabels?: () => Promise<readonly string[]>;
+  onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -125,6 +128,7 @@ type TaskAdvancedPropertiesProps = {
         PlannerTask,
         | "version"
         | "checklistProgress"
+        | "checklistItems"
         | "labels"
         | "labelIds"
         | "recurrenceStatus"
@@ -369,6 +373,7 @@ function TaskAdvancedProperties({
   labelOptions,
   onSetLabels,
   onSuggestLabels,
+  onTaskCreated,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const initialLabelOptionsById = new Map(labelOptions?.map((label) => [label.id, label]));
@@ -381,12 +386,12 @@ function TaskAdvancedProperties({
   const prepareTaskRef = useRef(prepareTask);
   const preparationRef = useRef<Promise<PlannerTask> | null>(null);
   const taskVersionRef = useRef(task.version ?? 1);
-  const checklistRef = useRef<TaskChecklistItem[]>([]);
+  const checklistRef = useRef<TaskChecklistItem[]>(task.checklistItems ?? []);
   const taskLabelsRef = useRef<TaskLabelOption[]>(initialTaskLabels);
   const savedTaskLabelsRef = useRef<TaskLabelOption[]>(initialTaskLabels);
   const labelMutationRevisionRef = useRef(0);
   const enqueueLabelMutationRef = useRef(createPlannerMutationQueue());
-  const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
+  const [checklist, setChecklist] = useState<TaskChecklistItem[]>(task.checklistItems ?? []);
   const [checklistUndo, setChecklistUndo] = useState<ChecklistPayload["undo"]>(null);
   const [reminder, setReminder] = useState<ReminderPayload | null>(null);
   const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
@@ -470,6 +475,7 @@ function TaskAdvancedProperties({
       updateTaskVersion(version);
       onTaskMetadataChange(task.id, {
         version,
+        checklistItems: items,
         checklistProgress:
           items.length > 0
             ? {
@@ -851,6 +857,84 @@ function TaskAdvancedProperties({
       idempotencyKey: createUuid(),
       targetIndex
     });
+  }
+
+  async function convertChecklistItem(item: TaskChecklistItem) {
+    if (!onTaskCreated || !beginSectionMutation("checklist")) return;
+    try {
+      if (mode === "live") await ensureTaskPrepared();
+      if (mode === "mock") {
+        const createdTask: PlannerTask = {
+          id: createUuid(),
+          title: item.title,
+          priority: "none",
+          plannedDate: task.plannedDate,
+          backlogWeekStart: task.backlogWeekStart,
+          completed: false,
+          completedAt: null,
+          rolloverCount: 0,
+          sortKey: task.sortKey,
+          version: 1,
+          listId: task.listId ?? null,
+          organizationSortKey: task.organizationSortKey ?? task.sortKey,
+          dueDate: null,
+          dueTime: null,
+          checklistProgress: null,
+          checklistItems: []
+        };
+        commitChecklist(
+          checklistRef.current.filter(({ id }) => id !== item.id),
+          expectedTaskVersion() + 1
+        );
+        await onTaskCreated(createdTask);
+        return;
+      }
+
+      const createdTaskId = createUuid();
+      const payload = await readJson<ChecklistPayload & { createdTaskId: string }>(
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            idempotencyKey: createUuid(),
+            expectedTaskVersion: expectedTaskVersion(),
+            itemId: item.id,
+            expectedItemVersion: item.version,
+            createdTaskId
+          })
+        })
+      );
+      commitChecklist(payload.items, payload.taskVersion);
+      setChecklistUndo(null);
+      window.dispatchEvent(
+        new CustomEvent("uredan:task-system-changed", {
+          detail: { createdTaskId: payload.createdTaskId }
+        })
+      );
+      try {
+        const createdPayload = await readJson<{ task: TaskSystemTaskPayload }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(payload.createdTaskId)}`, {
+            cache: "no-store"
+          })
+        );
+        await onTaskCreated(taskSystemTaskToPlannerTask(createdPayload.task));
+      } catch {
+        // The conversion is already authoritative; background projection refresh will load it.
+      }
+    } catch (error) {
+      await handleAdvancedFailure(
+        "checklist",
+        error,
+        "The checklist item could not be converted. Try again."
+      );
+      throw error;
+    } finally {
+      finishSectionMutation();
+    }
+  }
+
+  async function copyChecklist(items: readonly TaskChecklistItem[]) {
+    await navigator.clipboard.writeText(checklistItemsAsMarkdown(items));
   }
 
   function restoreChecklistItem() {
@@ -1585,23 +1669,33 @@ function TaskAdvancedProperties({
     return <div data-task-recurrence-card-editor>{recurrenceControl}</div>;
   }
 
+  const checklistControl = (
+    <TaskChecklist
+      items={checklist}
+      loading={loading.checklist}
+      pending={pending === "checklist"}
+      readOnly={readOnly}
+      offline={!online}
+      error={errors.checklist}
+      undoLabel={checklistUndo?.item.title}
+      onAdd={addChecklistItems}
+      onToggle={toggleChecklistItem}
+      onRename={renameChecklistItem}
+      onDelete={deleteChecklistItem}
+      onMove={moveChecklistItem}
+      onConvert={onTaskCreated ? convertChecklistItem : undefined}
+      onCopy={copyChecklist}
+      onUndo={restoreChecklistItem}
+    />
+  );
+
+  if (display === "checklist") {
+    return <div data-task-checklist-card-editor>{checklistControl}</div>;
+  }
+
   return (
     <div className="space-y-5 border-t border-border pt-5">
-      <TaskChecklist
-        items={checklist}
-        loading={loading.checklist}
-        pending={pending === "checklist"}
-        readOnly={readOnly}
-        offline={!online}
-        error={errors.checklist}
-        undoLabel={checklistUndo?.item.title}
-        onAdd={addChecklistItems}
-        onToggle={toggleChecklistItem}
-        onRename={renameChecklistItem}
-        onDelete={deleteChecklistItem}
-        onMove={moveChecklistItem}
-        onUndo={restoreChecklistItem}
-      />
+      {checklistControl}
       <div className="space-y-2">
         <span className="block text-sm font-medium">Labels</span>
         <TaskLabelPickerPopover

@@ -3,18 +3,46 @@
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  CopyIcon,
+  EllipsisIcon,
+  GripVerticalIcon,
   ListChecksIcon,
   PlusIcon,
   Trash2Icon,
   XIcon
 } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState
+} from "react";
+import {
+  DragDropProvider,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent
+} from "@dnd-kit/react";
+import { useSortable } from "@dnd-kit/react/sortable";
+import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import { Checkbox } from "./checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from "./dropdown-menu";
 import { InlineError } from "./inline-error";
-import { Input } from "./input";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { Textarea } from "./textarea";
 
 export type TaskChecklistItem = {
@@ -37,7 +65,18 @@ export type TaskChecklistProps = {
   onRename: (item: TaskChecklistItem, title: string) => void | Promise<void>;
   onDelete: (item: TaskChecklistItem) => void | Promise<void>;
   onMove: (item: TaskChecklistItem, targetIndex: number) => void | Promise<void>;
+  onConvert?: (item: TaskChecklistItem) => void | Promise<void>;
+  onCopy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
+  className?: string;
+};
+
+export type TaskChecklistPopoverProps = {
+  taskTitle: string;
+  completed: number;
+  total: number;
+  disabled?: boolean;
+  children: ReactNode;
   className?: string;
 };
 
@@ -50,6 +89,9 @@ type ChecklistRowProps = {
   onRename: TaskChecklistProps["onRename"];
   onDelete: TaskChecklistProps["onDelete"];
   onMove: TaskChecklistProps["onMove"];
+  onConvert?: TaskChecklistProps["onConvert"];
+  instructionsId: string;
+  onActionComplete: (message: string, removedIndex?: number) => void;
 };
 
 function ChecklistRow({
@@ -60,10 +102,42 @@ function ChecklistRow({
   onToggle,
   onRename,
   onDelete,
-  onMove
+  onMove,
+  onConvert,
+  instructionsId,
+  onActionComplete
 }: ChecklistRowProps) {
   const [title, setTitle] = useState(item.title);
   const committedTitleRef = useRef(item.title);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const { ref, handleRef, isDragging, isDropping } = useSortable({
+    id: item.id,
+    index,
+    group: "task-checklist",
+    type: "task-checklist-item",
+    accept: "task-checklist-item",
+    plugins: [SortableKeyboardPlugin],
+    disabled
+  });
+
+  useEffect(() => {
+    setTitle(item.title);
+    committedTitleRef.current = item.title;
+  }, [item.title]);
+
+  useLayoutEffect(() => {
+    const input = titleRef.current;
+    if (!input) return;
+    const resize = () => {
+      input.style.height = "auto";
+      input.style.height = `${title.length === 0 ? 44 : Math.max(44, input.scrollHeight)}px`;
+    };
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(resize);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [title]);
 
   function commitTitle() {
     const nextTitle = title.trim();
@@ -81,7 +155,7 @@ function ChecklistRow({
     );
   }
 
-  function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       setTitle(committedTitleRef.current);
@@ -95,7 +169,28 @@ function ChecklistRow({
   }
 
   return (
-    <li className="flex min-h-11 items-center gap-1 rounded-md border border-border bg-background px-1.5 py-1">
+    <li
+      ref={ref}
+      data-checklist-item-id={item.id}
+      data-dragging={isDragging || undefined}
+      data-dropping={isDropping || undefined}
+      className={cn(
+        "flex min-h-11 items-start gap-1 rounded-md border border-border bg-background px-1.5 py-1 transition-opacity motion-reduce:transition-none",
+        (isDragging || isDropping) && "opacity-70"
+      )}
+    >
+      <Button
+        ref={handleRef}
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={disabled || itemCount < 2}
+        aria-label={`Reorder ${item.title}`}
+        aria-describedby={instructionsId}
+        className="mt-0.5 shrink-0 cursor-grab touch-none active:cursor-grabbing"
+      >
+        <GripVerticalIcon aria-hidden="true" />
+      </Button>
       <Checkbox
         checked={item.completed}
         disabled={disabled}
@@ -104,55 +199,80 @@ function ChecklistRow({
           void Promise.resolve(onToggle(item, checked)).catch(() => undefined);
         }}
       />
-      <Input
+      <Textarea
+        ref={titleRef}
+        rows={1}
         value={title}
         maxLength={500}
         disabled={disabled}
         aria-label={`Checklist item ${index + 1}`}
         className={cn(
-          "h-9 min-w-0 flex-1 border-transparent bg-transparent px-2 shadow-none",
+          "min-h-11 min-w-0 flex-1 resize-none overflow-hidden whitespace-pre-wrap break-words border-transparent bg-transparent px-2 py-2.5 shadow-none",
           item.completed && "text-muted-foreground line-through"
         )}
         onChange={(event) => setTitle(event.currentTarget.value)}
         onBlur={commitTitle}
         onKeyDown={handleTitleKeyDown}
       />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={disabled || index === 0}
-        aria-label={`Move ${item.title} up`}
-        onClick={() => {
-          void Promise.resolve(onMove(item, index - 1)).catch(() => undefined);
-        }}
-      >
-        <ArrowUpIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={disabled || index === itemCount - 1}
-        aria-label={`Move ${item.title} down`}
-        onClick={() => {
-          void Promise.resolve(onMove(item, index + 1)).catch(() => undefined);
-        }}
-      >
-        <ArrowDownIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={disabled}
-        aria-label={`Delete ${item.title}`}
-        onClick={() => {
-          void Promise.resolve(onDelete(item)).catch(() => undefined);
-        }}
-      >
-        <Trash2Icon />
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={disabled}
+          title={`More actions for ${item.title}`}
+          className="mt-0.5 inline-flex size-8 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:min-h-8 sm:min-w-8"
+        >
+          <EllipsisIcon aria-hidden="true" />
+          <span className="sr-only">More actions for {item.title}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {onConvert ? (
+            <DropdownMenuItem
+              onClick={() => {
+                void Promise.resolve(onConvert(item))
+                  .then(() => onActionComplete(`Converted ${item.title} to a task.`, index))
+                  .catch(() => undefined);
+              }}
+            >
+              <ListChecksIcon aria-hidden="true" />
+              Convert to task
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={index === 0}
+            onClick={() => {
+              void Promise.resolve(onMove(item, index - 1))
+                .then(() => onActionComplete(`Moved ${item.title} up.`))
+                .catch(() => undefined);
+            }}
+          >
+            <ArrowUpIcon aria-hidden="true" />
+            Move up
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={index === itemCount - 1}
+            onClick={() => {
+              void Promise.resolve(onMove(item, index + 1))
+                .then(() => onActionComplete(`Moved ${item.title} down.`))
+                .catch(() => undefined);
+            }}
+          >
+            <ArrowDownIcon aria-hidden="true" />
+            Move down
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => {
+              void Promise.resolve(onDelete(item))
+                .then(() => onActionComplete(`Deleted ${item.title}.`, index))
+                .catch(() => undefined);
+            }}
+          >
+            <Trash2Icon aria-hidden="true" />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </li>
   );
 }
@@ -170,13 +290,19 @@ function TaskChecklist({
   onRename,
   onDelete,
   onMove,
+  onConvert,
+  onCopy,
   onUndo,
   className
 }: TaskChecklistProps) {
   const formId = useId();
+  const instructionsId = useId();
+  const sectionRef = useRef<HTMLElement>(null);
   const addTriggerRef = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const [dragAnnouncement, setDragAnnouncement] = useState("");
   const titles = draft
     .split(/\r?\n/)
     .map((title) => title.trim())
@@ -184,6 +310,69 @@ function TaskChecklist({
   const atLimit = items.length >= 100;
   const disabled = pending || readOnly || offline;
   const progress = items.filter((item) => item.completed).length;
+
+  function actionComplete(message: string, removedIndex?: number) {
+    if (removedIndex !== undefined) {
+      requestAnimationFrame(() => {
+        const rows = sectionRef.current?.querySelectorAll<HTMLElement>("[data-checklist-item-id]");
+        const row = rows?.[Math.min(removedIndex, Math.max(0, (rows?.length ?? 1) - 1))];
+        const target = row?.querySelector<HTMLElement>(
+          "button:not([disabled]), textarea:not([disabled])"
+        );
+        (target ?? addTriggerRef.current)?.focus();
+      });
+    }
+    setAnnouncement(message);
+  }
+
+  function handleDragStart(event: DragStartEvent) {
+    const item = items.find(({ id }) => id === String(event.operation.source?.id));
+    if (item) setDragAnnouncement(`Picked up ${item.title}.`);
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    const sourceId = String(event.operation.source?.id ?? "");
+    const targetId = String(event.operation.target?.id ?? "");
+    const item = items.find(({ id }) => id === sourceId);
+    const targetIndex = items.findIndex(({ id }) => id === targetId);
+    if (item && targetIndex >= 0) {
+      setDragAnnouncement(`${item.title}, position ${targetIndex + 1} of ${items.length}.`);
+    }
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    if (event.canceled) {
+      setDragAnnouncement("Checklist move cancelled.");
+      return;
+    }
+    const sourceId = String(event.operation.source?.id ?? "");
+    const targetId = String(event.operation.target?.id ?? "");
+    const item = items.find(({ id }) => id === sourceId);
+    const targetIndex = items.findIndex(({ id }) => id === targetId);
+    if (!item || targetIndex < 0) {
+      setDragAnnouncement("");
+      return;
+    }
+    const sourceIndex = items.findIndex(({ id }) => id === sourceId);
+    if (sourceIndex === targetIndex) {
+      setDragAnnouncement(`${item.title} stayed at position ${sourceIndex + 1}.`);
+      return;
+    }
+    void Promise.resolve(onMove(item, targetIndex))
+      .then(() => {
+        setDragAnnouncement(`${item.title} moved to position ${targetIndex + 1}.`);
+      })
+      .catch(() => {
+        setDragAnnouncement(`Could not move ${item.title}.`);
+      });
+  }
+
+  function copyChecklist() {
+    if (!onCopy || items.length === 0) return;
+    void Promise.resolve(onCopy(items))
+      .then(() => setAnnouncement(`Copied ${items.length} checklist items.`))
+      .catch(() => setAnnouncement("The checklist could not be copied. Nothing was copied."));
+  }
 
   async function addItems(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -199,7 +388,12 @@ function TaskChecklist({
   }
 
   return (
-    <section aria-labelledby={`${formId}-heading`} className={cn("space-y-2", className)}>
+    <section
+      ref={sectionRef}
+      data-task-checklist
+      aria-labelledby={`${formId}-heading`}
+      className={cn("space-y-2", className)}
+    >
       <div className="flex min-h-8 items-center justify-between gap-3">
         <div>
           <h3 id={`${formId}-heading`} className="text-sm font-medium">
@@ -209,18 +403,30 @@ function TaskChecklist({
             {items.length === 0 ? "No checklist items" : `${progress} of ${items.length} complete`}
           </p>
         </div>
-        <Button
-          ref={addTriggerRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={disabled || atLimit}
-          aria-expanded={adding}
-          onClick={() => setAdding(true)}
-        >
-          <PlusIcon />
-          Add item
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!onCopy || items.length === 0}
+            onClick={copyChecklist}
+          >
+            <CopyIcon aria-hidden="true" />
+            Copy
+          </Button>
+          <Button
+            ref={addTriggerRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled || atLimit}
+            aria-expanded={adding}
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon aria-hidden="true" />
+            Add item
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -232,21 +438,41 @@ function TaskChecklist({
           Loading checklist…
         </div>
       ) : items.length > 0 ? (
-        <ul aria-label="Checklist items" className="grid gap-1.5">
-          {items.map((item, index) => (
-            <ChecklistRow
-              key={item.id}
-              item={item}
-              index={index}
-              itemCount={items.length}
-              disabled={disabled}
-              onToggle={onToggle}
-              onRename={onRename}
-              onDelete={onDelete}
-              onMove={onMove}
-            />
-          ))}
-        </ul>
+        <DragDropProvider
+          sensors={(defaults) => [
+            ...defaults.filter((sensor) => sensor !== PointerSensor),
+            PointerSensor.configure({
+              activationConstraints(event) {
+                return event.pointerType === "touch"
+                  ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+                  : [new PointerActivationConstraints.Distance({ value: 5 })];
+              }
+            }),
+            ...(defaults.includes(KeyboardSensor) ? [] : [KeyboardSensor])
+          ]}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+        >
+          <ul aria-label="Checklist items" className="grid gap-1.5">
+            {items.map((item, index) => (
+              <ChecklistRow
+                key={item.id}
+                item={item}
+                index={index}
+                itemCount={items.length}
+                disabled={disabled}
+                instructionsId={instructionsId}
+                onToggle={onToggle}
+                onRename={onRename}
+                onDelete={onDelete}
+                onMove={onMove}
+                onConvert={onConvert}
+                onActionComplete={actionComplete}
+              />
+            ))}
+          </ul>
+        </DragDropProvider>
       ) : null}
 
       {adding ? (
@@ -340,8 +566,57 @@ function TaskChecklist({
         </div>
       ) : null}
       {error ? <InlineError>{error}</InlineError> : null}
+      <p id={instructionsId} className="sr-only">
+        To reorder with the keyboard, focus a reorder control and press Space or Enter. Use the
+        arrow keys to choose a position, then press Space or Enter to drop. Press Escape to cancel.
+      </p>
+      <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true">
+        {dragAnnouncement}
+      </p>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </p>
     </section>
   );
 }
 
-export { TaskChecklist };
+function TaskChecklistPopover({
+  taskTitle,
+  completed,
+  total,
+  disabled = false,
+  children,
+  className
+}: TaskChecklistPopoverProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        disabled={disabled}
+        aria-label={`Checklist for ${taskTitle}: ${completed} of ${total} complete`}
+        data-task-checklist-trigger
+        className={buttonVariants({
+          variant: "ghost",
+          size: "sm",
+          className: "h-8 gap-1 px-2 text-[0.6875rem] text-muted-foreground"
+        })}
+      >
+        <ListChecksIcon className="!size-3" aria-hidden="true" />
+        {completed}/{total}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={`Checklist for ${taskTitle}`}
+        className={cn(
+          "max-h-[min(36rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto p-4",
+          className
+        )}
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export { TaskChecklist, TaskChecklistPopover };

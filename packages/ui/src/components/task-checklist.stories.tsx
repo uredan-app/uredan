@@ -18,6 +18,8 @@ const meta = {
     onRename: fn(),
     onDelete: fn(),
     onMove: fn(),
+    onConvert: fn(),
+    onCopy: fn(),
     onUndo: fn()
   }
 } satisfies Meta<typeof TaskChecklist>;
@@ -35,6 +37,14 @@ export const Default: Story = {
     await userEvent.type(canvas.getByRole("textbox", { name: "New checklist items" }), "First");
     await userEvent.click(canvas.getByRole("button", { name: "Add 1 item" }));
     await expect(args.onAdd).toHaveBeenCalledWith(["First"]);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Copy" }));
+    await expect(args.onCopy).toHaveBeenCalledWith(items);
+
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Convert to task" }));
+    await expect(args.onConvert).toHaveBeenCalledWith(items[1]);
   }
 };
 
@@ -64,4 +74,25 @@ export const Offline: Story = {
 
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+export const LongWrappedItem: Story = {
+  args: {
+    items: [
+      {
+        id: "item-long",
+        title:
+          "Review the complete customer context, verify every linked requirement, and share the final decision with everyone involved",
+        completed: false,
+        version: 1
+      }
+    ]
+  },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Checklist item 1" });
+    await expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 2);
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
 };

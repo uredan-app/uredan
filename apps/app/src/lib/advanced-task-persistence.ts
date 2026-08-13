@@ -1442,6 +1442,67 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async convertChecklistItemToTask(ownerId, input) {
+      const [parent, currentRows] = await Promise.all([
+        repositories().tasks.getById(ownerId, input.taskId),
+        repositories().checklists.listForTask(ownerId, input.taskId)
+      ]);
+      if (!parent) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (parent.version !== input.expectedTaskVersion) {
+        throw new ApplicationError(
+          "CONFLICT",
+          "The task changed before the checklist item was converted."
+        );
+      }
+
+      const current = canonicalChecklist(currentRows);
+      const item = current.find(({ id }) => id === input.itemId);
+      if (!item) {
+        throw new ApplicationError("NOT_FOUND", "The checklist item was not found.");
+      }
+      if (item.version !== input.expectedItemVersion) {
+        throw new ApplicationError(
+          "CONFLICT",
+          "The checklist item changed before it was converted."
+        );
+      }
+
+      const created = await repositories().tasks.createWithTaskSystemMetadata(ownerId, {
+        id: input.createdTaskId,
+        title: item.title,
+        notes: null,
+        plannedMinutes: null,
+        plannedStartMinutes: null,
+        priority: "none",
+        plannedDate: parent.plannedDate,
+        backlogWeekStart: parent.backlogWeekStart,
+        sortKey: parent.sortKey,
+        listId: parent.listId,
+        organizationSortKey: parent.organizationSortKey,
+        dueDate: null,
+        dueTime: null
+      });
+      const transition = requireDomainResult(
+        taskAdvancedChecklists.applyChecklistCommand(current, {
+          kind: "delete",
+          itemId: item.id,
+          expectedVersion: item.version,
+          idempotencyKey: input.idempotencyKey
+        })
+      );
+      const persisted = await repositories().checklists.replace(ownerId, parent.id, {
+        expectedTaskVersion: parent.version,
+        expectedItemVersions: Object.fromEntries(current.map(({ id, version }) => [id, version])),
+        items: [...transition.items]
+      });
+      return {
+        taskId: parent.id,
+        taskVersion: persisted.taskVersion,
+        items: canonicalChecklist(persisted.items),
+        createdTaskId: created.id
+      };
+    },
+
     async groupTasksAsChecklist(ownerId, input) {
       const sourceTasks = await Promise.all(
         input.sourceTaskIds.map((taskId) => repositories().tasks.getById(ownerId, taskId))
@@ -2398,6 +2459,12 @@ export async function replayAdvancedTaskMutation(input: {
       return {
         ...(await input.port.getChecklist(input.ownerId, String(payload.taskId))),
         undo: null
+      };
+    }
+    case "checklists.convert_to_task": {
+      return {
+        ...(await input.port.getChecklist(input.ownerId, String(payload.taskId))),
+        createdTaskId: String(payload.createdTaskId)
       };
     }
     case "tasks.group_as_checklist": {

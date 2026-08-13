@@ -3,6 +3,7 @@ import { EllipsisIcon } from "lucide-react";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
+import { TaskChecklist, TaskChecklistPopover } from "./task-checklist";
 import { TaskListIcon } from "./task-list-icon";
 import { Button } from "./button";
 import { TaskDayPicker } from "./task-day-picker";
@@ -403,6 +404,50 @@ export const PersonalTaskMetadata: Story = {
         name: "Reminder Jul 30 · 09:00 Europe/Zagreb"
       })
     ).toBeVisible();
+  }
+};
+
+export const InteractiveChecklist: Story = {
+  args: {
+    task: { ...task, checklistProgress: { completed: 1, total: 2 } }
+  },
+  render: (args) => (
+    <TaskCard
+      {...args}
+      checklistControl={
+        <TaskChecklistPopover taskTitle={task.title} completed={1} total={2}>
+          <TaskChecklist
+            items={[
+              { id: "item-1", title: "Gather metrics", completed: true, version: 1 },
+              { id: "item-2", title: "Draft agenda", completed: false, version: 1 }
+            ]}
+            onAdd={fn()}
+            onToggle={fn()}
+            onRename={fn()}
+            onDelete={fn()}
+            onMove={fn()}
+            onConvert={fn()}
+            onCopy={fn()}
+          />
+        </TaskChecklistPopover>
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const screen = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: `Checklist for ${task.title}: 1 of 2 complete`
+    });
+    await userEvent.click(trigger);
+    await waitFor(async () => {
+      await expect(
+        screen.getByRole("dialog", { name: `Checklist for ${task.title}` })
+      ).toBeVisible();
+      await expect(screen.getByRole("checkbox", { name: "Complete: Draft agenda" })).toBeVisible();
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(trigger));
   }
 };
 

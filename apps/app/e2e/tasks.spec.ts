@@ -46,7 +46,7 @@ function taskNotification(page: Page, title: string): Locator {
   return page.locator("[data-sonner-toast]").filter({ hasText: title });
 }
 
-test("stages clipboard images in task capture and keeps the Files library central", async ({
+test("stages dropped and pasted images in task capture and keeps the Files library central", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -57,6 +57,22 @@ test("stages clipboard images in task capture and keeps the Files library centra
 
   if (testInfo.project.name === "chromium-desktop-1280") {
     const composer = page.getByRole("textbox", { name: "Add task to Braindump" });
+    await composer.evaluate((element) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["drop-data"], "dropped-plan.png", { type: "image/png" }));
+      element.dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+      element.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+    });
+    await expect(page.getByText("dropped-plan.png")).toBeVisible();
+    await expect(composer).toBeFocused();
+    await composer.fill("Keep dropped plan");
+    await page.getByRole("button", { name: "Add task to Braindump" }).click();
+    await expect(page.getByText("Keep dropped plan", { exact: true })).toBeVisible();
+
     await composer.evaluate((element) => {
       const clipboard = new DataTransfer();
       clipboard.setData("text/plain", "https://images.example.test/garden.jpg");

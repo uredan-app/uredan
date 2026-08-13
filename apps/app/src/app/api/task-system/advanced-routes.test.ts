@@ -12,6 +12,7 @@ const routeMocks = vi.hoisted(() => {
     cancelImport: vi.fn(),
     cancelReminder: vi.fn(),
     commitImport: vi.fn(),
+    convertChecklistItemToTask: vi.fn(),
     createRecurrence: vi.fn(),
     dismissReminder: vi.fn(),
     getChecklist: vi.fn(),
@@ -56,7 +57,11 @@ import {
   PATCH as applyReminderAction,
   PUT as setReminder
 } from "./tasks/[taskId]/reminder/route";
-import { GET as getChecklist, PATCH as applyChecklist } from "./tasks/[taskId]/checklist/route";
+import {
+  GET as getChecklist,
+  PATCH as applyChecklist,
+  POST as convertChecklistItemToTask
+} from "./tasks/[taskId]/checklist/route";
 import { GET as getTaskLabels, PUT as assignLabels } from "./tasks/[taskId]/labels/route";
 import {
   GET as getTaskListLabels,
@@ -210,6 +215,26 @@ describe("advanced task-system routes", () => {
       taskId,
       expectedTaskVersion: 2,
       command: { kind: "add_many" }
+    });
+
+    await convertChecklistItemToTask(
+      request(`/api/task-system/tasks/${taskId}/checklist`, "POST", {
+        taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        itemId: labelId,
+        expectedTaskVersion: 3,
+        expectedItemVersion: 2,
+        createdTaskId: listId,
+        idempotencyKey: "checklist-convert-0001"
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.convertChecklistItemToTask).toHaveBeenCalledWith(principal, {
+      taskId,
+      itemId: labelId,
+      expectedTaskVersion: 3,
+      expectedItemVersion: 2,
+      createdTaskId: listId,
+      idempotencyKey: "checklist-convert-0001"
     });
   });
 

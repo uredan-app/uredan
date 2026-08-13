@@ -48,6 +48,27 @@ export function draftForImageUrl(value: string): TaskAttachmentDraft | null {
   return url ? { id: createDraftId(), kind: "image_url", url } : null;
 }
 
+export function draftsFromDataTransfer(
+  dataTransfer: Pick<DataTransfer, "files" | "getData"> & Partial<Pick<DataTransfer, "items">>
+): TaskAttachmentDraft[] {
+  const directFiles = Array.from(dataTransfer.files);
+  const files =
+    directFiles.length > 0
+      ? directFiles
+      : Array.from(dataTransfer.items ?? []).flatMap((item) => {
+          const file = item.kind === "file" ? item.getAsFile() : null;
+          return file ? [file] : [];
+        });
+  if (files.length > 0) return draftsForFiles(files);
+
+  const uri = dataTransfer
+    .getData("text/uri-list")
+    .split(/\r?\n/)
+    .find((line) => line && !line.startsWith("#"));
+  const draft = draftForImageUrl(uri ?? dataTransfer.getData("text/plain"));
+  return draft ? [draft] : [];
+}
+
 export function releaseAttachmentDraft(draft: TaskAttachmentDraft): void {
   if (draft.kind === "file" && draft.previewUrl) URL.revokeObjectURL(draft.previewUrl);
 }

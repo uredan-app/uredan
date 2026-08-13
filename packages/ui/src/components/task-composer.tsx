@@ -3,6 +3,7 @@
 import { PaperclipIcon, PlusIcon } from "lucide-react";
 import {
   type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   useEffect,
@@ -28,6 +29,7 @@ import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./
 import {
   appendAttachmentDrafts,
   draftForImageUrl,
+  draftsFromDataTransfer,
   draftsForFiles,
   releaseAttachmentDraft,
   TaskAttachmentDraftList,
@@ -256,6 +258,15 @@ function TaskComposer({
     addAttachments([draft]);
   }
 
+  function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
+    if (readOnly || attachmentsOffline || submittingRef.current) return;
+    const drafts = draftsFromDataTransfer(event.dataTransfer);
+    if (drafts.length === 0) return;
+    event.preventDefault();
+    addAttachments(drafts);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input) return;
@@ -443,6 +454,20 @@ function TaskComposer({
           }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
+          onDragOver={(event) => {
+            if (
+              !readOnly &&
+              !attachmentsOffline &&
+              !submittingRef.current &&
+              Array.from(event.dataTransfer.types).some((type) =>
+                ["Files", "text/uri-list"].includes(type)
+              )
+            ) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+            }
+          }}
+          onDrop={handleDrop}
           className={cn(
             "min-h-11 max-h-40 resize-none border-0 bg-transparent px-1 py-3 text-[0.9375rem] font-semibold leading-5 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
             inputClassName
