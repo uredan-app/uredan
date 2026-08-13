@@ -129,6 +129,42 @@ export const FixedStart: Story = {
   }
 };
 
+export const DurationOnlyTimingRow: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  args: {
+    durationControl: (
+      <TaskDurationPicker
+        value={task.plannedMinutes}
+        taskTitle={task.title}
+        showIcon={false}
+        onSelect={updateDuration}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const timeRow = canvasElement.querySelector<HTMLElement>('[data-slot="task-card-time-row"]')!;
+    const title = canvas.getByText(task.title, { exact: true });
+    const duration = canvas.getByRole("button", {
+      name: `Planned time for ${task.title}: 45 minutes`
+    });
+    const durationValue = duration.querySelector<HTMLElement>("span")!;
+
+    await expect(timeRow).toBeVisible();
+    await expect(duration.querySelector("svg")).toBeNull();
+    await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(
+      Math.abs(duration.getBoundingClientRect().x - title.getBoundingClientRect().x)
+    ).toBeLessThanOrEqual(8);
+    await expect(durationValue.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      title.getBoundingClientRect().top
+    );
+    await expect(
+      title.getBoundingClientRect().top - durationValue.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(8);
+  }
+};
+
 export const PassedFixedStart: Story = {
   args: {
     task: { ...task, plannedStartMinutes: 920, plannedStartPassed: true },
@@ -509,6 +545,7 @@ export const InlineControls: Story = {
       <TaskDurationPicker
         value={task.plannedMinutes}
         taskTitle={task.title}
+        showIcon={false}
         onSelect={updateDuration}
       />
     ),
@@ -683,6 +720,7 @@ export const NarrowLongTitle: Story = {
       <TaskDurationPicker
         value={task.plannedMinutes}
         taskTitle="Prepare the unusually detailed weekly review with every open question and decision"
+        showIcon={false}
         onSelect={updateDuration}
       />
     )
@@ -699,6 +737,7 @@ export const NarrowLongTitle: Story = {
     const duration = canvas.getByRole("button", {
       name: "Planned time for Prepare the unusually detailed weekly review with every open question and decision: 45 minutes"
     });
+    const durationValue = duration.querySelector<HTMLElement>("span")!;
     const completion = canvas.getByRole("button", {
       name: "Complete: Prepare the unusually detailed weekly review with every open question and decision"
     });
@@ -715,10 +754,13 @@ export const NarrowLongTitle: Story = {
 
     await expect(titleStyle.whiteSpace).not.toBe("nowrap");
     await expect(title.scrollHeight).toBeGreaterThan(20);
-    await expect(detailsStyle.paddingTop).toBe("8px");
-    await expect(detailsStyle.paddingBottom).toBe("8px");
-    await expect(durationBox.left).toBeGreaterThanOrEqual(detailsBox.right);
-    await expect(Math.abs(durationBox.top - detailsBox.top)).toBeLessThanOrEqual(4);
+    await expect(detailsStyle.paddingTop).toBe("2px");
+    await expect(detailsStyle.paddingBottom).toBe("4px");
+    await expect(durationBox.left).toBeLessThanOrEqual(detailsBox.left + 8);
+    await expect(durationBox.bottom).toBeLessThanOrEqual(title.getBoundingClientRect().top);
+    await expect(
+      title.getBoundingClientRect().top - durationValue.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(8);
     await expect(completionBox.height).toBeLessThanOrEqual(44);
     await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
     await expect(actions.firstElementChild).toBe(completion);
