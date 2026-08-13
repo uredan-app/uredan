@@ -126,6 +126,12 @@ per minute, plus a pre-authentication source limit. Auditing is content-free
 and never records task IDs/content, arguments/results, credentials, OAuth
 codes, provider payloads, network addresses, or raw exceptions.
 
+Standalone Connect completion failures emit the `mcp_auth_completion_failed`
+runtime event with only a validated Vercel request ID, elapsed milliseconds, a
+bounded provider-operation token, and a valid HTTP status when available. The
+event never includes the owner, email, external authorization ID, exception
+message, provider response body, redirect, OAuth code, or credential.
+
 ## Development
 
 Local and CI tests use the deterministic mock OAuth adapter. Production may

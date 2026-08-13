@@ -1,6 +1,7 @@
 import {
   completeStandaloneConnect,
   externalAuthIdSchema,
+  McpProviderError,
   type WorkosMcpConfig
 } from "@uredan/mcp/server";
 
@@ -21,6 +22,13 @@ import { getViewerSession } from "@/lib/runtime";
 
 type McpCompletionFlow =
   { readonly kind: "start"; readonly externalAuthId: string } | { readonly kind: "resume" };
+
+const standaloneConnectOperations = [
+  "request",
+  "complete",
+  "complete-response",
+  "unsafe-redirect"
+] as const;
 
 function completionFlow(url: URL): McpCompletionFlow | null {
   const entries = [...url.searchParams.entries()];
@@ -84,7 +92,27 @@ function signInRedirect(config: WorkosMcpConfig, cookie?: string): Response {
   return redirectResponse(signIn.toString(), cookie);
 }
 
+function requestId(request: Request): string | null {
+  const value = request.headers.get("x-vercel-id");
+  return value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
+}
+
+function providerOperation(error: McpProviderError): string {
+  return (standaloneConnectOperations as readonly string[]).includes(error.operation)
+    ? error.operation
+    : "unknown";
+}
+
+function providerStatus(error: McpProviderError): number | null {
+  const status = error.status;
+  return status !== null && Number.isInteger(status) && status >= 100 && status <= 599
+    ? status
+    : null;
+}
+
 export async function GET(request: Request): Promise<Response> {
+  const startedAt = Date.now();
+  const correlationId = requestId(request);
   const availability = getWorkosMcpAvailability();
   if (availability.status === "disabled") return mcpNotFoundResponse();
   if (availability.status === "unavailable") return mcpUnavailableResponse();
@@ -130,7 +158,15 @@ export async function GET(request: Request): Promise<Response> {
       email: session.user.email
     });
     return redirectResponse(redirect, clearMcpResumeCookie(config));
-  } catch {
+  } catch (error) {
+    const providerError = error instanceof McpProviderError ? error : null;
+    console.error("mcp_auth_completion_failed", {
+      event: "mcp_auth_completion_failed",
+      requestId: correlationId,
+      durationMs: Date.now() - startedAt,
+      providerOperation: providerError ? providerOperation(providerError) : "unknown",
+      providerStatus: providerError ? providerStatus(providerError) : null
+    });
     return mcpUnavailableResponse();
   }
 }
