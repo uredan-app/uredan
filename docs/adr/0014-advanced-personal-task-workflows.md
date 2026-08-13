@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-07-29
 - Amended: 2026-08-09 (calendar overlay supersession); 2026-08-11
-  (completion after moving a recurring occurrence)
+  (completion after moving a recurring occurrence); 2026-08-13
+  (planned-start reminders and recurring reminder defaults)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md)
 - Partially superseded by:
@@ -141,11 +142,16 @@ not inferred or copied as a stale absolute date.
 ### Reminders and time authority
 
 Each active task occurrence may have one time-based reminder. A reminder may
-use an exact local date and time, or remain linked to a task's due date and due
-time by a bounded number of minutes before that deadline. A due-relative
-reminder requires both due fields, follows an authoritative due change, and is
-cancelled when either due field is removed. Exact reminders remain independent of
-planned and due dates. Every reminder stores its effective local date, local
+use an exact local date and time, remain linked to a task's due date and due
+time, or, when that pair is absent, remain linked to a planned task's scheduled
+start by a bounded number of minutes. A due-relative reminder requires both due
+fields. A planned-start-relative reminder requires both planned date and
+scheduled time. Each follows authoritative changes and is cancelled when
+either field in its anchor is removed. Setting or removing a reminder on the
+current occurrence of an active or paused recurring series updates the series
+reminder default in the same owner-locked transaction; Snooze and Dismiss stay
+occurrence-only. Exact reminders remain independent of planned and due dates.
+Every reminder stores its effective local date, local
 time, schedule kind, and the user's authoritative saved IANA timezone
 semantics; it is not a calendar event or a persistent alarm.
 

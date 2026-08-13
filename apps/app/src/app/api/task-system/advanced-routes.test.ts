@@ -36,6 +36,7 @@ const routeMocks = vi.hoisted(() => {
     reorderLabels: vi.fn(),
     rollbackImport: vi.fn(),
     setReminder: vi.fn(),
+    setReminderV2: vi.fn(),
     snoozeReminder: vi.fn(),
     updateStatusCatalog: vi.fn(),
     updateStatusCatalogV2: vi.fn()
@@ -169,7 +170,7 @@ describe("advanced task-system routes", () => {
       }),
       routeContext
     );
-    expect(routeMocks.application.setReminder).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.setReminderV2).toHaveBeenCalledWith(principal, {
       taskId,
       localDate: "2026-08-11"
     });

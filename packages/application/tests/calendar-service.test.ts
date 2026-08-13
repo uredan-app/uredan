@@ -13,7 +13,8 @@ import {
   createTrustedApplicationPrincipal,
   type CalendarApplicationPorts,
   type CalendarEventProjection,
-  type CalendarEventProjectionV2
+  type CalendarEventProjectionV2,
+  type CalendarEventProjectionV3
 } from "../src";
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -54,6 +55,11 @@ const eventV2: CalendarEventProjectionV2 = {
   ...event,
   availability: "busy",
   plannerDisposition: "visible"
+};
+
+const eventV3: CalendarEventProjectionV3 = {
+  ...eventV2,
+  source: { ...eventV2.source, calendarColor: "#8B5CF6" }
 };
 
 function createPorts(
@@ -129,6 +135,24 @@ describe("calendar application contract", () => {
       })
     ).resolves.toEqual({ projectionEpoch, events: [eventV2] });
     expect(listV2).toHaveBeenCalledExactlyOnceWith(ownerId, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10"
+    });
+  });
+
+  it("lists the effective calendar color only through the v3 projection", async () => {
+    const listV3 = vi.fn(async () => ({ projectionEpoch, events: [eventV3] }));
+    const application = createCalendarApplication({
+      projections: { list: createPorts().projections.list, listV3 }
+    });
+
+    await expect(
+      application.listEventsV3(principal(), {
+        startDate: "2026-08-10",
+        endDate: "2026-08-10"
+      })
+    ).resolves.toEqual({ projectionEpoch, events: [eventV3] });
+    expect(listV3).toHaveBeenCalledExactlyOnceWith(ownerId, {
       startDate: "2026-08-10",
       endDate: "2026-08-10"
     });

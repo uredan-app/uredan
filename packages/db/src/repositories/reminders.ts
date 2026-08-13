@@ -171,6 +171,7 @@ export function createTaskReminderRepository<
             next.timezone !== reminder.timezone ||
             next.scheduleKind !== (reminder.scheduleKind ?? "exact") ||
             next.dueOffsetMinutes !== reminder.dueOffsetMinutes ||
+            next.plannedStartOffsetMinutes !== reminder.plannedStartOffsetMinutes ||
             next.resolvedAt.getTime() !== reminder.resolvedAt.getTime() ||
             (past
               ? next.status !== "cancelled" || next.cancellationReason !== "expired"
@@ -192,6 +193,7 @@ export function createTaskReminderRepository<
               timezone: next.timezone,
               scheduleKind: next.scheduleKind,
               dueOffsetMinutes: next.dueOffsetMinutes,
+              plannedStartOffsetMinutes: next.plannedStartOffsetMinutes,
               resolvedAt: next.resolvedAt,
               resolution: next.resolution,
               status: next.status,
@@ -441,6 +443,7 @@ export function createTaskReminderRepository<
             timezone: input.timezone,
             scheduleKind: input.scheduleKind,
             dueOffsetMinutes: input.dueOffsetMinutes,
+            plannedStartOffsetMinutes: input.plannedStartOffsetMinutes,
             resolvedAt: input.resolvedAt,
             resolution: input.resolution,
             status: input.status,

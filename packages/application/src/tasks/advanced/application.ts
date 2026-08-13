@@ -56,7 +56,7 @@ export type AdvancedTaskApplicationPort = {
   getReminder(ownerId: string, taskId: string): Promise<Reminder | null>;
   setReminder(
     ownerId: string,
-    input: SchemaInput<"reminders.set"> & { timezone: string; now: string }
+    input: SchemaInput<"reminders.set_v2"> & { timezone: string; now: string }
   ): Promise<Reminder>;
   cancelReminder(ownerId: string, input: SchemaInput<"reminders.cancel">): Promise<Reminder>;
   snoozeReminder(
@@ -345,6 +345,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
     setReminder(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "reminders.set",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.setReminder(ownerId, { ...parsed, timezone, now })
+        })
+      );
+    },
+
+    setReminderV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.set_v2",
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,

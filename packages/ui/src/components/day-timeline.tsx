@@ -67,6 +67,7 @@ type DayTimelineEventBase = {
   title: string;
   providerLabel: string;
   calendarLabel?: string | null;
+  calendarColor?: string | null;
   accountLabel?: string | null;
   externalHref?: string | null;
   stale?: boolean;
@@ -917,7 +918,15 @@ export function DayTimeline({
                       data-calendar-event
                       data-calendar-event-kind="all-day"
                       data-calendar-event-stale={event.stale || undefined}
-                      className="pointer-events-none flex min-w-0 items-center gap-2 rounded-md border border-dashed border-border-strong bg-background/80 py-1 pl-2 pr-1"
+                      style={
+                        event.calendarColor
+                          ? {
+                              borderLeftColor: event.calendarColor,
+                              backgroundColor: `${event.calendarColor}14`
+                            }
+                          : undefined
+                      }
+                      className="pointer-events-none flex min-w-0 items-center gap-2 rounded-md border border-l-[3px] border-dashed border-border-strong bg-background/80 py-1 pl-2 pr-1"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="break-words text-xs font-semibold leading-4">{event.title}</p>
@@ -1239,7 +1248,15 @@ export function DayTimeline({
                         data-calendar-event
                         data-calendar-event-kind="timed"
                         data-calendar-event-stale={event.stale || undefined}
-                        className="relative h-full min-h-11 overflow-visible rounded-md border border-dashed border-border-strong bg-muted/85 text-left"
+                        style={
+                          event.calendarColor
+                            ? {
+                                borderLeftColor: event.calendarColor,
+                                backgroundColor: `${event.calendarColor}14`
+                              }
+                            : undefined
+                        }
+                        className="relative h-full min-h-11 overflow-visible rounded-md border border-l-[3px] border-dashed border-border-strong bg-muted/85 text-left"
                       >
                         <div className="h-full min-w-0 overflow-hidden py-1 pl-2 pr-11">
                           <p className="text-[10px] font-semibold leading-3 tabular-nums text-muted-foreground">

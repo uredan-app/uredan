@@ -9,6 +9,7 @@ import {
   createAdvancedTaskPersistencePort,
   expirePastScheduledReminder,
   rescheduleDueRelativeReminder,
+  reschedulePlannedStartRelativeReminder,
   type AdvancedRepositories
 } from "./advanced-task-persistence";
 
@@ -32,6 +33,7 @@ function reminder(
     timezone: "Europe/Zagreb",
     scheduleKind: "exact",
     dueOffsetMinutes: null,
+    plannedStartOffsetMinutes: null,
     resolvedAt: new Date("2026-08-10T07:00:00.000Z"),
     resolution: "exact",
     status,
@@ -49,7 +51,7 @@ function reminder(
   };
 }
 
-function harness(current: TaskReminder | null) {
+function harness(current: TaskReminder | null, taskOverrides: Record<string, unknown> = {}) {
   const save = vi.fn(async (_ownerId: string, input: Record<string, unknown>) => {
     return {
       ...input,
@@ -71,7 +73,10 @@ function harness(current: TaskReminder | null) {
       getById: vi.fn().mockResolvedValue({
         id: taskId,
         dueDate: "2026-08-11",
-        dueTime: "10:00"
+        dueTime: "10:00",
+        plannedDate: null,
+        plannedStartMinutes: null,
+        ...taskOverrides
       })
     }
   } as unknown as AdvancedRepositories;
@@ -171,6 +176,46 @@ describe("advanced task reminder persistence", () => {
         localTime: "09:00",
         scheduleKind: "relative_to_due",
         dueOffsetMinutes: 60
+      }),
+      null
+    );
+  });
+
+  it("derives a relative reminder from a planned scheduled start without a due date", async () => {
+    const { port, save } = harness(null, {
+      dueDate: null,
+      dueTime: null,
+      plannedDate: "2026-08-11",
+      plannedStartMinutes: 10 * 60
+    });
+
+    await expect(
+      port.setReminder(ownerId, {
+        taskId,
+        reminderId,
+        expectedVersion: null,
+        idempotencyKey: "reminder-planned-relative-set-0001",
+        timezone: "Europe/Zagreb",
+        now: now.toISOString(),
+        schedule: {
+          kind: "relative_to_planned_start",
+          minutesBeforeStart: 60
+        }
+      })
+    ).resolves.toMatchObject({
+      localDate: "2026-08-11",
+      localTime: "09:00",
+      schedule: {
+        kind: "relative_to_planned_start",
+        minutesBeforeStart: 60
+      }
+    });
+    expect(save).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({
+        scheduleKind: "exact",
+        dueOffsetMinutes: null,
+        plannedStartOffsetMinutes: 60
       }),
       null
     );
@@ -378,6 +423,50 @@ describe("advanced task reminder persistence", () => {
         version: 3,
         status: "cancelled",
         cancellationReason: "due_removed"
+      }),
+      2
+    );
+  });
+
+  it("reschedules and cancels a reminder with its planned scheduled start", async () => {
+    const current = reminder("scheduled", {
+      plannedStartOffsetMinutes: 30
+    });
+    const save = vi.fn().mockResolvedValue(current);
+    const repository = {
+      getForTask: vi.fn().mockResolvedValue(current),
+      save
+    };
+
+    await reschedulePlannedStartRelativeReminder(
+      repository as never,
+      ownerId,
+      { id: taskId, plannedDate: "2026-08-12", plannedStartMinutes: 10 * 60 },
+      now
+    );
+    expect(save).toHaveBeenLastCalledWith(
+      ownerId,
+      expect.objectContaining({
+        localDate: "2026-08-12",
+        localTime: "09:30",
+        plannedStartOffsetMinutes: 30,
+        status: "scheduled"
+      }),
+      2
+    );
+
+    save.mockClear();
+    await reschedulePlannedStartRelativeReminder(
+      repository as never,
+      ownerId,
+      { id: taskId, plannedDate: null, plannedStartMinutes: null },
+      now
+    );
+    expect(save).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({
+        status: "cancelled",
+        cancellationReason: "planned_time_removed"
       }),
       2
     );

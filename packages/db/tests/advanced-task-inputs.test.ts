@@ -73,7 +73,8 @@ describe("advanced task persistence contracts", () => {
     expect(persistTaskReminderInputSchema.parse(reminder)).toEqual({
       ...reminder,
       scheduleKind: "exact",
-      dueOffsetMinutes: null
+      dueOffsetMinutes: null,
+      plannedStartOffsetMinutes: null
     });
     expect(
       persistTaskReminderInputSchema.safeParse({

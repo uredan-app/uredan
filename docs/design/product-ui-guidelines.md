@@ -647,6 +647,9 @@ Task stacks:
 Week and day labels:
 
 - Weeks start on Monday and end on Sunday in the user's saved timezone.
+- Previous- and next-week controls select the destination week's Monday. Day
+  navigation may preserve a selected weekday, but a week jump never lands in
+  the middle of the destination week.
 - Use `This week`, `Last week`, and `Next week` for seven-day range anchors,
   then relative labels such as `2 weeks ago` or `In 2 weeks`.
 - Whenever visible, label the current local day `Today` and the following local
@@ -1376,8 +1379,10 @@ Google Calendar.** Before connection it exposes **Connect Google Calendar**.
 After connection, keep one provider heading and show a repeated section for
 each independently authorized account, identified by its verified email. Each
 section owns its calendar selection, status, recovery, and **Disconnect
-account** action; **Add another account** follows the list. Do not require a
-nickname or profile permission and do not add a global active-account switcher.
+account** action. Put **Add another account** above the connected-account list,
+after its read-only disclosure. Keep connected accounts and **Calendar
+preferences** in separate sibling cards under the one provider. Do not require
+a nickname or profile permission and do not add a global active-account switcher.
 Provider consent returns with that account's primary calendar enabled.
 **Choose calendars** is optional inline configuration in the account section,
 with all other calendars off until selected.
@@ -1418,7 +1423,10 @@ color value and never communicates identity or state by hue alone.
 
 External events appear in the ordinary Planner, Plan, and the optional desktop
 Timeline inspector. Keep them structurally distinct from tasks on neutral
-Uredan surfaces with visible calendar or **Google Calendar** provenance. In the
+Uredan surfaces with visible calendar or **Google Calendar** provenance. Use
+the calendar's effective Uredan display color as a narrow leading accent and
+low-chroma surface tint while retaining title, provenance, and Busy or Free
+text. Color is never the only identifier. In the
 ordinary Planner, use a compact task-like card without task controls. Put
 labelled Dismiss and Create task actions in one trailing row as quiet icon-only
 ghost controls: 32 px on desktop, at least 44 px on mobile, with complete

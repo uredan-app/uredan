@@ -466,19 +466,18 @@ test("consumes the first outside press when dismissing a task property popover",
   await expect(popover).toBeVisible();
 
   const underlyingAction = page.getByRole("button", { name: /New task/ });
-  const selectedDayComposer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
-    name: "Add task to Monday, July 27, 2026"
-  });
+  const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
   const bounds = await underlyingAction.boundingBox();
   expect(bounds).not.toBeNull();
   const point = { x: bounds!.x + bounds!.width / 2, y: bounds!.y + bounds!.height / 2 };
 
   await page.mouse.click(point.x, point.y);
   await expect(popover).toHaveCount(0);
-  await expect(selectedDayComposer).not.toBeFocused();
+  await expect(quickAdd).toHaveCount(0);
 
   await underlyingAction.click();
-  await expect(selectedDayComposer).toBeFocused();
+  await expect(quickAdd).toBeVisible();
+  await expect(quickAdd.getByRole("textbox", { name: "Task title" })).toBeFocused();
 });
 
 test("duplicates one task from its desktop context menu", async ({ page }, testInfo) => {
@@ -1490,6 +1489,42 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   }
 });
 
+test("switches both week directions to Monday from a midweek Today", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await context.addCookies([
+    {
+      name: WEEKLY_REVIEW_MOCK_COOKIE_NAME,
+      value: "2026-07-29",
+      url: APP_URL
+    }
+  ]);
+  await page.goto(`${APP_URL}/planner?start=2026-07-29`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+
+  await page.getByRole("button", { name: "Go to next week" }).click();
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, August 3, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
+  } else {
+    await expect.poll(() => plannerDayInset(page, "2026-08-03")).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerDayInset(page, "2026-08-03")).toBeLessThanOrEqual(14);
+  }
+
+  await page.getByRole("button", { name: "Go to previous week" }).click();
+  if (isCompactLayout(page)) {
+    await expect(
+      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
+    ).toHaveAttribute("aria-current", "date");
+  } else {
+    await expect.poll(() => plannerDayInset(page, "2026-07-27")).toBeGreaterThanOrEqual(10);
+    await expect.poll(() => plannerDayInset(page, "2026-07-27")).toBeLessThanOrEqual(14);
+  }
+});
+
 test("keeps an empty following-week Backlog compact until it has a task", async ({ page }) => {
   test.skip(
     isCompactLayout(page),
@@ -2194,14 +2229,33 @@ test("keeps planner and global Quick Add captures durable through reconnect and 
   ).toBeVisible();
 });
 
-test("opens global Quick Add with Q without stealing editable keystrokes", async ({
+test("opens the same anchored Quick Add from New task and Q without stealing editable keystrokes", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  await page.keyboard.press("q");
   const quickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  if (!isCompactLayout(page)) {
+    const taskButton = page.getByRole("button", { name: "New task" });
+    await taskButton.click();
+    await expect(quickAdd).toBeVisible();
+    const [triggerBounds, popupBounds] = await Promise.all([
+      taskButton.boundingBox(),
+      quickAdd.boundingBox()
+    ]);
+    expect(triggerBounds).not.toBeNull();
+    expect(popupBounds).not.toBeNull();
+    expect(
+      Math.abs(popupBounds!.y - (triggerBounds!.y + triggerBounds!.height + 8))
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(popupBounds!.x + popupBounds!.width - (triggerBounds!.x + triggerBounds!.width))
+    ).toBeLessThanOrEqual(1);
+    await quickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  }
+
+  await page.keyboard.press("q");
   await expect(quickAdd).toBeVisible();
   const quickTitle = quickAdd.getByRole("textbox", { name: "Task title" });
   await expect(quickTitle).toBeFocused();
@@ -2269,10 +2323,8 @@ test("focuses contextual capture and opens created task details in a responsive 
     composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" })
   ).toHaveCount(0);
 
-  await page
-    .getByRole("button", { name: isCompactLayout(page) ? "Create a task" : "New task" })
-    .click();
-  await title.fill("Capture from the task-card action");
+  await title.click();
+  await title.fill("Capture from the contextual composer");
   await composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" }).click();
   await expect(title).toHaveValue("");
   await expect(title).toBeFocused();
@@ -2281,7 +2333,7 @@ test("focuses contextual capture and opens created task details in a responsive 
   ).toHaveCount(0);
   await expect(
     page.locator('[data-task-group="2026-07-27"]').getByRole("button", {
-      name: "View details for Capture from the task-card action",
+      name: "View details for Capture from the contextual composer",
       exact: true
     })
   ).toBeVisible();
@@ -3298,9 +3350,15 @@ test("keeps assigned duration and scheduled time in one leading row", async ({
   expect(durationOnlyValueBox).not.toBeNull();
   expect(Math.abs(durationOnlyBox!.x - durationOnlyTitleBox!.x)).toBeLessThanOrEqual(8);
   expect(durationOnlyBox!.y + durationOnlyBox!.height).toBeLessThanOrEqual(durationOnlyTitleBox!.y);
-  expect(durationOnlyTitleBox!.y - (durationOnlyValueBox!.y + durationOnlyValueBox!.height)).toBe(
-    isCompactLayout(page) ? 6 : 4
-  );
+  expect(
+    Math.abs(
+      durationOnlyValueBox!.y -
+        durationOnlyBox!.y -
+        (durationOnlyBox!.y +
+          durationOnlyBox!.height -
+          (durationOnlyValueBox!.y + durationOnlyValueBox!.height))
+    )
+  ).toBeLessThanOrEqual(1);
   expect(durationOnlyBox!.height).toBe(isCompactLayout(page) ? 44 : 32);
   await durationOnly.click();
   await expect(page.getByRole("dialog", { name: "Planned time" })).toBeVisible();
@@ -3408,9 +3466,15 @@ test("edits compact task properties without badges or task details", async ({ pa
   expect(
     titleLayout.y - (durationValueLayout.y + durationValueLayout.height)
   ).toBeGreaterThanOrEqual(0);
-  expect(titleLayout.y - (durationValueLayout.y + durationValueLayout.height)).toBeLessThanOrEqual(
-    8
-  );
+  expect(
+    Math.abs(
+      durationValueLayout.y -
+        durationLayout.y -
+        (durationLayout.y +
+          durationLayout.height -
+          (durationValueLayout.y + durationValueLayout.height))
+    )
+  ).toBeLessThanOrEqual(1);
   await expect(timeRow).toBeVisible();
   await expect(duration.locator("svg")).toHaveCount(0);
   expect(completionLayout.height).toBeLessThanOrEqual(isCompactLayout(page) ? 44 : 32);

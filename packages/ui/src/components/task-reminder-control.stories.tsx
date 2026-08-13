@@ -105,6 +105,23 @@ export const RelativeToDue: Story = {
   }
 };
 
+export const RelativeToScheduledTime: Story = {
+  args: {
+    plannedDate: "2026-07-30",
+    plannedStartMinutes: 11 * 60
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Add reminder" }));
+    await expect(canvas.getByText("Relative to scheduled time")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "1 hour before" }));
+    await expect(args.onSet).toHaveBeenCalledWith({
+      kind: "relative_to_planned_start",
+      minutesBeforeStart: 60
+    });
+  }
+};
+
 export const Suspended: Story = {
   args: { reminder: { ...reminder, status: "suspended" }, readOnly: true }
 };

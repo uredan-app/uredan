@@ -186,10 +186,11 @@ not change the information hierarchy or interaction choice.
 Assigned duration remains a one-step popover entry and scheduled time remains a
 one-step popover entry. Their order stays `scheduled start · duration` when both
 exist. A duration without a scheduled start uses the same leading row and omits
-the clock icon. The row retains the controls' full touch geometry while aligning
-their visible text toward the title, reducing the visual gap without overlapping
-hit targets. Unset duration remains in the existing secondary action row with
-its discoverability icon.
+the clock icon. The row retains the controls' full touch geometry while
+vertically centering their visible text so the top and bottom insets are equal.
+This removes the larger gap above the text without shrinking or overlapping hit
+targets. Unset duration remains in the existing secondary action row with its
+discoverability icon.
 
 ### State, responsive, accessibility, and data contract
 
@@ -209,7 +210,8 @@ its discoverability icon.
 
 - Add shared markup and Storybook layout assertions that duration-only and
   scheduled-plus-duration cards use the same leading row, assigned duration has
-  no icon, timing precedes the title, and the visible gap is compact.
+  no icon, timing precedes the title, and each timing button has equal top and
+  bottom text insets.
 - At 375 px and 1280 px, verify the timing controls retain their touch/control
   sizes, long titles do not overflow, and duration editing still returns focus.
 - Re-run focused shared UI and Planner tests plus formatting, architecture, MCP,

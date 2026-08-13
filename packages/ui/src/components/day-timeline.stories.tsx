@@ -38,6 +38,7 @@ const calendarEvents: DayTimelineEvent[] = [
     endMinutes: 630,
     providerLabel: "Google Calendar",
     calendarLabel: "Work",
+    calendarColor: "#8B5CF6",
     accountLabel: "work@example.com",
     externalHref: "https://calendar.google.com/calendar/event?eid=planning-call"
   },
@@ -47,6 +48,7 @@ const calendarEvents: DayTimelineEvent[] = [
     title: "Company offsite",
     providerLabel: "Google Calendar",
     calendarLabel: "Work",
+    calendarColor: "#8B5CF6",
     accountLabel: "work@example.com",
     sourceCount: 2,
     continuesAfter: true,

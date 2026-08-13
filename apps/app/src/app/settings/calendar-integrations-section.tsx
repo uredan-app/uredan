@@ -796,177 +796,216 @@ export function CalendarIntegrationsSection({
         ) : null}
 
         {accounts.length > 0 ? (
-          <div className="mt-2 overflow-hidden rounded-lg border bg-background/65">
-            <ul aria-label="Connected Google Calendar accounts" className="divide-y">
-              {accounts.map((account, accountIndex) => {
-                const recovery = accountRecovery(account);
-                const accountHeadingId = `${domIdPrefix}-account-${accountIndex}`;
-                const accountRecoveryId = `${domIdPrefix}-account-recovery-${accountIndex}`;
-                const callbackError = callbackErrors[account.id];
-                const callbackErrorId = `${domIdPrefix}-callback-error-${accountIndex}`;
-                const retryError = retryErrors[account.id];
-                const retryErrorId = `${domIdPrefix}-retry-error-${accountIndex}`;
-                const retryIsPending = retryPending.has(account.id);
-                const retryIsQueued = retryQueued.has(account.id);
-                const showRetry =
-                  (((account.status === "stale" || account.status === "unavailable") &&
-                    account.enabledCalendarCount > 0) ||
-                    retryIsPending ||
-                    retryIsQueued) &&
-                  !readOnly &&
-                  available;
-                const reconnectDescription =
-                  [recovery ? accountRecoveryId : null, callbackError ? callbackErrorId : null]
-                    .filter(Boolean)
-                    .join(" ") || undefined;
-                const healthy = account.status === "healthy";
-                return (
-                  <li key={account.id} className="min-w-0 px-3 py-3 sm:px-4">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <h4
-                          id={accountHeadingId}
-                          ref={(node) => setAccountHeadingRef(account.id, node)}
-                          tabIndex={-1}
-                          className="break-words rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                          {account.email}
-                        </h4>
-                        <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">
-                          {account.enabledCalendarCount}{" "}
-                          {account.enabledCalendarCount === 1 ? "calendar" : "calendars"} enabled
-                          {account.lastConfirmedAt ? (
-                            <>
-                              {" · "}
-                              <time dateTime={account.lastConfirmedAt}>
-                                {formatLastConfirmed(account.lastConfirmedAt, timeZone)}
-                              </time>
-                            </>
-                          ) : null}
-                        </p>
-                      </div>
-                      <span className="sr-only shrink-0 items-center gap-1.5 pt-1 text-xs text-muted-foreground sm:not-sr-only sm:flex">
-                        {healthy ? (
-                          <CheckCircle2Icon
-                            className="size-4 text-success-foreground"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <CircleAlertIcon className="size-4" aria-hidden="true" />
-                        )}
-                        {accountStatusLabel(account)}
-                      </span>
-                      {showRetry ? (
-                        <Button
-                          ref={(node) => setRetryButtonRef(account.id, node)}
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="shrink-0 aria-disabled:opacity-50"
-                          aria-disabled={retryIsPending || retryIsQueued}
-                          aria-describedby={retryError ? retryErrorId : undefined}
-                          onClick={() => {
-                            if (!retryIsPending && !retryIsQueued) void retryAccount(account);
-                          }}
-                          onBlur={() => {
-                            if (!retryIsQueued) return;
-                            setRetryQueued((current) => {
-                              const next = new Set(current);
-                              next.delete(account.id);
-                              return next;
-                            });
-                          }}
-                        >
-                          <RefreshCwIcon aria-hidden="true" />
-                          {retryIsPending
-                            ? "Trying again…"
-                            : retryIsQueued
-                              ? "Sync queued"
-                              : "Try sync again"}
-                        </Button>
-                      ) : null}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          ref={(node) => setManageAccountRef(account.id, node)}
-                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-                          aria-label={`Manage ${account.email}`}
-                          aria-describedby={reconnectDescription}
-                        >
-                          <EllipsisIcon aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setActiveAccountId(account.id);
-                              requestAnimationFrame(() => preferencesHeadingRef.current?.focus());
-                            }}
+          <div className="mt-4 rounded-lg border bg-background/65 p-4">
+            <div className="mb-3 max-w-2xl">
+              <CalendarConsentDisclosure />
+            </div>
+            <div>
+              <Button
+                ref={addRef}
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                disabled={
+                  readOnly || !available || accounts.length >= 25 || Boolean(authorizationPending)
+                }
+                onClick={onAddAccount}
+              >
+                <PlusIcon aria-hidden="true" />
+                {authorizationPending === "add" ? "Opening Google…" : "Add another account"}
+              </Button>
+              {accounts.length >= 25 ? (
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  You can connect up to 25 Google Calendar accounts.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {accounts.length > 0 ? (
+          <>
+            <div className="mt-4 overflow-hidden rounded-lg border bg-background/65">
+              <div className="border-b px-4 py-3">
+                <h4 className="text-sm font-semibold">Connected accounts</h4>
+                <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                  Each Google account keeps its own access and recovery actions.
+                </p>
+              </div>
+              <ul aria-label="Connected Google Calendar accounts" className="divide-y">
+                {accounts.map((account, accountIndex) => {
+                  const recovery = accountRecovery(account);
+                  const accountHeadingId = `${domIdPrefix}-account-${accountIndex}`;
+                  const accountRecoveryId = `${domIdPrefix}-account-recovery-${accountIndex}`;
+                  const callbackError = callbackErrors[account.id];
+                  const callbackErrorId = `${domIdPrefix}-callback-error-${accountIndex}`;
+                  const retryError = retryErrors[account.id];
+                  const retryErrorId = `${domIdPrefix}-retry-error-${accountIndex}`;
+                  const retryIsPending = retryPending.has(account.id);
+                  const retryIsQueued = retryQueued.has(account.id);
+                  const showRetry =
+                    (((account.status === "stale" || account.status === "unavailable") &&
+                      account.enabledCalendarCount > 0) ||
+                      retryIsPending ||
+                      retryIsQueued) &&
+                    !readOnly &&
+                    available;
+                  const reconnectDescription =
+                    [recovery ? accountRecoveryId : null, callbackError ? callbackErrorId : null]
+                      .filter(Boolean)
+                      .join(" ") || undefined;
+                  const healthy = account.status === "healthy";
+                  return (
+                    <li key={account.id} className="min-w-0 px-3 py-3 sm:px-4">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h4
+                            id={accountHeadingId}
+                            ref={(node) => setAccountHeadingRef(account.id, node)}
+                            tabIndex={-1}
+                            className="break-words rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                           >
-                            <Settings2Icon aria-hidden="true" />
-                            Calendar preferences
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={readOnly || !available || Boolean(authorizationPending)}
-                            aria-describedby={reconnectDescription}
+                            {account.email}
+                          </h4>
+                          <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">
+                            {account.enabledCalendarCount}{" "}
+                            {account.enabledCalendarCount === 1 ? "calendar" : "calendars"} enabled
+                            {account.lastConfirmedAt ? (
+                              <>
+                                {" · "}
+                                <time dateTime={account.lastConfirmedAt}>
+                                  {formatLastConfirmed(account.lastConfirmedAt, timeZone)}
+                                </time>
+                              </>
+                            ) : null}
+                          </p>
+                        </div>
+                        <span className="sr-only shrink-0 items-center gap-1.5 pt-1 text-xs text-muted-foreground sm:not-sr-only sm:flex">
+                          {healthy ? (
+                            <CheckCircle2Icon
+                              className="size-4 text-success-foreground"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <CircleAlertIcon className="size-4" aria-hidden="true" />
+                          )}
+                          {accountStatusLabel(account)}
+                        </span>
+                        {showRetry ? (
+                          <Button
+                            ref={(node) => setRetryButtonRef(account.id, node)}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="shrink-0 aria-disabled:opacity-50"
+                            aria-disabled={retryIsPending || retryIsQueued}
+                            aria-describedby={retryError ? retryErrorId : undefined}
                             onClick={() => {
-                              setCallbackErrors((current) => {
-                                const next = { ...current };
-                                delete next[account.id];
+                              if (!retryIsPending && !retryIsQueued) void retryAccount(account);
+                            }}
+                            onBlur={() => {
+                              if (!retryIsQueued) return;
+                              setRetryQueued((current) => {
+                                const next = new Set(current);
+                                next.delete(account.id);
                                 return next;
                               });
-                              onReconnect(account);
                             }}
                           >
                             <RefreshCwIcon aria-hidden="true" />
-                            {authorizationPending === account.id
-                              ? "Opening Google…"
-                              : "Reconnect account"}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={(event) =>
-                              openDisconnect(
-                                account,
-                                manageAccountRefs.current.get(account.id) ?? event.currentTarget
-                              )
-                            }
+                            {retryIsPending
+                              ? "Trying again…"
+                              : retryIsQueued
+                                ? "Sync queued"
+                                : "Try sync again"}
+                          </Button>
+                        ) : null}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            ref={(node) => setManageAccountRef(account.id, node)}
+                            className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                            aria-label={`Manage ${account.email}`}
+                            aria-describedby={reconnectDescription}
                           >
-                            <Link2OffIcon aria-hidden="true" />
-                            Disconnect account
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    {recovery ? (
-                      <p
-                        id={accountRecoveryId}
-                        className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground"
-                      >
-                        {recovery}
-                      </p>
-                    ) : null}
-                    {account.status === "reconnect_required" ? (
-                      <div className="mt-2">
-                        <CalendarReconnectDisclosure />
+                            <EllipsisIcon aria-hidden="true" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setActiveAccountId(account.id);
+                                requestAnimationFrame(() => preferencesHeadingRef.current?.focus());
+                              }}
+                            >
+                              <Settings2Icon aria-hidden="true" />
+                              Calendar preferences
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={readOnly || !available || Boolean(authorizationPending)}
+                              aria-describedby={reconnectDescription}
+                              onClick={() => {
+                                setCallbackErrors((current) => {
+                                  const next = { ...current };
+                                  delete next[account.id];
+                                  return next;
+                                });
+                                onReconnect(account);
+                              }}
+                            >
+                              <RefreshCwIcon aria-hidden="true" />
+                              {authorizationPending === account.id
+                                ? "Opening Google…"
+                                : "Reconnect account"}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={(event) =>
+                                openDisconnect(
+                                  account,
+                                  manageAccountRefs.current.get(account.id) ?? event.currentTarget
+                                )
+                              }
+                            >
+                              <Link2OffIcon aria-hidden="true" />
+                              Disconnect account
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
-                    ) : null}
-                    {retryError ? (
-                      <InlineError id={retryErrorId} className="mt-2">
-                        {retryError}
-                      </InlineError>
-                    ) : null}
-                    {callbackError ? (
-                      <InlineError id={callbackErrorId} className="mt-2">
-                        {callbackError}
-                      </InlineError>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                      {recovery ? (
+                        <p
+                          id={accountRecoveryId}
+                          className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground"
+                        >
+                          {recovery}
+                        </p>
+                      ) : null}
+                      {account.status === "reconnect_required" ? (
+                        <div className="mt-2">
+                          <CalendarReconnectDisclosure />
+                        </div>
+                      ) : null}
+                      {retryError ? (
+                        <InlineError id={retryErrorId} className="mt-2">
+                          {retryError}
+                        </InlineError>
+                      ) : null}
+                      {callbackError ? (
+                        <InlineError id={callbackErrorId} className="mt-2">
+                          {callbackError}
+                        </InlineError>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
 
             {activeAccount ? (
-              <section className="border-t" aria-labelledby={`${domIdPrefix}-preferences-heading`}>
+              <section
+                className="mt-4 overflow-hidden rounded-lg border bg-background/65"
+                aria-labelledby={`${domIdPrefix}-preferences-heading`}
+              >
                 <div className="border-b px-4 py-3">
                   <h4
                     id={`${domIdPrefix}-preferences-heading`}
@@ -1134,7 +1173,7 @@ export function CalendarIntegrationsSection({
                 </div>
               </section>
             ) : null}
-          </div>
+          </>
         ) : connectionsStatus === "ready" ? (
           <div className="mt-2 rounded-lg border border-dashed px-4 py-5">
             <p className="text-sm font-medium">No calendar accounts connected</p>
@@ -1152,32 +1191,6 @@ export function CalendarIntegrationsSection({
               <CalendarDaysIcon aria-hidden="true" />
               {authorizationPending === "connect" ? "Opening Google…" : "Connect Google Calendar"}
             </Button>
-          </div>
-        ) : null}
-
-        {accounts.length > 0 ? (
-          <div className="mt-4">
-            <div className="mb-3 max-w-2xl">
-              <CalendarConsentDisclosure />
-            </div>
-            <Button
-              ref={addRef}
-              type="button"
-              variant="outline"
-              className="w-full sm:w-auto"
-              disabled={
-                readOnly || !available || accounts.length >= 25 || Boolean(authorizationPending)
-              }
-              onClick={onAddAccount}
-            >
-              <PlusIcon aria-hidden="true" />
-              {authorizationPending === "add" ? "Opening Google…" : "Add another account"}
-            </Button>
-            {accounts.length >= 25 ? (
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                You can connect up to 25 Google Calendar accounts.
-              </p>
-            ) : null}
           </div>
         ) : null}
       </div>

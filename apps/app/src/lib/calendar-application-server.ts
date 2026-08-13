@@ -12,6 +12,7 @@ import {
   type CalendarEventsListInput,
   type CalendarEventsListOutput,
   type CalendarEventsListV2Output,
+  type CalendarEventsListV3Output,
   type CalendarMutationPort,
   type CalendarProjectionPort
 } from "@uredan/application";
@@ -37,7 +38,7 @@ export interface CalendarEventProjectionRepository {
   listEvents(
     ownerId: string,
     input: CalendarEventsListInput
-  ): Promise<CalendarEventsListOutput | CalendarEventsListV2Output>;
+  ): Promise<CalendarEventsListOutput | CalendarEventsListV2Output | CalendarEventsListV3Output>;
   setEventPlannerVisibility?(
     ownerId: string,
     eventId: string,
@@ -75,13 +76,21 @@ export function createCalendarProjectionPort(
         const {
           availability: _availability,
           plannerDisposition: _plannerDisposition,
+          source: projectionSource,
           ...event
         } = {
           availability: "busy" as const,
           plannerDisposition: "visible" as const,
           ...projection
         };
-        return providerAvailable || event.stale ? event : { ...event, stale: true };
+        const { calendarColor: _calendarColor, ...source } = {
+          calendarColor: undefined,
+          ...projectionSource
+        };
+        const compatibleEvent = { ...event, source };
+        return providerAvailable || compatibleEvent.stale
+          ? compatibleEvent
+          : { ...compatibleEvent, stale: true };
       });
       return { projectionEpoch: output.projectionEpoch, events };
     },
@@ -90,9 +99,40 @@ export function createCalendarProjectionPort(
       const normalized: CalendarEventsListV2Output = {
         projectionEpoch: output.projectionEpoch,
         events: output.events.map((event) => ({
-          availability: "busy" as const,
-          plannerDisposition: "visible" as const,
-          ...event
+          ...event,
+          source: (({ calendarColor: _calendarColor, ...source }) => source)({
+            calendarColor: undefined,
+            ...event.source
+          }),
+          availability: "availability" in event ? event.availability : ("busy" as const),
+          plannerDisposition:
+            "plannerDisposition" in event ? event.plannerDisposition : ("visible" as const)
+        }))
+      };
+      const providerAvailable =
+        options.providerAvailable ?? resolveCalendarIntegrationRolloutState().available;
+      return providerAvailable
+        ? normalized
+        : {
+            ...normalized,
+            events: normalized.events.map((event) =>
+              event.stale ? event : { ...event, stale: true }
+            )
+          };
+    },
+    async listV3(ownerId, input) {
+      const output = await repository.listEvents(ownerId, input);
+      const normalized: CalendarEventsListV3Output = {
+        projectionEpoch: output.projectionEpoch,
+        events: output.events.map((event) => ({
+          ...event,
+          source: {
+            ...event.source,
+            calendarColor: "calendarColor" in event.source ? event.source.calendarColor : "#78716C"
+          },
+          availability: "availability" in event ? event.availability : ("busy" as const),
+          plannerDisposition:
+            "plannerDisposition" in event ? event.plannerDisposition : ("visible" as const)
         }))
       };
       const providerAvailable =

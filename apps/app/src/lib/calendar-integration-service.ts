@@ -12,6 +12,7 @@ import {
   createCalendarKeyRotationRepository,
   createProfileRepository,
   createSubscriptionRepository,
+  effectiveCalendarColor,
   type CalendarAccessInput,
   type CalendarConnection,
   type CalendarConnectionCalendar,
@@ -105,17 +106,6 @@ const calendarPreferenceLabelSchema = z
     "Unsafe display text"
   );
 const safeReturnToSchema = z.literal("/settings/integrations");
-const calendarFallbackColors = [
-  "#3B82F6",
-  "#8B5CF6",
-  "#14B8A6",
-  "#22C55E",
-  "#F59E0B",
-  "#F97316",
-  "#F43F5E",
-  "#78716C"
-] as const;
-
 export class CalendarIntegrationServiceError extends Error {
   constructor(
     readonly code:
@@ -530,16 +520,11 @@ function safeStatus(status: CalendarConnection["status"]): CalendarSettingsAccou
   return status === "needs_reconnect" ? "reconnect_required" : status;
 }
 
-function calendarFallbackColor(calendarHash: string): string {
-  const index = Number.parseInt(calendarHash.slice(0, 8), 16) % calendarFallbackColors.length;
-  return calendarFallbackColors[index]!;
-}
-
 function calendarDisplayColor(calendar: CalendarConnectionCalendar): string {
-  return (
-    calendar.displayColor ??
-    calendar.providerColor ??
-    calendarFallbackColor(calendar.externalCalendarHash)
+  return effectiveCalendarColor(
+    calendar.externalCalendarHash,
+    calendar.displayColor,
+    calendar.providerColor
   );
 }
 
@@ -734,8 +719,11 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
             providerLabel: calendar.label,
             displayLabel: calendar.displayLabel,
             color: calendarDisplayColor(calendar),
-            defaultColor:
-              calendar.providerColor ?? calendarFallbackColor(calendar.externalCalendarHash),
+            defaultColor: effectiveCalendarColor(
+              calendar.externalCalendarHash,
+              null,
+              calendar.providerColor
+            ),
             providerColor: calendar.providerColor,
             displayColor: calendar.displayColor,
             timeZone: calendar.timezone,

@@ -725,6 +725,7 @@ export const taskReminders = pgTable(
     timezone: text("timezone").notNull(),
     scheduleKind: text("schedule_kind").$type<"exact" | "relative_to_due">(),
     dueOffsetMinutes: integer("due_offset_minutes"),
+    plannedStartOffsetMinutes: integer("planned_start_offset_minutes"),
     resolvedAt: timestamp("resolved_at", {
       withTimezone: true,
       mode: "date"
@@ -744,6 +745,7 @@ export const taskReminders = pgTable(
       | "reminder_removed"
       | "reminder_dismissed"
       | "due_removed"
+      | "planned_time_removed"
       | "task_completed"
       | "task_trashed"
       | "series_skipped"

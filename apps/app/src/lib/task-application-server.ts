@@ -43,7 +43,8 @@ import {
 import {
   cancelDueRelativeReminder,
   cancelTaskLifecycleReminder,
-  rescheduleDueRelativeReminder
+  rescheduleDueRelativeReminder,
+  reschedulePlannedStartRelativeReminder
 } from "./advanced-task-persistence";
 import {
   decodePlannerListCursor,
@@ -906,7 +907,15 @@ export function createBrowserTaskApplication(
             ownerId,
             input.taskId,
             nativePlacement(input.placement),
-            { expectedVersion: input.expectedVersion }
+            { expectedVersion: input.expectedVersion },
+            async (database, task) => {
+              await reschedulePlannedStartRelativeReminder(
+                context.repositoriesFor(database).taskReminderRepository,
+                ownerId,
+                task,
+                context.now
+              );
+            }
           )
         );
       },
@@ -921,7 +930,18 @@ export function createBrowserTaskApplication(
               taskIds
             }))
           },
-          { expectedVersions: input.expectedVersions }
+          { expectedVersions: input.expectedVersions },
+          async (database, updatedTasks) => {
+            const reminderRepository = context.repositoriesFor(database).taskReminderRepository;
+            for (const task of updatedTasks) {
+              await reschedulePlannedStartRelativeReminder(
+                reminderRepository,
+                ownerId,
+                task,
+                context.now
+              );
+            }
+          }
         );
         return tasks.map(cacheTask);
       },
@@ -1027,7 +1047,15 @@ export function createBrowserTaskApplication(
           ownerId,
           input.taskId,
           { plannedStartMinutes: input.plannedStartMinutes },
-          { expectedVersion: input.expectedVersion }
+          { expectedVersion: input.expectedVersion },
+          async (database, updatedTask) => {
+            await reschedulePlannedStartRelativeReminder(
+              context.repositoriesFor(database).taskReminderRepository,
+              ownerId,
+              updatedTask,
+              context.now
+            );
+          }
         );
         cacheTask(task);
         return {

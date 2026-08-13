@@ -218,6 +218,7 @@ export const reminderCancellationReasonSchema = z.enum([
   "reminder_removed",
   "reminder_dismissed",
   "due_removed",
+  "planned_time_removed",
   "task_completed",
   "task_trashed",
   "series_skipped",
@@ -236,6 +237,14 @@ export const persistTaskReminderInputSchema = z
     timezone: advancedTimeZoneSchema,
     scheduleKind: z.enum(["exact", "relative_to_due"]).optional().default("exact"),
     dueOffsetMinutes: z.number().int().min(0).max(40_320).nullable().optional().default(null),
+    plannedStartOffsetMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(40_320)
+      .nullable()
+      .optional()
+      .default(null),
     resolvedAt: z.date(),
     resolution: reminderResolutionSchema,
     status: reminderStatusSchema,
@@ -258,6 +267,16 @@ export const persistTaskReminderInputSchema = z
         code: "custom",
         message: "Only due-relative reminders carry a due offset.",
         path: ["dueOffsetMinutes"]
+      });
+    }
+    if (
+      reminder.plannedStartOffsetMinutes !== null &&
+      (reminder.scheduleKind !== "exact" || reminder.dueOffsetMinutes !== null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Only exact storage rows may carry a planned-start offset.",
+        path: ["plannedStartOffsetMinutes"]
       });
     }
     if ((reminder.status === "delivered") !== (reminder.deliveredAt !== null)) {

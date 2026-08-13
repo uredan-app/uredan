@@ -24,6 +24,7 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
 
 import { GET } from "./route";
 import { GET as GET_V2 } from "./v2/route";
+import { GET as GET_V3 } from "./v3/route";
 
 const output = {
   projectionEpoch: "7:33333333-3333-4333-8333-333333333333",
@@ -70,6 +71,15 @@ describe("GET /api/calendar/events", () => {
             availability: "busy",
             plannerDisposition: "visible"
           }))
+        })),
+        listEventsV3: vi.fn(async () => ({
+          ...output,
+          events: output.events.map((event) => ({
+            ...event,
+            availability: "busy",
+            plannerDisposition: "visible",
+            source: { ...event.source, calendarColor: "#8B5CF6" }
+          }))
         }))
       },
       ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
@@ -102,6 +112,22 @@ describe("GET /api/calendar/events", () => {
       events: [expect.objectContaining({ availability: "busy", plannerDisposition: "visible" })]
     });
     expect(runtime.application.listEventsV2).toHaveBeenCalledWith(runtime.principal, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10"
+    });
+  });
+
+  it("serves the effective calendar color from the v3 route", async () => {
+    const response = await GET_V3(request("start=2026-08-10&days=1"));
+    const runtime = await routeMocks.getBrowserCalendarApplication.mock.results[0]!.value;
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      events: [
+        expect.objectContaining({ source: expect.objectContaining({ calendarColor: "#8B5CF6" }) })
+      ]
+    });
+    expect(runtime.application.listEventsV3).toHaveBeenCalledWith(runtime.principal, {
       startDate: "2026-08-10",
       endDate: "2026-08-10"
     });

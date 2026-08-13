@@ -59,15 +59,24 @@ function CalendarEventCard({
       data-pending={pending || undefined}
       data-stale={event.stale || undefined}
       aria-label={`${event.title}. Calendar event, ${calendarEventTimeLabel(event)}, ${availability}`}
+      style={
+        event.calendarColor
+          ? {
+              borderLeftColor: event.calendarColor,
+              backgroundColor: `${event.calendarColor}14`
+            }
+          : undefined
+      }
       className={cn(
         taskCardSurfaceClassName,
-        "border-dashed border-border bg-muted/30 px-2 py-2 data-[pending]:bg-muted/50 data-[stale]:bg-muted/40",
+        "border-l-[3px] border-dashed border-border bg-muted/30 px-2 py-2",
         className
       )}
     >
       <div className="flex min-w-0 items-start gap-2">
         <CalendarClockIcon
           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          style={event.calendarColor ? { color: event.calendarColor } : undefined}
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1">

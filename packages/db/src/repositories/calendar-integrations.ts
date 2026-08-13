@@ -70,6 +70,27 @@ export const CALENDAR_CONNECTION_LIMIT = 25;
 export const CALENDAR_OWNER_DELETION_LEASE_MILLISECONDS = 5 * 60_000;
 export const CALENDAR_PROVIDER_SUBJECT_QUARANTINE_MILLISECONDS = 10 * 60_000;
 export const EMPTY_CALENDAR_PROJECTION_EPOCH = "0:00000000-0000-4000-8000-000000000000";
+const CALENDAR_FALLBACK_COLORS = [
+  "#3B82F6",
+  "#8B5CF6",
+  "#14B8A6",
+  "#22C55E",
+  "#F59E0B",
+  "#F97316",
+  "#F43F5E",
+  "#78716C"
+] as const;
+
+export function effectiveCalendarColor(
+  calendarHash: string,
+  displayColor: string | null,
+  providerColor: string | null
+): string {
+  const explicit = displayColor ?? providerColor;
+  if (explicit) return explicit;
+  const index = Number.parseInt(calendarHash.slice(0, 8), 16) % CALENDAR_FALLBACK_COLORS.length;
+  return CALENDAR_FALLBACK_COLORS[index]!;
+}
 
 export type CalendarOwnerDeletionClaim = {
   claimToken: string;
@@ -199,6 +220,7 @@ export type CalendarEventProjection = {
     | { kind: "all_day"; startDate: string; endDateExclusive: string };
   source: {
     calendarLabel: string;
+    calendarColor: string;
     accountLabel: string | null;
     availableViaAccounts: number;
     externalUrl: string | null;
@@ -4770,6 +4792,9 @@ async function listCalendarEventProjections(
           sql<string>`coalesce(${calendarConnectionCalendars.displayLabel}, ${calendarConnectionCalendars.label})`.as(
             "calendar_label"
           ),
+        calendarHash: calendarConnectionCalendars.externalCalendarHash,
+        providerColor: calendarConnectionCalendars.providerColor,
+        displayColor: calendarConnectionCalendars.displayColor,
         title: calendarEventObservations.title,
         visibility: calendarEventObservations.visibility,
         availability: calendarEventObservations.availability,
@@ -4849,6 +4874,9 @@ async function listCalendarEventProjections(
         connectionId: eligibleRows.connectionId,
         accountLabel: eligibleRows.accountLabel,
         calendarLabel: eligibleRows.calendarLabel,
+        calendarHash: eligibleRows.calendarHash,
+        providerColor: eligibleRows.providerColor,
+        displayColor: eligibleRows.displayColor,
         title: eligibleRows.title,
         visibility: eligibleRows.visibility,
         availability: eligibleRows.availability,
@@ -4897,6 +4925,9 @@ async function listCalendarEventProjections(
       provider: rankedRows.provider,
       accountLabel: rankedRows.accountLabel,
       calendarLabel: rankedRows.calendarLabel,
+      calendarHash: rankedRows.calendarHash,
+      providerColor: rankedRows.providerColor,
+      displayColor: rankedRows.displayColor,
       title: rankedRows.title,
       visibility: rankedRows.visibility,
       availability: rankedRows.availability,
@@ -4938,6 +4969,11 @@ async function listCalendarEventProjections(
       interval,
       source: {
         calendarLabel: chosen.calendarLabel,
+        calendarColor: effectiveCalendarColor(
+          chosen.calendarHash,
+          chosen.displayColor,
+          chosen.providerColor
+        ),
         accountLabel: chosen.labelConnectionCount > 1 ? chosen.accountLabel : null,
         availableViaAccounts: chosen.availableViaAccounts,
         externalUrl: safeGoogleCalendarEventUrl(chosen.externalUrl)

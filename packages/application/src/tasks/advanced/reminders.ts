@@ -74,6 +74,12 @@ export const reminderScheduleSchema = z.discriminatedUnion("kind", [
       kind: z.literal("relative_to_due"),
       minutesBeforeDue: z.number().int().min(0).max(40_320)
     })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("relative_to_planned_start"),
+      minutesBeforeStart: z.number().int().min(0).max(40_320)
+    })
     .strict()
 ]);
 export const reminderCancellationReasonSchema = z.enum([
@@ -81,6 +87,7 @@ export const reminderCancellationReasonSchema = z.enum([
   "reminder_removed",
   "reminder_dismissed",
   "due_removed",
+  "planned_time_removed",
   "task_completed",
   "task_trashed",
   "series_skipped",

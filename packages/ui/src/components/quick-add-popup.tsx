@@ -2,7 +2,7 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
 
 import { cn } from "../lib/utils";
 import { buttonVariants } from "./button";
@@ -15,6 +15,38 @@ export type QuickAddPopupProps = {
 };
 
 function QuickAddPopup({ children, className, onOpenChange, returnFocusRef }: QuickAddPopupProps) {
+  const [desktopPosition, setDesktopPosition] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    function updatePosition() {
+      if (window.innerWidth < 768) {
+        setDesktopPosition(null);
+        return;
+      }
+      const trigger = returnFocusRef?.current;
+      if (!trigger || trigger.getClientRects().length === 0) {
+        setDesktopPosition(null);
+        return;
+      }
+      const bounds = trigger.getBoundingClientRect();
+      setDesktopPosition({
+        top: Math.max(12, Math.min(bounds.bottom + 8, window.innerHeight - 64)),
+        right: Math.max(12, window.innerWidth - bounds.right)
+      });
+    }
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [returnFocusRef]);
+
   return (
     <DialogPrimitive.Root
       open
@@ -41,6 +73,7 @@ function QuickAddPopup({ children, className, onOpenChange, returnFocusRef }: Qu
           data-slot="quick-add-popup"
           initialFocus={false}
           finalFocus={false}
+          style={desktopPosition ?? undefined}
           className={cn(
             "fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl outline-none md:inset-x-auto md:bottom-auto md:right-5 md:top-28 md:w-[28rem]",
             className

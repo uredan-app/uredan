@@ -468,6 +468,16 @@ function TaskAdvancedProperties({
     [onTaskMetadataChange, task.id]
   );
 
+  const refreshRecurrence = useCallback(async () => {
+    if (mode !== "live") return;
+    const payload = await readJson<OptionalRecurrencePayload>(
+      await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`, {
+        cache: "no-store"
+      })
+    );
+    commitRecurrence(payload.series, payload.futureDates);
+  }, [commitRecurrence, mode, task.id]);
+
   const commitChecklist = useCallback(
     (items: TaskChecklistItem[], version: number) => {
       checklistRef.current = items;
@@ -951,14 +961,24 @@ function TaskAdvancedProperties({
     if (schedule.kind === "exact") {
       return { localDate: schedule.localDate, localTime: schedule.localTime };
     }
-    if (!task.dueDate || !task.dueTime) {
-      throw new Error("Add a due date and due time before setting a relative reminder.");
+    const anchor =
+      schedule.kind === "relative_to_due"
+        ? task.dueDate && task.dueTime
+          ? { date: task.dueDate, time: task.dueTime, minutes: schedule.minutesBeforeDue }
+          : null
+        : task.plannedDate && task.plannedStartMinutes != null
+          ? {
+              date: task.plannedDate,
+              time: `${String(Math.floor(task.plannedStartMinutes / 60)).padStart(2, "0")}:${String(task.plannedStartMinutes % 60).padStart(2, "0")}`,
+              minutes: schedule.minutesBeforeStart
+            }
+          : null;
+    if (!anchor) {
+      throw new Error("Add a due time or schedule the planned task before setting this reminder.");
     }
-    const [year, month, day] = task.dueDate.split("-").map(Number);
-    const [hour, minute] = task.dueTime.split(":").map(Number);
-    const adjusted = new Date(
-      Date.UTC(year!, month! - 1, day!, hour!, minute! - schedule.minutesBeforeDue)
-    );
+    const [year, month, day] = anchor.date.split("-").map(Number);
+    const [hour, minute] = anchor.time.split(":").map(Number);
+    const adjusted = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute! - anchor.minutes));
     return {
       localDate: adjusted.toISOString().slice(0, 10),
       localTime: adjusted.toISOString().slice(11, 16)
@@ -971,7 +991,7 @@ function TaskAdvancedProperties({
       if (mode === "live") await ensureTaskPrepared();
       const { localDate, localTime } = effectiveReminderSchedule(schedule);
       if (mode === "mock") {
-        commitReminder({
+        const nextReminder: ReminderPayload = {
           id: reminder?.id ?? createUuid(),
           taskId: task.id,
           version: (reminder?.version ?? 0) + 1,
@@ -981,17 +1001,34 @@ function TaskAdvancedProperties({
           schedule:
             schedule.kind === "exact"
               ? { kind: "exact" }
-              : {
-                  kind: "relative_to_due",
-                  minutesBeforeDue: schedule.minutesBeforeDue
-                },
+              : schedule.kind === "relative_to_due"
+                ? {
+                    kind: "relative_to_due",
+                    minutesBeforeDue: schedule.minutesBeforeDue
+                  }
+                : {
+                    kind: "relative_to_planned_start",
+                    minutesBeforeStart: schedule.minutesBeforeStart
+                  },
           resolved: { instant: `${localDate}T${localTime}:00.000Z`, resolution: "exact" },
           status: "scheduled",
           deliveryKey: createUuid(),
           deliveredAt: null,
           suspensionReason: null,
           cancellationReason: null
-        });
+        };
+        commitReminder(nextReminder);
+        if (recurrence?.currentOccurrence) {
+          const nextRecurrence = {
+            ...recurrence,
+            version: recurrence.version + 1,
+            template: {
+              ...recurrence.template,
+              reminder: recurrenceReminder(nextReminder, recurrence.currentOccurrence.anchorDate)
+            }
+          };
+          commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
+        }
         setReminderUndo(null);
         return;
       }
@@ -1008,6 +1045,7 @@ function TaskAdvancedProperties({
         })
       );
       commitReminder(payload.reminder);
+      await refreshRecurrence();
       setReminderUndo(null);
     } catch (error) {
       await handleAdvancedFailure("reminder", error, "The reminder could not be saved. Try again.");
@@ -1026,6 +1064,14 @@ function TaskAdvancedProperties({
         if (existing) {
           setReminderUndo(existing);
           commitReminder({ ...existing, version: existing.version + 1, status: "cancelled" });
+          if (recurrence?.currentOccurrence) {
+            const nextRecurrence = {
+              ...recurrence,
+              version: recurrence.version + 1,
+              template: { ...recurrence.template, reminder: null }
+            };
+            commitRecurrence(nextRecurrence, mockRecurrenceFutureDates(nextRecurrence, today));
+          }
         }
         return;
       }
@@ -1043,6 +1089,7 @@ function TaskAdvancedProperties({
       );
       if (existing) setReminderUndo(existing);
       commitReminder(payload.reminder);
+      await refreshRecurrence();
     } catch (error) {
       await handleAdvancedFailure(
         "reminder",
@@ -1059,7 +1106,7 @@ function TaskAdvancedProperties({
     if (!reminderUndo) return;
     const removed = reminderUndo;
     await setTaskReminder(
-      removed.schedule.kind === "relative_to_due"
+      removed.schedule.kind !== "exact"
         ? removed.schedule
         : {
             kind: "exact",
@@ -1720,9 +1767,17 @@ function TaskAdvancedProperties({
       <TaskReminderControl
         key={`reminder:${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
         reminder={visibleReminder}
-        defaultDate={task.dueDate ?? today}
+        defaultDate={task.dueDate ?? task.plannedDate ?? today}
+        defaultTime={
+          task.dueTime ??
+          (task.plannedStartMinutes != null
+            ? `${String(Math.floor(task.plannedStartMinutes / 60)).padStart(2, "0")}:${String(task.plannedStartMinutes % 60).padStart(2, "0")}`
+            : undefined)
+        }
         dueDate={task.dueDate}
         dueTime={task.dueTime ?? null}
+        plannedDate={task.plannedDate}
+        plannedStartMinutes={task.plannedStartMinutes ?? null}
         savedTimeZone={timeZone}
         loading={loading.reminder}
         pending={pending === "reminder"}

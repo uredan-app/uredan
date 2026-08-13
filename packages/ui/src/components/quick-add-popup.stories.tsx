@@ -64,6 +64,15 @@ export const DismissalAndNestedContent: Story = {
     await userEvent.click(trigger);
     const title = body.getByRole("textbox", { name: "Task title" });
     await waitFor(() => expect(title).toHaveFocus());
+    const popup = body.getByRole("dialog", { name: "Quick Add" });
+    if (window.innerWidth >= 768) {
+      await expect(
+        Math.abs(popup.getBoundingClientRect().top - trigger.getBoundingClientRect().bottom - 8)
+      ).toBeLessThanOrEqual(1);
+      await expect(
+        Math.abs(popup.getBoundingClientRect().right - trigger.getBoundingClientRect().right)
+      ).toBeLessThanOrEqual(12);
+    }
     await userEvent.type(title, "Retain this draft");
 
     await userEvent.click(body.getByRole("button", { name: "Add details" }));

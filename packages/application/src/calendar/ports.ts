@@ -5,12 +5,14 @@ import type {
   CalendarEventPlannerVisibilityOutput,
   CalendarEventsListInput,
   CalendarEventsListOutput,
-  CalendarEventsListV2Output
+  CalendarEventsListV2Output,
+  CalendarEventsListV3Output
 } from "./schemas";
 
 export interface CalendarProjectionPort {
   list(ownerId: string, input: CalendarEventsListInput): Promise<CalendarEventsListOutput>;
   listV2?(ownerId: string, input: CalendarEventsListInput): Promise<CalendarEventsListV2Output>;
+  listV3?(ownerId: string, input: CalendarEventsListInput): Promise<CalendarEventsListV3Output>;
 }
 
 export interface CalendarMutationPort {

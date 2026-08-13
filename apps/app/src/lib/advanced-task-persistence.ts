@@ -229,12 +229,17 @@ export function canonicalReminder(reminder: TaskReminder): taskAdvancedReminders
     localTime: reminder.localTime,
     timezone: reminder.timezone,
     schedule:
-      reminder.scheduleKind === "relative_to_due"
+      reminder.plannedStartOffsetMinutes != null
         ? {
-            kind: "relative_to_due",
-            minutesBeforeDue: reminder.dueOffsetMinutes
+            kind: "relative_to_planned_start",
+            minutesBeforeStart: reminder.plannedStartOffsetMinutes
           }
-        : { kind: "exact" },
+        : reminder.scheduleKind === "relative_to_due"
+          ? {
+              kind: "relative_to_due",
+              minutesBeforeDue: reminder.dueOffsetMinutes
+            }
+          : { kind: "exact" },
     resolved: {
       instant: reminder.resolvedAt.toISOString(),
       resolution: reminder.resolution
@@ -256,9 +261,14 @@ export function persistedReminder(reminder: taskAdvancedReminders.Reminder) {
     localDate: reminder.localDate,
     localTime: reminder.localTime,
     timezone: reminder.timezone,
-    scheduleKind: reminder.schedule.kind,
+    scheduleKind:
+      reminder.schedule.kind === "relative_to_planned_start" ? "exact" : reminder.schedule.kind,
     dueOffsetMinutes:
       reminder.schedule.kind === "relative_to_due" ? reminder.schedule.minutesBeforeDue : null,
+    plannedStartOffsetMinutes:
+      reminder.schedule.kind === "relative_to_planned_start"
+        ? reminder.schedule.minutesBeforeStart
+        : null,
     resolvedAt: new Date(reminder.resolved.instant),
     resolution: reminder.resolved.resolution,
     status: reminder.status,
@@ -501,6 +511,27 @@ function localDateTimeMinusMinutes(
   };
 }
 
+function localTimeFromPlannedStart(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function recurringReminderTemplate(
+  reminder: taskAdvancedReminders.Reminder,
+  anchorDate: string
+): { dayOffsetFromAnchor: number; localTime: string } | null {
+  if (reminder.status !== "scheduled" && reminder.status !== "suspended") return null;
+  const anchor = Date.parse(`${anchorDate}T00:00:00.000Z`);
+  const reminderDate = Date.parse(`${reminder.localDate}T00:00:00.000Z`);
+  const dayOffsetFromAnchor = Math.round((reminderDate - anchor) / 86_400_000);
+  if (dayOffsetFromAnchor < -365 || dayOffsetFromAnchor > 365) {
+    throw new ApplicationError(
+      "INVALID_INPUT",
+      "A recurring reminder must stay within one year of its occurrence."
+    );
+  }
+  return { dayOffsetFromAnchor, localTime: reminder.localTime };
+}
+
 function rememberResolution(
   key: string,
   resolution: taskAdvancedReminders.ReminderTimeResolution
@@ -678,6 +709,70 @@ export async function cancelDueRelativeReminder(
     })
   );
   await reminderRepository.save(ownerId, persistedReminder(transition.reminder), current.version);
+}
+
+export async function reschedulePlannedStartRelativeReminder(
+  reminderRepository: DueRelativeReminderRepository,
+  ownerId: string,
+  task: Pick<TaskView, "id" | "plannedDate" | "plannedStartMinutes">,
+  now = new Date()
+): Promise<void> {
+  const current = await reminderRepository.getForTask(ownerId, task.id, {
+    forUpdate: true
+  });
+  if (
+    !current ||
+    current.plannedStartOffsetMinutes == null ||
+    (current.status !== "scheduled" && current.status !== "suspended")
+  ) {
+    return;
+  }
+  if (!task.plannedDate || task.plannedStartMinutes === null) {
+    const transition = requireDomainResult(
+      taskAdvancedReminders.cancelReminder(canonicalReminder(current), {
+        expectedVersion: current.version,
+        idempotencyKey: `planned-time-removed-${current.id}-v${current.version}`,
+        reason: "planned_time_removed"
+      })
+    );
+    await reminderRepository.save(ownerId, persistedReminder(transition.reminder), current.version);
+    return;
+  }
+
+  const effective = localDateTimeMinusMinutes(
+    task.plannedDate,
+    localTimeFromPlannedStart(task.plannedStartMinutes),
+    current.plannedStartOffsetMinutes
+  );
+  const scheduled = requireDomainResult(
+    taskAdvancedReminders.setReminder(
+      canonicalReminder(current),
+      {
+        reminderId: current.id,
+        taskId: current.taskId,
+        expectedVersion: current.version,
+        idempotencyKey: `planned-time-reschedule-${current.id}-v${current.version}`,
+        ...effective,
+        timezone: current.timezone,
+        schedule: {
+          kind: "relative_to_planned_start",
+          minutesBeforeStart: current.plannedStartOffsetMinutes
+        }
+      },
+      reminderTimeZonePort
+    )
+  );
+  const next =
+    new Date(scheduled.reminder.resolved.instant) <= now
+      ? taskAdvancedReminders.reminderSchema.parse({
+          ...scheduled.reminder,
+          status: "cancelled",
+          deliveredAt: null,
+          suspensionReason: null,
+          cancellationReason: "expired"
+        })
+      : scheduled.reminder;
+  await reminderRepository.save(ownerId, persistedReminder(next), current.version);
 }
 
 export async function cancelTaskLifecycleReminder(
@@ -1416,71 +1511,185 @@ export function createAdvancedTaskPersistencePort(
 
     async setReminder(ownerId, input) {
       const repositorySet = repositories();
+      const { now, timezone, schedule, ...identity } = input;
+      function prepare(current: TaskReminder | null, task: TaskView) {
+        const effective =
+          schedule.kind === "exact"
+            ? { localDate: schedule.localDate, localTime: schedule.localTime }
+            : schedule.kind === "relative_to_due" && task.dueDate && task.dueTime
+              ? localDateTimeMinusMinutes(task.dueDate, task.dueTime, schedule.minutesBeforeDue)
+              : schedule.kind === "relative_to_planned_start" &&
+                  task.plannedDate &&
+                  task.plannedStartMinutes !== null
+                ? localDateTimeMinusMinutes(
+                    task.plannedDate,
+                    localTimeFromPlannedStart(task.plannedStartMinutes),
+                    schedule.minutesBeforeStart
+                  )
+                : null;
+        if (!effective) {
+          throw new ApplicationError(
+            "INVALID_INPUT",
+            schedule.kind === "relative_to_planned_start"
+              ? "A planned-start reminder requires a planned date and scheduled time."
+              : "A due-relative reminder requires a due date and due time."
+          );
+        }
+        const command = {
+          ...identity,
+          ...effective,
+          timezone,
+          schedule:
+            schedule.kind === "exact"
+              ? ({ kind: "exact" } as const)
+              : schedule.kind === "relative_to_due"
+                ? ({
+                    kind: "relative_to_due",
+                    minutesBeforeDue: schedule.minutesBeforeDue
+                  } as const)
+                : ({
+                    kind: "relative_to_planned_start",
+                    minutesBeforeStart: schedule.minutesBeforeStart
+                  } as const)
+        };
+        return {
+          command,
+          transition: requireDomainResult(
+            taskAdvancedReminders.setReminder(
+              current ? canonicalReminder(current) : null,
+              command,
+              reminderTimeZonePort,
+              now
+            )
+          )
+        };
+      }
+
+      const recurrence = await repositorySet.recurrence?.getByTask(ownerId, input.taskId);
+      if (recurrence && recurrence.status !== "stopped") {
+        let saved: TaskReminder | null = null;
+        let prepared: ReturnType<typeof prepare> | null = null;
+        await repositorySet.recurrence.persistTransition(
+          ownerId,
+          recurrence.id,
+          async (database, lockedSeries) => {
+            if (lockedSeries.currentOccurrence?.taskId !== input.taskId) {
+              throw new AdvancedEntityConflictError("The recurring task occurrence changed.");
+            }
+            const scoped = repositoriesFor(database);
+            const [current, task] = await Promise.all([
+              scoped.reminders.getForTask(ownerId, input.taskId, { forUpdate: true }),
+              scoped.tasks.getById(ownerId, input.taskId)
+            ]);
+            if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+            prepared = prepare(current, task);
+            return {
+              expectedVersion: lockedSeries.version,
+              status: lockedSeries.status,
+              timezone: lockedSeries.timezone,
+              anchorKind: lockedSeries.anchorKind,
+              rule: lockedSeries.rule,
+              template: {
+                ...lockedSeries.template,
+                reminder: recurringReminderTemplate(
+                  prepared.transition.reminder,
+                  lockedSeries.currentOccurrence.anchorDate
+                )
+              },
+              occurrence: { kind: "preserve" as const }
+            };
+          },
+          async (database) => {
+            if (!prepared) throw new AdvancedEntityConflictError("The reminder was not prepared.");
+            saved = await repositoriesFor(database).reminders.save(
+              ownerId,
+              persistedReminder(prepared.transition.reminder),
+              prepared.command.expectedVersion
+            );
+          }
+        );
+        if (!saved) throw new AdvancedEntityConflictError("The reminder was not saved.");
+        return canonicalReminder(saved);
+      }
+
       const [current, task] = await Promise.all([
         repositorySet.reminders.getForTask(ownerId, input.taskId),
         repositorySet.tasks.getById(ownerId, input.taskId)
       ]);
       if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
-      const { now, timezone, schedule, ...identity } = input;
-      const effective =
-        schedule.kind === "exact"
-          ? {
-              localDate: schedule.localDate,
-              localTime: schedule.localTime
-            }
-          : task.dueDate && task.dueTime
-            ? localDateTimeMinusMinutes(task.dueDate, task.dueTime, schedule.minutesBeforeDue)
-            : null;
-      if (!effective) {
-        throw new ApplicationError(
-          "INVALID_INPUT",
-          "A due-relative reminder requires a due date and due time."
-        );
-      }
-      const command = {
-        ...identity,
-        ...effective,
-        timezone,
-        schedule:
-          schedule.kind === "exact"
-            ? ({ kind: "exact" } as const)
-            : ({
-                kind: "relative_to_due",
-                minutesBeforeDue: schedule.minutesBeforeDue
-              } as const)
-      };
-      const transition = requireDomainResult(
-        taskAdvancedReminders.setReminder(
-          current ? canonicalReminder(current) : null,
-          command,
-          reminderTimeZonePort,
-          now
-        )
-      );
+      const prepared = prepare(current, task);
       return canonicalReminder(
         await repositorySet.reminders.save(
           ownerId,
-          persistedReminder(transition.reminder),
-          command.expectedVersion
+          persistedReminder(prepared.transition.reminder),
+          prepared.command.expectedVersion
         )
       );
     },
 
     async cancelReminder(ownerId, input) {
-      const current = await repositories().reminders.getForTask(ownerId, input.taskId);
-      if (!current || current.id !== input.reminderId) {
-        throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
-      }
       const command = {
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
         reason: input.reason
       };
+      const repositorySet = repositories();
+      const recurrence = await repositorySet.recurrence?.getByTask(ownerId, input.taskId);
+      if (recurrence && recurrence.status !== "stopped") {
+        let saved: TaskReminder | null = null;
+        let transition: taskAdvancedReminders.ReminderTransition | null = null;
+        await repositorySet.recurrence.persistTransition(
+          ownerId,
+          recurrence.id,
+          async (database, lockedSeries) => {
+            if (lockedSeries.currentOccurrence?.taskId !== input.taskId) {
+              throw new AdvancedEntityConflictError("The recurring task occurrence changed.");
+            }
+            const current = await repositoriesFor(database).reminders.getForTask(
+              ownerId,
+              input.taskId,
+              { forUpdate: true }
+            );
+            if (!current || current.id !== input.reminderId) {
+              throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
+            }
+            transition = requireDomainResult(
+              taskAdvancedReminders.cancelReminder(canonicalReminder(current), command)
+            );
+            return {
+              expectedVersion: lockedSeries.version,
+              status: lockedSeries.status,
+              timezone: lockedSeries.timezone,
+              anchorKind: lockedSeries.anchorKind,
+              rule: lockedSeries.rule,
+              template: { ...lockedSeries.template, reminder: null },
+              occurrence: { kind: "preserve" as const }
+            };
+          },
+          async (database) => {
+            if (!transition) {
+              throw new AdvancedEntityConflictError("The reminder cancellation was not prepared.");
+            }
+            saved = await repositoriesFor(database).reminders.save(
+              ownerId,
+              persistedReminder(transition.reminder),
+              input.expectedVersion
+            );
+          }
+        );
+        if (!saved) throw new AdvancedEntityConflictError("The reminder was not cancelled.");
+        return canonicalReminder(saved);
+      }
+
+      const current = await repositorySet.reminders.getForTask(ownerId, input.taskId);
+      if (!current || current.id !== input.reminderId) {
+        throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
+      }
       const transition = requireDomainResult(
         taskAdvancedReminders.cancelReminder(canonicalReminder(current), command)
       );
       return canonicalReminder(
-        await repositories().reminders.save(
+        await repositorySet.reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
           input.expectedVersion

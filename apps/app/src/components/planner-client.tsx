@@ -6265,7 +6265,7 @@ export function PlannerClient({
   function shiftWeek(weeksToAdd: number) {
     const daysToAdd = weeksToAdd * 7;
     const nextStart = format(addDays(parseISO(startDate), daysToAdd), "yyyy-MM-dd");
-    const nextSelected = format(addDays(parseISO(selectedDate), daysToAdd), "yyyy-MM-dd");
+    const nextSelected = nextStart;
     scrollTargetDateRef.current = nextSelected;
     selectedDateRef.current = nextSelected;
     setStartDate(nextStart);
@@ -6623,10 +6623,6 @@ export function PlannerClient({
     if (nextOpen) notifications.dismiss("planner-checkout");
     pricingOpenRef.current = nextOpen;
     setPricingOpen(nextOpen);
-  }
-
-  function openSelectedTaskComposer() {
-    focusTaskComposer(selectedPlannerGroup);
   }
 
   function openMobileTaskComposer() {
@@ -7119,7 +7115,7 @@ export function PlannerClient({
 
       try {
         const response = await fetch(
-          `/api/calendar/events/v2?start=${encodeURIComponent(requestStartDate)}&days=${dates.length}`,
+          `/api/calendar/events/v3?start=${encodeURIComponent(requestStartDate)}&days=${dates.length}`,
           {
             method: "GET",
             headers: { accept: "application/json" },
@@ -7863,11 +7859,12 @@ export function PlannerClient({
             ) : null}
 
             <Button
+              ref={quickAddTriggerRef}
               data-quick-add-trigger
               type="button"
               size="sm"
-              onClick={openSelectedTaskComposer}
-              disabled={readOnly || !selectedPlannerGroupLoaded}
+              onClick={() => setQuickAddOpen(true)}
+              disabled={quickAddReadOnly}
               className="hidden sm:inline-flex"
             >
               <PlusIcon />

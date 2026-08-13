@@ -6,6 +6,45 @@ Reviewed: 2026-08-09
 
 Decision: [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
+## Planned-start relative reminders and recurring defaults addendum
+
+Reviewed: 2026-08-13
+
+### UX impact brief
+
+A relative reminder may follow the task's due date and due time, or, when that
+pair is absent, its planned date and scheduled start. The picker labels the
+active anchor explicitly. It never invents either date or time: due-relative
+requires both due fields, while planned-start-relative requires both planned
+fields. A task with neither complete anchor keeps relative choices disabled and
+explains what is missing. Exact reminders remain independent.
+
+When a task belongs to an active or paused recurring series, setting or removing
+its reminder also updates the series reminder default in the same owner-locked
+transaction. Future occurrences therefore inherit the latest rule; the current
+occurrence retains its own delivery lifecycle. Snooze and Dismiss remain
+occurrence-only and never rewrite the series. This fills the existing recurring
+defaults contract without adding a recurrence setup step or a second reminder.
+
+The reminder and recurring-task research already compares Todoist, Microsoft To
+Do, and Things and defines one visible reminder property plus inherited series
+defaults. That exact evidence was revalidated; automatic reminders, repeated
+nagging, and separate reminder recurrence remain rejected.
+
+Moving a planned task, changing its scheduled start, removing either planned
+anchor field, or changing timezone reschedules or cancels a
+planned-start-relative reminder transactionally. Failure rolls back the task
+change and reminder together. Read-only, offline, loading, permission,
+unsupported, destructive, keyboard, touch, 375 px, and reduced-motion behavior
+otherwise stays unchanged. Persistence adds an optional bounded planned-start
+offset while preserving the deployed due-relative representation and existing
+v1 contract; the versioned reminder capability exposes the new schedule kind.
+
+Verification covers planned-start validation and rescheduling, missing-anchor
+explanations, recurrence set/remove inheritance into future occurrences,
+snooze/dismiss isolation, owner predicates, rollback, browser/MCP parity, DST,
+and the existing exact and due-relative journeys.
+
 ## User outcome and frequency
 
 The user can ask Uredan for one timely nudge about an active task without turning

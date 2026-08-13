@@ -73,6 +73,7 @@ const applicationMethodByCapability = {
   "recurrence.apply": "applyRecurrence",
   "reminders.get": "getReminder",
   "reminders.set": "setReminder",
+  "reminders.set_v2": "setReminderV2",
   "reminders.cancel": "cancelReminder",
   "reminders.snooze": "snoozeReminder",
   "reminders.dismiss": "dismissReminder",

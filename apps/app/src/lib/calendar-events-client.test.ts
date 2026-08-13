@@ -23,6 +23,7 @@ const timedEvent: CalendarEventProjection = {
   },
   source: {
     calendarLabel: "Work",
+    calendarColor: "#3B82F6",
     accountLabel: "work@example.com",
     availableViaAccounts: 1,
     externalUrl: "https://calendar.google.com/calendar/event?eid=safe"
@@ -42,6 +43,11 @@ describe("calendar event browser projection", () => {
     expect(() => parseCalendarEventsResponse({ events: [timedEvent, timedEvent] })).toThrow(
       "Duplicate calendar event"
     );
+    expect(() =>
+      parseCalendarEventsResponse({
+        events: [{ ...timedEvent, source: { ...timedEvent.source, calendarColor: "red" } }]
+      })
+    ).toThrow();
   });
 
   it("requires one bounded ordered projection epoch on network responses", () => {
@@ -110,6 +116,7 @@ describe("calendar event browser projection", () => {
       expect.objectContaining({
         id: "2cc63973-0874-4c1b-97ac-2102c4c9ed92",
         kind: "all-day",
+        calendarColor: "#3B82F6",
         continuesBefore: true,
         continuesAfter: true
       }),

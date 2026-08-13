@@ -14,14 +14,18 @@ export type TaskReminderValue = {
   localDate: string;
   localTime: string;
   timezone: string;
-  schedule: { kind: "exact" } | { kind: "relative_to_due"; minutesBeforeDue: number };
+  schedule:
+    | { kind: "exact" }
+    | { kind: "relative_to_due"; minutesBeforeDue: number }
+    | { kind: "relative_to_planned_start"; minutesBeforeStart: number };
   status: "scheduled" | "suspended" | "delivered" | "cancelled";
   cancellationReason?: string | null;
 };
 
 export type TaskReminderScheduleInput =
   | { kind: "exact"; localDate: string; localTime: string }
-  | { kind: "relative_to_due"; minutesBeforeDue: number };
+  | { kind: "relative_to_due"; minutesBeforeDue: number }
+  | { kind: "relative_to_planned_start"; minutesBeforeStart: number };
 
 export type TaskReminderControlProps = {
   reminder: TaskReminderValue | null;
@@ -29,6 +33,8 @@ export type TaskReminderControlProps = {
   defaultTime?: string;
   dueDate?: string | null;
   dueTime?: string | null;
+  plannedDate?: string | null;
+  plannedStartMinutes?: number | null;
   savedTimeZone?: string;
   now?: Date;
   loading?: boolean;
@@ -57,6 +63,8 @@ function TaskReminderControl({
   defaultTime = "09:00",
   dueDate = null,
   dueTime = null,
+  plannedDate = null,
+  plannedStartMinutes = null,
   savedTimeZone = reminder?.timezone ?? "UTC",
   now = new Date(),
   loading = false,
@@ -99,6 +107,12 @@ function TaskReminderControl({
   const dismissed =
     reminder?.status === "cancelled" && reminder.cancellationReason === "reminder_dismissed";
   const activeReminder = reminder && reminder.status !== "cancelled" ? reminder : null;
+  const relativeAnchor =
+    dueDate && dueTime
+      ? "due"
+      : plannedDate && plannedStartMinutes !== null
+        ? "planned_start"
+        : null;
   const reminderStatusLabel = expired
     ? "Expired"
     : dismissed
@@ -176,10 +190,17 @@ function TaskReminderControl({
     }
   }
 
-  async function applyRelative(minutesBeforeDue: number) {
-    if (disabled || !dueDate || !dueTime) return;
+  async function applyRelative(minutesBeforeAnchor: number) {
+    if (disabled || !relativeAnchor) return;
     try {
-      await onSet({ kind: "relative_to_due", minutesBeforeDue });
+      await onSet(
+        relativeAnchor === "due"
+          ? { kind: "relative_to_due", minutesBeforeDue: minutesBeforeAnchor }
+          : {
+              kind: "relative_to_planned_start",
+              minutesBeforeStart: minutesBeforeAnchor
+            }
+      );
       closeEditor();
     } catch {
       // Preserve the editor while the controlled error surface explains the failure.
@@ -209,7 +230,9 @@ function TaskReminderControl({
                 ? `${reminder.localDate} at ${reminder.localTime} (${reminder.timezone})${
                     reminder.schedule.kind === "relative_to_due"
                       ? ` · ${reminder.schedule.minutesBeforeDue} minutes before due`
-                      : ""
+                      : reminder.schedule.kind === "relative_to_planned_start"
+                        ? ` · ${reminder.schedule.minutesBeforeStart} minutes before scheduled time`
+                        : ""
                   }${reminderStatusLabel ? ` · ${reminderStatusLabel}` : ""}`
                 : "No reminder set"}
           </p>
@@ -293,10 +316,17 @@ function TaskReminderControl({
               </Button>
             </div>
             <fieldset className="space-y-1.5">
-              <legend className="text-xs text-muted-foreground">Relative to due time</legend>
+              <legend className="text-xs text-muted-foreground">
+                {relativeAnchor === "planned_start"
+                  ? "Relative to scheduled time"
+                  : "Relative to due time"}
+              </legend>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { label: "At due time", minutes: 0 },
+                  {
+                    label: relativeAnchor === "planned_start" ? "At scheduled time" : "At due time",
+                    minutes: 0
+                  },
                   { label: "15 min before", minutes: 15 },
                   { label: "1 hour before", minutes: 60 },
                   { label: "1 day before", minutes: 1440 }
@@ -306,16 +336,17 @@ function TaskReminderControl({
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={disabled || !dueDate || !dueTime}
+                    disabled={disabled || !relativeAnchor}
                     onClick={() => void applyRelative(option.minutes)}
                   >
                     {option.label}
                   </Button>
                 ))}
               </div>
-              {!dueDate || !dueTime ? (
+              {!relativeAnchor ? (
                 <p className="text-xs text-muted-foreground">
-                  Add a due date and due time to use a relative reminder.
+                  Add a due date and time, or plan the task with a scheduled time, to use a relative
+                  reminder.
                 </p>
               ) : null}
             </fieldset>

@@ -157,6 +157,7 @@ function calendarEvent(overrides: Partial<CalendarEventProjection> = {}): Calend
     },
     source: {
       calendarLabel: "Work",
+      calendarColor: "#3B82F6",
       accountLabel: "work@example.test",
       availableViaAccounts: 1,
       externalUrl: "https://calendar.google.com/calendar/event?eid=opaque"
