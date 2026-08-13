@@ -9,16 +9,11 @@ const authMcpMocks = vi.hoisted(() => ({
   getWorkosAvailability: vi.fn()
 }));
 
-vi.mock("@uredan/mcp/server", async () => {
-  const { z } = await import("zod");
+vi.mock("@uredan/mcp/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@uredan/mcp/server")>();
   return {
-    completeStandaloneConnect: authMcpMocks.completeStandaloneConnect,
-    externalAuthIdSchema: z
-      .string()
-      .trim()
-      .min(1)
-      .max(200)
-      .regex(/^[A-Za-z0-9._~-]+$/)
+    ...original,
+    completeStandaloneConnect: authMcpMocks.completeStandaloneConnect
   };
 });
 
@@ -37,6 +32,7 @@ vi.mock("@/lib/runtime", () => ({
 }));
 
 import { createMcpResumeState, mcpResumeContract, readMcpResumeState } from "@/lib/mcp-server";
+import { McpProviderError } from "@uredan/mcp/server";
 
 import { GET } from "./route";
 
@@ -168,7 +164,40 @@ describe("WorkOS MCP completion route", () => {
     expect(authMcpMocks.getViewerSession).not.toHaveBeenCalled();
   });
 
-  it("does not disclose provider failures", async () => {
+  it("records privacy-safe provider failure diagnostics", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    authMcpMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "person@example.com",
+        name: null,
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+    authMcpMocks.completeStandaloneConnect.mockRejectedValue(new McpProviderError("complete", 400));
+    const response = await GET(
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123", {
+        headers: { "x-vercel-id": "fra1::safe-request-id" }
+      })
+    );
+
+    expect(response.status).toBe(503);
+    expect(errorLog).toHaveBeenCalledWith("mcp_auth_completion_failed", {
+      event: "mcp_auth_completion_failed",
+      requestId: "fra1::safe-request-id",
+      durationMs: expect.any(Number),
+      providerOperation: "complete",
+      providerStatus: 400
+    });
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).not.toContain(ownerId);
+    expect(logged).not.toContain("person@example.com");
+    expect(logged).not.toContain("ext_auth_123");
+  });
+
+  it("does not disclose unexpected provider failures", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     authMcpMocks.getViewerSession.mockResolvedValue({
       user: {
         id: ownerId,
@@ -180,10 +209,49 @@ describe("WorkOS MCP completion route", () => {
     });
     authMcpMocks.completeStandaloneConnect.mockRejectedValue(new Error("raw provider response"));
     const response = await GET(
-      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123", {
+        headers: { "x-vercel-id": "invalid request id" }
+      })
     );
 
     expect(response.status).toBe(503);
     await expect(response.text()).resolves.not.toContain("raw provider response");
+    expect(errorLog).toHaveBeenCalledWith("mcp_auth_completion_failed", {
+      event: "mcp_auth_completion_failed",
+      requestId: null,
+      durationMs: expect.any(Number),
+      providerOperation: "unknown",
+      providerStatus: null
+    });
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("raw provider response");
+  });
+
+  it("rejects unrecognized provider metadata from diagnostics", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    authMcpMocks.getViewerSession.mockResolvedValue({
+      user: {
+        id: ownerId,
+        email: "person@example.com",
+        name: null,
+        image: null
+      },
+      session: { id: "session-1", expiresAt: null }
+    });
+    authMcpMocks.completeStandaloneConnect.mockRejectedValue(
+      new McpProviderError("secret-person-example-com", 700)
+    );
+    const response = await GET(
+      new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
+    );
+
+    expect(response.status).toBe(503);
+    expect(errorLog).toHaveBeenCalledWith("mcp_auth_completion_failed", {
+      event: "mcp_auth_completion_failed",
+      requestId: null,
+      durationMs: expect.any(Number),
+      providerOperation: "unknown",
+      providerStatus: null
+    });
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret-person-example-com");
   });
 });
