@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-08-09
 - Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
+- Amended: 2026-08-13 (provider-led Settings and local calendar presentation preferences)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and
@@ -124,6 +125,32 @@ its credentials, granted scopes, selected calendars, health, retry, and cleanup
 state. Only calendars whose CalendarList `accessRole` permits event reads are
 selectable. A `freeBusyReader` calendar is shown unavailable because busy-only
 FreeBusy access is not part of v1.
+
+The connected provider group uses one provider-approved Google Calendar mark
+beside the visible provider name, followed by quiet account rows and one
+selected account's inline calendar preferences. The mark is not repeated as an
+account avatar. At narrow widths, account choice becomes one labelled selector
+above the same calendar list. This is a responsive presentation of the same
+account sections, not another route, modal, top-level destination, or global
+active-account mode.
+
+Each readable calendar may have one owner-scoped Uredan display-name override
+and display-color override. These preferences never rename or recolor Google
+Calendar and never affect provider identity. Provider rediscovery updates the
+provider label and provider color while preserving the nullable overrides. The
+effective label is used for Uredan source provenance; the effective color is a
+subordinate indicator beside the visible calendar name in Settings and never
+recolors task cards or semantic state. Rename and color use an anchored editor
+with explicit Save, Cancel, Restore provider defaults, focus return, scoped
+pending/error state, and no page-level Save.
+
+The shared Uredan color picker presents bounded named swatches before an
+explicit custom-color editor. Calendar preferences may persist a strict
+`#RRGGBB` custom value. Reuse of the component does not authorize custom color
+for Lists, Labels, priorities, themes, provider identity, selection, or
+semantic states; every consumer retains its domain allowlist. Functional
+spectrum gradients are limited to the picker's input surface and are not
+product decoration.
 
 The connection promise is: **Show events beside your tasks. Uredan cannot
 change Google Calendar.** Healthy state remains visually quiet. OAuth

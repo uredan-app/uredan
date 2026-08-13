@@ -5,6 +5,7 @@ import {
   parseCalendarAccountsResponse,
   retryCalendarAccount,
   safeCalendarManagementEndpoint,
+  updateCalendarPreferences,
   updateCalendarSelection
 } from "./calendar-integrations-controller";
 
@@ -23,6 +24,12 @@ const account = {
     {
       id: "cal_calendar_1",
       label: "Work",
+      providerLabel: "Work",
+      displayLabel: null,
+      color: "#3B82F6",
+      defaultColor: "#3B82F6",
+      providerColor: "#3B82F6",
+      displayColor: null,
       timeZone: "Europe/Zagreb",
       primary: true,
       selected: true,
@@ -234,6 +241,60 @@ describe("Calendar Settings endpoint validation", () => {
     expect(reconcileCalendarEpoch).toHaveBeenCalledWith("owner-one", projectionEpoch, {
       sessionBinding: "a".repeat(64)
     });
+  });
+
+  it("persists calendar presentation preferences and invalidates cached provenance", async () => {
+    const updated = {
+      ...account,
+      primaryCalendarLabel: "Deep work",
+      calendars: [
+        {
+          ...account.calendars[0],
+          label: "Deep work",
+          displayLabel: "Deep work",
+          color: "#336699",
+          displayColor: "#336699"
+        }
+      ]
+    };
+    const order: string[] = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      order.push("preferences");
+      expect(init).toMatchObject({
+        method: "PATCH",
+        credentials: "same-origin",
+        body: JSON.stringify({
+          calendarId: account.calendars[0]!.id,
+          displayLabel: "Deep work",
+          displayColor: "#336699"
+        })
+      });
+      return Response.json({ projectionEpoch, account: updated });
+    }) as typeof fetch;
+    const purgeCalendarEvents = vi.fn(async () => {
+      order.push("purge");
+      return true;
+    });
+    const reconcileCalendarEpoch = vi.fn(async () => {
+      order.push("reconcile");
+      return true;
+    });
+
+    await expect(
+      updateCalendarPreferences({
+        accountId: account.id,
+        calendarId: account.calendars[0]!.id,
+        displayLabel: "Deep work",
+        displayColor: "#336699",
+        accountsEndpoint: "/api/integrations/calendar/accounts",
+        replicaOwnerId: "owner-one",
+        replicaSessionBinding: "a".repeat(64),
+        fetcher,
+        purgeCalendarEvents,
+        reconcileCalendarEpoch
+      })
+    ).resolves.toEqual(updated);
+    expect(order).toEqual(["preferences", "reconcile", "purge"]);
   });
 
   it("queues an account-scoped half-open retry without sending a request body", async () => {

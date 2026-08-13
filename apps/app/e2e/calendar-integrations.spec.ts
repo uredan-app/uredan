@@ -72,6 +72,12 @@ const connectedAccounts = {
         {
           id: "calendar_work_primary",
           label: "Work",
+          providerLabel: "Work",
+          displayLabel: null,
+          color: "#0B8043",
+          defaultColor: "#0B8043",
+          providerColor: "#0B8043",
+          displayColor: null,
           timeZone: "UTC",
           primary: true,
           selected: true,
@@ -84,6 +90,12 @@ const connectedAccounts = {
         {
           id: "calendar_work_shared",
           label: "Shared launches",
+          providerLabel: "Shared launches",
+          displayLabel: null,
+          color: "#039BE5",
+          defaultColor: "#039BE5",
+          providerColor: "#039BE5",
+          displayColor: null,
           timeZone: "UTC",
           primary: false,
           selected: false,
@@ -108,6 +120,12 @@ const connectedAccounts = {
         {
           id: "calendar_personal_primary",
           label: "Personal",
+          providerLabel: "Personal",
+          displayLabel: null,
+          color: "#D50000",
+          defaultColor: "#D50000",
+          providerColor: "#D50000",
+          displayColor: null,
           timeZone: "UTC",
           primary: true,
           selected: true,
@@ -123,7 +141,7 @@ const connectedAccounts = {
 };
 
 function calendarAccountSection(page: Page, email: string) {
-  return page.getByRole("heading", { level: 4, name: email }).locator("xpath=ancestor::section[1]");
+  return page.getByRole("heading", { level: 4, name: email }).locator("xpath=ancestor::li[1]");
 }
 
 async function routeCalendarAccounts(page: Page, payload: unknown) {
@@ -324,7 +342,8 @@ test("renders independently managed Google Calendar account rows in Settings", a
   });
   await expect(workHeading).toBeVisible();
   await expect(personalHeading).toBeVisible();
-  await expect(page.getByRole("button", { name: "Choose calendars" })).toHaveCount(2);
+  await expect(page.locator('img[src="/providers/google-calendar.svg"]')).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Manage / })).toHaveCount(2);
   const privacyNotice = page.getByRole("link", { name: /Read the privacy notice/ });
   await expect(privacyNotice).toHaveAttribute("href", `${WEB_URL}/privacy`);
   await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
@@ -338,12 +357,17 @@ test("renders independently managed Google Calendar account rows in Settings", a
     })
   ).toBe(true);
 
-  const workAccount = workHeading.locator("xpath=ancestor::section[1]");
-  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
-  await expect(workAccount.getByRole("group", { name: "Calendars" })).toBeVisible();
-  await expect(workAccount.getByText("Work (Primary)", { exact: true })).toBeVisible();
-  await expect(workAccount.getByText("Shared launches", { exact: true })).toBeVisible();
-  await expect(workAccount.getByText(/Showing events last confirmed/)).toBeVisible();
+  const workAccount = calendarAccountSection(page, "work@example.com");
+  await workAccount.getByRole("button", { name: "Manage work@example.com" }).click();
+  await page.getByRole("menuitem", { name: "Calendar preferences" }).click();
+  await expect(page.getByRole("heading", { level: 5, name: "work@example.com" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Work/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Shared launches" })).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Settings for Shared launches" })).toBeVisible();
+  await expect(workAccount.getByText(/Showing last-confirmed events/)).toBeVisible();
+  await workAccount.getByRole("button", { name: "Manage work@example.com" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reconnect account" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const retry = workAccount.getByRole("button", { name: "Try sync again" });
   await retry.click();
   await expect(page.getByText("Sync queued for work@example.com.")).toBeVisible();
@@ -352,6 +376,61 @@ test("renders independently managed Google Calendar account rows in Settings", a
   await expect(queuedRetry).toHaveAttribute("aria-disabled", "true");
   expect(retryRequestCount).toBe(1);
   expect(accountsRequestCount).toBeGreaterThanOrEqual(1);
+});
+
+test("renames and recolors one calendar without changing its provider defaults", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the anchored calendar preference editor."
+  );
+  await routeCalendarAccounts(page, connectedAccounts);
+  let preferenceBody: unknown = null;
+  await page.route(
+    "**/api/integrations/calendar/accounts/calendar_account_work/calendars",
+    async (route) => {
+      preferenceBody = route.request().postDataJSON();
+      const account = {
+        ...connectedAccounts.accounts[0]!,
+        calendars: connectedAccounts.accounts[0]!.calendars.map((calendar) =>
+          calendar.id === "calendar_work_shared"
+            ? {
+                ...calendar,
+                label: "Launch calendar",
+                displayLabel: "Launch calendar",
+                color: "#8B5CF6",
+                displayColor: "#8B5CF6"
+              }
+            : calendar
+        )
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          projectionEpoch: "2:00000000-0000-4000-8000-000000000304",
+          account
+        })
+      });
+    }
+  );
+
+  await page.goto(`${APP_URL}/settings/integrations`);
+  await page.getByRole("button", { name: "Settings for Shared launches" }).click();
+  const editor = page.getByRole("dialog", { name: "Calendar settings" });
+  await editor.getByLabel("Display name").fill("Launch calendar");
+  await editor.getByRole("button", { name: "Violet, #8B5CF6" }).click();
+  await editor.getByRole("button", { name: "Save changes" }).click();
+
+  expect(preferenceBody).toEqual({
+    calendarId: "calendar_work_shared",
+    displayLabel: "Launch calendar",
+    displayColor: "#8B5CF6"
+  });
+  await expect(page.getByRole("checkbox", { name: "Launch calendar" })).toBeVisible();
+  await expect(page.getByText("Customized in Uredan")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Settings for Launch calendar" })).toBeVisible();
 });
 
 test("does not render a held pre-deselect calendar response after the projection advances", async ({
@@ -428,11 +507,7 @@ test("does not render a held pre-deselect calendar response after the projection
     }
   );
   await settingsPage.goto(`${APP_URL}/settings/integrations`);
-  const workAccount = settingsPage
-    .getByRole("heading", { level: 4, name: "work@example.com" })
-    .locator("xpath=ancestor::section[1]");
-  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
-  const primaryCalendar = workAccount.getByRole("checkbox", { name: /Work \(Primary\)/ });
+  const primaryCalendar = settingsPage.getByRole("checkbox", { name: /Work/ });
   await primaryCalendar.uncheck();
   await expect(primaryCalendar).not.toBeChecked();
   await expect(settingsPage.getByText("Work disabled for work@example.com.")).toBeVisible();
@@ -506,7 +581,9 @@ test("returns a generic reconnect callback failure to the affected account actio
       "Google Calendar could not reconnect. Existing accounts were not changed. Try again in a few minutes."
     )
   ).toBeVisible();
-  await expect(workAccount.getByRole("button", { name: "Reconnect" })).toBeFocused();
+  await expect(workAccount.getByRole("button", { name: "Manage work@example.com" })).toBeFocused();
+  await workAccount.getByRole("button", { name: "Manage work@example.com" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reconnect account" })).toBeVisible();
 });
 
 test("explains an account with no readable calendars and offers the smallest recovery", async ({
@@ -536,10 +613,11 @@ test("explains an account with no readable calendars and offers the smallest rec
   const workAccount = calendarAccountSection(page, "work@example.com");
   await expect(workHeading).toBeFocused();
   await expect(
-    workAccount.getByText("No readable calendars are available for this account yet.")
+    page.getByText("No readable calendars are available for this account yet.")
   ).toBeVisible();
-  await expect(workAccount.getByText("Reconnect this account to refresh the list.")).toBeVisible();
-  await expect(workAccount.getByRole("button", { name: "Reconnect" })).toBeVisible();
+  await expect(page.getByText("Reconnect this account to refresh the list.")).toBeVisible();
+  await workAccount.getByRole("button", { name: "Manage work@example.com" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reconnect account" })).toBeVisible();
 });
 
 test("rolls back a failed calendar choice and keeps recovery focus on its checkbox", async ({
@@ -567,16 +645,14 @@ test("rolls back a failed calendar choice and keeps recovery focus on its checkb
   );
 
   await page.goto(`${APP_URL}/settings/integrations`);
-  const workAccount = calendarAccountSection(page, "work@example.com");
-  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
-  const sharedCalendar = workAccount.getByRole("checkbox", { name: /Shared launches/ });
+  const sharedCalendar = page.getByRole("checkbox", { name: "Shared launches" });
   await sharedCalendar.check();
 
   await expect(sharedCalendar).not.toBeChecked();
   await expect(sharedCalendar).toBeFocused();
   await expect(sharedCalendar).toHaveAttribute("aria-invalid", "true");
   await expect(
-    workAccount.getByText("Shared launches could not be fully updated. Reload and try again.")
+    page.getByText("Shared launches could not be fully updated. Reload and try again.")
   ).toBeVisible();
 });
 
@@ -610,14 +686,16 @@ test("preserves focus and recovery through disconnect cancellation, failure, and
   });
 
   await page.goto(`${APP_URL}/settings/integrations`);
-  const disconnectTrigger = page.getByRole("button", { name: "Disconnect work@example.com" });
+  const disconnectTrigger = page.getByRole("button", { name: "Manage work@example.com" });
   await disconnectTrigger.click();
+  await page.getByRole("menuitem", { name: "Disconnect account" }).click();
   let dialog = page.getByRole("dialog", { name: "Disconnect work@example.com?" });
   await dialog.getByRole("button", { name: "Keep connected" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(disconnectTrigger).toBeFocused();
 
   await disconnectTrigger.click();
+  await page.getByRole("menuitem", { name: "Disconnect account" }).click();
   dialog = page.getByRole("dialog", { name: "Disconnect work@example.com?" });
   await dialog.getByRole("button", { name: "Disconnect account" }).click();
   const retry = dialog.getByRole("button", { name: "Try disconnecting again" });
@@ -671,8 +749,6 @@ test("keeps Settings and mobile Plan usable at 375 px", async ({ page }, testInf
   });
 
   await page.goto(`${APP_URL}/settings/integrations`);
-  const workAccount = calendarAccountSection(page, "calendar-planning-work-account@example.com");
-  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
   await expectNoDocumentOverflow(page);
 
   const integrationActions = page
@@ -739,8 +815,6 @@ test("wraps integration configuration at a 200 percent desktop zoom equivalent",
   await routeCalendarAccounts(page, connectedAccounts);
 
   await page.goto(`${APP_URL}/settings/integrations`);
-  const workAccount = calendarAccountSection(page, "work@example.com");
-  await workAccount.getByRole("button", { name: "Choose calendars" }).click();
   await expectNoDocumentOverflow(page);
   await expect(
     page.getByText("Show events beside your tasks. Uredan cannot change Google Calendar.")

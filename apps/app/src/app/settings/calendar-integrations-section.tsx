@@ -3,6 +3,7 @@
 import {
   Button,
   Checkbox,
+  ColorPicker,
   Dialog,
   DialogClose,
   DialogContent,
@@ -10,16 +11,37 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
   InlineError,
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   buttonVariants
 } from "@uredan/ui";
 import {
   CalendarDaysIcon,
-  ChevronDownIcon,
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  EllipsisIcon,
   ExternalLinkIcon,
   Link2OffIcon,
   PlusIcon,
-  RefreshCwIcon
+  RefreshCwIcon,
+  RotateCcwIcon,
+  Settings2Icon
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -72,6 +94,12 @@ export type CalendarAccountStatus =
 export type CalendarIntegrationCalendar = {
   id: string;
   label: string;
+  providerLabel: string;
+  displayLabel: string | null;
+  color: string;
+  defaultColor: string;
+  providerColor: string | null;
+  displayColor: string | null;
   timeZone: string;
   primary: boolean;
   selected: boolean;
@@ -121,8 +149,33 @@ export type CalendarIntegrationsSectionProps = {
     calendar: CalendarIntegrationCalendar,
     selected: boolean
   ) => Promise<void>;
+  onSaveCalendarPreferences: (
+    account: CalendarIntegrationAccount,
+    calendar: CalendarIntegrationCalendar,
+    preferences: { displayLabel: string | null; displayColor: string | null }
+  ) => Promise<void>;
   onDisconnect: (account: CalendarIntegrationAccount) => Promise<DisconnectResult>;
 };
+
+const calendarColorSwatches = [
+  { label: "Rose", value: "#F43F5E" },
+  { label: "Red", value: "#EF4444" },
+  { label: "Orange", value: "#F97316" },
+  { label: "Amber", value: "#F59E0B" },
+  { label: "Lime", value: "#84CC16" },
+  { label: "Green", value: "#22C55E" },
+  { label: "Emerald", value: "#10B981" },
+  { label: "Teal", value: "#14B8A6" },
+  { label: "Cyan", value: "#06B6D4" },
+  { label: "Sky", value: "#0EA5E9" },
+  { label: "Blue", value: "#3B82F6" },
+  { label: "Indigo", value: "#6366F1" },
+  { label: "Violet", value: "#8B5CF6" },
+  { label: "Purple", value: "#A855F7" },
+  { label: "Fuchsia", value: "#D946EF" },
+  { label: "Pink", value: "#EC4899" },
+  { label: "Stone", value: "#78716C" }
+] as const;
 
 function formatLastConfirmed(value: string, timeZone: string): string {
   const date = new Date(value);
@@ -174,6 +227,136 @@ function calendarSelectionKey(accountId: string, calendarId: string): string {
   return `${accountId}:${calendarId}`;
 }
 
+function accountStatusLabel(account: CalendarIntegrationAccount): string {
+  if (account.status === "healthy") return "Connected";
+  if (account.status === "syncing") return "Updating";
+  if (account.status === "stale") return "Last confirmed";
+  return "Needs attention";
+}
+
+function CalendarPreferenceEditor({
+  account,
+  calendar,
+  disabled,
+  onSave
+}: {
+  account: CalendarIntegrationAccount;
+  calendar: CalendarIntegrationCalendar;
+  disabled: boolean;
+  onSave: CalendarIntegrationsSectionProps["onSaveCalendarPreferences"];
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(calendar.label);
+  const [color, setColor] = useState(calendar.color);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function resetDraft() {
+    setName(calendar.label);
+    setColor(calendar.color);
+    setError(null);
+  }
+
+  async function save() {
+    const normalizedName = name.trim();
+    if (!normalizedName || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await onSave(account, calendar, {
+        displayLabel: normalizedName === calendar.providerLabel ? null : normalizedName,
+        displayColor: color === calendar.defaultColor ? null : color
+      });
+      setOpen(false);
+    } catch (caught) {
+      setError(
+        caught instanceof Error && caught.message
+          ? caught.message
+          : "Calendar preferences did not save."
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (pending) return;
+        setOpen(nextOpen);
+        if (nextOpen) resetDraft();
+      }}
+    >
+      <PopoverTrigger
+        className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+        aria-label={`Settings for ${calendar.label}`}
+        disabled={disabled}
+      >
+        <Settings2Icon aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-4">
+        <PopoverHeader>
+          <PopoverTitle>Calendar settings</PopoverTitle>
+          <PopoverDescription>
+            These choices change how this calendar appears in Uredan, not Google Calendar.
+          </PopoverDescription>
+        </PopoverHeader>
+        <div className="grid gap-4">
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Display name
+            <Input
+              value={name}
+              maxLength={500}
+              disabled={pending}
+              aria-invalid={!name.trim() || undefined}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <ColorPicker
+            value={color}
+            onValueChange={setColor}
+            swatches={calendarColorSwatches}
+            label="Calendar color"
+            allowCustom
+            disabled={pending}
+          />
+          {error ? <InlineError>{error}</InlineError> : null}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              className="justify-start"
+              disabled={pending}
+              onClick={() => {
+                setName(calendar.providerLabel);
+                setColor(calendar.defaultColor);
+                setError(null);
+              }}
+            >
+              <RotateCcwIcon aria-hidden="true" />
+              Restore Google defaults
+            </Button>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="button" disabled={pending || !name.trim()} onClick={() => void save()}>
+                {pending ? "Saving…" : "Save changes"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function CalendarIntegrationsSection({
   enabled,
   available,
@@ -189,6 +372,7 @@ export function CalendarIntegrationsSection({
   onRetryAccount,
   onRetryConnections,
   onSelectCalendar,
+  onSaveCalendarPreferences,
   onDisconnect
 }: CalendarIntegrationsSectionProps) {
   const domIdPrefix = useId();
@@ -196,15 +380,14 @@ export function CalendarIntegrationsSection({
   const connectRef = useRef<HTMLButtonElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const accountHeadingRefs = useRef(new Map<string, HTMLHeadingElement>());
-  const reconnectRefs = useRef(new Map<string, HTMLButtonElement>());
+  const manageAccountRefs = useRef(new Map<string, HTMLButtonElement>());
   const retryButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const calendarCheckboxRefs = useRef(new Map<string, HTMLElement>());
+  const preferencesHeadingRef = useRef<HTMLHeadingElement>(null);
   const handledOutcomeRef = useRef<CalendarCallbackOutcome | null>(null);
-  const disconnectInvokerRef = useRef<HTMLButtonElement | null>(null);
+  const disconnectInvokerRef = useRef<HTMLElement | null>(null);
   const disconnectRetryRef = useRef<HTMLButtonElement>(null);
-  const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(
-    () => new Set(accounts.filter((account) => account.calendars.length === 0).map(({ id }) => id))
-  );
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(accounts[0]?.id ?? null);
   const [selectionOverrides, setSelectionOverrides] = useState<Record<string, boolean>>({});
   const [selectionPending, setSelectionPending] = useState<Set<string>>(() => new Set());
   const [selectionErrors, setSelectionErrors] = useState<Record<string, string>>({});
@@ -246,15 +429,15 @@ export function CalendarIntegrationsSection({
         providerHeadingRef.current?.focus();
         return;
       }
-      const reconnect = reconnectRefs.current.get(account.id);
-      if (reconnect && !reconnect.disabled) reconnect.focus();
+      const manage = manageAccountRefs.current.get(account.id);
+      if (manage) manage.focus();
       else accountHeadingRefs.current.get(account.id)?.focus();
     };
     if (callbackOutcome.kind === "connected") {
       clearAccountCallbackError();
       const needsCalendarSelection = account?.enabledCalendarCount === 0;
       if (account && needsCalendarSelection) {
-        setExpandedAccounts((current) => new Set(current).add(account.id));
+        setActiveAccountId(account.id);
       }
       setAnnouncement(
         account
@@ -341,6 +524,11 @@ export function CalendarIntegrationsSection({
     setPendingDisconnectFocus(null);
   }, [pendingDisconnectFocus]);
 
+  useEffect(() => {
+    if (activeAccountId && accounts.some((account) => account.id === activeAccountId)) return;
+    setActiveAccountId(accounts[0]?.id ?? null);
+  }, [accounts, activeAccountId]);
+
   if (!enabled) return null;
 
   function setAccountHeadingRef(id: string, node: HTMLHeadingElement | null) {
@@ -348,9 +536,9 @@ export function CalendarIntegrationsSection({
     else accountHeadingRefs.current.delete(id);
   }
 
-  function setReconnectRef(id: string, node: HTMLButtonElement | null) {
-    if (node) reconnectRefs.current.set(id, node);
-    else reconnectRefs.current.delete(id);
+  function setManageAccountRef(id: string, node: HTMLButtonElement | null) {
+    if (node) manageAccountRefs.current.set(id, node);
+    else manageAccountRefs.current.delete(id);
   }
 
   function setRetryButtonRef(id: string, node: HTMLButtonElement | null) {
@@ -461,7 +649,7 @@ export function CalendarIntegrationsSection({
     }
   }
 
-  function openDisconnect(account: CalendarIntegrationAccount, invoker: HTMLButtonElement) {
+  function openDisconnect(account: CalendarIntegrationAccount, invoker: HTMLElement) {
     disconnectInvokerRef.current = invoker;
     setDisconnectTarget(account);
     setDisconnectError(null);
@@ -507,6 +695,8 @@ export function CalendarIntegrationsSection({
     }
   }
 
+  const activeAccount = accounts.find((account) => account.id === activeAccountId) ?? accounts[0];
+
   return (
     <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
       <h2 className="text-base font-semibold">Integrations</h2>
@@ -516,12 +706,13 @@ export function CalendarIntegrationsSection({
 
       <div className="mt-5 border-t pt-5" aria-busy={connectionsStatus === "loading"}>
         <div className="flex items-start gap-3">
-          <span
-            className="mt-0.5 grid size-9 shrink-0 place-content-center rounded-lg border bg-background/80 text-muted-foreground"
-            aria-hidden="true"
-          >
-            <CalendarDaysIcon className="size-4" />
-          </span>
+          <img
+            src="/providers/google-calendar.svg"
+            alt=""
+            width={36}
+            height={36}
+            className="size-9 shrink-0"
+          />
           <div className="min-w-0">
             <h3
               ref={providerHeadingRef}
@@ -605,43 +796,34 @@ export function CalendarIntegrationsSection({
         ) : null}
 
         {accounts.length > 0 ? (
-          <ul className="mt-2 grid gap-3">
-            {accounts.map((account, accountIndex) => {
-              const calendarsOpen = expandedAccounts.has(account.id);
-              const recovery = accountRecovery(account);
-              const accountHeadingId = `${domIdPrefix}-account-${accountIndex}`;
-              const calendarSelectionId = `${domIdPrefix}-selection-${accountIndex}`;
-              const accountRecoveryId = `${domIdPrefix}-account-recovery-${accountIndex}`;
-              const emptyCalendarsId = `${domIdPrefix}-empty-calendars-${accountIndex}`;
-              const callbackError = callbackErrors[account.id];
-              const callbackErrorId = `${domIdPrefix}-callback-error-${accountIndex}`;
-              const retryError = retryErrors[account.id];
-              const retryErrorId = `${domIdPrefix}-retry-error-${accountIndex}`;
-              const retryIsPending = retryPending.has(account.id);
-              const retryIsQueued = retryQueued.has(account.id);
-              const showRetry =
-                (((account.status === "stale" || account.status === "unavailable") &&
-                  account.enabledCalendarCount > 0) ||
-                  retryIsPending ||
-                  retryIsQueued) &&
-                !readOnly &&
-                available;
-              const reconnectDescription =
-                [
-                  recovery ? accountRecoveryId : null,
-                  callbackError ? callbackErrorId : null,
-                  account.calendars.length === 0 ? emptyCalendarsId : null
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined;
-              return (
-                <li key={account.id}>
-                  <section
-                    aria-labelledby={accountHeadingId}
-                    className="min-w-0 rounded-lg border bg-background/70 p-4"
-                  >
-                    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0">
+          <div className="mt-2 overflow-hidden rounded-lg border bg-background/65">
+            <ul aria-label="Connected Google Calendar accounts" className="divide-y">
+              {accounts.map((account, accountIndex) => {
+                const recovery = accountRecovery(account);
+                const accountHeadingId = `${domIdPrefix}-account-${accountIndex}`;
+                const accountRecoveryId = `${domIdPrefix}-account-recovery-${accountIndex}`;
+                const callbackError = callbackErrors[account.id];
+                const callbackErrorId = `${domIdPrefix}-callback-error-${accountIndex}`;
+                const retryError = retryErrors[account.id];
+                const retryErrorId = `${domIdPrefix}-retry-error-${accountIndex}`;
+                const retryIsPending = retryPending.has(account.id);
+                const retryIsQueued = retryQueued.has(account.id);
+                const showRetry =
+                  (((account.status === "stale" || account.status === "unavailable") &&
+                    account.enabledCalendarCount > 0) ||
+                    retryIsPending ||
+                    retryIsQueued) &&
+                  !readOnly &&
+                  available;
+                const reconnectDescription =
+                  [recovery ? accountRecoveryId : null, callbackError ? callbackErrorId : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined;
+                const healthy = account.status === "healthy";
+                return (
+                  <li key={account.id} className="min-w-0 px-3 py-3 sm:px-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="min-w-0 flex-1">
                         <h4
                           id={accountHeadingId}
                           ref={(node) => setAccountHeadingRef(account.id, node)}
@@ -650,210 +832,309 @@ export function CalendarIntegrationsSection({
                         >
                           {account.email}
                         </h4>
-                        <p className="mt-1 break-words text-xs leading-5 text-muted-foreground">
-                          {account.primaryCalendarLabel ?? "Primary calendar unavailable"} ·{" "}
+                        <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">
                           {account.enabledCalendarCount}{" "}
                           {account.enabledCalendarCount === 1 ? "calendar" : "calendars"} enabled
+                          {account.lastConfirmedAt ? (
+                            <>
+                              {" · "}
+                              <time dateTime={account.lastConfirmedAt}>
+                                {formatLastConfirmed(account.lastConfirmedAt, timeZone)}
+                              </time>
+                            </>
+                          ) : null}
                         </p>
-                        {account.lastConfirmedAt ? (
-                          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                            Last confirmed{" "}
-                            <time dateTime={account.lastConfirmedAt}>
-                              {formatLastConfirmed(account.lastConfirmedAt, timeZone)}
-                            </time>
-                          </p>
-                        ) : null}
-                        {recovery ? (
-                          <p
-                            id={accountRecoveryId}
-                            className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground"
-                          >
-                            {recovery}
-                          </p>
-                        ) : null}
                       </div>
-                      <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-full sm:w-auto"
-                          aria-expanded={calendarsOpen}
-                          aria-controls={calendarSelectionId}
-                          onClick={() =>
-                            setExpandedAccounts((current) => {
-                              const next = new Set(current);
-                              if (next.has(account.id)) next.delete(account.id);
-                              else next.add(account.id);
-                              return next;
-                            })
-                          }
-                        >
-                          <ChevronDownIcon
-                            className={calendarsOpen ? "rotate-180" : undefined}
+                      <span className="sr-only shrink-0 items-center gap-1.5 pt-1 text-xs text-muted-foreground sm:not-sr-only sm:flex">
+                        {healthy ? (
+                          <CheckCircle2Icon
+                            className="size-4 text-success-foreground"
                             aria-hidden="true"
                           />
-                          {calendarsOpen ? "Hide calendars" : "Choose calendars"}
+                        ) : (
+                          <CircleAlertIcon className="size-4" aria-hidden="true" />
+                        )}
+                        {accountStatusLabel(account)}
+                      </span>
+                      {showRetry ? (
+                        <Button
+                          ref={(node) => setRetryButtonRef(account.id, node)}
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="shrink-0 aria-disabled:opacity-50"
+                          aria-disabled={retryIsPending || retryIsQueued}
+                          aria-describedby={retryError ? retryErrorId : undefined}
+                          onClick={() => {
+                            if (!retryIsPending && !retryIsQueued) void retryAccount(account);
+                          }}
+                          onBlur={() => {
+                            if (!retryIsQueued) return;
+                            setRetryQueued((current) => {
+                              const next = new Set(current);
+                              next.delete(account.id);
+                              return next;
+                            });
+                          }}
+                        >
+                          <RefreshCwIcon aria-hidden="true" />
+                          {retryIsPending
+                            ? "Trying again…"
+                            : retryIsQueued
+                              ? "Sync queued"
+                              : "Try sync again"}
                         </Button>
-                        {account.status === "reconnect_required" ? (
-                          <div className="grid w-full gap-2 sm:w-auto sm:justify-items-end">
-                            <CalendarReconnectDisclosure />
-                            <Button
-                              ref={(node) => setReconnectRef(account.id, node)}
-                              type="button"
-                              variant="outline"
-                              className="w-full sm:w-auto"
-                              disabled={readOnly || !available || Boolean(authorizationPending)}
-                              aria-describedby={reconnectDescription}
-                              onClick={() => {
-                                setCallbackErrors((current) => {
-                                  const next = { ...current };
-                                  delete next[account.id];
-                                  return next;
-                                });
-                                onReconnect(account);
-                              }}
-                            >
-                              <RefreshCwIcon aria-hidden="true" />
-                              {authorizationPending === account.id
-                                ? "Opening Google…"
-                                : "Reconnect"}
-                            </Button>
-                          </div>
-                        ) : null}
-                        {showRetry ? (
-                          <Button
-                            ref={(node) => setRetryButtonRef(account.id, node)}
-                            type="button"
-                            variant="outline"
-                            className="w-full aria-disabled:opacity-50 sm:w-auto"
-                            aria-disabled={retryIsPending || retryIsQueued}
-                            aria-describedby={retryError ? retryErrorId : undefined}
+                      ) : null}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          ref={(node) => setManageAccountRef(account.id, node)}
+                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                          aria-label={`Manage ${account.email}`}
+                          aria-describedby={reconnectDescription}
+                        >
+                          <EllipsisIcon aria-hidden="true" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
                             onClick={() => {
-                              if (!retryIsPending && !retryIsQueued) void retryAccount(account);
+                              setActiveAccountId(account.id);
+                              requestAnimationFrame(() => preferencesHeadingRef.current?.focus());
                             }}
-                            onBlur={() => {
-                              if (!retryIsQueued) return;
-                              setRetryQueued((current) => {
-                                const next = new Set(current);
-                                next.delete(account.id);
+                          >
+                            <Settings2Icon aria-hidden="true" />
+                            Calendar preferences
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={readOnly || !available || Boolean(authorizationPending)}
+                            aria-describedby={reconnectDescription}
+                            onClick={() => {
+                              setCallbackErrors((current) => {
+                                const next = { ...current };
+                                delete next[account.id];
                                 return next;
                               });
+                              onReconnect(account);
                             }}
                           >
                             <RefreshCwIcon aria-hidden="true" />
-                            {retryIsPending
-                              ? "Trying again…"
-                              : retryIsQueued
-                                ? "Sync queued"
-                                : "Try sync again"}
-                          </Button>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-full sm:w-auto"
-                          aria-label={`Disconnect ${account.email}`}
-                          onClick={(event) => openDisconnect(account, event.currentTarget)}
-                        >
-                          <Link2OffIcon aria-hidden="true" />
-                          Disconnect account
-                        </Button>
-                        {retryError ? (
-                          <InlineError id={retryErrorId} className="w-full sm:max-w-xs">
-                            {retryError}
-                          </InlineError>
-                        ) : null}
-                        {callbackError ? (
-                          <InlineError id={callbackErrorId} className="w-full sm:max-w-xs">
-                            {callbackError}
-                          </InlineError>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {calendarsOpen ? (
-                      <fieldset id={calendarSelectionId} className="mt-4 border-t pt-4">
-                        <legend className="text-sm font-medium">Calendars</legend>
-                        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                          Changes save immediately. Only your primary calendar starts enabled.
-                        </p>
-                        {account.calendars.length === 0 ? (
-                          <p
-                            id={emptyCalendarsId}
-                            className="mt-3 rounded-lg border border-dashed px-3 py-4 text-sm leading-6 text-muted-foreground"
+                            {authorizationPending === account.id
+                              ? "Opening Google…"
+                              : "Reconnect account"}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={(event) =>
+                              openDisconnect(
+                                account,
+                                manageAccountRefs.current.get(account.id) ?? event.currentTarget
+                              )
+                            }
                           >
-                            No readable calendars are available for this account yet.
-                            {account.status === "reconnect_required"
-                              ? " Reconnect this account to refresh the list."
-                              : null}
-                          </p>
-                        ) : (
-                          <div className="mt-3 grid gap-2">
-                            {account.calendars.map((calendar, calendarIndex) => {
-                              const key = calendarSelectionKey(account.id, calendar.id);
-                              const pending = selectionPending.has(key);
-                              const checked = selectionOverrides[key] ?? calendar.selected;
-                              const error = selectionErrors[key];
-                              const recovery =
-                                available && !readOnly
-                                  ? calendarRecovery(calendar, timeZone)
-                                  : null;
-                              const descriptionId = `${domIdPrefix}-description-${accountIndex}-${calendarIndex}`;
-                              const errorId = `${domIdPrefix}-error-${accountIndex}-${calendarIndex}`;
-                              return (
-                                <div key={calendar.id}>
-                                  <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border bg-card/75 px-3 py-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background">
-                                    <Checkbox
-                                      ref={(node) => setCalendarCheckboxRef(key, node)}
-                                      checked={checked}
-                                      disabled={
-                                        pending || readOnly || !available || !calendar.selectable
-                                      }
-                                      aria-describedby={`${descriptionId}${error ? ` ${errorId}` : ""}`}
-                                      aria-invalid={Boolean(error)}
-                                      onCheckedChange={(selected) =>
-                                        void changeCalendarSelection(account, calendar, selected)
-                                      }
-                                    />
-                                    <span className="min-w-0 flex-1">
-                                      <span className="block break-words text-sm font-medium">
-                                        {calendar.label}
-                                        {calendar.primary ? " (Primary)" : ""}
-                                      </span>
-                                      <span
-                                        id={descriptionId}
-                                        className="mt-0.5 block break-words text-xs leading-5 text-muted-foreground"
-                                      >
-                                        {calendar.unavailableReason === "busy_only"
-                                          ? "Busy-only access is not supported yet."
-                                          : pending
-                                            ? "Saving…"
-                                            : calendar.alsoEnabledByAccountLabels.length > 0
-                                              ? `Also enabled via ${calendar.alsoEnabledByAccountLabels.join(", ")}.`
-                                              : calendar.timeZone}
-                                        {recovery ? (
-                                          <span className="mt-0.5 block">{recovery}</span>
-                                        ) : null}
-                                      </span>
-                                    </span>
-                                  </label>
-                                  {error ? (
-                                    <InlineError id={errorId} className="mt-2">
-                                      {error}
-                                    </InlineError>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </fieldset>
+                            <Link2OffIcon aria-hidden="true" />
+                            Disconnect account
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                    {recovery ? (
+                      <p
+                        id={accountRecoveryId}
+                        className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground"
+                      >
+                        {recovery}
+                      </p>
                     ) : null}
-                  </section>
-                </li>
-              );
-            })}
-          </ul>
+                    {account.status === "reconnect_required" ? (
+                      <div className="mt-2">
+                        <CalendarReconnectDisclosure />
+                      </div>
+                    ) : null}
+                    {retryError ? (
+                      <InlineError id={retryErrorId} className="mt-2">
+                        {retryError}
+                      </InlineError>
+                    ) : null}
+                    {callbackError ? (
+                      <InlineError id={callbackErrorId} className="mt-2">
+                        {callbackError}
+                      </InlineError>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+
+            {activeAccount ? (
+              <section className="border-t" aria-labelledby={`${domIdPrefix}-preferences-heading`}>
+                <div className="border-b px-4 py-3">
+                  <h4
+                    id={`${domIdPrefix}-preferences-heading`}
+                    ref={preferencesHeadingRef}
+                    tabIndex={-1}
+                    className="rounded-sm text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  >
+                    Calendar preferences
+                  </h4>
+                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                    Choose calendars and customize how they appear in Uredan.
+                  </p>
+                </div>
+
+                {accounts.length > 1 ? (
+                  <div className="border-b p-3 md:hidden">
+                    <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                      Calendar account
+                      <Select
+                        value={String(accounts.indexOf(activeAccount))}
+                        onValueChange={(value) => {
+                          const account = accounts[Number(value)];
+                          if (account) setActiveAccountId(account.id);
+                        }}
+                      >
+                        <SelectTrigger className="min-h-11 w-full">
+                          <SelectValue>{activeAccount.email}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {accounts.map((account, accountIndex) => (
+                            <SelectItem key={account.id} value={String(accountIndex)}>
+                              {account.email}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </label>
+                  </div>
+                ) : null}
+
+                <div
+                  className={
+                    accounts.length > 1 ? "md:grid md:grid-cols-[15rem_minmax(0,1fr)]" : undefined
+                  }
+                >
+                  {accounts.length > 1 ? (
+                    <nav className="hidden border-r p-2 md:block" aria-label="Calendar accounts">
+                      {accounts.map((account) => (
+                        <button
+                          key={account.id}
+                          type="button"
+                          aria-current={account.id === activeAccount.id ? "page" : undefined}
+                          className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:font-medium"
+                          onClick={() => setActiveAccountId(account.id)}
+                        >
+                          <span className="min-w-0 break-all">{account.email}</span>
+                        </button>
+                      ))}
+                    </nav>
+                  ) : null}
+
+                  <div className="min-w-0 p-4">
+                    <div className="min-w-0">
+                      <h5 className="break-all text-sm font-semibold">{activeAccount.email}</h5>
+                      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                        Changes to calendar visibility save immediately.
+                      </p>
+                    </div>
+                    {activeAccount.calendars.length === 0 ? (
+                      <p className="mt-3 rounded-lg border border-dashed px-3 py-4 text-sm leading-6 text-muted-foreground">
+                        No readable calendars are available for this account yet.
+                        {activeAccount.status === "reconnect_required"
+                          ? " Reconnect this account to refresh the list."
+                          : null}
+                      </p>
+                    ) : (
+                      <div className="mt-3 divide-y rounded-lg border">
+                        {activeAccount.calendars.map((calendar, calendarIndex) => {
+                          const key = calendarSelectionKey(activeAccount.id, calendar.id);
+                          const pending = selectionPending.has(key);
+                          const checked = selectionOverrides[key] ?? calendar.selected;
+                          const error = selectionErrors[key];
+                          const recovery =
+                            available && !readOnly ? calendarRecovery(calendar, timeZone) : null;
+                          const inputId = `${domIdPrefix}-calendar-${calendarIndex}`;
+                          const descriptionId = `${domIdPrefix}-description-${calendarIndex}`;
+                          const errorId = `${domIdPrefix}-error-${calendarIndex}`;
+                          return (
+                            <div key={calendar.id} className="min-w-0 p-3">
+                              <div className="flex min-w-0 items-start gap-3">
+                                <Checkbox
+                                  id={inputId}
+                                  ref={(node) => setCalendarCheckboxRef(key, node)}
+                                  checked={checked}
+                                  disabled={
+                                    pending || readOnly || !available || !calendar.selectable
+                                  }
+                                  aria-label={`Show ${calendar.label}`}
+                                  aria-describedby={`${descriptionId}${error ? ` ${errorId}` : ""}`}
+                                  aria-invalid={Boolean(error)}
+                                  onCheckedChange={(selected) =>
+                                    void changeCalendarSelection(activeAccount, calendar, selected)
+                                  }
+                                />
+                                <span
+                                  className="mt-0.5 size-4 shrink-0 rounded-full border border-black/15 shadow-sm"
+                                  style={{ backgroundColor: calendar.color }}
+                                  aria-hidden="true"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <label
+                                    htmlFor={inputId}
+                                    className="block break-words text-sm font-medium"
+                                  >
+                                    {calendar.label}
+                                    {calendar.primary ? (
+                                      <>
+                                        <span
+                                          aria-hidden="true"
+                                          className="ml-1 font-normal text-muted-foreground"
+                                        >
+                                          Primary
+                                        </span>
+                                        <span className="sr-only">, primary calendar</span>
+                                      </>
+                                    ) : null}
+                                  </label>
+                                  <p
+                                    id={descriptionId}
+                                    className="mt-0.5 break-words text-xs leading-5 text-muted-foreground"
+                                  >
+                                    {calendar.unavailableReason === "busy_only"
+                                      ? "Busy-only access is not supported yet."
+                                      : pending
+                                        ? "Saving…"
+                                        : calendar.alsoEnabledByAccountLabels.length > 0
+                                          ? `Also enabled via ${calendar.alsoEnabledByAccountLabels.join(", ")}.`
+                                          : calendar.timeZone}
+                                    {calendar.displayLabel || calendar.displayColor ? (
+                                      <span className="mt-0.5 block">Customized in Uredan</span>
+                                    ) : null}
+                                    {recovery ? (
+                                      <span className="mt-0.5 block">{recovery}</span>
+                                    ) : null}
+                                  </p>
+                                </div>
+                                <CalendarPreferenceEditor
+                                  account={activeAccount}
+                                  calendar={calendar}
+                                  disabled={readOnly || !available || pending}
+                                  onSave={onSaveCalendarPreferences}
+                                />
+                              </div>
+                              {error ? (
+                                <InlineError id={errorId} className="mt-2">
+                                  {error}
+                                </InlineError>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
         ) : connectionsStatus === "ready" ? (
           <div className="mt-2 rounded-lg border border-dashed px-4 py-5">
             <p className="text-sm font-medium">No calendar accounts connected</p>

@@ -1275,6 +1275,31 @@ exact shared calendar is also selected through another account, the row says
 **Also enabled via _account_** so disabling one source does not imply that its
 deduplicated events must disappear.
 
+For a connected provider, show its approved mark once beside the provider
+name, then quiet account rows and one selected account's inline calendar
+preferences. Do not repeat provider marks as account avatars or introduce a
+global account switcher. Desktop may place account choices beside the selected
+calendar list; at 375 px use one labelled account selector above the list.
+Calendar rows pair the immediate-selection checkbox with a visible color
+indicator, complete calendar name, state text, and a labelled settings action.
+
+Calendar settings use one anchored editor for an owner-scoped Uredan display
+name and display color. Save and failure remain scoped to that calendar;
+Cancel, Escape, and success return focus to its settings action. Include one
+explicit Restore provider defaults action. Provider rediscovery never
+overwrites an owner preference, and the editor states plainly that the change
+does not rename or recolor Google Calendar.
+
+Use the shared `@uredan/ui` color picker for every in-product color choice. The
+consumer supplies its allowed named swatches and whether custom color is
+permitted. Present swatches first and custom color as a progressive disclosure;
+keep hue, saturation/value, hex, and RGB inputs synchronized when custom color
+is available. A functional spectrum gradient is permitted only inside that
+input surface. Lists, Labels, semantic state, priorities, and themes retain
+their accepted bounded palettes even though the shared primitive can support a
+custom calendar color. Every color choice retains visible text or an accessible
+color value and never communicates identity or state by hue alone.
+
 External events appear in the ordinary Planner, Plan, and the optional desktop
 Timeline inspector. Keep them structurally distinct from tasks on neutral
 Uredan surfaces with visible calendar or **Google Calendar** provenance. In the

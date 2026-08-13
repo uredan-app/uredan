@@ -11,6 +11,167 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Provider-led preferences and reusable color picker addendum
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+A person with one or more connected Google accounts can recognize the provider
+and connection state at a glance, choose which account to configure, and manage
+calendar visibility, a Uredan-only display name, and a recognition color without
+leaving Integrations. Connection management remains occasional; calendar
+selection and presentation changes are less frequent. Success means the page
+reads first as one Google Calendar integration rather than a stack of provider
+cards, while every calendar remains identifiable by text when color is absent.
+
+The normal Planner journey gains zero steps. The connected Integrations page
+keeps calendar preferences in the existing route and visible account context.
+Selecting a calendar still saves immediately. Opening one calendar's anchored
+settings, changing its name or color, and saving adds only the steps required by
+that new optional preference. The display name and color change Uredan only;
+they never rename or recolor Google Calendar.
+
+### Existing journey and regression surface
+
+The existing connected journey is Settings -> Integrations -> one repeated
+account section -> Choose calendars -> immediate checkbox change. Reconnect,
+retry, and Disconnect are account-scoped; Disconnect owns the only destructive
+confirmation. The revised surface keeps the same route and authority but makes
+the Google provider heading a compact identity row, presents connected accounts
+as a quiet account list, and keeps one selected account's calendar preferences
+in a responsive detail region below it. Reconnect and Disconnect move into that
+exact account row's labelled overflow, while Try sync again stays a direct
+recovery only when that account needs attention. Their confirmation, recovery,
+and focus contracts do not change.
+
+The regression surface is multi-account focus and selection, provider-off and
+read-only states, callback focus, calendar selection rollback, account retry,
+Disconnect focus recovery, long account/calendar names, same-named calendars,
+provider rediscovery, external-event provenance, Settings navigation, 375 px,
+200% zoom, keyboard, touch, high contrast, and reduced motion.
+
+The current Uredan route, component tests, and deterministic Playwright account
+fixture were re-read on 2026-08-13. The page currently repeats bordered account
+sections and hides every calendar list behind a Choose calendars disclosure.
+The supplied visual references show one provider/account summary followed by a
+calendar-account selector and per-calendar settings. No live third-party account
+was authenticated for this addendum.
+
+### Current pattern evidence
+
+- [Notion Calendar](https://www.notion.com/en-gb/help/manage-your-calendars-and-events)
+  documents multiple connected calendar accounts, calendar visibility beside a
+  visible calendar name, and a per-calendar overflow for color. Its dedicated
+  calendar-client sidebar is denser than Uredan needs, but the account ->
+  calendar hierarchy and point-of-use color action transfer cleanly.
+- Google's current
+  [Calendar personalization guidance](https://support.google.com/a/users/answer/9323423)
+  documents a preset palette plus a custom color for a calendar. This supports
+  a compact palette with an explicit custom editor rather than exposing raw RGB
+  fields as the first decision.
+- Uredan already uses eight named recognition colors for Lists and Labels and
+  requires visible names alongside them. The new shared picker reuses that
+  recognizable first tier while allowing a consumer-owned custom-color policy.
+  A reusable picker does not itself authorize arbitrary colors for Lists,
+  Labels, priorities, themes, or semantic state.
+
+### Options and rejected alternatives
+
+1. Keep repeated account cards and add rename/color controls to every expanded
+   calendar row. Rejected because dense forms would dominate an occasional
+   Settings page and every account would compete for attention.
+2. Add a nested Calendar Preferences route, modal, or permanent top-level
+   destination. Rejected because it removes provider/account context, adds
+   navigation or interruption, and duplicates the accepted Integrations owner.
+3. Copy a full calendar-client sidebar, notifications, resync command, and
+   provider event-editing controls. Rejected because Uredan is a read-only
+   planning integration, not a calendar client.
+4. Keep one provider group and account list, show one account's calendar
+   preferences inline, save selection per row, and open rename/color in an
+   anchored popover. Selected because it preserves context, keeps the common
+   selection action direct, and progressively discloses the two less-frequent
+   presentation fields.
+
+### Recommended integration and before/after steps
+
+The Google Calendar mark appears once beside the visible provider name. A
+connected account row shows verified email, a non-color-only status, enabled
+calendar count, and one labelled overflow. Selecting the account row changes
+only the preferences detail below it. The account overflow contains Calendar
+preferences, Reconnect, and Disconnect account; Try sync again remains visible
+beside a stale or unavailable account. Unavailable actions retain their
+explanation.
+
+At desktop width, account choices and the selected account's calendar list may
+share a two-column preferences surface. At narrow widths, the account choices
+become a labelled selector above the same list. Do not create a second Settings
+sidebar at 375 px. Calendar rows keep a checkbox, visible color swatch, complete
+name, Primary text where applicable, timezone or recovery text, and a labelled
+settings action. The checkbox commits immediately. The settings action opens
+one anchored editor with a bounded name field, shared color picker, Restore
+provider defaults, Cancel, and Save changes. Escape or Cancel returns focus to
+that calendar's settings action; success closes and returns focus; failure keeps
+the draft and editor open with Retry through Save changes.
+
+The shared color picker presents caller-supplied named swatches first and an
+explicit Custom color disclosure. Its custom editor uses a two-dimensional
+saturation/value control, hue control, hex value, and RGB fields that remain one
+synchronized value. Arrow keys adjust the focused control, typed values are
+bounded before emission, and the selected color is exposed in text as well as
+visually. A functional color spectrum is allowed only inside this picker; it is
+not an ambient, identity, selection, status, or control gradient.
+
+### State, responsive, accessibility, and data contract
+
+- Loading keeps provider/account/calendar geometry stable. Empty accounts keep
+  Connect. A connected account with no readable calendars keeps its recovery
+  guidance in the preference detail. Account and row failures stay scoped.
+- Read-only disables selection, rename, color, Connect, Add, Reconnect, and
+  retry while retaining account/calendar content and Disconnect. Provider-off
+  keeps the same cleanup surface. Pending selection affects only its checkbox;
+  pending preferences affect only that calendar editor.
+- The provider mark is decorative because Google Calendar is visible text.
+  Connected, stale, syncing, and needs-attention state use text and icon, never
+  hue alone. Swatches retain visible calendar names and accessible color names
+  or hex values.
+- Desktop, 375 px, touch, keyboard, and 200% zoom retain 44 px effective
+  targets, wrapping labels, no horizontal overflow, Escape unwinding, and exact
+  focus return. Reduced motion makes swatch and editor state changes immediate.
+- The server stores the provider label and provider color separately from a
+  nullable owner-scoped display-name and display-color preference. Provider
+  rediscovery may update provider fields but never overwrites preferences. A
+  blank name means restore the provider label; an absent custom color means use
+  the provider color or deterministic neutral fallback. Inputs are strict,
+  bounded plain text and uppercase `#RRGGBB`; no owner ID or provider identifier
+  is accepted from the browser.
+- The effective display label is used for Uredan calendar provenance. The color
+  is a subordinate indicator in calendar preferences and does not recolor task
+  cards, semantic states, or the Google provider identity. Connection and
+  presentation mutations remain accepted account-administration exemptions;
+  event-read MCP schemas and scopes do not change.
+- Disconnect remains the only destructive action. Selection failure rolls back
+  only the checkbox. Preference failure keeps the last confirmed label/color in
+  the page and preserves the unsaved draft in the open editor.
+
+### Verification plan
+
+- Cover provider identity, healthy/stale/reconnect account rows, account
+  selection, overflow actions, empty/error/read-only/provider-off states, and
+  callback/disconnect focus recovery at desktop and 375 px.
+- Cover immediate checkbox success/rollback beside an open preference editor,
+  rename/color save and failure, Restore provider defaults, rediscovery that
+  preserves preferences, and exact owner/account/calendar predicates.
+- Give the shared picker Storybook variants for preset, custom, disabled,
+  keyboard, narrow, dark, high-contrast-friendly, and reduced-motion states;
+  test synchronized HSV, hue, hex, and RGB input plus focus-visible swatches.
+- Verify provider labels remain safe, effective renamed provenance is returned,
+  and existing event/task/MCP contracts remain structurally unchanged.
+- Re-run Settings navigation, Add/Reconnect/Retry/Disconnect, account deletion,
+  Planner calendar projections, format, architecture, MCP, database migration
+  chain, lint, typecheck, unit, Storybook interaction/accessibility, app build,
+  and focused desktop/mobile end-to-end gates.
+
 ## Google watch compatibility and diagnostics addendum
 
 Reviewed: 2026-08-12

@@ -133,6 +133,7 @@ export type ConfirmCalendarConnectionInput = {
 export type CalendarAccessInput = {
   externalCalendarId: string;
   label: string;
+  providerColor?: string | null;
   timezone: string;
   accessRole: "freeBusyReader" | "reader" | "writer" | "owner";
   primary: boolean;
@@ -1672,6 +1673,7 @@ export function createCalendarIntegrationRepository(
               set: {
                 externalCalendarId: sql`excluded.external_calendar_id`,
                 label: sql`excluded.label`,
+                providerColor: sql`excluded.provider_color`,
                 timezone: sql`excluded.timezone`,
                 accessRole: sql`excluded.access_role`,
                 primary: sql`excluded.primary`,
@@ -2027,6 +2029,62 @@ export function createCalendarIntegrationRepository(
           .where(
             and(eq(calendarConnections.ownerId, ownerId), eq(calendarConnections.id, connectionId))
           );
+        return calendar;
+      });
+    },
+
+    async setCalendarPreferencesByHash(
+      ownerIdValue: string,
+      connectionIdValue: string,
+      externalCalendarHashValue: string,
+      input: { displayLabel: string | null; displayColor: string | null; now?: Date }
+    ): Promise<CalendarConnectionCalendar | null> {
+      const ownerId = z.uuid().parse(ownerIdValue);
+      const connectionId = z.uuid().parse(connectionIdValue);
+      const externalCalendarHash = digestSchema.parse(externalCalendarHashValue);
+      const displayLabel = input.displayLabel
+        ? z.string().trim().min(1).max(500).parse(input.displayLabel)
+        : null;
+      const displayColor = input.displayColor
+        ? z
+            .string()
+            .regex(/^#[0-9A-F]{6}$/)
+            .parse(input.displayColor)
+        : null;
+      const now = z.date().parse(input.now ?? new Date());
+      return database.transaction(async (transaction) => {
+        await transaction.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
+        );
+        const [current] = await transaction
+          .select()
+          .from(calendarConnectionCalendars)
+          .where(
+            and(
+              eq(calendarConnectionCalendars.ownerId, ownerId),
+              eq(calendarConnectionCalendars.connectionId, connectionId),
+              eq(calendarConnectionCalendars.externalCalendarHash, externalCalendarHash)
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (!current) return null;
+        if (current.displayLabel === displayLabel && current.displayColor === displayColor) {
+          return current;
+        }
+        const [calendar] = await transaction
+          .update(calendarConnectionCalendars)
+          .set({ displayLabel, displayColor, updatedAt: now })
+          .where(
+            and(
+              eq(calendarConnectionCalendars.ownerId, ownerId),
+              eq(calendarConnectionCalendars.connectionId, connectionId),
+              eq(calendarConnectionCalendars.externalCalendarHash, externalCalendarHash)
+            )
+          )
+          .returning();
+        if (!calendar) return null;
+        await transaction.execute(bumpCalendarProjectionEpochStatement(ownerId, now));
         return calendar;
       });
     },
@@ -4708,7 +4766,10 @@ async function listCalendarEventProjections(
         provider: calendarEvents.provider,
         connectionId: sql<string>`${calendarConnections.id}`.as("connection_id"),
         accountLabel: calendarConnections.accountLabel,
-        calendarLabel: calendarConnectionCalendars.label,
+        calendarLabel:
+          sql<string>`coalesce(${calendarConnectionCalendars.displayLabel}, ${calendarConnectionCalendars.label})`.as(
+            "calendar_label"
+          ),
         title: calendarEventObservations.title,
         visibility: calendarEventObservations.visibility,
         availability: calendarEventObservations.availability,
@@ -4823,7 +4884,7 @@ async function listCalendarEventProjections(
   const labelAvailability = database.$with("calendar_label_availability").as(
     database
       .select({
-        calendarLabel: eligibleRows.calendarLabel,
+        calendarLabel: sql<string>`${eligibleRows.calendarLabel}`.as("availability_calendar_label"),
         connectionCount: countDistinct(eligibleRows.connectionId).as("connection_count")
       })
       .from(eligibleRows)
@@ -4951,6 +5012,12 @@ function normalizeCalendarAccess(input: CalendarAccessInput) {
     externalCalendarId,
     externalCalendarHash: calendarExternalIdHash("calendar", externalCalendarId),
     label: z.string().trim().min(1).max(500).parse(input.label),
+    providerColor: input.providerColor
+      ? z
+          .string()
+          .regex(/^#[0-9A-F]{6}$/)
+          .parse(input.providerColor)
+      : null,
     timezone: ianaTimezoneSchema.parse(input.timezone),
     accessRole: z.enum(["freeBusyReader", "reader", "writer", "owner"]).parse(input.accessRole),
     primary: z.boolean().parse(input.primary)

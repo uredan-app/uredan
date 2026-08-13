@@ -82,7 +82,39 @@ const MAX_SYNC_EVENTS = 7_500;
 
 const localIdSchema = z.string().uuid();
 const calendarHandleSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const calendarColorSchema = z.string().regex(/^#[0-9A-F]{6}$/);
+const calendarPreferenceLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(
+    (value) =>
+      ![...value].some((character) => {
+        const codePoint = character.codePointAt(0)!;
+        return (
+          codePoint <= 0x1f ||
+          (codePoint >= 0x7f && codePoint <= 0x9f) ||
+          codePoint === 0x200b ||
+          codePoint === 0x200e ||
+          codePoint === 0x200f ||
+          (codePoint >= 0x202a && codePoint <= 0x202e) ||
+          (codePoint >= 0x2060 && codePoint <= 0x206f)
+        );
+      }),
+    "Unsafe display text"
+  );
 const safeReturnToSchema = z.literal("/settings/integrations");
+const calendarFallbackColors = [
+  "#3B82F6",
+  "#8B5CF6",
+  "#14B8A6",
+  "#22C55E",
+  "#F59E0B",
+  "#F97316",
+  "#F43F5E",
+  "#78716C"
+] as const;
 
 export class CalendarIntegrationServiceError extends Error {
   constructor(
@@ -105,6 +137,12 @@ export class CalendarIntegrationServiceError extends Error {
 export type CalendarSettingsCalendar = {
   id: string;
   label: string;
+  providerLabel: string;
+  displayLabel: string | null;
+  color: string;
+  defaultColor: string;
+  providerColor: string | null;
+  displayColor: string | null;
   timeZone: string;
   primary: boolean;
   selected: boolean;
@@ -190,6 +228,12 @@ export interface CalendarLifecycleRepository {
     calendarHash: string,
     selected: boolean,
     now?: Date
+  ): Promise<CalendarConnectionCalendar | null>;
+  setCalendarPreferencesByHash(
+    ownerId: string,
+    connectionId: string,
+    calendarHash: string,
+    input: { displayLabel: string | null; displayColor: string | null; now?: Date }
   ): Promise<CalendarConnectionCalendar | null>;
   createOAuthTransaction(
     ownerId: string,
@@ -486,6 +530,19 @@ function safeStatus(status: CalendarConnection["status"]): CalendarSettingsAccou
   return status === "needs_reconnect" ? "reconnect_required" : status;
 }
 
+function calendarFallbackColor(calendarHash: string): string {
+  const index = Number.parseInt(calendarHash.slice(0, 8), 16) % calendarFallbackColors.length;
+  return calendarFallbackColors[index]!;
+}
+
+function calendarDisplayColor(calendar: CalendarConnectionCalendar): string {
+  return (
+    calendar.displayColor ??
+    calendar.providerColor ??
+    calendarFallbackColor(calendar.externalCalendarHash)
+  );
+}
+
 function calendarAccessInput(
   calendar: GoogleCalendarListItem,
   fallbackTimeZone: string
@@ -493,6 +550,7 @@ function calendarAccessInput(
   return {
     externalCalendarId: calendar.externalId,
     label: calendar.label,
+    providerColor: calendar.providerColor,
     timezone: calendar.sourceTimezone ?? fallbackTimeZone,
     accessRole: calendar.accessRole,
     primary: calendar.primary
@@ -659,7 +717,10 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
           provider: "google_calendar" as const,
           label: connection.accountLabel,
           email: connection.accountLabel,
-          primaryCalendarLabel: calendars.find((calendar) => calendar.primary)?.label ?? null,
+          primaryCalendarLabel:
+            calendars.find((calendar) => calendar.primary)?.displayLabel ??
+            calendars.find((calendar) => calendar.primary)?.label ??
+            null,
           enabledCalendarCount: calendars.filter((calendar) => calendar.selected).length,
           status: rollout.available
             ? readOnly && calendars.some((calendar) => calendar.selected)
@@ -669,7 +730,14 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
           lastConfirmedAt: connection.lastConfirmedAt?.toISOString() ?? null,
           calendars: calendars.map((calendar) => ({
             id: calendar.externalCalendarHash,
-            label: calendar.label,
+            label: calendar.displayLabel ?? calendar.label,
+            providerLabel: calendar.label,
+            displayLabel: calendar.displayLabel,
+            color: calendarDisplayColor(calendar),
+            defaultColor:
+              calendar.providerColor ?? calendarFallbackColor(calendar.externalCalendarHash),
+            providerColor: calendar.providerColor,
+            displayColor: calendar.displayColor,
             timeZone: calendar.timezone,
             primary: calendar.primary,
             selected: calendar.selected,
@@ -1174,6 +1242,39 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     const account = state.accounts.find(({ id }) => id === connectionId);
     if (!account) throw new CalendarIntegrationServiceError("not_found", "Account not found.");
     return account;
+  }
+
+  async function updateCalendarPreferences(input: {
+    ownerId: string;
+    connectionId: string;
+    calendarId: string;
+    displayLabel: string | null;
+    displayColor: string | null;
+    canWrite: boolean;
+  }): Promise<{ projectionEpoch: string; account: CalendarSettingsAccount }> {
+    if (!input.canWrite) throw new CalendarIntegrationServiceError("read_only", "Read only.");
+    if (!resolveCalendarIntegrationRolloutState(environment, input.ownerId).available) {
+      throw new CalendarIntegrationServiceError("unavailable", "Calendar preferences unavailable.");
+    }
+    const connectionId = localIdSchema.parse(input.connectionId);
+    const calendarId = calendarHandleSchema.parse(input.calendarId);
+    const displayLabel = input.displayLabel
+      ? calendarPreferenceLabelSchema.parse(input.displayLabel)
+      : null;
+    const displayColor = input.displayColor ? calendarColorSchema.parse(input.displayColor) : null;
+    const connection = await repository.getConnection(input.ownerId, connectionId);
+    if (!connection) throw new CalendarIntegrationServiceError("not_found", "Account not found.");
+    const updated = await repository.setCalendarPreferencesByHash(
+      input.ownerId,
+      connectionId,
+      calendarId,
+      { displayLabel, displayColor, now: clock() }
+    );
+    if (!updated) throw new CalendarIntegrationServiceError("not_found", "Calendar not found.");
+    const state = await accounts(input.ownerId, false);
+    const account = state.accounts.find(({ id }) => id === connectionId);
+    if (!account) throw new CalendarIntegrationServiceError("not_found", "Account not found.");
+    return { projectionEpoch: state.projectionEpoch, account };
   }
 
   function refreshToken(connection: CalendarConnection, config: CalendarIntegrationConfig): string {
@@ -1946,6 +2047,7 @@ export function createCalendarIntegrationService(options: CalendarIntegrationSer
     renewWatches,
     retryConnection,
     selectCalendar,
+    updateCalendarPreferences,
     syncDue
   };
 }

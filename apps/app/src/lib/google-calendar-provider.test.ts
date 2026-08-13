@@ -222,7 +222,8 @@ describe("Google Calendar provider", () => {
               accessRole: "owner",
               primary: true,
               selected: true,
-              timeZone: "Europe/Zagreb"
+              timeZone: "Europe/Zagreb",
+              backgroundColor: "#0b8043"
             }
           ],
           nextPageToken: "page-2"
@@ -246,6 +247,7 @@ describe("Google Calendar provider", () => {
       expect.objectContaining({
         label: "Personal Spoof 👩‍💻",
         primary: true,
+        providerColor: "#0B8043",
         selectable: true
       }),
       expect.objectContaining({ label: "Busy only", selectable: false })

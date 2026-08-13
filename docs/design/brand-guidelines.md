@@ -284,6 +284,14 @@ appearance. This calendar expansion adds no Uredan brand token, logo variant,
 or provider-specific design-system primitive. The accepted boundary is defined
 by [ADR 0027](../adr/0027-read-only-calendar-integrations.md).
 
+Calendar preferences may use a strict owner-chosen `#RRGGBB` display color as
+one subordinate swatch beside the visible calendar name. It never recolors the
+Google mark, provider/account state, task cards, dialogs, ordinary controls, or
+semantic feedback. The shared color picker's functional spectrum is an input
+affordance rather than a brand or ambient gradient. This narrow calendar
+exception does not authorize arbitrary colors for Lists, Labels, priorities,
+themes, selection, or any other domain.
+
 ## Misuse
 
 Do not:
