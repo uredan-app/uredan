@@ -795,9 +795,7 @@ test("keeps Settings and mobile Plan usable at 375 px", async ({ page }, testInf
   const staleSessionNotification = page
     .locator("[data-sonner-toast]")
     .filter({ hasText: "This offline capture session is no longer active." });
-  if (await staleSessionNotification.isVisible()) {
-    await staleSessionNotification.getByRole("button", { name: "Dismiss notification" }).click();
-  }
+  await expect(staleSessionNotification).toHaveCount(0);
   const mobileEventCard = page.locator(
     `[data-calendar-event-id="${calendarEvents.events[0]!.id}"]`
   );

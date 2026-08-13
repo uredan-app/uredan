@@ -1,6 +1,7 @@
 "use client";
 
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import type { OfflineCaptureSignOutState } from "@/lib/offline-sign-out";
 import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/planner";
@@ -145,7 +146,7 @@ export function RouteQuickAdd({
     enabled: offlineQuickAdd.initialized
   });
 
-  useEffect(() => () => offlineReplica.close(), [offlineReplica]);
+  useResourceLifetime(offlineReplica, (replica) => replica.close());
 
   useEffect(() => {
     if (portalMobileTrigger) setMobilePortalReady(true);

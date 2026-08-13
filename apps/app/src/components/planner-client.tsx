@@ -68,6 +68,7 @@ import {
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import {
@@ -2553,7 +2554,7 @@ export function PlannerClient({
     enabled: storageReady
   });
 
-  useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
+  useResourceLifetime(quickAddReplica, (replica) => replica.close());
 
   const setInspectedTask = useCallback(
     (task: PlannerTask | null) => {

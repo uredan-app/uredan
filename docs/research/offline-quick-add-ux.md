@@ -250,3 +250,85 @@ server, persistence, capability, or MCP contract changes.
   compact layouts.
 - Re-run online/offline capture, errors, read-only, keyboard shortcut, imports,
   formatting, architecture, MCP parity, lint, typecheck, and builds.
+
+## Narrow follow-up: development Strict Mode lifecycle
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+An authenticated user opening Planner or Tasks in local development remains in
+the ordinary online state while the browser and application server are
+reachable. React's development checks must not permanently close the
+device-local capture store or planner replica. This affects every development
+page load; success means healthy synchronization stays invisible and online-only
+task properties remain available without a false recovery notification.
+
+### Existing journey and regression surface
+
+The live desktop Planner, the accepted 375 px Planner reference, the Quick Add
+hook, replica ownership effects, IndexedDB adapter tests, and browser journeys
+were inspected. Edge reported `navigator.onLine === true`, no network
+throttling, an active HMR connection, and a successful `/api/sync` request while
+the mounted store reported offline and displayed `This offline capture session
+is no longer active.` The standard Planner and Tasks journeys should remain
+load -> interact, with zero added steps, controls, focus transitions, or
+notices.
+
+The regression surface is Planner, Tasks, and route-owned Quick Add mounting;
+real unmount and replica replacement; online/offline events; focus-triggered
+drain; pending device-local work; sign-out fencing; development Fast Refresh;
+and production cleanup. Layout, keyboard, touch, reduced-motion, loading,
+empty, read-only, rollback, conflict, and destructive behavior do not change.
+
+### Current pattern evidence
+
+The automatic, invisible healthy-sync pattern and its Todoist, Things, and
+Linear evidence remain applicable exactly as recorded above and in
+[offline sync UX](./offline-sync-ux.md). This repair introduces no new workflow
+or surface, so additional competitor research would not change the decision.
+React development Strict Mode deliberately replays an Effect setup and cleanup;
+the product resource lifetime must tolerate that replay while retaining real
+unmount cleanup.
+
+### Options and rejected alternatives
+
+1. Disable Strict Mode in development. Rejected because it hides unsafe Effect
+   ownership and removes an accepted development check from the whole app.
+2. Stop closing stores and replicas. Rejected because real unmounts and resource
+   replacements would retain IndexedDB, broadcast-channel, and subscription
+   resources.
+3. Defer owned-resource cleanup through a shared hook and cancel only the same
+   resource's pending cleanup when the Effect is immediately re-established.
+   Selected because replay preserves the resource, replacement still closes the
+   old resource, and a true unmount still closes exactly once.
+
+### Recommended integration and before/after steps
+
+Before, development Effect replay runs setup -> permanent cleanup -> setup on
+the same memoized resource, leaving the visible planner falsely offline. After,
+the same replay cancels the pending cleanup for that resource; dependency
+replacement cleans up the superseded resource, and actual unmount cleans up the
+current resource. User steps remain unchanged at zero delta.
+
+### State, responsive, accessibility, and data contract
+
+Desktop and 375 px layouts, pointer, touch, keyboard, focus, and reduced motion
+are unchanged because no rendered element changes. Healthy online state keeps
+Checklist, Repeat, Reminder, attachments, Status, and other online-only
+properties at their existing availability. Genuine offline, storage failure,
+read-only, pending, conflict, rollback, and destructive recovery retain their
+existing copy and controls. No task data, owner/session binding, entitlement,
+sync protocol, database, browser route, capability, or MCP contract changes.
+
+### Verification plan
+
+- Mount the real Quick Add hook under React Strict Mode and assert replay does
+  not dispose it or report offline; then unmount and assert one cleanup.
+- Unit-test the shared cleanup lifetime for replay, resource replacement, and
+  true unmount.
+- Remove the browser-test workaround that dismissed the stale-session error and
+  assert that error is absent in development-mode Planner.
+- Re-run focused unit coverage plus development Playwright at desktop and
+  375 px, followed by formatting, architecture, MCP parity, lint, typecheck,
+  relevant tests, and the app build.
