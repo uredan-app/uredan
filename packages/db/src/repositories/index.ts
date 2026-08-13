@@ -17,6 +17,7 @@ export * from "./recurrence";
 export * from "./reminder-push-deliveries";
 export * from "./reminders";
 export * from "./saved-views";
+export * from "./statuses";
 export * from "./subscriptions";
 export * from "./task-lists";
 export * from "./tasks";

@@ -12,6 +12,7 @@ import {
   createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
+  createTaskStatusRepository,
   getDb,
   profiles,
   reconcileOwnerTaskChanges,
@@ -496,7 +497,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               labels: createTaskLabelRepository(transaction),
               recurrence: createTaskRecurrenceRepository(transaction),
               reminders: createTaskReminderRepository(transaction),
-              attachments: createTaskAttachmentRepository(transaction)
+              attachments: createTaskAttachmentRepository(transaction),
+              statuses: createTaskStatusRepository(transaction)
             })
           )[0]!;
         };
@@ -960,7 +962,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               labels: createTaskLabelRepository(transaction),
               recurrence: createTaskRecurrenceRepository(transaction),
               reminders: createTaskReminderRepository(transaction),
-              attachments: createTaskAttachmentRepository(transaction)
+              attachments: createTaskAttachmentRepository(transaction),
+              statuses: createTaskStatusRepository(transaction)
             },
             { recurrencePreviewToday }
           );

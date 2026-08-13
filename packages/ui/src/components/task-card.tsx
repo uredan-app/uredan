@@ -16,6 +16,7 @@ import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
 import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-controls";
+import { TaskStatusIndicator, type TaskStatusOption } from "./task-status-picker";
 
 const taskCardSurfaceClassName =
   "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
@@ -59,6 +60,7 @@ export type TaskCardTask = {
     contentType: string;
   } | null;
   origin?: TaskOrigin | null;
+  status?: TaskStatusOption | null;
 };
 
 export type TaskCardProps = {
@@ -69,6 +71,7 @@ export type TaskCardProps = {
   durationControl?: React.ReactNode;
   plannedStartControl?: React.ReactNode;
   priorityControl?: React.ReactNode;
+  statusControl?: React.ReactNode;
   dueControl?: React.ReactNode;
   labelControl?: React.ReactNode;
   listControl?: React.ReactNode;
@@ -104,6 +107,7 @@ function getTaskMetadata(task: TaskCardTask): string[] {
   if (task.priority !== "none") {
     values.push(`${priorityLabels[task.priority]} priority`);
   }
+  if (task.status) values.push(`Status ${task.status.name}`);
   if (task.rolloverCount > 0) {
     values.push(`Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`);
   }
@@ -138,6 +142,7 @@ function TaskCard({
   durationControl,
   plannedStartControl,
   priorityControl,
+  statusControl,
   dueControl,
   labelControl,
   listControl,
@@ -335,6 +340,16 @@ function TaskCard({
               <CheckIcon className={cn(task.completed && "!size-3.5 stroke-[3]")} />
             </span>
           </Button>
+          {statusControl ? (
+            <span data-task-card-property-control="status" className="inline-flex min-w-0">
+              {statusControl}
+            </span>
+          ) : task.status ? (
+            <span className="inline-flex items-center gap-1.5 px-2 text-[0.6875rem] text-muted-foreground">
+              <TaskStatusIndicator colorToken={task.status.colorToken} />
+              {task.status.name}
+            </span>
+          ) : null}
           {priorityControl || task.priority !== "none" ? (
             <span
               data-task-card-optional-control="priority"

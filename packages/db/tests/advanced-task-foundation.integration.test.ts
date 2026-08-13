@@ -18,6 +18,7 @@ import {
   createTaskReminderRepository,
   createTaskRepository,
   createTaskSavedViewRepository,
+  createTaskStatusRepository,
   PushSubscriptionOwnershipConflictError,
   TaskListConflictError,
   TaskVersionConflictError,
@@ -394,6 +395,109 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     await expect(recurrence.getStatusesByTasks(ownerId, [nextTaskId])).resolves.toEqual([
       { taskId: nextTaskId, status: "paused" }
     ]);
+  });
+
+  it("provides global defaults, List overrides, and restores the last open status on reopen", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const listRepository = createTaskListRepository(harness.database);
+    const statusRepository = createTaskStatusRepository(harness.database);
+    const global = await statusRepository.listCatalog(ownerId);
+    expect(global.statuses.map(({ name, colorToken }) => ({ name, colorToken }))).toEqual([
+      { name: "New", colorToken: "blue" },
+      { name: "To Do", colorToken: "stone" },
+      { name: "Doing", colorToken: "amber" },
+      { name: "Done", colorToken: "green" }
+    ]);
+    const foreignGlobal = await statusRepository.listCatalog(otherOwnerId);
+    expect(foreignGlobal.id).not.toBe(global.id);
+    await expect(
+      statusRepository.replaceCatalog(
+        ownerId,
+        null,
+        global.version,
+        global.statuses.map((status, index) => ({
+          id: index === 0 ? foreignGlobal.statuses[0]!.id : status.id,
+          name: status.name,
+          colorToken: status.colorToken,
+          category: status.category,
+          isDefault: status.isDefault
+        }))
+      )
+    ).rejects.toBeInstanceOf(AdvancedEntityConflictError);
+    await expect(
+      statusRepository
+        .listCatalog(otherOwnerId)
+        .then(({ statuses }) => statuses.map(({ name }) => name))
+    ).resolves.toEqual(["New", "To Do", "Doing", "Done"]);
+
+    const list = await listRepository.create(ownerId, { name: "Client work" });
+    const custom = await statusRepository.setListMode(ownerId, list.id, false, global.version);
+    const edited = await statusRepository.replaceCatalog(
+      ownerId,
+      list.id,
+      custom.version,
+      custom.statuses.map((status) => ({
+        id: status.id,
+        name: status.name === "Doing" ? "In progress" : status.name,
+        colorToken: status.colorToken,
+        category: status.category,
+        isDefault: status.isDefault
+      }))
+    );
+    expect(edited.statuses.map(({ name }) => name)).toContain("In progress");
+
+    const createdTask = await taskRepository.create(ownerId, { title: "Review proposal" });
+    const [listedTask] = await listRepository.assignTasks(
+      ownerId,
+      { taskIds: [createdTask.id], listId: list.id },
+      { expectedVersions: { [createdTask.id]: createdTask.version } }
+    );
+    const doing = edited.statuses.find(({ name }) => name === "In progress")!;
+    const assignedDoing = await statusRepository.assign(
+      ownerId,
+      createdTask.id,
+      doing.id,
+      listedTask!.version
+    );
+    await expect(statusRepository.getForTasks(ownerId, [createdTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "In progress" }) })
+    ]);
+
+    const completed = await taskRepository.setCompletion(
+      ownerId,
+      createdTask.id,
+      true,
+      new Date("2026-08-10T09:00:00.000Z"),
+      { expectedVersion: assignedDoing.taskVersion }
+    );
+    const done = edited.statuses.find(
+      ({ category, isDefault }) => category === "complete" && isDefault
+    )!;
+    const assignedDone = await statusRepository.assign(
+      ownerId,
+      createdTask.id,
+      done.id,
+      completed.version
+    );
+    await expect(statusRepository.getForTasks(ownerId, [createdTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "Done" }) })
+    ]);
+
+    const reopened = await taskRepository.setCompletion(
+      ownerId,
+      createdTask.id,
+      false,
+      new Date("2026-08-10T10:00:00.000Z"),
+      { expectedVersion: assignedDone.taskVersion }
+    );
+    expect(reopened.completedAt).toBeNull();
+    await expect(statusRepository.getForTasks(ownerId, [createdTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "In progress" }) })
+    ]);
+
+    const inherited = await statusRepository.setListMode(ownerId, list.id, true, edited.version);
+    expect(inherited.inherited).toBe(true);
+    expect(inherited.statuses.map(({ name }) => name)).toEqual(["New", "To Do", "Doing", "Done"]);
   });
 
   it("claims a top-of-hour backlog owner-fairly before filling spare capacity", async () => {

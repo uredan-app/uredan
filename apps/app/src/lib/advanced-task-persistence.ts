@@ -7,6 +7,7 @@ import {
   taskAdvancedLabelsAndSavedViews,
   taskAdvancedRecurrence,
   taskAdvancedReminders,
+  taskAdvancedStatuses,
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
   type AdvancedTaskMutationCapabilityId
@@ -23,6 +24,7 @@ import {
   createTaskReminderRepository,
   createTaskRepository,
   createTaskSavedViewRepository,
+  createTaskStatusRepository,
   positionKeyFromLegacySortKey,
   recordOwnerTaskChanges,
   taskChecklistItems,
@@ -51,6 +53,7 @@ export type AdvancedRepositories = {
   recurrence: ReturnType<typeof createTaskRecurrenceRepository>;
   reminders: ReturnType<typeof createTaskReminderRepository>;
   savedViews: ReturnType<typeof createTaskSavedViewRepository>;
+  statuses: ReturnType<typeof createTaskStatusRepository>;
   tasks: ReturnType<typeof createTaskRepository>;
 };
 
@@ -71,6 +74,7 @@ export function createAdvancedRepositories(
     savedViews: database
       ? createTaskSavedViewRepository(database)
       : createTaskSavedViewRepository(),
+    statuses: database ? createTaskStatusRepository(database) : createTaskStatusRepository(),
     tasks: database ? createTaskRepository(database) : createTaskRepository()
   };
 }
@@ -300,6 +304,46 @@ function canonicalListLabel(label: TaskLabel): taskAdvancedLabelsAndSavedViews.L
   return taskAdvancedLabelsAndSavedViews.listLabelSchema.parse({
     ...canonicalLabel(label),
     listId: label.listId
+  });
+}
+
+function canonicalStatusCatalog(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["listCatalog"]>>
+) {
+  return taskAdvancedStatuses.taskStatusCatalogSchema.parse({
+    id: value.id,
+    listId: value.listId,
+    inherited: value.inherited,
+    version: value.version,
+    privateVersion: value.privateVersion,
+    statuses: value.statuses.map((status) => ({
+      id: status.id,
+      name: status.name,
+      normalizedName: status.normalizedName,
+      colorToken: status.colorToken,
+      category: status.category,
+      isDefault: status.isDefault,
+      position: status.position
+    }))
+  });
+}
+
+function canonicalStatusSelection(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["getForTasks"]>>[number]
+) {
+  return taskAdvancedStatuses.taskStatusSelectionSchema.parse({
+    taskId: value.taskId,
+    taskVersion: value.taskVersion,
+    catalog: canonicalStatusCatalog(value.catalog),
+    status: {
+      id: value.status.id,
+      name: value.status.name,
+      normalizedName: value.status.normalizedName,
+      colorToken: value.status.colorToken,
+      category: value.status.category,
+      isDefault: value.status.isDefault,
+      position: value.status.position
+    }
   });
 }
 
@@ -1782,6 +1826,82 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async listStatuses(ownerId, input) {
+      return canonicalStatusCatalog(
+        await repositories().statuses.listCatalog(ownerId, input.listId)
+      );
+    },
+
+    async updateStatusCatalog(ownerId, command) {
+      return canonicalStatusCatalog(
+        command.kind === "replace"
+          ? await repositories().statuses.replaceCatalog(
+              ownerId,
+              command.listId,
+              command.expectedVersion,
+              command.statuses
+            )
+          : await repositories().statuses.setListMode(
+              ownerId,
+              command.listId,
+              command.inherited,
+              command.expectedVersion
+            )
+      );
+    },
+
+    async getTaskStatuses(ownerId, input) {
+      return (await repositories().statuses.getForTasks(ownerId, input.taskIds)).map(
+        canonicalStatusSelection
+      );
+    },
+
+    async assignTaskStatus(ownerId, input) {
+      const [current] = await repositories().statuses.getForTasks(ownerId, [input.taskId]);
+      if (!current) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
+      if (!next) throw new ApplicationError("NOT_FOUND", "The status was not found.");
+      let expectedVersion = input.expectedTaskVersion;
+      const currentCompleted = current.status.category === "complete";
+      const nextCompleted = next.category === "complete";
+      if (currentCompleted !== nextCompleted) {
+        const recurrence = await repositories().recurrence.getByTask(ownerId, input.taskId);
+        if (recurrence?.status === "active" || recurrence?.status === "paused") {
+          throw new ApplicationError(
+            "CONFLICT",
+            nextCompleted
+              ? "Complete this recurring task with its Complete action."
+              : "Reopen this recurring task with its Reopen action."
+          );
+        }
+        const updated = await repositories().tasks.setCompletion(
+          ownerId,
+          input.taskId,
+          nextCompleted,
+          new Date(),
+          { expectedVersion },
+          nextCompleted
+            ? async (database) => {
+                await cancelTaskLifecycleReminder(
+                  createAdvancedRepositories(database).reminders,
+                  ownerId,
+                  input.taskId,
+                  "task_completed"
+                );
+              }
+            : undefined
+        );
+        expectedVersion = updated.version;
+      }
+      const assigned = await repositories().statuses.assign(
+        ownerId,
+        input.taskId,
+        input.statusId,
+        expectedVersion
+      );
+      return canonicalStatusSelection(assigned);
+    },
+
     async listSavedViews(ownerId, input) {
       return (await repositories().savedViews.list(ownerId, input)).map(canonicalSavedView);
     },
@@ -2377,6 +2497,26 @@ export function advancedMutationResources(
       }
     ];
   }
+  if ("selection" in output) {
+    const selection = recordValue(output.selection);
+    return [
+      {
+        kind: "task_status",
+        id: String(selection.taskId),
+        version: Number(selection.taskVersion)
+      }
+    ];
+  }
+  if ("catalog" in output) {
+    const catalog = recordValue(output.catalog);
+    return [
+      {
+        kind: "status_catalog",
+        id: String(catalog.id),
+        version: Number(catalog.version)
+      }
+    ];
+  }
   if ("labels" in output && Array.isArray(output.labels)) {
     return output.labels.map((value) => {
       const label = recordValue(value);
@@ -2523,6 +2663,21 @@ export async function replayAdvancedTaskMutation(input: {
         removed: true,
         version: Number(payload.expectedVersion)
       };
+    case "statuses.update": {
+      const command = recordValue(payload.command);
+      return {
+        catalog: await input.port.listStatuses(input.ownerId, {
+          listId: command.listId === null ? null : String(command.listId)
+        })
+      };
+    }
+    case "statuses.assign": {
+      const [selection] = await input.port.getTaskStatuses(input.ownerId, {
+        taskIds: [String(payload.taskId)]
+      });
+      if (!selection) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      return { selection };
+    }
     case "saved_views.apply": {
       const command = recordValue(payload.command);
       const viewId = String(command.kind === "create" ? command.id : command.viewId);

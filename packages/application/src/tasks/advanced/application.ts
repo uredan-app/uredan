@@ -21,6 +21,7 @@ import {
   type RecurrenceSeries
 } from "./recurrence";
 import type { Reminder } from "./reminders";
+import type { TaskStatusCatalog, TaskStatusCatalogCommand, TaskStatusSelection } from "./statuses";
 
 type SchemaInput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
   (typeof advancedCapabilitySchemasById)[Id]["input"]
@@ -125,6 +126,19 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"list_labels.remove">
   ): Promise<SchemaOutput<"list_labels.remove">>;
+  listStatuses(ownerId: string, input: SchemaInput<"statuses.list">): Promise<TaskStatusCatalog>;
+  updateStatusCatalog(
+    ownerId: string,
+    command: TaskStatusCatalogCommand
+  ): Promise<TaskStatusCatalog>;
+  getTaskStatuses(
+    ownerId: string,
+    input: SchemaInput<"statuses.get_for_tasks">
+  ): Promise<readonly TaskStatusSelection[]>;
+  assignTaskStatus(
+    ownerId: string,
+    input: SchemaInput<"statuses.assign">
+  ): Promise<TaskStatusSelection>;
   listSavedViews(
     ownerId: string,
     input: SchemaInput<"saved_views.list">
@@ -489,6 +503,42 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.removeListLabel(ownerId, parsed),
         "tasks:delete"
+      );
+    },
+
+    listStatuses(principal: ApplicationPrincipal, input: unknown) {
+      return read("statuses.list", principal, input, async (port, ownerId, parsed) => ({
+        catalog: await port.listStatuses(ownerId, parsed)
+      }));
+    },
+
+    updateStatusCatalog(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "statuses.update",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          catalog: await port.updateStatusCatalog(ownerId, command)
+        })
+      );
+    },
+
+    getTaskStatuses(principal: ApplicationPrincipal, input: unknown) {
+      return read("statuses.get_for_tasks", principal, input, async (port, ownerId, parsed) => ({
+        selections: await port.getTaskStatuses(ownerId, parsed)
+      }));
+    },
+
+    assignTaskStatus(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "statuses.assign",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          selection: await port.assignTaskStatus(ownerId, parsed)
+        })
       );
     },
 

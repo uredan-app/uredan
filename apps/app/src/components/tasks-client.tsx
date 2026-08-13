@@ -7,6 +7,7 @@ import {
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
+  effectivePlannerTaskStatus,
   getPlannerWeekStart,
   placementForGroup,
   type EntitlementView,
@@ -21,6 +22,7 @@ import {
   type BackgroundRefreshFocusSnapshot
 } from "@/lib/background-refresh-focus";
 import {
+  assignTaskStatus as assignCanonicalTaskStatus,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -118,6 +120,7 @@ import {
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
+  TaskStatusPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
@@ -5648,6 +5651,52 @@ export function TasksClient({
     }
   }
 
+  async function setInspectedTaskStatus(
+    task: PlannerTask,
+    status: NonNullable<PlannerTask["status"]>,
+    viewScoped = true
+  ): Promise<void> {
+    if (viewScoped ? taskViewReadOnly : readOnly) {
+      throw new Error("Statuses are unavailable while Tasks is read-only.");
+    }
+    if (mode === "live" && !offlineQuickAdd.online) {
+      throw new Error("Connect to the internet to change status.");
+    }
+    const currentTask =
+      tasksRef.current.find((candidate) => candidate.id === task.id) ??
+      braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
+      task;
+    if (currentTask.status?.id === status.id) return;
+    try {
+      const saved =
+        mode === "mock"
+          ? {
+              ...currentTask,
+              completed: status.category === "complete",
+              completedAt:
+                status.category === "complete"
+                  ? (currentTask.completedAt ?? new Date().toISOString())
+                  : null,
+              status,
+              version: (currentTask.version ?? 0) + 1
+            }
+          : await assignCanonicalTaskStatus(
+              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+              status
+            );
+      mergeTaskLocally(saved);
+      setError(null);
+      setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
+      if (mode === "live") {
+        void offlineQuickAdd.drain();
+        setRefreshRevision((current) => current + 1);
+      }
+    } catch (error) {
+      reconcileTaskSystemConflict(error, { draftPreserved: true });
+      throw error;
+    }
+  }
+
   async function assignInspectedTaskList(
     task: PlannerTask,
     listId: string | null,
@@ -6267,6 +6316,7 @@ export function TasksClient({
             <TaskCard
               task={{
                 ...plannerTask,
+                status: effectivePlannerTaskStatus(plannerTask),
                 listName: list?.name ?? null,
                 listIcon: list?.icon ?? null,
                 listColorToken: list?.colorToken ?? null,
@@ -6319,6 +6369,19 @@ export function TasksClient({
                     value={plannerTask.priority}
                     taskTitle={plannerTask.title}
                     onSelect={(priority) => updateInspectedTask(plannerTask, { priority }, false)}
+                  />
+                )
+              }
+              statusControl={
+                taskCardReadOnly ||
+                !effectivePlannerTaskStatus(plannerTask) ||
+                !plannerTask.statusOptions ? undefined : (
+                  <TaskStatusPicker
+                    taskTitle={plannerTask.title}
+                    value={effectivePlannerTaskStatus(plannerTask)!}
+                    options={plannerTask.statusOptions}
+                    offline={mode === "live" && !offlineQuickAdd.online}
+                    onSelect={(status) => setInspectedTaskStatus(plannerTask, status, false)}
                   />
                 )
               }
@@ -8652,6 +8715,7 @@ export function TasksClient({
                                   <TaskCard
                                     task={{
                                       ...task,
+                                      status: effectivePlannerTaskStatus(task),
                                       listName: list?.name ?? null,
                                       listIcon: list?.icon ?? null,
                                       listColorToken: list?.colorToken ?? null,
@@ -8710,6 +8774,21 @@ export function TasksClient({
                                           taskTitle={task.title}
                                           onSelect={(priority) =>
                                             updateInspectedTask(task, { priority })
+                                          }
+                                        />
+                                      )
+                                    }
+                                    statusControl={
+                                      taskCardReadOnly ||
+                                      !effectivePlannerTaskStatus(task) ||
+                                      !task.statusOptions ? undefined : (
+                                        <TaskStatusPicker
+                                          taskTitle={task.title}
+                                          value={effectivePlannerTaskStatus(task)!}
+                                          options={task.statusOptions}
+                                          offline={mode === "live" && !offlineQuickAdd.online}
+                                          onSelect={(status) =>
+                                            setInspectedTaskStatus(task, status)
                                           }
                                         />
                                       )
@@ -8944,6 +9023,7 @@ export function TasksClient({
                 onMove={moveInspectedTask}
                 onSetScheduledTime={setInspectedTaskScheduledTime}
                 onSetDue={setInspectedTaskDue}
+                onSetStatus={setInspectedTaskStatus}
                 onAssignList={assignInspectedTaskList}
                 labelOptions={allActiveLabels}
                 onSetLabels={setInspectedTaskLabels}

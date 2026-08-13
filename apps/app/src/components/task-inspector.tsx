@@ -1,7 +1,13 @@
 "use client";
 
 import { errorMessage } from "@/lib/error-message";
-import { BRAINDUMP_GROUP, taskGroup, type PlannerTask, type TaskPriority } from "@/lib/planner";
+import {
+  BRAINDUMP_GROUP,
+  effectivePlannerTaskStatus,
+  taskGroup,
+  type PlannerTask,
+  type TaskPriority
+} from "@/lib/planner";
 import {
   attachDraftsToTask,
   pendingTaskAttachmentItem,
@@ -31,6 +37,7 @@ import {
   TaskListIcon,
   TaskOriginLink,
   TaskPriorityPicker,
+  TaskStatusPicker,
   Textarea,
   type TaskAttachmentDraft,
   type TaskDayOption,
@@ -93,6 +100,7 @@ type TaskInspectorProps = {
   onMove: (task: PlannerTask, destination: string | null) => Promise<void>;
   onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
   onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
+  onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
   onAdvancedMetadataChange: (
     taskId: string,
@@ -191,11 +199,13 @@ function TaskInspector({
   onMove,
   onSetScheduledTime,
   onSetDue,
+  onSetStatus,
   onAssignList,
   onAdvancedMetadataChange,
   onTaskCreated,
   onDelete
 }: TaskInspectorProps) {
+  const effectiveStatus = effectivePlannerTaskStatus(task);
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
   const notesId = `${fieldPrefix}-notes`;
@@ -980,7 +990,30 @@ function TaskInspector({
           {attachmentError ? <InlineError>{attachmentError}</InlineError> : null}
         </section>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-2">
+            <span className="block text-sm font-medium">Status</span>
+            {effectiveStatus && task.statusOptions ? (
+              <TaskStatusPicker
+                taskTitle={task.title}
+                value={effectiveStatus}
+                options={task.statusOptions}
+                trigger="field"
+                readOnly={readOnly}
+                offline={mode === "live" && !online}
+                onSelect={(status) => onSetStatus(task, status)}
+              />
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+                className="w-full justify-start font-normal"
+              >
+                Status unavailable
+              </Button>
+            )}
+          </div>
           <div className="space-y-2">
             <span className="block text-sm font-medium">Planned time</span>
             <TaskDurationPicker

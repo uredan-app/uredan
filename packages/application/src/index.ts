@@ -202,6 +202,7 @@ export * from "./tasks/advanced/capability-schemas";
 export * as taskAdvancedIdempotency from "./tasks/advanced/idempotency";
 export * as taskAdvancedImports from "./tasks/advanced/imports";
 export * as taskAdvancedLabelsAndSavedViews from "./tasks/advanced/labels-saved-views";
+export * as taskAdvancedStatuses from "./tasks/advanced/statuses";
 export * as taskAdvancedRecurrence from "./tasks/advanced/recurrence";
 export * as taskAdvancedReminders from "./tasks/advanced/reminders";
 export * as taskAdvancedShared from "./tasks/advanced/shared";

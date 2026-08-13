@@ -1,0 +1,675 @@
+import { randomUUID } from "node:crypto";
+
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { z } from "zod";
+
+import {
+  advancedEntityIdSchema,
+  advancedEntityVersionSchema,
+  advancedLabelColorTokenSchema,
+  advancedNameSchema
+} from "../advanced-task-inputs";
+import { getDb } from "../client";
+import {
+  taskLists,
+  taskOrganization,
+  taskStatusCatalogs,
+  taskStatusDefinitions,
+  taskStatusSelections,
+  tasks,
+  type TaskStatusCatalog,
+  type TaskStatusDefinition
+} from "../schema";
+import {
+  AdvancedEntityConflictError,
+  AdvancedEntityNotFoundError,
+  AdvancedEntityVersionConflictError,
+  bumpOwnedTaskVersion,
+  normalizeAdvancedName,
+  requireOwnedTask
+} from "./advanced-task-helpers";
+import {
+  lockTaskOwner,
+  runTaskTransaction,
+  taskVersion,
+  type TaskRepositoryDatabase
+} from "./task-helpers";
+
+export const DEFAULT_TASK_STATUSES = [
+  { name: "New", colorToken: "blue", category: "not_started", isDefault: true },
+  { name: "To Do", colorToken: "stone", category: "not_started", isDefault: false },
+  { name: "Doing", colorToken: "amber", category: "in_progress", isDefault: false },
+  { name: "Done", colorToken: "green", category: "complete", isDefault: true }
+] as const;
+
+const statusCategorySchema = z.enum(["not_started", "in_progress", "complete"]);
+const statusDraftSchema = z
+  .object({
+    id: advancedEntityIdSchema,
+    name: advancedNameSchema,
+    colorToken: advancedLabelColorTokenSchema,
+    category: statusCategorySchema,
+    isDefault: z.boolean()
+  })
+  .strict();
+const statusDraftsSchema = z
+  .array(statusDraftSchema)
+  .min(2)
+  .max(20)
+  .superRefine((statuses, context) => {
+    if (new Set(statuses.map(({ id }) => id)).size !== statuses.length) {
+      context.addIssue({ code: "custom", message: "Status IDs must be unique." });
+    }
+    if (new Set(statuses.map(({ name }) => normalizeAdvancedName(name))).size !== statuses.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Status names must be unique without regard to case."
+      });
+    }
+    if (
+      statuses.filter(({ category, isDefault }) => category !== "complete" && isDefault).length !==
+      1
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Exactly one non-complete status must be the default."
+      });
+    }
+    if (
+      statuses.filter(({ category, isDefault }) => category === "complete" && isDefault).length !==
+      1
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Exactly one complete status must be the default."
+      });
+    }
+  });
+
+async function listDefinitions<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  catalogId: string
+): Promise<TaskStatusDefinition[]> {
+  return database
+    .select()
+    .from(taskStatusDefinitions)
+    .where(
+      and(
+        eq(taskStatusDefinitions.ownerId, ownerId),
+        eq(taskStatusDefinitions.catalogId, catalogId)
+      )
+    )
+    .orderBy(asc(taskStatusDefinitions.position), asc(taskStatusDefinitions.id));
+}
+
+async function requireOwnedList<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  listId: string,
+  lock = false
+) {
+  let query = database
+    .select()
+    .from(taskLists)
+    .where(and(eq(taskLists.ownerId, ownerId), eq(taskLists.id, listId)));
+  if (lock) query = query.for("update") as typeof query;
+  const [list] = await query.limit(1);
+  if (!list) throw new AdvancedEntityNotFoundError("List");
+  return list;
+}
+
+async function loadOwnCatalog<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  listId: string | null,
+  lock = false
+): Promise<TaskStatusCatalog | null> {
+  let query = database
+    .select()
+    .from(taskStatusCatalogs)
+    .where(
+      and(
+        eq(taskStatusCatalogs.ownerId, ownerId),
+        listId === null ? isNull(taskStatusCatalogs.listId) : eq(taskStatusCatalogs.listId, listId)
+      )
+    );
+  if (lock) query = query.for("update") as typeof query;
+  const [catalog] = await query.limit(1);
+  return catalog ?? null;
+}
+
+async function createDefaultGlobalCatalog<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string
+): Promise<TaskStatusCatalog> {
+  const now = new Date();
+  const id = randomUUID();
+  await database
+    .insert(taskStatusCatalogs)
+    .values({
+      id,
+      ownerId,
+      listId: null,
+      inherited: false,
+      version: 1,
+      createdAt: now,
+      updatedAt: now
+    })
+    .onConflictDoNothing();
+  const catalog = await loadOwnCatalog(database, ownerId, null, true);
+  if (!catalog)
+    throw new AdvancedEntityConflictError("The default status catalog was not created.");
+  const existing = await listDefinitions(database, ownerId, catalog.id);
+  if (existing.length === 0) {
+    await database
+      .insert(taskStatusDefinitions)
+      .values(
+        DEFAULT_TASK_STATUSES.map((status, position) => ({
+          id: randomUUID(),
+          ownerId,
+          catalogId: catalog.id,
+          name: status.name,
+          normalizedName: normalizeAdvancedName(status.name),
+          colorToken: status.colorToken,
+          category: status.category,
+          isDefault: status.isDefault,
+          position,
+          createdAt: now,
+          updatedAt: now
+        }))
+      )
+      .onConflictDoNothing();
+  }
+  return catalog;
+}
+
+async function requireGlobalCatalog<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string
+): Promise<TaskStatusCatalog> {
+  return (
+    (await loadOwnCatalog(database, ownerId, null, true)) ??
+    createDefaultGlobalCatalog(database, ownerId)
+  );
+}
+
+async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  listId: string | null
+): Promise<{
+  catalog: TaskStatusCatalog;
+  privateCatalog: TaskStatusCatalog | null;
+  definitions: TaskStatusDefinition[];
+  inherited: boolean;
+}> {
+  const global = await requireGlobalCatalog(database, ownerId);
+  if (listId === null) {
+    return {
+      catalog: global,
+      privateCatalog: global,
+      definitions: await listDefinitions(database, ownerId, global.id),
+      inherited: false
+    };
+  }
+  await requireOwnedList(database, ownerId, listId);
+  const privateCatalog = await loadOwnCatalog(database, ownerId, listId);
+  if (!privateCatalog || privateCatalog.inherited) {
+    return {
+      catalog: global,
+      privateCatalog,
+      definitions: await listDefinitions(database, ownerId, global.id),
+      inherited: true
+    };
+  }
+  return {
+    catalog: privateCatalog,
+    privateCatalog,
+    definitions: await listDefinitions(database, ownerId, privateCatalog.id),
+    inherited: false
+  };
+}
+
+async function taskListId<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskId: string
+): Promise<string | null> {
+  const [organization] = await database
+    .select({ listId: taskOrganization.listId })
+    .from(taskOrganization)
+    .where(and(eq(taskOrganization.ownerId, ownerId), eq(taskOrganization.taskId, taskId)))
+    .limit(1);
+  return organization?.listId ?? null;
+}
+
+function defaultDefinition(definitions: readonly TaskStatusDefinition[], completed: boolean) {
+  const status = definitions.find(
+    ({ category, isDefault }) => (category === "complete") === completed && isDefault
+  );
+  if (!status)
+    throw new AdvancedEntityConflictError("The status catalog is missing a lifecycle default.");
+  return status;
+}
+
+export function createTaskStatusRepository<
+  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
+>(
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+) {
+  return {
+    async listCatalog(ownerId: string, listId: string | null = null) {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const effective = await effectiveCatalog(transaction, ownerId, listId);
+        return {
+          id: effective.catalog.id,
+          listId,
+          inherited: effective.inherited,
+          version: effective.inherited
+            ? (effective.privateCatalog?.version ?? effective.catalog.version)
+            : effective.catalog.version,
+          privateVersion: effective.privateCatalog?.version ?? null,
+          statuses: effective.definitions
+        };
+      });
+    },
+
+    async replaceCatalog(
+      ownerId: string,
+      listId: string | null,
+      expectedVersion: number,
+      statusesValue: unknown
+    ) {
+      const statuses = statusDraftsSchema.parse(statusesValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        if (listId !== null) await requireOwnedList(transaction, ownerId, listId, true);
+        const catalog =
+          listId === null
+            ? await requireGlobalCatalog(transaction, ownerId)
+            : await loadOwnCatalog(transaction, ownerId, listId, true);
+        if (!catalog) throw new AdvancedEntityNotFoundError("status catalog");
+        if (catalog.version !== expectedVersion) {
+          throw new AdvancedEntityVersionConflictError(
+            "status catalog",
+            expectedVersion,
+            catalog.version
+          );
+        }
+        if (catalog.inherited) {
+          throw new AdvancedEntityConflictError(
+            "Enable custom statuses before editing this List workflow."
+          );
+        }
+        const current = await listDefinitions(transaction, ownerId, catalog.id);
+        const nextIds = new Set(statuses.map(({ id }) => id));
+        const removedIds = current.filter(({ id }) => !nextIds.has(id)).map(({ id }) => id);
+        if (removedIds.length > 0) {
+          const [selection] = await transaction
+            .select({ statusId: taskStatusSelections.statusId })
+            .from(taskStatusSelections)
+            .where(
+              and(
+                eq(taskStatusSelections.ownerId, ownerId),
+                or(
+                  inArray(taskStatusSelections.statusId, removedIds),
+                  inArray(taskStatusSelections.lastNonCompleteStatusId, removedIds)
+                )
+              )
+            )
+            .limit(1);
+          if (selection) {
+            throw new AdvancedEntityConflictError(
+              "Reassign tasks before removing an assigned status."
+            );
+          }
+          await transaction
+            .delete(taskStatusDefinitions)
+            .where(
+              and(
+                eq(taskStatusDefinitions.ownerId, ownerId),
+                eq(taskStatusDefinitions.catalogId, catalog.id),
+                inArray(taskStatusDefinitions.id, removedIds)
+              )
+            );
+        }
+        const now = new Date();
+        const currentIds = new Set(current.map(({ id }) => id));
+        for (const [position, status] of statuses.entries()) {
+          const values = {
+            name: status.name,
+            normalizedName: normalizeAdvancedName(status.name),
+            colorToken: status.colorToken,
+            category: status.category,
+            isDefault: status.isDefault,
+            position,
+            updatedAt: now
+          };
+          if (currentIds.has(status.id)) {
+            const [updatedDefinition] = await transaction
+              .update(taskStatusDefinitions)
+              .set(values)
+              .where(
+                and(
+                  eq(taskStatusDefinitions.ownerId, ownerId),
+                  eq(taskStatusDefinitions.catalogId, catalog.id),
+                  eq(taskStatusDefinitions.id, status.id)
+                )
+              )
+              .returning({ id: taskStatusDefinitions.id });
+            if (!updatedDefinition) {
+              throw new AdvancedEntityConflictError("The status catalog changed.");
+            }
+          } else {
+            const [createdDefinition] = await transaction
+              .insert(taskStatusDefinitions)
+              .values({
+                id: status.id,
+                ownerId,
+                catalogId: catalog.id,
+                ...values,
+                createdAt: now
+              })
+              .onConflictDoNothing()
+              .returning({ id: taskStatusDefinitions.id });
+            if (!createdDefinition) {
+              throw new AdvancedEntityConflictError("The status could not be added.");
+            }
+          }
+        }
+        const [updated] = await transaction
+          .update(taskStatusCatalogs)
+          .set({ version: sql`${taskStatusCatalogs.version} + 1`, updatedAt: now })
+          .where(
+            and(
+              eq(taskStatusCatalogs.ownerId, ownerId),
+              eq(taskStatusCatalogs.id, catalog.id),
+              eq(taskStatusCatalogs.version, expectedVersion)
+            )
+          )
+          .returning();
+        if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
+        return {
+          id: updated.id,
+          listId,
+          inherited: false,
+          version: updated.version,
+          privateVersion: updated.version,
+          statuses: await listDefinitions(transaction, ownerId, updated.id)
+        };
+      });
+    },
+
+    async setListMode(
+      ownerId: string,
+      listId: string,
+      inherited: boolean,
+      expectedVersion: number
+    ) {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        await requireOwnedList(transaction, ownerId, listId, true);
+        const global = await requireGlobalCatalog(transaction, ownerId);
+        let catalog = await loadOwnCatalog(transaction, ownerId, listId, true);
+        const now = new Date();
+        if (!catalog) {
+          if (expectedVersion !== global.version) {
+            throw new AdvancedEntityConflictError("The inherited status catalog changed.");
+          }
+          const [created] = await transaction
+            .insert(taskStatusCatalogs)
+            .values({
+              id: randomUUID(),
+              ownerId,
+              listId,
+              inherited,
+              version: 1,
+              createdAt: now,
+              updatedAt: now
+            })
+            .returning();
+          catalog = created!;
+          if (!inherited) {
+            const globalDefinitions = await listDefinitions(transaction, ownerId, global.id);
+            await transaction.insert(taskStatusDefinitions).values(
+              globalDefinitions.map((status) => ({
+                ...status,
+                id: randomUUID(),
+                catalogId: catalog!.id,
+                createdAt: now,
+                updatedAt: now
+              }))
+            );
+          }
+        } else {
+          if (catalog.version !== expectedVersion) {
+            throw new AdvancedEntityVersionConflictError(
+              "status catalog",
+              expectedVersion,
+              catalog.version
+            );
+          }
+          if (catalog.inherited === inherited) {
+            throw new AdvancedEntityConflictError(
+              inherited
+                ? "This List already uses global statuses."
+                : "This List already uses custom statuses."
+            );
+          }
+          const hasDefinitions =
+            (await listDefinitions(transaction, ownerId, catalog.id)).length > 0;
+          if (!inherited && !hasDefinitions) {
+            const globalDefinitions = await listDefinitions(transaction, ownerId, global.id);
+            await transaction.insert(taskStatusDefinitions).values(
+              globalDefinitions.map((status) => ({
+                ...status,
+                id: randomUUID(),
+                catalogId: catalog!.id,
+                createdAt: now,
+                updatedAt: now
+              }))
+            );
+          }
+          const [updated] = await transaction
+            .update(taskStatusCatalogs)
+            .set({
+              inherited,
+              version: sql`${taskStatusCatalogs.version} + 1`,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskStatusCatalogs.ownerId, ownerId),
+                eq(taskStatusCatalogs.id, catalog.id),
+                eq(taskStatusCatalogs.version, expectedVersion)
+              )
+            )
+            .returning();
+          catalog = updated!;
+        }
+        const effective = inherited ? global : catalog;
+        return {
+          id: effective.id,
+          listId,
+          inherited,
+          version: catalog.version,
+          privateVersion: catalog.version,
+          statuses: await listDefinitions(transaction, ownerId, effective.id)
+        };
+      });
+    },
+
+    async getForTasks(ownerId: string, taskIdsValue: unknown) {
+      const taskIds = z
+        .array(advancedEntityIdSchema)
+        .min(1)
+        .max(10_000)
+        .refine((values) => new Set(values).size === values.length)
+        .parse(taskIdsValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const rows = await transaction
+          .select({
+            id: tasks.id,
+            completedAt: tasks.completedAt,
+            version: tasks.version,
+            listId: taskOrganization.listId
+          })
+          .from(tasks)
+          .leftJoin(
+            taskOrganization,
+            and(eq(taskOrganization.ownerId, tasks.ownerId), eq(taskOrganization.taskId, tasks.id))
+          )
+          .where(and(eq(tasks.ownerId, ownerId), inArray(tasks.id, taskIds)));
+        if (rows.length !== taskIds.length) throw new AdvancedEntityNotFoundError("task");
+        const tasksById = new Map(rows.map((task) => [task.id, task]));
+        const effectiveByList = new Map<
+          string,
+          Awaited<ReturnType<typeof effectiveCatalog<TQueryResult>>>
+        >();
+        for (const listId of new Set(rows.map(({ listId }) => listId ?? ""))) {
+          effectiveByList.set(listId, await effectiveCatalog(transaction, ownerId, listId || null));
+        }
+        const storedSelections = await transaction
+          .select({
+            taskId: taskStatusSelections.taskId,
+            catalogId: taskStatusSelections.catalogId,
+            statusId: taskStatusSelections.statusId,
+            lastNonCompleteStatusId: taskStatusSelections.lastNonCompleteStatusId
+          })
+          .from(taskStatusSelections)
+          .where(
+            and(
+              eq(taskStatusSelections.ownerId, ownerId),
+              inArray(taskStatusSelections.taskId, taskIds)
+            )
+          );
+        const selectionsByTaskCatalog = new Map(
+          storedSelections.map((selection) => [
+            `${selection.taskId}:${selection.catalogId}`,
+            selection
+          ])
+        );
+        const result = [];
+        for (const taskId of taskIds) {
+          const task = tasksById.get(taskId)!;
+          const effective = effectiveByList.get(task.listId ?? "")!;
+          const stored = selectionsByTaskCatalog.get(`${task.id}:${effective.catalog.id}`);
+          const completed = task.completedAt !== null;
+          const selectedId =
+            !completed &&
+            effective.definitions.find(({ id }) => id === stored?.statusId)?.category === "complete"
+              ? stored?.lastNonCompleteStatusId
+              : stored?.statusId;
+          const selected = effective.definitions.find(({ id }) => id === selectedId);
+          const status =
+            selected && (selected.category === "complete") === completed
+              ? selected
+              : defaultDefinition(effective.definitions, completed);
+          result.push({
+            taskId: task.id,
+            taskVersion: taskVersion(task),
+            catalog: {
+              id: effective.catalog.id,
+              listId: task.listId ?? null,
+              inherited: effective.inherited,
+              version: effective.inherited
+                ? (effective.privateCatalog?.version ?? effective.catalog.version)
+                : effective.catalog.version,
+              privateVersion: effective.privateCatalog?.version ?? null,
+              statuses: effective.definitions
+            },
+            status
+          });
+        }
+        return result;
+      });
+    },
+
+    async assign(ownerId: string, taskId: string, statusId: string, expectedTaskVersion: number) {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const task = await requireOwnedTask(transaction, ownerId, taskId, {
+          activeOnly: true,
+          forUpdate: true
+        });
+        if (task.version !== expectedTaskVersion) {
+          throw new AdvancedEntityVersionConflictError("task", expectedTaskVersion, task.version);
+        }
+        const listId = await taskListId(transaction, ownerId, taskId);
+        const effective = await effectiveCatalog(transaction, ownerId, listId);
+        const status = effective.definitions.find(({ id }) => id === statusId);
+        if (!status) throw new AdvancedEntityNotFoundError("status");
+        const [previousSelection] = await transaction
+          .select({
+            statusId: taskStatusSelections.statusId,
+            lastNonCompleteStatusId: taskStatusSelections.lastNonCompleteStatusId
+          })
+          .from(taskStatusSelections)
+          .where(
+            and(
+              eq(taskStatusSelections.ownerId, ownerId),
+              eq(taskStatusSelections.taskId, taskId),
+              eq(taskStatusSelections.catalogId, effective.catalog.id)
+            )
+          )
+          .limit(1);
+        const previousStatus = effective.definitions.find(
+          ({ id }) => id === previousSelection?.statusId
+        );
+        const lastNonCompleteStatusId =
+          status.category !== "complete"
+            ? status.id
+            : previousStatus?.category !== "complete"
+              ? previousStatus?.id
+              : previousSelection?.lastNonCompleteStatusId;
+        const taskVersion = await bumpOwnedTaskVersion(
+          transaction,
+          ownerId,
+          taskId,
+          expectedTaskVersion
+        );
+        const now = new Date();
+        await transaction
+          .insert(taskStatusSelections)
+          .values({
+            ownerId,
+            taskId,
+            catalogId: effective.catalog.id,
+            statusId,
+            lastNonCompleteStatusId,
+            createdAt: now,
+            updatedAt: now
+          })
+          .onConflictDoUpdate({
+            target: [
+              taskStatusSelections.ownerId,
+              taskStatusSelections.taskId,
+              taskStatusSelections.catalogId
+            ],
+            set: { statusId, lastNonCompleteStatusId, updatedAt: now }
+          });
+        return {
+          taskId,
+          taskVersion,
+          catalog: {
+            id: effective.catalog.id,
+            listId,
+            inherited: effective.inherited,
+            version: effective.inherited
+              ? (effective.privateCatalog?.version ?? effective.catalog.version)
+              : effective.catalog.version,
+            privateVersion: effective.privateCatalog?.version ?? null,
+            statuses: effective.definitions
+          },
+          status
+        };
+      });
+    }
+  };
+}
+
+export type TaskStatusRepository = ReturnType<typeof createTaskStatusRepository>;

@@ -1,7 +1,8 @@
 import {
   plannerRecurrencePreviewTemplate,
   type PlannerRecurrencePreviewTemplate,
-  type PlannerTask
+  type PlannerTask,
+  type PlannerTaskStatus
 } from "./planner";
 import { readTaskSystemJson } from "./task-system-request";
 
@@ -42,6 +43,8 @@ export type TaskSystemTaskPayload = {
     kind: "google_calendar";
     externalHref: string | null;
   } | null;
+  status?: PlannerTaskStatus;
+  statusOptions?: PlannerTaskStatus[];
   deletedAt?: string;
 };
 
@@ -81,7 +84,59 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     ...("reminder" in task ? { reminder: task.reminder } : {}),
     ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
     ...("origin" in task ? { origin: task.origin ?? null } : {}),
+    ...("status" in task ? { status: task.status, statusOptions: task.statusOptions } : {}),
     ...(task.deletedAt ? { trashed: true } : {})
+  };
+}
+
+type TaskStatusSelectionPayload = {
+  taskId: string;
+  taskVersion: number;
+  status: PlannerTaskStatus;
+  catalog: { statuses: PlannerTaskStatus[] };
+};
+
+export async function loadTaskStatuses(
+  taskIds: readonly string[]
+): Promise<TaskStatusSelectionPayload[]> {
+  if (taskIds.length === 0) return [];
+  const payload = await readTaskSystemJson<{ selections: TaskStatusSelectionPayload[] }>(
+    await fetch("/api/task-system/statuses/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ taskIds })
+    }),
+    "Task statuses could not be loaded."
+  );
+  return payload.selections;
+}
+
+export async function assignTaskStatus(
+  task: PlannerTask,
+  status: PlannerTaskStatus
+): Promise<PlannerTask> {
+  const payload = await readTaskSystemJson<{ selection: TaskStatusSelectionPayload }>(
+    await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/status`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        idempotencyKey: createMutationId(),
+        expectedTaskVersion: task.version ?? 0,
+        statusId: status.id
+      })
+    }),
+    "Status could not be changed."
+  );
+  return {
+    ...task,
+    version: payload.selection.taskVersion,
+    completed: payload.selection.status.category === "complete",
+    completedAt:
+      payload.selection.status.category === "complete"
+        ? (task.completedAt ?? new Date().toISOString())
+        : null,
+    status: payload.selection.status,
+    statusOptions: payload.selection.catalog.statuses
   };
 }
 

@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { createApplicationServerRuntime } from "@/lib/application-server";
+import { getReadableAdvancedBrowserTaskApplication } from "@/lib/advanced-task-system-server";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { getCalendarAccountsState } from "@/lib/calendar-integration-service";
 import {
@@ -25,6 +26,53 @@ import { getReadableBrowserTaskApplication } from "@/lib/task-application-server
 import SettingsLoading from "./loading";
 import { SettingsClient } from "./settings-client";
 import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
+
+const mockStatusSettings = {
+  catalog: {
+    id: "10000000-0000-4000-8000-000000000001",
+    listId: null,
+    inherited: false,
+    version: 1,
+    privateVersion: 1,
+    statuses: [
+      {
+        id: "10000000-0000-4000-8000-000000000011",
+        name: "New",
+        colorToken: "blue" as const,
+        category: "not_started" as const,
+        isDefault: true,
+        position: 0
+      },
+      {
+        id: "10000000-0000-4000-8000-000000000012",
+        name: "To Do",
+        colorToken: "stone" as const,
+        category: "not_started" as const,
+        isDefault: false,
+        position: 1
+      },
+      {
+        id: "10000000-0000-4000-8000-000000000013",
+        name: "Doing",
+        colorToken: "amber" as const,
+        category: "in_progress" as const,
+        isDefault: false,
+        position: 2
+      },
+      {
+        id: "10000000-0000-4000-8000-000000000014",
+        name: "Done",
+        colorToken: "green" as const,
+        category: "complete" as const,
+        isDefault: true,
+        position: 3
+      }
+    ]
+  },
+  lists: [{ id: "20000000-0000-4000-8000-000000000001", name: "Work" }],
+  readOnly: false,
+  mock: true
+};
 
 async function settingsMcpAccess(input: {
   loadConnections: boolean;
@@ -145,6 +193,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         timezone={timezone}
         workingHours={{ startMinutes: 540, endMinutes: 1020 }}
         planningIncrementMinutes={5}
+        statusSettings={activeSection === "statuses" ? mockStatusSettings : null}
         user={{
           id: session.user.id,
           name: session.user.name ?? session.user.email,
@@ -170,12 +219,17 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
   const context = await getReadablePlannerContext(requestHeaders);
   const applicationRuntime = createApplicationServerRuntime(requestHeaders);
   const taskApplication = await getReadableBrowserTaskApplication(requestHeaders);
+  const statusApplication =
+    activeSection === "statuses"
+      ? await getReadableAdvancedBrowserTaskApplication(requestHeaders)
+      : null;
   const [
     preferencesResult,
     workingHoursResult,
     planningIncrementResult,
     mcpAccess,
-    calendarAccess
+    calendarAccess,
+    statusSettingsResult
   ] = await Promise.all([
     applicationRuntime.application.getPreferences(createTrustedBrowserPrincipal(session.user.id)),
     taskApplication.application.getWorkingHours(taskApplication.principal, {}),
@@ -191,7 +245,15 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       session.user.id,
       !context.entitlement.canWrite,
       activeSection === "integrations"
-    )
+    ),
+    statusApplication
+      ? Promise.all([
+          statusApplication.application.listStatuses(statusApplication.principal, {
+            listId: null
+          }),
+          taskApplication.application.listListsV3(taskApplication.principal, { archived: false })
+        ])
+      : Promise.resolve(null)
   ]);
   if (activeSection === "ai-access" && !mcpAccess) redirect(settingsSectionPath("profile"));
   if (activeSection === "integrations" && !calendarAccess) {
@@ -219,6 +281,15 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
       timezone={preferences.timezone}
       workingHours={workingHoursResult.workingHours}
       planningIncrementMinutes={planningIncrementResult.planningIncrementMinutes}
+      statusSettings={
+        statusSettingsResult
+          ? {
+              catalog: statusSettingsResult[0].catalog,
+              lists: statusSettingsResult[1].lists.map(({ id, name }) => ({ id, name })),
+              readOnly: !context.entitlement.canWrite
+            }
+          : null
+      }
       user={{
         id: context.session.user.id,
         name: context.session.user.name ?? context.session.user.email,

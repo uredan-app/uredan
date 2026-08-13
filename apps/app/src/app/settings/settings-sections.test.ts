@@ -7,6 +7,7 @@ describe("settings routes", () => {
     expect(settingsSectionIds.map(settingsSectionPath)).toEqual([
       "/settings/profile",
       "/settings/planning",
+      "/settings/statuses",
       "/settings/appearance",
       "/settings/notifications",
       "/settings/integrations",

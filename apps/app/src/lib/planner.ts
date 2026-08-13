@@ -2,6 +2,58 @@ import { addDays, differenceInCalendarWeeks, format, parseISO, startOfWeek } fro
 
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
+export type PlannerTaskStatus = {
+  id: string;
+  name: string;
+  colorToken: "stone" | "blue" | "teal" | "green" | "amber" | "orange" | "rose" | "violet";
+  category: "not_started" | "in_progress" | "complete";
+  isDefault: boolean;
+  position: number;
+};
+
+export const DEFAULT_PLANNER_TASK_STATUSES: PlannerTaskStatus[] = [
+  {
+    id: "10000000-0000-4000-8000-000000000011",
+    name: "New",
+    colorToken: "blue",
+    category: "not_started",
+    isDefault: true,
+    position: 0
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000012",
+    name: "To Do",
+    colorToken: "stone",
+    category: "not_started",
+    isDefault: false,
+    position: 1
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000013",
+    name: "Doing",
+    colorToken: "amber",
+    category: "in_progress",
+    isDefault: false,
+    position: 2
+  },
+  {
+    id: "10000000-0000-4000-8000-000000000014",
+    name: "Done",
+    colorToken: "green",
+    category: "complete",
+    isDefault: true,
+    position: 3
+  }
+];
+
+export function effectivePlannerTaskStatus(task: PlannerTask): PlannerTaskStatus | undefined {
+  const selected = task.status;
+  if (selected && (selected.category === "complete") === task.completed) return selected;
+  return task.statusOptions?.find(
+    ({ category, isDefault }) => (category === "complete") === task.completed && isDefault
+  );
+}
+
 export type PlannerTaskReminder = {
   localDate: string;
   localTime: string;
@@ -94,6 +146,8 @@ export interface PlannerTask {
     externalHref: string | null;
   } | null;
   trashed?: boolean;
+  status?: PlannerTaskStatus;
+  statusOptions?: PlannerTaskStatus[];
 }
 
 export interface EntitlementView {
@@ -251,7 +305,7 @@ export function moveTaskToGroup(
 export function createDemoTasks(today: string): PlannerTask[] {
   const [tomorrow] = getPlannerDates(today, 2).slice(1);
 
-  return [
+  const tasks: PlannerTask[] = [
     {
       id: "demo-focus",
       title: "Shape the day before it shapes you",
@@ -325,4 +379,9 @@ export function createDemoTasks(today: string): PlannerTask[] {
       sortKey: 2048
     }
   ];
+  return tasks.map((task) => ({
+    ...task,
+    status: DEFAULT_PLANNER_TASK_STATUSES[0],
+    statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+  }));
 }

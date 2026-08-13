@@ -372,6 +372,131 @@ export const taskOrganization = pgTable(
   ]
 );
 
+export const taskStatusCatalogs = pgTable(
+  "task_status_catalogs",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    listId: uuid("list_id"),
+    inherited: boolean("inherited").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("task_status_catalogs_owner_id_id_unique").on(table.ownerId, table.id),
+    uniqueIndex("task_status_catalogs_owner_global_unique")
+      .on(table.ownerId)
+      .where(sql`${table.listId} is null`),
+    uniqueIndex("task_status_catalogs_owner_list_unique")
+      .on(table.ownerId, table.listId)
+      .where(sql`${table.listId} is not null`),
+    foreignKey({
+      columns: [table.ownerId, table.listId],
+      foreignColumns: [taskLists.ownerId, taskLists.id],
+      name: "task_status_catalogs_owner_list_fk"
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
+    check("task_status_catalogs_version_valid", sql`${table.version} >= 1`),
+    check(
+      "task_status_catalogs_global_not_inherited",
+      sql`${table.listId} is not null or ${table.inherited} = false`
+    )
+  ]
+);
+
+export const taskStatusDefinitions = pgTable(
+  "task_status_definitions",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    catalogId: uuid("catalog_id").notNull(),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+    colorToken: text("color_token").$type<AdvancedLabelColorToken>().notNull(),
+    category: text("category").$type<"not_started" | "in_progress" | "complete">().notNull(),
+    isDefault: boolean("is_default").notNull().default(false),
+    position: integer("position").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    unique("task_status_definitions_owner_id_id_unique").on(table.ownerId, table.id),
+    unique("task_status_definitions_catalog_name_unique").on(table.catalogId, table.normalizedName),
+    unique("task_status_definitions_catalog_position_unique").on(table.catalogId, table.position),
+    foreignKey({
+      columns: [table.ownerId, table.catalogId],
+      foreignColumns: [taskStatusCatalogs.ownerId, taskStatusCatalogs.id],
+      name: "task_status_definitions_owner_catalog_fk"
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
+    check(
+      "task_status_definitions_name_not_blank",
+      sql`char_length(btrim(${table.name})) between 1 and 100`
+    ),
+    check(
+      "task_status_definitions_color_valid",
+      sql`${table.colorToken} in ('stone', 'blue', 'teal', 'green', 'amber', 'orange', 'rose', 'violet')`
+    ),
+    check(
+      "task_status_definitions_category_valid",
+      sql`${table.category} in ('not_started', 'in_progress', 'complete')`
+    ),
+    check("task_status_definitions_position_valid", sql`${table.position} between 0 and 19`)
+  ]
+);
+
+export const taskStatusSelections = pgTable(
+  "task_status_selections",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    catalogId: uuid("catalog_id").notNull(),
+    statusId: uuid("status_id").notNull(),
+    lastNonCompleteStatusId: uuid("last_non_complete_status_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.taskId, table.catalogId],
+      name: "task_status_selections_owner_task_catalog_pk"
+    }),
+    foreignKey({
+      columns: [table.ownerId, table.catalogId],
+      foreignColumns: [taskStatusCatalogs.ownerId, taskStatusCatalogs.id],
+      name: "task_status_selections_owner_catalog_fk"
+    })
+      .onUpdate("cascade")
+      .onDelete("cascade"),
+    foreignKey({
+      columns: [table.ownerId, table.statusId],
+      foreignColumns: [taskStatusDefinitions.ownerId, taskStatusDefinitions.id],
+      name: "task_status_selections_owner_status_fk"
+    })
+      .onUpdate("cascade")
+      .onDelete("restrict"),
+    foreignKey({
+      columns: [table.ownerId, table.lastNonCompleteStatusId],
+      foreignColumns: [taskStatusDefinitions.ownerId, taskStatusDefinitions.id],
+      name: "task_status_selections_owner_last_non_complete_status_fk"
+    })
+      .onUpdate("cascade")
+      .onDelete("restrict"),
+    index("task_status_selections_owner_status_idx").on(table.ownerId, table.statusId)
+  ]
+);
+
 export const taskDue = pgTable(
   "task_due",
   {
@@ -2168,6 +2293,9 @@ export type NewTaskChange = typeof taskChanges.$inferInsert;
 export type TaskList = typeof taskLists.$inferSelect;
 export type NewTaskList = typeof taskLists.$inferInsert;
 export type TaskOrganization = typeof taskOrganization.$inferSelect;
+export type TaskStatusCatalog = typeof taskStatusCatalogs.$inferSelect;
+export type TaskStatusDefinition = typeof taskStatusDefinitions.$inferSelect;
+export type TaskStatusSelection = typeof taskStatusSelections.$inferSelect;
 export type TaskDue = typeof taskDue.$inferSelect;
 export type TaskTrash = typeof taskTrash.$inferSelect;
 export type MutationReceipt = typeof mutationReceipts.$inferSelect;

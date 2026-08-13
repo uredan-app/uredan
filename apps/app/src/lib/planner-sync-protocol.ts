@@ -42,6 +42,16 @@ const syncTaskLabelSchema = z
     name: z.string().trim().min(1).max(100)
   })
   .strict();
+const syncTaskStatusSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().trim().min(1).max(100),
+    colorToken: z.enum(["stone", "blue", "teal", "green", "amber", "orange", "rose", "violet"]),
+    category: z.enum(["not_started", "in_progress", "complete"]),
+    isDefault: z.boolean(),
+    position: z.number().int().min(0).max(19)
+  })
+  .strict();
 const syncTaskReminderSchema = z
   .object({
     localDate: dateOnlySchema,
@@ -158,6 +168,8 @@ const syncTaskObjectSchema = z
       .nullable()
       .default(null),
     labels: z.array(syncTaskLabelSchema).max(100).default([]),
+    status: syncTaskStatusSchema.optional(),
+    statusOptions: z.array(syncTaskStatusSchema).min(2).max(20).optional(),
     recurrenceStatus: z.enum(["active", "paused"]).nullable().default(null),
     recurrenceFutureDates: z.array(dateOnlySchema).max(28).optional(),
     recurrencePreviewTemplate: syncRecurrencePreviewTemplateSchema.optional(),
