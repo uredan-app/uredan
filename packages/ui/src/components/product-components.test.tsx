@@ -454,7 +454,8 @@ describe("shared product components", () => {
     expect(html).not.toContain(`Reorder ${task.title}`);
     expect(html).toContain("px-2 py-0");
     expect(html).toContain("px-1 text-left");
-    expect(html).toContain("py-3 sm:py-2");
+    expect(html).toContain("pb-2 pt-0.5 sm:pb-1");
+    expect(html).toContain('data-slot="task-card-time-row"');
     expect(html).not.toContain("flex-col justify-center");
   });
 
@@ -494,7 +495,7 @@ describe("shared product components", () => {
     expect(html).toContain("bg-card");
   });
 
-  it("places assigned duration beside the title before completion and secondary actions", () => {
+  it("places assigned duration above the title before completion and secondary actions", () => {
     const html = renderToStaticMarkup(
       <TaskCard
         task={task}
@@ -504,10 +505,10 @@ describe("shared product components", () => {
       />
     );
 
-    expect(html.indexOf(`View details for ${task.title}`)).toBeLessThan(
-      html.indexOf(">Duration control<")
-    );
     expect(html.indexOf(">Duration control<")).toBeLessThan(
+      html.indexOf(`View details for ${task.title}`)
+    );
+    expect(html.indexOf(`View details for ${task.title}`)).toBeLessThan(
       html.indexOf(`Complete: ${task.title}`)
     );
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(
@@ -577,6 +578,17 @@ describe("shared product components", () => {
       html.indexOf(`View details for ${task.title}`)
     );
     expect(html).toContain('data-task-card-start-time="15:20"');
+  });
+
+  it("places an assigned duration in the leading timing row without an icon", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard task={{ ...task, priority: "none" }} onEdit={() => undefined} />
+    );
+
+    expect(html).toContain('data-slot="task-card-time-row"');
+    expect(html.indexOf(">45m<")).toBeLessThan(html.indexOf('data-slot="task-card-title"'));
+    expect(html).not.toContain('data-slot="task-card-time-separator"');
+    expect(html).not.toContain("lucide-clock-3");
   });
 
   it("lets long task titles wrap without clipping", () => {

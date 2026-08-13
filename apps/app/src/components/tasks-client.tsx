@@ -6262,7 +6262,7 @@ export function TasksClient({
                   <TaskDurationPicker
                     value={plannerTask.plannedMinutes ?? null}
                     taskTitle={plannerTask.title}
-                    showIcon={plannerTask.plannedStartMinutes == null}
+                    showIcon={plannerTask.plannedMinutes == null}
                     onSuggest={
                       aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
                         ? () => suggestDuration(plannerTask)
@@ -8645,7 +8645,7 @@ export function TasksClient({
                                         <TaskDurationPicker
                                           value={task.plannedMinutes ?? null}
                                           taskTitle={task.title}
-                                          showIcon={task.plannedStartMinutes == null}
+                                          showIcon={task.plannedMinutes == null}
                                           onSuggest={
                                             aiTaskSuggestionsEnabled &&
                                             mode === "live" &&

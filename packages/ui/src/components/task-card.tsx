@@ -4,7 +4,6 @@ import {
   BellIcon,
   CalendarClockIcon,
   CheckIcon,
-  Clock3Icon,
   ListChecksIcon,
   Repeat2Icon,
   RotateCcwIcon
@@ -162,6 +161,7 @@ function TaskCard({
   const plannedStartPassed = Boolean(
     plannedStartLabel && task.plannedStartPassed && !task.completed
   );
+  const hasTimingMetadata = Boolean(plannedStartLabel || task.plannedMinutes);
   const rolloverLabel = `Rolled over ${task.rolloverCount} ${task.rolloverCount === 1 ? "time" : "times"}`;
   const rolloverValueClassName =
     task.rolloverCount < 10
@@ -212,45 +212,49 @@ function TaskCard({
       )}
     >
       <div data-slot="task-card-header" className="flex w-full min-w-0 flex-col">
-        {plannedStartLabel ? (
+        {hasTimingMetadata ? (
           <div
             data-slot="task-card-time-row"
-            className="flex min-h-11 min-w-0 items-center px-1 sm:min-h-8"
+            className="flex min-h-11 min-w-0 items-end px-1 [&_[data-task-duration-trigger]]:items-end [&_[data-task-duration-trigger]]:pb-1 [&_[data-task-scheduled-time-trigger]]:items-end [&_[data-task-scheduled-time-trigger]]:pb-1 sm:min-h-8 sm:[&_[data-task-duration-trigger]]:pb-0.5 sm:[&_[data-task-scheduled-time-trigger]]:pb-0.5"
           >
-            <span
-              data-slot="task-card-start-time"
-              data-task-card-start-time={plannedStartLabel}
-              data-state={plannedStartPassed ? "past" : "scheduled"}
-              className={cn(
-                "inline-flex shrink-0 items-center bg-transparent text-[0.6875rem] font-semibold tabular-nums",
-                plannedStartPassed
-                  ? "text-warning-foreground"
-                  : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
-              )}
-            >
-              {plannedStartControl ?? <span className="px-1.5">{plannedStartLabel}</span>}
-            </span>
+            {plannedStartLabel ? (
+              <span
+                data-slot="task-card-start-time"
+                data-task-card-start-time={plannedStartLabel}
+                data-state={plannedStartPassed ? "past" : "scheduled"}
+                className={cn(
+                  "inline-flex shrink-0 items-end bg-transparent text-[0.6875rem] font-semibold tabular-nums",
+                  plannedStartPassed
+                    ? "text-warning-foreground"
+                    : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
+                )}
+              >
+                {plannedStartControl ?? (
+                  <span className="px-1.5 pb-1 sm:pb-0.5">{plannedStartLabel}</span>
+                )}
+              </span>
+            ) : null}
+            {plannedStartLabel && task.plannedMinutes ? (
+              <span
+                data-slot="task-card-time-separator"
+                aria-hidden="true"
+                className="pb-1 text-[0.6875rem] text-muted-foreground sm:pb-0.5"
+              >
+                ·
+              </span>
+            ) : null}
             {task.plannedMinutes ? (
-              <>
-                <span
-                  data-slot="task-card-time-separator"
-                  aria-hidden="true"
-                  className="text-[0.6875rem] text-muted-foreground"
-                >
-                  ·
-                </span>
-                <span
-                  data-task-card-optional-control="duration"
-                  data-assigned="true"
-                  className="inline-flex min-h-11 shrink-0 items-center sm:min-h-8"
-                >
-                  {durationControl ?? (
-                    <span className="inline-flex px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
-                      {formatPlannedDuration(task.plannedMinutes)}
-                    </span>
-                  )}
-                </span>
-              </>
+              <span
+                data-task-card-optional-control="duration"
+                data-assigned="true"
+                className="inline-flex min-h-11 shrink-0 items-end sm:min-h-8"
+              >
+                {durationControl ?? (
+                  <span className="inline-flex px-1.5 pb-1 text-[0.6875rem] tabular-nums text-muted-foreground sm:pb-0.5">
+                    {formatPlannedDuration(task.plannedMinutes)}
+                  </span>
+                )}
+              </span>
             ) : null}
           </div>
         ) : null}
@@ -270,7 +274,7 @@ function TaskCard({
             onClick={(event) => onEdit?.(task, event)}
             className={cn(
               "flex min-w-0 flex-1 rounded-md px-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
-              plannedStartLabel ? "py-2 sm:py-1" : "py-3 sm:py-2",
+              hasTimingMetadata ? "pb-2 pt-0.5 sm:pb-1" : "py-3 sm:py-2",
               task.attachmentPreview ? "items-center gap-2" : "flex-col"
             )}
           >
@@ -288,21 +292,6 @@ function TaskCard({
               taskText
             )}
           </button>
-
-          {!plannedStartLabel && task.plannedMinutes ? (
-            <span
-              data-task-card-optional-control="duration"
-              data-assigned="true"
-              className="inline-flex min-h-11 shrink-0 items-start sm:min-h-9"
-            >
-              {durationControl ?? (
-                <span className="mt-1 inline-flex items-center gap-1 px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
-                  <Clock3Icon className="size-3" aria-hidden="true" />
-                  {formatPlannedDuration(task.plannedMinutes)}
-                </span>
-              )}
-            </span>
-          ) : null}
         </div>
       </div>
 

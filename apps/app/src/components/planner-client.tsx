@@ -1743,7 +1743,7 @@ function SortableTask({
                   value={task.plannedMinutes ?? null}
                   taskTitle={task.title}
                   disabled={inlinePropertiesDisabled}
-                  showIcon={task.plannedStartMinutes == null}
+                  showIcon={task.plannedMinutes == null}
                   onSuggest={
                     aiSuggestionsEnabled
                       ? async () => {
