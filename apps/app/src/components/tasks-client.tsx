@@ -19,6 +19,7 @@ import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
+import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import {
   resolveBackgroundRefreshFocusTarget,
@@ -1947,7 +1948,7 @@ export function TasksClient({
     setLoading(false);
   }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
 
-  useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
+  useResourceLifetime(quickAddReplica, (replica) => replica.close());
 
   useEffect(() => {
     if (!offlineCaptureError) {

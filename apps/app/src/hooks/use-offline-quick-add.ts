@@ -11,6 +11,7 @@ import {
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplica } from "@/lib/planner-replica";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useResourceLifetime } from "./use-resource-lifetime";
 
 export type UseOfflineQuickAddOptions = Readonly<{
   replica: PlannerReplica;
@@ -64,6 +65,8 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
     OfflineQuickAddStorageError | OfflineQuickAddDomainError | null
   >(null);
 
+  useResourceLifetime(store, (ownedStore) => ownedStore.dispose());
+
   useEffect(() => {
     store.setCaptureAuthority({
       authenticatedOnlineBefore: options.authenticatedOnlineBefore,
@@ -99,7 +102,6 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
       window.removeEventListener("focus", refreshAndDrain);
-      store.dispose();
     };
   }, [store]);
 
