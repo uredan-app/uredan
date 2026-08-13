@@ -225,6 +225,7 @@ function TaskInspector({
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionPending, setCompletionPending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const deletePendingRef = useRef(false);
   const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
   const attachmentsRef = useRef<ClientTaskAttachmentItem[]>([]);
@@ -907,11 +908,14 @@ function TaskInspector({
               </p>
             </div>
             <input
+              ref={fileInputRef}
               id={fileInputId}
               type="file"
               multiple
+              tabIndex={-1}
               className="sr-only"
               disabled={readOnly || !online || mode !== "live" || !ownerId}
+              aria-label="Choose files to attach"
               onChange={(event) => {
                 const drafts = Array.from(event.currentTarget.files ?? []).map((file) => ({
                   id: globalThis.crypto.randomUUID(),
@@ -924,11 +928,12 @@ function TaskInspector({
               }}
             />
             <Button
-              render={<label htmlFor={fileInputId} />}
+              type="button"
               size="sm"
               variant="outline"
-              aria-disabled={readOnly || !online || mode !== "live" || !ownerId}
+              disabled={readOnly || !online || mode !== "live" || !ownerId}
               className="shrink-0"
+              onClick={() => fileInputRef.current?.click()}
             >
               <PaperclipIcon aria-hidden="true" />
               Add files

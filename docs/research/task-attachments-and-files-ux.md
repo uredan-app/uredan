@@ -143,3 +143,50 @@ placement, organization, completion, recurrence, reminder, or due semantics.
 - Run formatting, architecture, MCP registry, lint, typecheck, migration-chain,
   unit, Storybook accessibility/interaction, build, and focused cross-browser
   Planner/Tasks tests before merge.
+
+## Native attachment trigger semantics correction
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+People who choose an attachment from task details keep the existing
+open-details -> Add files -> choose flow. The standard-flow step delta is zero;
+success means the visible trigger has native button semantics and opens the
+same native file picker without a Base UI runtime warning.
+
+### Existing journey and regression surface
+
+The accepted Task Inspector attachment section remains the insertion point.
+The affected surface is limited to its hidden file input and Add files trigger;
+upload, loading, empty, error, read-only, offline, rollback, removal, and task
+data behavior remain unchanged. Adjacent Task Composer and Quick Add attachment
+flows already use a native button that activates an off-tab-order file input.
+
+### Current pattern evidence and options
+
+The existing Uredan attachment brief requires a labelled Attach files button,
+native picker behavior, focus return, keyboard access, and 44 px mobile touch
+targets. Reusing the established Task Composer and Quick Add trigger pattern is
+the least disruptive option. Setting `nativeButton={false}` on the rendered
+label would silence Base UI but would keep non-native button semantics; exposing
+the visually hidden input as a second keyboard stop would duplicate the action.
+No additional product research would change this correction to the already
+accepted interaction.
+
+### State, responsive, accessibility, and data contract
+
+The trigger is a native `type="button"`, uses the existing shared Button size
+and visible label, and is disabled whenever attachment selection is unavailable.
+The visually hidden input is programmatically labelled, removed from the tab
+order, and activated through its ref. Desktop, 375 px, pointer, touch, keyboard,
+focus, reduced-motion, loading, empty, error, read-only, offline, rollback, and
+destructive behavior otherwise remain unchanged. No ownership, entitlement,
+persistence, browser route, application capability, or MCP contract changes.
+
+### Verification plan
+
+Add focused Task Inspector markup coverage proving the visible file trigger is
+a native button and the hidden input is labelled and outside the tab order.
+Run the focused component test and the repository format, architecture, MCP,
+lint, type, test, and relevant build gates.
