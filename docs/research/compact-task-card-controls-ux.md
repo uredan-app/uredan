@@ -130,6 +130,91 @@ state.
   formatting, architecture, MCP parity, lint, typecheck, tests, Storybook, and
   application builds.
 
+## Narrow follow-up: unified task timing row
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+People can scan scheduled starts and planned durations in one predictable place
+on every task card. These values are read frequently while planning and edited
+occasionally in place. Success means an assigned duration is always left-aligned
+above the title without a clock icon, a scheduled start remains before it, and
+the two values retain their quiet middle-dot separator when both are present.
+
+### Existing journey and regression surface
+
+The Planner, Plan, Braindump, and Tasks task cards already expose the same
+planned-time popover and, where applicable, scheduled-time popover. Before this
+follow-up, scheduled cards put `start · duration` in a leading row while
+duration-only cards put a clock and duration at the title's trailing edge. The
+standard flow, controls, focus transitions, and step count do not change. The
+regression surface is task-title width and wrapping, assigned and unset duration
+editing, scheduled-time editing, read-only metadata, completed and selected card
+surfaces, mobile touch targets, desktop density, and card overflow.
+
+The supplied production capture, current `TaskCard` implementation, Storybook
+stories, shared component tests, and focused Planner tests were inspected. The
+existing deterministic Storybook and Planner browser surfaces will be used for
+rendered verification; no authenticated production data is required for this
+presentation-only correction.
+
+### Current pattern evidence
+
+The compact task-card decision above was revalidated on 2026-08-13. It already
+places frequent task properties at the point of use, keeps assigned values
+visible, preserves 44 px effective mobile touch targets, and keeps richer editing
+inside anchored popovers. The accepted Plan pattern also places timing metadata
+above the title. This follow-up applies those exact patterns consistently and
+does not create a new workflow, so another external product comparison would
+not change the information hierarchy or interaction choice.
+
+### Options and rejected alternatives
+
+1. Keep duration on the trailing edge until a task is scheduled. Rejected
+   because the same property moves when a scheduled start is added or cleared.
+2. Put both timing values beside the title. Rejected because it reduces title
+   width and makes wrapped titles harder to scan.
+3. Give duration its own icon-labelled row. Rejected because the compact value
+   is understandable beside the scheduled start and the extra glyph adds noise.
+4. Use one leading timing row above the title, with scheduled start first,
+   duration second, and a separator only when both exist. Selected because it
+   preserves every editor while making placement stable.
+
+### Recommended integration and before/after steps
+
+Assigned duration remains a one-step popover entry and scheduled time remains a
+one-step popover entry. Their order stays `scheduled start · duration` when both
+exist. A duration without a scheduled start uses the same leading row and omits
+the clock icon. The row retains the controls' full touch geometry while aligning
+their visible text toward the title, reducing the visual gap without overlapping
+hit targets. Unset duration remains in the existing secondary action row with
+its discoverability icon.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, keyboard, touch, focus return, and read-only behavior
+  retain the same controls and accessible names. Assigned timing controls keep
+  their effective 44 px mobile and 32 px desktop targets.
+- Long titles continue to wrap at full card width below the timing row. Cards
+  with no assigned timing retain their current title spacing. The separator is
+  absent unless both timing values are visible.
+- Loading, empty, error, disabled, optimistic rollback, destructive, and
+  reduced-motion behavior do not change; the existing popovers continue to own
+  pending and error states.
+- No task value, ownership, entitlement, persistence, browser route,
+  application capability, or MCP contract changes.
+
+### Verification plan
+
+- Add shared markup and Storybook layout assertions that duration-only and
+  scheduled-plus-duration cards use the same leading row, assigned duration has
+  no icon, timing precedes the title, and the visible gap is compact.
+- At 375 px and 1280 px, verify the timing controls retain their touch/control
+  sizes, long titles do not overflow, and duration editing still returns focus.
+- Re-run focused shared UI and Planner tests plus formatting, architecture, MCP,
+  lint, typecheck, and relevant build gates.
+
 ## Narrow follow-up: visible no-priority ring
 
 Reviewed: 2026-08-02

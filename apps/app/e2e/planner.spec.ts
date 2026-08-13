@@ -3082,6 +3082,87 @@ test("rolls back a failed date change and explains it inside the open popover", 
   await expect(trigger).toBeFocused();
 });
 
+test("keeps assigned duration and scheduled time in one leading row", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
+    "One browser engine covers task timing metadata at both reference widths."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+
+  const reviewTitle = "Review launch notes";
+  const durationOnlyCard = plannerTask(page, "demo-review", "2026-07-27");
+  const durationOnlyRow = durationOnlyCard.locator('[data-slot="task-card-time-row"]');
+  const durationOnlyTitle = durationOnlyCard.locator('[data-slot="task-card-title"]');
+  const durationOnly = durationOnlyCard.getByRole("button", {
+    name: `Planned time for ${reviewTitle}: 25 minutes`
+  });
+  const durationOnlyValue = durationOnly.locator("span");
+  const [durationOnlyRowBox, durationOnlyTitleBox, durationOnlyBox, durationOnlyValueBox] =
+    await Promise.all(
+      [durationOnlyRow, durationOnlyTitle, durationOnly, durationOnlyValue].map((locator) =>
+        locator.boundingBox()
+      )
+    );
+
+  await expect(durationOnlyRow).toBeVisible();
+  await expect(durationOnly.locator("svg")).toHaveCount(0);
+  expect(durationOnlyRowBox).not.toBeNull();
+  expect(durationOnlyTitleBox).not.toBeNull();
+  expect(durationOnlyBox).not.toBeNull();
+  expect(durationOnlyValueBox).not.toBeNull();
+  expect(Math.abs(durationOnlyBox!.x - durationOnlyTitleBox!.x)).toBeLessThanOrEqual(8);
+  expect(durationOnlyBox!.y + durationOnlyBox!.height).toBeLessThanOrEqual(durationOnlyTitleBox!.y);
+  expect(durationOnlyTitleBox!.y - (durationOnlyValueBox!.y + durationOnlyValueBox!.height)).toBe(
+    isCompactLayout(page) ? 6 : 4
+  );
+  expect(durationOnlyBox!.height).toBe(isCompactLayout(page) ? 44 : 32);
+  await durationOnly.click();
+  await expect(page.getByRole("dialog", { name: "Planned time" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(durationOnly).toBeFocused();
+
+  await dayPlanButton(page).click();
+  const timeline = page.getByLabel("24-hour day plan");
+  const automaticBlock = timeline.getByRole("button", {
+    name: /Shape the day before it shapes you, automatic at 10:05/
+  });
+  await automaticBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(plannerActionStatus(page)).toContainText(
+    "Shape the day before it shapes you moved to 10:00."
+  );
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  const scheduledTitle = "Shape the day before it shapes you";
+  const scheduledCard = plannerTask(page, "demo-focus", "2026-07-27");
+  const scheduledTime = scheduledCard.getByRole("button", {
+    name: `Scheduled time for ${scheduledTitle}: 10:00`
+  });
+  const scheduledDuration = scheduledCard.getByRole("button", {
+    name: `Planned time for ${scheduledTitle}: 45 minutes`
+  });
+  const separator = scheduledCard.locator('[data-slot="task-card-time-separator"]');
+  const scheduledTaskTitle = scheduledCard.locator('[data-slot="task-card-title"]');
+  const [scheduledTimeBox, separatorBox, scheduledDurationBox, scheduledTitleBox] =
+    await Promise.all(
+      [scheduledTime, separator, scheduledDuration, scheduledTaskTitle].map((locator) =>
+        locator.boundingBox()
+      )
+    );
+
+  await expect(separator).toHaveText("·");
+  await expect(scheduledDuration.locator("svg")).toHaveCount(0);
+  expect(scheduledTimeBox!.x).toBeLessThan(separatorBox!.x);
+  expect(separatorBox!.x).toBeLessThan(scheduledDurationBox!.x);
+  expect(scheduledTimeBox!.y + scheduledTimeBox!.height).toBeLessThanOrEqual(scheduledTitleBox!.y);
+  expect(scheduledDurationBox!.y + scheduledDurationBox!.height).toBeLessThanOrEqual(
+    scheduledTitleBox!.y
+  );
+});
+
 test("edits compact task properties without badges or task details", async ({ page }, testInfo) => {
   test.skip(
     !["chromium-mobile-375", "chromium-desktop-1280"].includes(testInfo.project.name),
@@ -3096,6 +3177,8 @@ test("edits compact task properties without badges or task details", async ({ pa
   const duration = task.getByRole("button", {
     name: `Planned time for ${title}: 45 minutes`
   });
+  const durationValue = duration.locator("span");
+  const timeRow = task.locator('[data-slot="task-card-time-row"]');
   const taskTitle = task.locator('[data-slot="task-card-title"]');
   const taskDetails = task.locator("[data-task-card-details]");
   const completion = task.getByRole("button", { name: `Complete: ${title}` });
@@ -3117,20 +3200,36 @@ test("edits compact task properties without badges or task details", async ({ pa
         paddingBottom: Number.parseFloat(style.paddingBottom)
       };
     });
-  const [cardLayout, titleLayout, detailsLayout, durationLayout, completionLayout, actionLayout] =
-    await Promise.all([
-      readLayout(task),
-      readLayout(taskTitle),
-      readLayout(taskDetails),
-      readLayout(duration),
-      readLayout(completion),
-      readLayout(actionRow)
-    ]);
+  const [
+    cardLayout,
+    titleLayout,
+    detailsLayout,
+    durationLayout,
+    durationValueLayout,
+    completionLayout,
+    actionLayout
+  ] = await Promise.all([
+    readLayout(task),
+    readLayout(taskTitle),
+    readLayout(taskDetails),
+    readLayout(duration),
+    readLayout(durationValue),
+    readLayout(completion),
+    readLayout(actionRow)
+  ]);
   expect(titleLayout.whiteSpace).not.toBe("nowrap");
-  expect(detailsLayout.paddingTop).toBe(detailsLayout.paddingBottom);
-  expect(detailsLayout.paddingTop).toBe(isCompactLayout(page) ? 12 : 8);
-  expect(durationLayout.x).toBeGreaterThanOrEqual(detailsLayout.x + detailsLayout.width);
-  expect(Math.abs(durationLayout.y - detailsLayout.y)).toBeLessThanOrEqual(4);
+  expect(detailsLayout.paddingTop).toBe(2);
+  expect(detailsLayout.paddingBottom).toBe(isCompactLayout(page) ? 8 : 4);
+  expect(durationLayout.x).toBeLessThanOrEqual(detailsLayout.x + 8);
+  expect(durationLayout.y + durationLayout.height).toBeLessThanOrEqual(titleLayout.y);
+  expect(
+    titleLayout.y - (durationValueLayout.y + durationValueLayout.height)
+  ).toBeGreaterThanOrEqual(0);
+  expect(titleLayout.y - (durationValueLayout.y + durationValueLayout.height)).toBeLessThanOrEqual(
+    8
+  );
+  await expect(timeRow).toBeVisible();
+  await expect(duration.locator("svg")).toHaveCount(0);
   expect(completionLayout.height).toBeLessThanOrEqual(isCompactLayout(page) ? 44 : 32);
   expect(Math.abs(completionLayout.y - actionLayout.y)).toBeLessThanOrEqual(1);
   expect(cardLayout.scrollWidth).toBeLessThanOrEqual(cardLayout.clientWidth);
