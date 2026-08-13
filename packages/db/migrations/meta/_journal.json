@@ -155,6 +155,13 @@
       "when": 1786535773317,
       "tag": "0021_happy_giant_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1786620671846,
+      "tag": "0022_bright_klaw",
+      "breakpoints": true
     }
   ]
 }

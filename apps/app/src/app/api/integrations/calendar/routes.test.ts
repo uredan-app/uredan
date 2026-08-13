@@ -9,6 +9,7 @@ const routeMocks = vi.hoisted(() => ({
   enforceRateLimit: vi.fn(),
   retryConnection: vi.fn(),
   selectCalendar: vi.fn(),
+  updateCalendarPreferences: vi.fn(),
   writableSession: vi.fn()
 }));
 
@@ -21,7 +22,8 @@ vi.mock("@/lib/calendar-integration-service", async (importOriginal) => {
       beginAuthorization: routeMocks.beginAuthorization,
       disconnect: routeMocks.disconnect,
       retryConnection: routeMocks.retryConnection,
-      selectCalendar: routeMocks.selectCalendar
+      selectCalendar: routeMocks.selectCalendar,
+      updateCalendarPreferences: routeMocks.updateCalendarPreferences
     })
   };
 });
@@ -87,6 +89,10 @@ describe("calendar Settings lifecycle routes", () => {
       projectionEpoch,
       account: { id: accountId }
     });
+    routeMocks.updateCalendarPreferences.mockResolvedValue({
+      projectionEpoch,
+      account: { id: accountId }
+    });
     routeMocks.retryConnection.mockResolvedValue({ id: accountId });
     routeMocks.disconnect.mockResolvedValue({
       projectionEpoch,
@@ -148,6 +154,30 @@ describe("calendar Settings lifecycle routes", () => {
       connectionId: accountId,
       calendarId,
       selected: false,
+      canWrite: true
+    });
+  });
+
+  it("persists bounded owner-scoped calendar presentation preferences", async () => {
+    const response = await selectCalendar(
+      request(`/api/integrations/calendar/accounts/${accountId}/calendars`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          calendarId,
+          displayLabel: "Deep work",
+          displayColor: "#336699"
+        })
+      }),
+      context
+    );
+    expect(response.status).toBe(200);
+    expect(routeMocks.updateCalendarPreferences).toHaveBeenCalledWith({
+      ownerId,
+      connectionId: accountId,
+      calendarId,
+      displayLabel: "Deep work",
+      displayColor: "#336699",
       canWrite: true
     });
   });

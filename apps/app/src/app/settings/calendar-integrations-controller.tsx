@@ -50,10 +50,17 @@ const isoTimestampSchema = z
     const date = new Date(value);
     return Number.isFinite(date.valueOf()) && date.toISOString() === value;
   });
+const calendarColorSchema = z.string().regex(/^#[0-9A-F]{6}$/);
 const calendarSchema = z
   .object({
     id: localIdSchema,
     label: safeDisplayTextSchema,
+    providerLabel: safeDisplayTextSchema,
+    displayLabel: safeDisplayTextSchema.nullable(),
+    color: calendarColorSchema,
+    defaultColor: calendarColorSchema,
+    providerColor: calendarColorSchema.nullable(),
+    displayColor: calendarColorSchema.nullable(),
     timeZone: safeDisplayTextSchema.max(100),
     primary: z.boolean(),
     selected: z.boolean(),
@@ -291,6 +298,74 @@ export async function updateCalendarSelection(input: {
   return accepted === null ? null : result.account;
 }
 
+export async function updateCalendarPreferences(input: {
+  accountId: string;
+  calendarId: string;
+  displayLabel: string | null;
+  displayColor: string | null;
+  accountsEndpoint: string;
+  replicaOwnerId: string;
+  replicaSessionBinding: string | null;
+  fetcher?: typeof globalThis.fetch;
+  purgeCalendarEvents?: (
+    ownerId: string,
+    options: { sessionBinding: string | null }
+  ) => Promise<boolean>;
+  reconcileCalendarEpoch?: (
+    ownerId: string,
+    projectionEpoch: string,
+    options: { sessionBinding: string | null }
+  ) => Promise<boolean | null>;
+}): Promise<CalendarIntegrationAccount | null> {
+  const accountsEndpoint = safeCalendarManagementEndpoint(input.accountsEndpoint);
+  const displayLabel = input.displayLabel
+    ? safeDisplayTextSchema.safeParse(input.displayLabel)
+    : { success: true as const, data: null };
+  const displayColor = input.displayColor
+    ? calendarColorSchema.safeParse(input.displayColor)
+    : { success: true as const, data: null };
+  if (
+    !accountsEndpoint ||
+    !localIdSchema.safeParse(input.accountId).success ||
+    !localIdSchema.safeParse(input.calendarId).success ||
+    !displayLabel.success ||
+    !displayColor.success
+  ) {
+    throw new Error("Calendar preferences are unavailable.");
+  }
+  const fetcher = input.fetcher ?? globalThis.fetch;
+  if (!fetcher) throw new Error("Calendar preferences are unavailable.");
+  const response = await fetcher(
+    `${accountsEndpoint}/${encodeURIComponent(input.accountId)}/calendars`,
+    {
+      method: "PATCH",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        calendarId: input.calendarId,
+        displayLabel: displayLabel.data,
+        displayColor: displayColor.data
+      })
+    }
+  );
+  if (!response.ok)
+    throw await calendarMutationError(response, "Calendar preferences did not save.");
+  const result = selectionResponseSchema.parse(await response.json());
+  const reconcileCalendarEpoch =
+    input.reconcileCalendarEpoch ?? reconcilePlannerReplicaCalendarProjectionEpoch;
+  const accepted = await reconcileCalendarEpoch(input.replicaOwnerId, result.projectionEpoch, {
+    sessionBinding: input.replicaSessionBinding
+  });
+  const purgeCalendarEvents =
+    input.purgeCalendarEvents ??
+    ((ownerId: string, options: { sessionBinding: string | null }) =>
+      purgePlannerReplicaCalendarEventRanges(ownerId, options));
+  await purgeCalendarEvents(input.replicaOwnerId, {
+    sessionBinding: input.replicaSessionBinding
+  });
+  return accepted === null ? null : result.account;
+}
+
 export async function retryCalendarAccount(input: {
   accountId: string;
   accountsEndpoint: string;
@@ -451,6 +526,29 @@ export function CalendarIntegrationsController({
     setAccounts((current) => current.map((item) => (item.id === updated.id ? updated : item)));
   }
 
+  async function saveCalendarPreferences(
+    account: CalendarIntegrationAccount,
+    calendar: CalendarIntegrationCalendar,
+    preferences: { displayLabel: string | null; displayColor: string | null }
+  ) {
+    if (!safeAccountsEndpoint || readOnly || !available) {
+      throw new Error("Calendar preferences are unavailable.");
+    }
+    const updated = await updateCalendarPreferences({
+      accountId: account.id,
+      calendarId: calendar.id,
+      ...preferences,
+      accountsEndpoint: safeAccountsEndpoint,
+      replicaOwnerId,
+      replicaSessionBinding
+    });
+    if (!updated) {
+      await reloadAccounts();
+      throw new Error("Calendar preferences changed in another tab. Review the current values.");
+    }
+    setAccounts((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+  }
+
   async function disconnectAccount(account: CalendarIntegrationAccount) {
     if (!safeAccountsEndpoint) throw new Error("Calendar disconnection is unavailable.");
     const result = await disconnectCalendarAccount({
@@ -489,6 +587,7 @@ export function CalendarIntegrationsController({
       onRetryAccount={retryAccount}
       onRetryConnections={() => void reloadAccounts()}
       onSelectCalendar={selectCalendar}
+      onSaveCalendarPreferences={saveCalendarPreferences}
       onDisconnect={disconnectAccount}
     />
   );

@@ -8,6 +8,7 @@ export * from "./components/button";
 export * from "./components/calendar";
 export * from "./components/calendar-event-card";
 export * from "./components/checkbox";
+export * from "./components/color-picker";
 export * from "./components/context-menu";
 export * from "./components/day-column";
 export * from "./components/day-time-breakdown";

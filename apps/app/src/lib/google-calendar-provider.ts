@@ -47,6 +47,10 @@ const googleRefreshResponseSchema = z
 const googleCalendarListItemSchema = z
   .object({
     accessRole: z.enum(["freeBusyReader", "reader", "writer", "owner"]),
+    backgroundColor: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .optional(),
     deleted: z.boolean().optional(),
     id: z.string().trim().min(1).max(2_048),
     primary: z.boolean().optional(),
@@ -194,6 +198,7 @@ export type GoogleCalendarListItem = {
   selectable: boolean;
   primary: boolean;
   providerSelected: boolean;
+  providerColor?: string | null;
   sourceTimezone: string | null;
 };
 
@@ -655,6 +660,9 @@ export async function listGoogleCalendars(input: {
         selectable: calendar.accessRole !== "freeBusyReader",
         primary: calendar.primary ?? false,
         providerSelected: calendar.selected ?? false,
+        ...(calendar.backgroundColor
+          ? { providerColor: calendar.backgroundColor.toUpperCase() }
+          : {}),
         sourceTimezone: calendar.timeZone ?? null
       });
       if (calendars.length > GOOGLE_CALENDAR_LIST_LIMIT) {

@@ -1949,6 +1949,92 @@ describePostgres("calendar integration persistence", () => {
     );
   });
 
+  it("keeps local calendar names and colors while provider discovery refreshes its defaults", async () => {
+    const repository = createCalendarTestRepository();
+    await repository.confirmConnection(ownerId, {
+      id: firstConnectionId,
+      provider: "google",
+      providerSubjectHash: "d3".repeat(32),
+      accountLabel: "preferences@example.com",
+      grantedScopes: ["openid", "email"],
+      secret,
+      now
+    });
+    await repository.replaceCalendars(
+      ownerId,
+      firstConnectionId,
+      [
+        {
+          externalCalendarId: "preferences@example.com",
+          label: "Provider name",
+          providerColor: "#0B8043",
+          timezone: "Europe/Zagreb",
+          accessRole: "owner",
+          primary: true
+        }
+      ],
+      now
+    );
+    const calendarHash = calendarExternalIdHash("calendar", "preferences@example.com");
+    const preferenceAt = new Date(now.getTime() + 1_000);
+    const epochBefore = await repository.getCalendarProjectionEpoch(ownerId);
+
+    await expect(
+      repository.setCalendarPreferencesByHash(ownerId, firstConnectionId, calendarHash, {
+        displayLabel: "Focus time",
+        displayColor: "#7C3AED",
+        now: preferenceAt
+      })
+    ).resolves.toMatchObject({
+      label: "Provider name",
+      providerColor: "#0B8043",
+      displayLabel: "Focus time",
+      displayColor: "#7C3AED"
+    });
+    const epochAfter = await repository.getCalendarProjectionEpoch(ownerId);
+    expect(epochAfter).not.toBe(epochBefore);
+
+    await expect(
+      repository.setCalendarPreferencesByHash(ownerId, firstConnectionId, calendarHash, {
+        displayLabel: "Focus time",
+        displayColor: "#7C3AED",
+        now: new Date(preferenceAt.getTime() + 1_000)
+      })
+    ).resolves.toMatchObject({ updatedAt: preferenceAt });
+    await expect(repository.getCalendarProjectionEpoch(ownerId)).resolves.toBe(epochAfter);
+
+    const rediscovered = await repository.replaceCalendars(
+      ownerId,
+      firstConnectionId,
+      [
+        {
+          externalCalendarId: "preferences@example.com",
+          label: "Provider name updated",
+          providerColor: "#039BE5",
+          timezone: "Europe/Zagreb",
+          accessRole: "owner",
+          primary: true
+        }
+      ],
+      new Date(preferenceAt.getTime() + 2_000)
+    );
+    expect(rediscovered.calendars).toMatchObject([
+      {
+        label: "Provider name updated",
+        providerColor: "#039BE5",
+        displayLabel: "Focus time",
+        displayColor: "#7C3AED"
+      }
+    ]);
+    await expect(
+      repository.setCalendarPreferencesByHash(otherOwnerId, firstConnectionId, calendarHash, {
+        displayLabel: "Not mine",
+        displayColor: "#EF4444",
+        now: new Date(preferenceAt.getTime() + 3_000)
+      })
+    ).resolves.toBeNull();
+  });
+
   it("advances discovery fairness without changing connection health", async () => {
     const repository = createCalendarTestRepository();
     for (const [id, subject] of [

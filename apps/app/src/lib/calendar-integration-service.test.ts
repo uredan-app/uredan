@@ -100,6 +100,9 @@ function calendar(overrides: Partial<CalendarConnectionCalendar> = {}): Calendar
     externalCalendarId: "primary@example.test",
     externalCalendarHash: calendarHash,
     label: "Personal",
+    providerColor: null,
+    displayLabel: null,
+    displayColor: null,
     timezone: "Europe/Zagreb",
     accessRole: "owner",
     primary: true,
@@ -186,6 +189,7 @@ function repository(
     markConnectionHealth: vi.fn(),
     replaceCalendars: vi.fn(),
     setCalendarSelectedByHash: vi.fn(),
+    setCalendarPreferencesByHash: vi.fn(),
     claimDueCalendars: vi.fn(async () => []),
     beginSyncCohort: vi.fn(),
     upsertObservationPage: vi.fn(async () => 0),
@@ -830,6 +834,82 @@ describe("calendar integration lifecycle service", () => {
       message: "You can enable up to 100 calendars."
     });
     expect(repo.markCalendarDue).not.toHaveBeenCalled();
+  });
+
+  it("saves owner-scoped calendar presentation preferences and returns the effective values", async () => {
+    const stored = connection();
+    const customized = calendar({
+      providerColor: "#0B8043",
+      displayLabel: "Focus time",
+      displayColor: "#7C3AED"
+    });
+    const repo = repository({
+      getConnection: vi.fn(async () => stored),
+      listConnections: vi.fn(async () => [stored]),
+      listCalendars: vi.fn(async () => [customized]),
+      setCalendarPreferencesByHash: vi.fn(async () => customized),
+      getCalendarProjectionEpoch: vi.fn(async () => "2:00000000-0000-4000-8000-000000000001")
+    });
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment,
+      now: () => now
+    });
+
+    await expect(
+      service.updateCalendarPreferences({
+        ownerId,
+        connectionId,
+        calendarId: calendarHash,
+        displayLabel: "Focus time",
+        displayColor: "#7C3AED",
+        canWrite: true
+      })
+    ).resolves.toMatchObject({
+      projectionEpoch: "2:00000000-0000-4000-8000-000000000001",
+      account: {
+        primaryCalendarLabel: "Focus time",
+        calendars: [
+          {
+            id: calendarHash,
+            label: "Focus time",
+            providerLabel: "Personal",
+            displayLabel: "Focus time",
+            color: "#7C3AED",
+            defaultColor: "#0B8043",
+            providerColor: "#0B8043",
+            displayColor: "#7C3AED"
+          }
+        ]
+      }
+    });
+    expect(repo.setCalendarPreferencesByHash).toHaveBeenCalledWith(
+      ownerId,
+      connectionId,
+      calendarHash,
+      { displayLabel: "Focus time", displayColor: "#7C3AED", now }
+    );
+  });
+
+  it("does not write calendar preferences for read-only owners", async () => {
+    const repo = repository();
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment,
+      now: () => now
+    });
+
+    await expect(
+      service.updateCalendarPreferences({
+        ownerId,
+        connectionId,
+        calendarId: calendarHash,
+        displayLabel: "Focus time",
+        displayColor: "#7C3AED",
+        canWrite: false
+      })
+    ).rejects.toMatchObject({ code: "read_only" });
+    expect(repo.setCalendarPreferencesByHash).not.toHaveBeenCalled();
   });
 
   it("queues an owner-scoped account retry without another provider round trip", async () => {

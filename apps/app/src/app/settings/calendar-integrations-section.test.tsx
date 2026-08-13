@@ -19,6 +19,12 @@ const account = {
     {
       id: "cal_calendar_1",
       label: "Work",
+      providerLabel: "Work",
+      displayLabel: null,
+      color: "#3B82F6",
+      defaultColor: "#3B82F6",
+      providerColor: "#3B82F6",
+      displayColor: null,
       timeZone: "Europe/Zagreb",
       primary: true,
       selected: true,
@@ -43,6 +49,7 @@ const baseProps: CalendarIntegrationsSectionProps = {
   onReconnect: vi.fn(),
   onRetryAccount: vi.fn(async () => undefined),
   onSelectCalendar: vi.fn(async () => undefined),
+  onSaveCalendarPreferences: vi.fn(async () => undefined),
   onDisconnect: vi.fn(async () => ({ remoteRevocation: "confirmed" as const }))
 };
 
@@ -88,7 +95,7 @@ describe("CalendarIntegrationsSection", () => {
     );
     const disclosureIndex = html.indexOf("Reconnect asks Google to restore");
     expect(disclosureIndex).toBeGreaterThan(-1);
-    expect(disclosureIndex).toBeLessThan(html.indexOf(">Reconnect<"));
+    expect(html).toContain('aria-label="Manage work@example.com"');
     expect(html).toContain("never to change Google Calendar, advertise, or train general AI");
   });
 
@@ -111,7 +118,9 @@ describe("CalendarIntegrationsSection", () => {
     expect(html).toContain("work@example.com");
     expect(html).toContain("personal@example.com");
     expect(html).toContain("Add another account");
-    expect(html).toContain("Choose calendars");
+    expect(html).toContain("Calendar preferences");
+    expect(html).toContain("Settings for Work");
+    expect(html).toContain("background-color:#3B82F6");
     expect(html).not.toContain("cal_account_1");
     expect(html).not.toContain("cal_calendar_1");
   });
@@ -121,7 +130,7 @@ describe("CalendarIntegrationsSection", () => {
       <CalendarIntegrationsSection {...baseProps} accounts={[account]} readOnly />
     );
     expect(html).toContain("Calendar updates are paused");
-    expect(html).toContain("Disconnect account");
+    expect(html).toContain('aria-label="Manage work@example.com"');
     expect(html).toContain("Add another account");
   });
 

@@ -1682,6 +1682,9 @@ export const calendarConnectionCalendars = pgTable(
     externalCalendarId: text("external_calendar_id").notNull(),
     externalCalendarHash: text("external_calendar_hash").notNull(),
     label: text("label").notNull(),
+    providerColor: text("provider_color"),
+    displayLabel: text("display_label"),
+    displayColor: text("display_color"),
     timezone: text("timezone").notNull(),
     accessRole: text("access_role")
       .$type<"freeBusyReader" | "reader" | "writer" | "owner">()
