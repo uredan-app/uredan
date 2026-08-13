@@ -175,7 +175,12 @@ describe("WorkOS MCP completion route", () => {
       },
       session: { id: "session-1", expiresAt: null }
     });
-    authMcpMocks.completeStandaloneConnect.mockRejectedValue(new McpProviderError("complete", 400));
+    authMcpMocks.completeStandaloneConnect.mockRejectedValue(
+      new McpProviderError("complete", 400, {
+        code: "user_consent_options_not_supported",
+        requestId: "request_01KZXQSAFE"
+      })
+    );
     const response = await GET(
       new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123", {
         headers: { "x-vercel-id": "fra1::safe-request-id" }
@@ -188,7 +193,9 @@ describe("WorkOS MCP completion route", () => {
       requestId: "fra1::safe-request-id",
       durationMs: expect.any(Number),
       providerOperation: "complete",
-      providerStatus: 400
+      providerStatus: 400,
+      providerCode: "user_consent_options_not_supported",
+      providerRequestId: "request_01KZXQSAFE"
     });
     const logged = JSON.stringify(errorLog.mock.calls);
     expect(logged).not.toContain(ownerId);
@@ -221,7 +228,9 @@ describe("WorkOS MCP completion route", () => {
       requestId: null,
       durationMs: expect.any(Number),
       providerOperation: "unknown",
-      providerStatus: null
+      providerStatus: null,
+      providerCode: null,
+      providerRequestId: null
     });
     expect(JSON.stringify(errorLog.mock.calls)).not.toContain("raw provider response");
   });
@@ -238,7 +247,10 @@ describe("WorkOS MCP completion route", () => {
       session: { id: "session-1", expiresAt: null }
     });
     authMcpMocks.completeStandaloneConnect.mockRejectedValue(
-      new McpProviderError("secret-person-example-com", 700)
+      new McpProviderError("secret-person-example-com", 700, {
+        code: "secret_person_example_com",
+        requestId: "secret.person@example.com"
+      })
     );
     const response = await GET(
       new Request("https://app.uredan.test/auth/mcp?external_auth_id=ext_auth_123")
@@ -250,8 +262,13 @@ describe("WorkOS MCP completion route", () => {
       requestId: null,
       durationMs: expect.any(Number),
       providerOperation: "unknown",
-      providerStatus: null
+      providerStatus: null,
+      providerCode: null,
+      providerRequestId: null
     });
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret-person-example-com");
+    const logged = JSON.stringify(errorLog.mock.calls);
+    expect(logged).not.toContain("secret-person-example-com");
+    expect(logged).not.toContain("secret_person_example_com");
+    expect(logged).not.toContain("secret.person@example.com");
   });
 });

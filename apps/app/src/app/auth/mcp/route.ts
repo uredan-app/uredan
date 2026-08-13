@@ -29,6 +29,13 @@ const standaloneConnectOperations = [
   "complete-response",
   "unsafe-redirect"
 ] as const;
+const standaloneConnectErrorCodes = [
+  "external_auth_session_already_completed",
+  "user_consent_options_not_supported",
+  "email_change_not_allowed",
+  "email_not_available",
+  "invalid_email"
+] as const;
 
 function completionFlow(url: URL): McpCompletionFlow | null {
   const entries = [...url.searchParams.entries()];
@@ -110,6 +117,17 @@ function providerStatus(error: McpProviderError): number | null {
     : null;
 }
 
+function providerCode(error: McpProviderError): string | null {
+  return (standaloneConnectErrorCodes as readonly string[]).includes(error.code ?? "")
+    ? error.code
+    : null;
+}
+
+function providerRequestId(error: McpProviderError): string | null {
+  const value = error.requestId;
+  return value && /^[A-Za-z0-9_-]{1,200}$/.test(value) ? value : null;
+}
+
 export async function GET(request: Request): Promise<Response> {
   const startedAt = Date.now();
   const correlationId = requestId(request);
@@ -165,7 +183,9 @@ export async function GET(request: Request): Promise<Response> {
       requestId: correlationId,
       durationMs: Date.now() - startedAt,
       providerOperation: providerError ? providerOperation(providerError) : "unknown",
-      providerStatus: providerError ? providerStatus(providerError) : null
+      providerStatus: providerError ? providerStatus(providerError) : null,
+      providerCode: providerError ? providerCode(providerError) : null,
+      providerRequestId: providerError ? providerRequestId(providerError) : null
     });
     return mcpUnavailableResponse();
   }

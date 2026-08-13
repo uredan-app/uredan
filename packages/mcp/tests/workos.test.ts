@@ -89,6 +89,77 @@ describe("WorkOS Standalone Connect adapter", () => {
     });
   });
 
+  it("retains only allowlisted completion error metadata", async () => {
+    let caught: unknown;
+    try {
+      await completeStandaloneConnect(
+        config,
+        {
+          email: "person@example.com",
+          externalAuthId: "ext_auth_123",
+          ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        },
+        async () =>
+          Response.json(
+            {
+              code: "user_consent_options_not_supported",
+              message: "Sensitive provider detail for person@example.com"
+            },
+            {
+              status: 400,
+              headers: { "X-Request-ID": "request_01KZXQSAFE" }
+            }
+          )
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toMatchObject({
+      name: "McpProviderError",
+      operation: "complete",
+      status: 400,
+      code: "user_consent_options_not_supported",
+      requestId: "request_01KZXQSAFE"
+    });
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe(
+      "AI access is temporarily unavailable. Please try again later."
+    );
+    expect(JSON.stringify(caught)).not.toContain("person@example.com");
+    expect(JSON.stringify(caught)).not.toContain("Sensitive provider detail");
+  });
+
+  it("discards unrecognized completion error metadata", async () => {
+    await expect(
+      completeStandaloneConnect(
+        config,
+        {
+          email: "person@example.com",
+          externalAuthId: "ext_auth_123",
+          ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        },
+        async () =>
+          Response.json(
+            {
+              code: "secret_person_example_com",
+              message: "Sensitive provider detail"
+            },
+            {
+              status: 400,
+              headers: { "X-Request-ID": "secret.person@example.com" }
+            }
+          )
+      )
+    ).rejects.toMatchObject({
+      name: "McpProviderError",
+      operation: "complete",
+      status: 400,
+      code: null,
+      requestId: null
+    });
+  });
+
   it("revokes an authorized application by owner external ID and provider application ID", async () => {
     const request = vi
       .fn<typeof fetch>()
