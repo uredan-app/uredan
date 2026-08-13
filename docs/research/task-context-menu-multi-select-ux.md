@@ -499,3 +499,64 @@ product comparison would not change the integration point.
 - Run format, architecture, MCP, lint, typecheck, focused unit/component tests,
   Storybook accessibility/interactions, app build, and affected Playwright
   projects.
+
+## 2026-08-13 Markdown notes and label-scope parity follow-up
+
+### User outcome, journey, and accepted evidence
+
+Copying a task as Markdown should retain the notes that explain the work, and
+every task context menu should expose the same applicable label vocabulary as
+the inline and details pickers. These are frequent in-place actions on the
+existing task menu. The standard path remains **right-click -> Copy as
+Markdown** or **right-click -> Properties -> Label**, with a step delta of
+zero. The existing Uredan context-menu and List-scoped-label research already
+establishes clipboard-only export plus Global/current-List grouping, so another
+external workflow comparison would not change either insertion point.
+
+The regression surface is multi-task visible order, completed checklist state,
+plain-text copy, multiline notes, clipboard failure, no-List and mixed-List
+selection, keyboard submenu navigation, offline List-label disabling, and
+read-only copy access.
+
+### Options and decision
+
+1. Keep title-only Markdown and rely on opening details for context. Rejected
+   because copied work loses the exact information the export is meant to carry.
+2. Flatten notes into the checklist title. Rejected because it destroys line
+   breaks and can make the title misleading.
+3. Emit each title as the existing checklist row and indent its trimmed notes
+   as Markdown continuation content. Selected because it preserves notes,
+   links, and nested Markdown while keeping task order and checkbox state.
+4. Keep every Planner context-menu label ungrouped. Rejected because a no-List
+   task then sees another List's vocabulary and scope becomes ambiguous.
+5. Group active Global labels first and only the shared current List's active
+   labels second, matching Tasks. Selected because it applies the accepted
+   scope rule consistently without another command or surface.
+
+### State, responsive, accessibility, and data contract
+
+- Empty or whitespace-only notes add no blank continuation block. Multiline
+  notes normalize line endings and remain underneath their task. Plain-text
+  copy remains one title per line.
+- Copy is available in read-only mode and mutates no task. Clipboard failure
+  retains the existing polite failure announcement and selection.
+- A single no-List task and a no-List or mixed-List selection show Global labels
+  only. A single listed task or same-List selection groups that List's labels
+  after Global labels. Empty groups are omitted.
+- Cached List choices stay visible but disabled offline; Global choices retain
+  their existing behavior. Loading disables the unstable label submenu.
+- Desktop pointer and keyboard menu traversal, focus return, reduced motion,
+  and mobile's existing visible controls do not change.
+- Notes formatting and grouping are presentation-only. Existing owner-scoped
+  label mutations, task schemas, browser capabilities, and MCP tools remain
+  authoritative.
+
+### Verification plan
+
+- Unit-test Markdown output for notes, multiline notes, nested Markdown,
+  whitespace-only notes, multiple tasks, and unchanged plain text.
+- Browser-test single and multi-task clipboard output including notes.
+- Browser-test Global-only no-List menus and Global/current-List grouping for a
+  listed task and same-List selection; retain mixed-List and offline coverage.
+- Re-run context-menu keyboard, read-only, mobile, formatting, architecture,
+  MCP, lint, typecheck, focused tests, Storybook, and the app build.

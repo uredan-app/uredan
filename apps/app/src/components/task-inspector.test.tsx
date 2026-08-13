@@ -75,15 +75,20 @@ describe("TaskInspector AI suggestions", () => {
     expect(unavailable).toContain('data-test-label-suggestion="unavailable"');
   });
 
-  it("wraps long task titles in both the header and editable Task field", () => {
+  it("keeps a long task title in the editable field without a duplicate header subtitle", () => {
     const longTitle =
       "Prepare the unusually detailed weekly review with every open question and decision";
     const html = renderInspector(false, { ...task, title: longTitle });
 
-    expect(html).toContain(longTitle);
+    const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0];
+    expect(header).toContain("Task details");
+    expect(header).not.toContain(longTitle);
+    expect(html).toContain(`>${longTitle}</textarea>`);
     expect(html).toContain("whitespace-pre-wrap break-words");
     expect(html).toContain(`<textarea data-slot="textarea"`);
     expect(html).toContain(`rows="2"`);
+    expect(html).toContain(`maxLength="360"`);
+    expect(html).toContain(`maxLength="4000"`);
   });
 
   it("explains and links the source of a Google Calendar task", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ApplicationError,
+  TASK_TITLE_MAX_LENGTH,
   createBrowserPrincipal,
   createMcpPrincipal,
   createTaskApplication,
@@ -748,7 +749,7 @@ describe("task application service", () => {
     await expect(
       application.create(createBrowserPrincipal(ownerId), {
         mutationId,
-        title: "t".repeat(241)
+        title: "t".repeat(TASK_TITLE_MAX_LENGTH + 1)
       })
     ).rejects.toMatchObject({
       code: "INVALID_INPUT",

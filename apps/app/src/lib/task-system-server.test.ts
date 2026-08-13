@@ -4,6 +4,7 @@ import {
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
+import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "@uredan/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -181,13 +182,13 @@ describe("task-system command contracts", () => {
     expect(
       quickAddTaskMutationSchema.safeParse({
         ...valid,
-        title: "x".repeat(241)
+        title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1)
       }).success
     ).toBe(false);
     expect(
       quickAddTaskMutationSchema.safeParse({
         ...valid,
-        notes: "x".repeat(2_001)
+        notes: "x".repeat(TASK_NOTES_MAX_LENGTH + 1)
       }).success
     ).toBe(false);
   });

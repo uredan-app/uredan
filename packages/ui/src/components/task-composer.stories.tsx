@@ -107,7 +107,16 @@ export const DraftProperties: Story = {
       { value: null, label: "No due date" }
     ],
     listOptions: [{ id: "list-work", name: "Work", icon: "briefcase" }],
-    labelOptions: [{ id: "label-focus", name: "Focus", version: 1, colorToken: "blue" }]
+    labelOptions: [
+      { id: "label-focus", name: "Focus", version: 1, colorToken: "blue" },
+      {
+        id: "label-review",
+        name: "Review",
+        version: 1,
+        colorToken: "teal",
+        listId: "list-work"
+      }
+    ]
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -136,7 +145,11 @@ export const DraftProperties: Story = {
     await userEvent.click(canvas.getByRole("combobox", { name: "List for new task: No list" }));
     await userEvent.click(await body.findByRole("option", { name: "Work" }));
     await userEvent.click(canvas.getByRole("button", { name: "Labels for new task: No labels" }));
+    await expect(body.getByRole("group", { name: "Global labels" })).toBeInTheDocument();
+    await expect(body.getByRole("group", { name: "Work labels" })).toBeInTheDocument();
+    await waitFor(() => expect(body.getByRole("checkbox", { name: "Apply Review" })).toBeVisible());
     await userEvent.click(body.getByRole("checkbox", { name: "Apply Focus" }));
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Review" }));
     await userEvent.keyboard("{Escape}");
     await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
 
@@ -148,7 +161,7 @@ export const DraftProperties: Story = {
         plannedMinutes: 30,
         listId: "list-work",
         dueDate: "2026-08-01",
-        labelIds: ["label-focus"],
+        labelIds: ["label-focus", "label-review"],
         attachments: []
       },
       expect.any(Object)

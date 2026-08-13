@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { TASK_TITLE_MAX_LENGTH } from "../../task-content-limits";
+
 import { expectedTaskVersionsSchema, taskIdSchema, taskVersionSchema } from "../schemas";
 import { checklistCommandSchema, checklistSchema, checklistUndoTokenSchema } from "./checklists";
 import {
@@ -227,7 +229,7 @@ const groupTasksAsChecklistInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
     parentTaskId: taskIdSchema,
-    title: z.string().trim().min(1).max(240),
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
     sourceTaskIds: z
       .array(taskIdSchema)
       .min(2)

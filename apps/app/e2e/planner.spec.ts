@@ -282,7 +282,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   await expect(firstArticle).toHaveAttribute("data-selected", "true");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "- [ ] Shape the day before it shapes you"
+    "- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete."
   );
 
   const emptyPoint = await emptyDesktopPlannerPoint(page);
@@ -310,7 +310,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).hover();
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "- [ ] Shape the day before it shapes you\n- [ ] Review launch notes"
+    "- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete.\n- [ ] Review launch notes"
   );
 
   await secondDetails.click({ button: "right" });

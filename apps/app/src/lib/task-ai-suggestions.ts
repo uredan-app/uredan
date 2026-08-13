@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { createGateway, type GatewayProviderOptions } from "@ai-sdk/gateway";
 import {
   ApplicationError,
+  TASK_TITLE_MAX_LENGTH,
   type TaskSuggestionContext,
   type TaskSuggestionDraft,
   type TaskSuggestionPort
@@ -15,7 +16,9 @@ const DURATION_SCHEMA = z.object({ minutes: z.number().int().min(1).max(1440) })
 const LABELS_SCHEMA = z
   .object({ labelRefs: z.array(z.string().trim().min(1).max(32)).max(3) })
   .strict();
-const GROUPING_TITLE_SCHEMA = z.object({ title: z.string().trim().min(1).max(240) }).strict();
+const GROUPING_TITLE_SCHEMA = z
+  .object({ title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH) })
+  .strict();
 
 type TaskAiSuggestionDependencies = {
   listActiveLabels(

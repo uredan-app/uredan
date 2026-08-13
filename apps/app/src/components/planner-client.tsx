@@ -66,7 +66,7 @@ import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation"
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
-import { assignQuickAddLabels } from "@/lib/quick-add-labels";
+import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import {
   resolveBackgroundRefreshFocusTarget,
   type BackgroundRefreshFocusSnapshot
@@ -107,6 +107,7 @@ import {
   resetTaskCardInsertionRectangles,
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
+import { sharedTaskListId } from "@/lib/task-label-context";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -281,6 +282,20 @@ type PlannerBackgroundFocusSnapshot = {
   group: string | null;
   groupElement: HTMLElement | null;
 };
+
+export function taskContextLabelGroups(
+  labelOptions: readonly TaskLabelOption[],
+  listId: string | null
+): { globalLabels: TaskLabelOption[]; listLabels: TaskLabelOption[] } {
+  return {
+    globalLabels: labelOptions.filter(
+      (labelOption) => !labelOption.archived && !labelOption.listId
+    ),
+    listLabels: listId
+      ? labelOptions.filter((labelOption) => !labelOption.archived && labelOption.listId === listId)
+      : []
+  };
+}
 
 function minutesInTimeZone(timeZone: string, instant = new Date()): number {
   const parts = new Intl.DateTimeFormat("en", {
@@ -1505,6 +1520,7 @@ type SortableTaskProps = {
   task: PlannerTask;
   aiSuggestionsEnabled: boolean;
   list?: QuickAddListOption;
+  selectionList?: QuickAddListOption;
   today: string;
   currentMinutes: number;
   index: number;
@@ -1563,6 +1579,7 @@ function SortableTask({
   task,
   aiSuggestionsEnabled,
   list,
+  selectionList,
   today,
   currentMinutes,
   index,
@@ -1665,6 +1682,10 @@ function SortableTask({
   const projectedTask = taskCardProjection(task, today, list, labelsById, currentMinutes);
   const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
   const multipleTasksSelected = contextTaskCount > 1;
+  const contextList = multipleTasksSelected ? selectionList : list;
+  const { globalLabels: contextGlobalLabels, listLabels: contextListLabels } =
+    taskContextLabelGroups(labelOptions, contextList?.id ?? null);
+  const contextLabelCount = contextGlobalLabels.length + contextListLabels.length;
 
   return (
     <div
@@ -1961,16 +1982,35 @@ function SortableTask({
             <ContextMenuSub>
               <ContextMenuSubTrigger
                 icon={<TagIcon />}
-                disabled={readOnly || labelsLoading || labelsOffline || labelOptions.length === 0}
+                disabled={readOnly || labelsLoading || labelsOffline || contextLabelCount === 0}
               >
                 Label
               </ContextMenuSubTrigger>
               <ContextMenuSubContent aria-label="Add label">
-                {labelOptions.map((labelOption) => (
+                {contextGlobalLabels.length > 0 ? (
+                  <ContextMenuLabel>Global labels</ContextMenuLabel>
+                ) : null}
+                {contextGlobalLabels.map((labelOption) => (
                   <ContextMenuItem
                     key={labelOption.id}
                     icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
                     disabled={readOnly || labelsLoading || labelsOffline}
+                    onClick={() => void onAddSelectionLabel(labelOption)}
+                  >
+                    {labelOption.name}
+                  </ContextMenuItem>
+                ))}
+                {contextGlobalLabels.length > 0 && contextListLabels.length > 0 ? (
+                  <ContextMenuSeparator />
+                ) : null}
+                {contextListLabels.length > 0 ? (
+                  <ContextMenuLabel>{contextList?.name} labels</ContextMenuLabel>
+                ) : null}
+                {contextListLabels.map((labelOption) => (
+                  <ContextMenuItem
+                    key={labelOption.id}
+                    icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                    disabled={readOnly || labelsLoading || labelsOffline || listLabelsOffline}
                     onClick={() => void onAddSelectionLabel(labelOption)}
                   >
                     {labelOption.name}
@@ -3156,15 +3196,16 @@ export function PlannerClient({
       setCalendarEventsByDate({});
       setCalendarEventsStatusByDate({});
     });
-    const requestSync = () => void syncReplica();
+    const requestSync = () => {
+      if (replicaInitializedRef.current) void syncReplica();
+    };
     const requestVisibleSync = () => {
       if (document.visibilityState === "visible") requestSync();
     };
 
     void replica
       .initialize()
-      .then(async () => {
-        if (!offlineRestore) await syncReplica();
+      .then(() => {
         if (!cancelled) setReplicaStartupReady(true);
       })
       .catch(() => {
@@ -3207,6 +3248,11 @@ export function PlannerClient({
     syncReplica,
     usesReplica
   ]);
+
+  useEffect(() => {
+    if (!usesReplica || !replicaStartupReady || offlineRestore) return;
+    void syncReplica();
+  }, [offlineRestore, replicaStartupReady, syncReplica, usesReplica]);
 
   useEffect(() => {
     if (!offlineRestore) return;
@@ -4153,7 +4199,7 @@ export function PlannerClient({
         Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
       >;
     } = {}
-  ): Promise<void> {
+  ): Promise<PlannerTask | undefined> {
     if (!ensureWritable()) return;
     let createdInReplica = false;
 
@@ -4300,6 +4346,7 @@ export function PlannerClient({
         );
       }
       if (options.openDetails) openInspectTask(authoritativeTask, group);
+      return authoritativeTask;
     } catch {
       failMutation(mutationId);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
@@ -4348,7 +4395,16 @@ export function PlannerClient({
     if (!ensureWritable()) throw new Error("Quick Add is unavailable.");
     if (usesReplica) {
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
-      await createTask(
+      const selectedLabels = value.labelIds.flatMap((labelId) => {
+        const label = allTaskLabelsById.get(labelId);
+        return label ? [label] : [];
+      });
+      const selectedListId = value.listId;
+      const globalLabels = selectedLabels.filter((label) => !label.listId);
+      const listLabels = selectedListId
+        ? selectedLabels.filter((label) => label.listId === selectedListId)
+        : [];
+      const createdTask = await createTask(
         {
           title: value.title,
           plannedMinutes: value.plannedMinutes ?? undefined,
@@ -4363,15 +4419,42 @@ export function PlannerClient({
           attachments,
           projection: {
             listId: value.listId,
-            labelIds: value.labelIds,
-            labels: value.labelIds.flatMap((labelId) => {
-              const label = quickAddLabelsById.get(labelId);
-              return label ? [label.name] : [];
-            })
+            labelIds: globalLabels.map(({ id }) => id),
+            labels: globalLabels.map(({ name }) => name)
           }
         }
       );
       setNotice(null);
+      if (createdTask && selectedListId && listLabels.length > 0) {
+        const applyListLabels = async () => {
+          const replica = currentReplica();
+          const snapshot = await replica.sync();
+          if (snapshot.pendingCreates.some(({ taskId }) => taskId === createdTask.id)) {
+            throw new Error("The task is still waiting to sync.");
+          }
+          const syncedTask = snapshot.tasks.find(({ id }) => id === createdTask.id);
+          if (!syncedTask) throw new Error("The created task could not be refreshed.");
+          await assignQuickAddListLabels({
+            taskId: createdTask.id,
+            expectedTaskVersion: syncedTask.version ?? 0,
+            listId: selectedListId,
+            labelIds: listLabels.map(({ id }) => id),
+            idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+          });
+          await replica.sync();
+        };
+        try {
+          await applyListLabels();
+        } catch {
+          return {
+            followUp: {
+              id: `quick-add-list-labels:${createdTask.id}`,
+              message: `${createdTask.title} was created, but its List labels still need to be applied.`,
+              retry: applyListLabels
+            }
+          };
+        }
+      }
       return;
     }
     if (quickAddOffline) {
@@ -4567,9 +4650,8 @@ export function PlannerClient({
     operationKeys: TaskComposerOperationKeys
   ): Promise<QuickAddSubmitResult> {
     if (
-      usesReplica ||
-      quickAddOffline ||
-      (options.listId === null && options.labelIds.length === 0)
+      !usesReplica &&
+      (quickAddOffline || (options.listId === null && options.labelIds.length === 0))
     ) {
       const placement = placementForGroup(destination);
       await createTask(
@@ -6517,6 +6599,10 @@ export function PlannerClient({
   );
   const contextSelectionAllCompleted =
     selectedVisibleTasks.length > 0 && selectedVisibleTasks.every((task) => task.completed);
+  const selectedContextListId = sharedTaskListId(selectedVisibleTasks);
+  const selectedContextList = selectedContextListId
+    ? listsById.get(selectedContextListId)
+    : undefined;
   const backlogTasks = groups[backlogGroup] ?? [];
   const plannedRepeatPreviewsByDate = useMemo(() => {
     const previews: Record<string, PlannedRepeatPreview[]> = {};
@@ -6662,6 +6748,7 @@ export function PlannerClient({
                 task={task}
                 aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
                 list={listsById.get(task.listId ?? "")}
+                selectionList={selectedContextList}
                 today={today}
                 currentMinutes={currentLocalMinutes}
                 index={index}
@@ -7169,6 +7256,7 @@ export function PlannerClient({
           task={plannerTask}
           aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
           list={listsById.get(plannerTask.listId ?? "")}
+          selectionList={selectedContextList}
           today={today}
           currentMinutes={currentLocalMinutes}
           index={taskIndex}
@@ -7377,9 +7465,10 @@ export function PlannerClient({
             }
             composerDraftStorageError={taskCreationDrafts.storageError}
             composerListOptions={quickAddLists}
-            composerLabelOptions={quickAddLabels}
+            composerLabelOptions={allTaskLabels}
             composerLabelsLoading={quickAddLabelsLoading}
             composerMetadataOffline={quickAddOffline && !usesReplica}
+            composerListLabelsOffline={quickAddOffline}
             composerAttachmentsOffline={quickAddOffline}
             renderTask={(task, index) => (
               <Fragment key={task.id}>
@@ -7392,6 +7481,7 @@ export function PlannerClient({
                   task={task as PlannerTask}
                   aiSuggestionsEnabled={aiTaskSuggestionsEnabled && !quickAddOffline}
                   list={listsById.get((task as PlannerTask).listId ?? "")}
+                  selectionList={selectedContextList}
                   today={today}
                   currentMinutes={currentLocalMinutes}
                   index={index}
@@ -7680,7 +7770,7 @@ export function PlannerClient({
           <QuickAddPopup onOpenChange={setQuickAddOpen} returnFocusRef={quickAddTriggerRef}>
             <QuickAddPanel
               listOptions={quickAddLists}
-              labelOptions={quickAddLabels}
+              labelOptions={allTaskLabels}
               labelsLoading={quickAddLabelsLoading}
               planningOptions={quickAddPlanningOptions}
               dueOptions={quickAddDueOptions}
@@ -7693,6 +7783,7 @@ export function PlannerClient({
               onFollowUpsChange={setQuickAddFollowUps}
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
+              listLabelsOffline={quickAddOffline}
               onSubmit={createQuickTask}
             />
           </QuickAddPopup>
@@ -8038,9 +8129,10 @@ export function PlannerClient({
                         }
                         composerDraftStorageError={taskCreationDrafts.storageError}
                         composerListOptions={quickAddLists}
-                        composerLabelOptions={quickAddLabels}
+                        composerLabelOptions={allTaskLabels}
                         composerLabelsLoading={quickAddLabelsLoading}
                         composerMetadataOffline={quickAddOffline && !usesReplica}
+                        composerListLabelsOffline={quickAddOffline}
                         composerAttachmentsOffline={quickAddOffline}
                         renderTask={renderBraindumpTask}
                         renderCompletedTask={renderBraindumpTask}
@@ -8209,9 +8301,10 @@ export function PlannerClient({
                               }
                               composerDraftStorageError={taskCreationDrafts.storageError}
                               composerListOptions={quickAddLists}
-                              composerLabelOptions={quickAddLabels}
+                              composerLabelOptions={allTaskLabels}
                               composerLabelsLoading={quickAddLabelsLoading}
                               composerMetadataOffline={quickAddOffline && !usesReplica}
+                              composerListLabelsOffline={quickAddOffline}
                               composerAttachmentsOffline={quickAddOffline}
                               renderTask={(task, index) => (
                                 <Fragment key={task.id}>
@@ -8226,6 +8319,7 @@ export function PlannerClient({
                                       aiTaskSuggestionsEnabled && !quickAddOffline
                                     }
                                     list={listsById.get((task as PlannerTask).listId ?? "")}
+                                    selectionList={selectedContextList}
                                     today={today}
                                     currentMinutes={currentLocalMinutes}
                                     index={index}

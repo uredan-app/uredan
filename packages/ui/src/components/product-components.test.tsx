@@ -427,7 +427,7 @@ describe("shared product components", () => {
     expect(html).not.toContain('data-slot="task-composer-actions"');
     expect(html).not.toContain("data-actions-visible");
     expect(html).not.toContain("<button");
-    expect(html).toContain('maxLength="240"');
+    expect(html).toContain('maxLength="360"');
   });
 
   it("marks the task currently shown in details as selected", () => {

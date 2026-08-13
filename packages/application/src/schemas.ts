@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { TASK_NOTES_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from "./task-content-limits";
+
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_IN_MILLISECONDS = 86_400_000;
 
@@ -151,16 +153,16 @@ export const tasksListInputSchema = z
 export const taskGetInputSchema = z.object({ taskId: z.uuid() }).strict();
 
 const taskEditableFieldSchemas = {
-  title: z.string().trim().min(1).max(240).optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH).optional(),
+  notes: z.string().max(TASK_NOTES_MAX_LENGTH).nullable().optional(),
   plannedMinutes: z.number().int().min(1).max(1440).nullable().optional(),
   priority: taskPrioritySchema.optional()
 } as const;
 
 export const taskCreateInputSchema = z
   .object({
-    title: z.string().trim().min(1).max(240),
-    notes: z.string().max(2000).nullable().optional().default(null),
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+    notes: z.string().max(TASK_NOTES_MAX_LENGTH).nullable().optional().default(null),
     plannedMinutes: z.number().int().min(1).max(1440).nullable().optional().default(null),
     priority: taskPrioritySchema.optional().default("none"),
     placement: taskPlacementSchema.optional().default({ kind: "braindump" })

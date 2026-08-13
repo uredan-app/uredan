@@ -12,6 +12,8 @@ export type QuickAddLabelAssignmentResult = {
   }>;
 };
 
+export type QuickAddListLabelAssignmentResult = QuickAddLabelAssignmentResult;
+
 type QuickAddLabelRequest = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export async function assignQuickAddLabels(
@@ -38,5 +40,34 @@ export async function assignQuickAddLabels(
   return readTaskSystemJson<QuickAddLabelAssignmentResult>(
     response,
     "The task was created, but its labels could not be applied."
+  );
+}
+
+export async function assignQuickAddListLabels(
+  input: {
+    taskId: string;
+    expectedTaskVersion: number;
+    listId: string;
+    labelIds: readonly string[];
+    idempotencyKey: string;
+  },
+  request: QuickAddLabelRequest = fetch
+): Promise<QuickAddListLabelAssignmentResult> {
+  const response = await request(
+    `/api/task-system/tasks/${encodeURIComponent(input.taskId)}/list-labels`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        idempotencyKey: input.idempotencyKey,
+        expectedTaskVersion: input.expectedTaskVersion,
+        listId: input.listId,
+        labelIds: [...input.labelIds].sort()
+      })
+    }
+  );
+  return readTaskSystemJson<QuickAddListLabelAssignmentResult>(
+    response,
+    "The task was created, but its List labels could not be applied."
   );
 }

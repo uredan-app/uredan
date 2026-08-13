@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
 import { Button, buttonVariants } from "./button";
 import {
   Dialog,
@@ -90,7 +91,7 @@ function TaskGroupingDialogForm({
           <Input
             id="grouped-task-title"
             autoFocus
-            maxLength={240}
+            maxLength={TASK_TITLE_MAX_LENGTH}
             required
             value={title}
             disabled={saving}

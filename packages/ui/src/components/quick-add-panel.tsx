@@ -12,6 +12,7 @@ import {
   useState
 } from "react";
 
+import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
@@ -26,7 +27,7 @@ import {
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
-import { TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
+import { taskLabelIdsForList, TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskDurationPicker } from "./task-property-controls";
 import { Textarea } from "./textarea";
@@ -101,6 +102,7 @@ export type QuickAddPanelProps = {
   onFollowUpsChange?: (followUps: QuickAddFollowUp[]) => void;
   readOnly?: boolean;
   offline?: boolean;
+  listLabelsOffline?: boolean;
   draftStorageError?: string | null;
   className?: string;
 };
@@ -134,6 +136,7 @@ function QuickAddPanel({
   onFollowUpsChange,
   readOnly = false,
   offline = false,
+  listLabelsOffline = false,
   draftStorageError,
   className
 }: QuickAddPanelProps) {
@@ -396,7 +399,7 @@ function QuickAddPanel({
             rows={1}
             autoFocus
             autoComplete="off"
-            maxLength={240}
+            maxLength={TASK_TITLE_MAX_LENGTH}
             placeholder="What do you want to remember?"
             value={value.title}
             disabled={readOnly}
@@ -425,12 +428,14 @@ function QuickAddPanel({
               <Select
                 value={value.listId ?? "none"}
                 disabled={readOnly}
-                onValueChange={(nextValue) =>
+                onValueChange={(nextValue) => {
+                  const nextListId = nextValue === "none" ? null : nextValue;
                   setValue((current) => ({
                     ...current,
-                    listId: nextValue === "none" ? null : nextValue
-                  }))
-                }
+                    listId: nextListId,
+                    labelIds: taskLabelIdsForList(labelOptions, current.labelIds, nextListId)
+                  }));
+                }}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue>
@@ -562,6 +567,7 @@ function QuickAddPanel({
               loading={labelsLoading}
               pending={false}
               readOnly={readOnly}
+              listLabelsOffline={listLabelsOffline}
               allowCreate={false}
               onToggle={(label, selected) =>
                 setValue((current) => ({

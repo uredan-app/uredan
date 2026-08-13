@@ -32,6 +32,7 @@ export type BraindumpPanelProps = {
   composerLabelOptions?: TaskLabelOption[];
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
+  composerListLabelsOffline?: boolean;
   composerAttachmentsOffline?: boolean;
   composerValue?: TaskComposerProps["value"];
   onComposerDraftChange?: TaskComposerProps["onDraftChange"];
@@ -64,6 +65,7 @@ function BraindumpPanel({
   composerLabelOptions,
   composerLabelsLoading,
   composerMetadataOffline,
+  composerListLabelsOffline,
   composerAttachmentsOffline,
   composerValue,
   onComposerDraftChange,
@@ -121,6 +123,7 @@ function BraindumpPanel({
           labelOptions={composerLabelOptions}
           labelsLoading={composerLabelsLoading}
           metadataOffline={composerMetadataOffline}
+          listLabelsOffline={composerListLabelsOffline}
           attachmentsOffline={composerAttachmentsOffline}
           value={composerValue}
           onDraftChange={onComposerDraftChange}

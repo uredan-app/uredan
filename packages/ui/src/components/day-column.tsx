@@ -60,6 +60,7 @@ export type DayColumnProps = {
   composerLabelOptions?: TaskLabelOption[];
   composerLabelsLoading?: boolean;
   composerMetadataOffline?: boolean;
+  composerListLabelsOffline?: boolean;
   composerAttachmentsOffline?: boolean;
   composerValue?: TaskComposerProps["value"];
   onComposerDraftChange?: TaskComposerProps["onDraftChange"];
@@ -219,6 +220,7 @@ function DayColumn({
   composerLabelOptions,
   composerLabelsLoading,
   composerMetadataOffline,
+  composerListLabelsOffline,
   composerAttachmentsOffline,
   composerValue,
   onComposerDraftChange,
@@ -415,6 +417,7 @@ function DayColumn({
             labelOptions={composerLabelOptions}
             labelsLoading={composerLabelsLoading}
             metadataOffline={composerMetadataOffline}
+            listLabelsOffline={composerListLabelsOffline}
             attachmentsOffline={composerAttachmentsOffline}
             value={composerValue}
             onDraftChange={onComposerDraftChange}

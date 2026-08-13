@@ -325,3 +325,37 @@ without reopening the submenu.
 - Re-run the existing inline/details picker, selection, List movement,
   read-only, keyboard, narrow-layout, architecture and MCP checks, formatting,
   lint, typecheck, focused tests, app build, and browser accessibility coverage.
+
+## New-task picker refresh after List selection
+
+### Outcome, journey, and evidence
+
+A user composing a task can choose a List and immediately apply that List's
+labels without submitting, reopening the task, or losing the draft. This
+corrects the existing contextual composer and Quick Add implementations, which
+pass only Global labels even though their shared picker already filters and
+groups a complete Global plus current-List catalog. The accepted ADR 0026
+picker pattern is exact, so additional competitor research would not change
+the control or hierarchy.
+
+The journey remains **type title -> optionally choose List -> optionally open
+Labels -> submit**. The step delta is zero. Global labels are always available;
+the selected List's group appears immediately after the List value changes.
+No List shows Global labels only.
+
+### State and verification contract
+
+- Loading keeps Global choices stable and adds the List group when its catalog
+  resolves. An unavailable List catalog never exposes another List's labels.
+- Changing Lists hides the previous List group and preserves only valid draft
+  selections for submission; server authority still rejects an inapplicable
+  scoped assignment.
+- Offline, read-only, keyboard, focus, touch targets, 375 px wrapping, error
+  retention, reduced motion, and draft persistence keep the existing shared
+  picker behavior.
+- This reuses existing label catalogs and assignment capabilities; no schema,
+  ownership input, database, or MCP contract changes.
+- Storybook and browser coverage selects a List after opening a new-task
+  composer, then verifies Global/current-List grouping, assignment, List
+  switching, no-List fallback, narrow layout, and the unchanged title-only
+  capture path.

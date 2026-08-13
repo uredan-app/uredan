@@ -47,7 +47,7 @@ import {
   withTaskInspectorHistory,
   withoutTaskInspectorHistory
 } from "@/lib/task-inspector-history";
-import { assignQuickAddLabels } from "@/lib/quick-add-labels";
+import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
 import {
   createPlannerMutationQueue,
@@ -189,7 +189,6 @@ import type { UpdateTaskInput } from "./planner-types";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
-import { TasksLoadingSkeleton } from "./tasks-loading-skeleton";
 
 type TaskLibraryUrlState = {
   query: string;
@@ -1739,7 +1738,6 @@ export function TasksClient({
       : archivedSavedViews;
   }, [archivedSavedViews, query]);
   const activeLabels = useMemo(() => labels.filter((label) => !label.archived), [labels]);
-  const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const activeListLabels = useMemo(
     () => listLabels.filter((label) => !label.archived),
     [listLabels]
@@ -2320,6 +2318,7 @@ export function TasksClient({
   );
 
   useEffect(() => {
+    if (mode === "live" && !localReplicaSnapshot.initialized) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
@@ -2332,7 +2331,7 @@ export function TasksClient({
     return () => {
       cancelled = true;
     };
-  }, [loadTasks, refreshRevision]);
+  }, [loadTasks, localReplicaSnapshot.initialized, mode, refreshRevision]);
 
   const loadFiles = useCallback(
     async (options: { append?: boolean; cursor?: string | null } = {}) => {
@@ -2411,12 +2410,12 @@ export function TasksClient({
       setBraindumpError(null);
       return;
     }
+    if (!localReplicaSnapshot.initialized) return;
 
     const controller = new AbortController();
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      if (!localReplicaSnapshot.initialized) setBraindumpLoading(true);
       void loadEveryTaskPage(
         new URLSearchParams({ view: "all", placement: "unscheduled", completion: "active" }),
         (input, init) => fetch(input, { ...init, signal: controller.signal })
@@ -5006,6 +5005,15 @@ export function TasksClient({
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     if (mode === "live" && offlineCaptureEnabled) {
       await quickAddReplica.initialize();
+      const selectedLabels = value.labelIds.flatMap((labelId) => {
+        const label = allLabelsById.get(labelId);
+        return label ? [label] : [];
+      });
+      const selectedListId = value.listId;
+      const globalLabels = selectedLabels.filter((label) => !label.listId);
+      const listLabels = selectedListId
+        ? selectedLabels.filter((label) => label.listId === selectedListId)
+        : [];
       let created = await quickAddReplica.create({
         title: value.title,
         plannedMinutes: value.plannedMinutes,
@@ -5020,13 +5028,10 @@ export function TasksClient({
         if (!targetList) throw new Error("The selected List is no longer available.");
         created = await quickAddReplica.assignList(created.id, value.listId, targetList.version);
       }
-      if (value.labelIds.length > 0) {
+      if (globalLabels.length > 0) {
         created = await quickAddReplica.setLabels(
           created.id,
-          value.labelIds.flatMap((labelId) => {
-            const label = labelsById.get(labelId);
-            return label ? [{ id: label.id, name: label.name }] : [];
-          })
+          globalLabels.map(({ id, name }) => ({ id, name }))
         );
       }
       mergeBraindumpTaskLocally(created);
@@ -5064,6 +5069,36 @@ export function TasksClient({
       } else {
         void drain;
       }
+      if (selectedListId && listLabels.length > 0) {
+        const applyListLabels = async (pendingDrain = offlineQuickAdd.drain()) => {
+          await pendingDrain;
+          const snapshot = await quickAddReplica.sync();
+          if (snapshot.pendingCreates.some(({ taskId }) => taskId === created.id)) {
+            throw new Error("The task is still waiting to sync.");
+          }
+          const syncedTask = snapshot.tasks.find(({ id }) => id === created.id);
+          if (!syncedTask) throw new Error("The created task could not be refreshed.");
+          await assignQuickAddListLabels({
+            taskId: created.id,
+            expectedTaskVersion: syncedTask.version ?? 0,
+            listId: selectedListId,
+            labelIds: listLabels.map(({ id }) => id),
+            idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+          });
+          await quickAddReplica.sync();
+        };
+        try {
+          await applyListLabels(drain);
+        } catch {
+          return {
+            followUp: {
+              id: `quick-add-list-labels:${created.id}`,
+              message: `${created.title} was created, but its List labels still need to be applied.`,
+              retry: () => applyListLabels()
+            }
+          };
+        }
+      }
       return;
     }
     if (quickAddOffline) {
@@ -5093,7 +5128,7 @@ export function TasksClient({
         dueTime: value.dueTime,
         labelIds: value.labelIds,
         labels: value.labelIds.flatMap((labelId) => {
-          const label = activeLabels.find(({ id }) => id === labelId);
+          const label = allActiveLabels.find(({ id }) => id === labelId);
           return label ? [label.name] : [];
         }),
         completed: false,
@@ -7088,8 +7123,6 @@ export function TasksClient({
   );
 
   const clientReady = taskViewLoadResolved && !braindumpLoading;
-  if (!clientReady) return <TasksLoadingSkeleton />;
-
   return (
     <div
       ref={taskSelectionScopeRef}
@@ -7164,12 +7197,13 @@ export function TasksClient({
                 icon: list.icon,
                 colorToken: list.colorToken
               }))}
-            labelOptions={activeLabels}
+            labelOptions={allActiveLabels}
             labelsLoading={metadataLoading}
             planningOptions={planningOptions}
             dueOptions={dueOptions}
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
+            listLabelsOffline={quickAddOffline}
             onSubmit={createQuickTask}
           />
         </QuickAddPopup>
@@ -7700,11 +7734,12 @@ export function TasksClient({
                 icon,
                 colorToken
               }))}
-              composerLabelOptions={activeLabels}
+              composerLabelOptions={allActiveLabels}
               composerLabelsLoading={metadataLoading}
               composerMetadataOffline={
                 mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
               }
+              composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
               composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
               renderTask={renderDesktopBraindumpTask}
               renderCompletedTask={renderDesktopBraindumpTask}
@@ -7728,11 +7763,7 @@ export function TasksClient({
                 ) : undefined
               }
             >
-              {braindumpLoading && braindumpTasks.length === 0 ? (
-                <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
-                  Loading Braindump…
-                </p>
-              ) : braindumpError && braindumpTasks.length === 0 ? (
+              {braindumpError && braindumpTasks.length === 0 ? (
                 <InlineError>{braindumpError}</InlineError>
               ) : undefined}
             </BraindumpPanel>

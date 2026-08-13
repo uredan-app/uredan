@@ -78,6 +78,18 @@ export type TaskLabelOption = {
   archived?: boolean;
 };
 
+export function taskLabelIdsForList(
+  labels: readonly TaskLabelOption[],
+  selectedIds: readonly string[],
+  listId: string | null
+): string[] {
+  const labelsById = new Map(labels.map((label) => [label.id, label]));
+  return selectedIds.filter((labelId) => {
+    const label = labelsById.get(labelId);
+    return !label || !label.listId || label.listId === listId;
+  });
+}
+
 export type TaskLabelPickerProps = {
   labels: readonly TaskLabelOption[];
   selectedIds: readonly string[];
