@@ -10,6 +10,20 @@ const externalAuthIdSchema = z
   .regex(/^[A-Za-z0-9._~-]+$/);
 const ownerIdSchema = z.uuid();
 const providerIdSchema = z.string().trim().min(1).max(500);
+const providerRequestIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9_-]+$/);
+const completeErrorCodeSchema = z.enum([
+  "external_auth_session_already_completed",
+  "user_consent_options_not_supported",
+  "email_change_not_allowed",
+  "email_not_available",
+  "invalid_email"
+]);
+const completeErrorResponseSchema = z.object({ code: completeErrorCodeSchema }).strip();
 const completeResponseSchema = z.object({ redirect_uri: z.url() }).strict();
 const workosUserSchema = z
   .object({
@@ -52,15 +66,41 @@ export interface AuthorizedMcpApplication {
 }
 
 export class McpProviderError extends Error {
+  readonly code: string | null;
   readonly operation: string;
+  readonly requestId: string | null;
   readonly status: number | null;
 
-  constructor(operation: string, status: number | null = null) {
+  constructor(
+    operation: string,
+    status: number | null = null,
+    details: { readonly code?: string | null; readonly requestId?: string | null } = {}
+  ) {
     super("AI access is temporarily unavailable. Please try again later.");
     this.name = "McpProviderError";
+    this.code = details.code ?? null;
     this.operation = operation;
+    this.requestId = details.requestId ?? null;
     this.status = status;
   }
+}
+
+async function completeErrorDetails(response: Response): Promise<{
+  readonly code: z.output<typeof completeErrorCodeSchema> | null;
+  readonly requestId: string | null;
+}> {
+  const parsedRequestId = providerRequestIdSchema.safeParse(response.headers.get("x-request-id"));
+  let code: z.output<typeof completeErrorCodeSchema> | null = null;
+  try {
+    const parsedBody = completeErrorResponseSchema.safeParse(await response.json());
+    if (parsedBody.success) code = parsedBody.data.code;
+  } catch {
+    // Provider messages and malformed bodies are intentionally discarded.
+  }
+  return {
+    code,
+    requestId: parsedRequestId.success ? parsedRequestId.data : null
+  };
 }
 
 async function workosRequest(
@@ -120,7 +160,7 @@ export async function completeStandaloneConnect(
     request
   );
   if (!response.ok) {
-    throw new McpProviderError("complete", response.status);
+    throw new McpProviderError("complete", response.status, await completeErrorDetails(response));
   }
 
   let result: z.output<typeof completeResponseSchema>;

@@ -128,9 +128,11 @@ codes, provider payloads, network addresses, or raw exceptions.
 
 Standalone Connect completion failures emit the `mcp_auth_completion_failed`
 runtime event with only a validated Vercel request ID, elapsed milliseconds, a
-bounded provider-operation token, and a valid HTTP status when available. The
-event never includes the owner, email, external authorization ID, exception
-message, provider response body, redirect, OAuth code, or credential.
+bounded provider-operation token, a valid HTTP status, an endpoint-specific
+allowlisted WorkOS error code, and a validated WorkOS request ID when available.
+The event never includes the owner, email, external authorization ID, exception
+message, provider response body, redirect, OAuth code, or credential. Unknown
+codes, identifiers, and malformed provider bodies are discarded.
 
 ## Development
 
