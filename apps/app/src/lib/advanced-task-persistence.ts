@@ -328,9 +328,22 @@ function canonicalStatusCatalog(
   });
 }
 
+function canonicalStatusCatalogV2(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["listCatalog"]>>
+) {
+  return taskAdvancedStatuses.taskStatusCatalogV2Schema.parse({
+    ...canonicalStatusCatalog(value),
+    enabled: value.enabled,
+    assignByDefault: value.assignByDefault
+  });
+}
+
 function canonicalStatusSelection(
   value: Awaited<ReturnType<AdvancedRepositories["statuses"]["getForTasks"]>>[number]
 ) {
+  if (!value.status) {
+    throw new ApplicationError("UNAVAILABLE", "The task does not have an assigned status.");
+  }
   return taskAdvancedStatuses.taskStatusSelectionSchema.parse({
     taskId: value.taskId,
     taskVersion: value.taskVersion,
@@ -344,6 +357,27 @@ function canonicalStatusSelection(
       isDefault: value.status.isDefault,
       position: value.status.position
     }
+  });
+}
+
+function canonicalStatusSelectionV2(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["getForTasks"]>>[number]
+) {
+  return taskAdvancedStatuses.taskStatusSelectionV2Schema.parse({
+    taskId: value.taskId,
+    taskVersion: value.taskVersion,
+    catalog: canonicalStatusCatalogV2(value.catalog),
+    status: value.status
+      ? {
+          id: value.status.id,
+          name: value.status.name,
+          normalizedName: value.status.normalizedName,
+          colorToken: value.status.colorToken,
+          category: value.status.category,
+          isDefault: value.status.isDefault,
+          position: value.status.position
+        }
+      : null
   });
 }
 
@@ -1061,6 +1095,57 @@ export function createAdvancedTaskPersistencePort(
   const repositories = () =>
     options.getRepositories?.() ?? options.repositories ?? createAdvancedRepositories();
   const repositoriesFor = options.repositoriesFor ?? createAdvancedRepositories;
+
+  const assignStatus = async (
+    ownerId: string,
+    input: { taskId: string; statusId: string; expectedTaskVersion: number }
+  ) => {
+    const [current, task] = await Promise.all([
+      repositories()
+        .statuses.getForTasks(ownerId, [input.taskId])
+        .then(([selection]) => selection),
+      repositories().tasks.getById(ownerId, input.taskId)
+    ]);
+    if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+    if (!current) {
+      throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task's List.");
+    }
+    const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
+    if (!next) throw new ApplicationError("NOT_FOUND", "The status was not found.");
+    let expectedVersion = input.expectedTaskVersion;
+    const currentCompleted = task.completedAt !== null;
+    const nextCompleted = next.category === "complete";
+    if (currentCompleted !== nextCompleted) {
+      const recurrence = await repositories().recurrence.getByTask(ownerId, input.taskId);
+      if (recurrence?.status === "active" || recurrence?.status === "paused") {
+        throw new ApplicationError(
+          "CONFLICT",
+          nextCompleted
+            ? "Complete this recurring task with its Complete action."
+            : "Reopen this recurring task with its Reopen action."
+        );
+      }
+      const updated = await repositories().tasks.setCompletion(
+        ownerId,
+        input.taskId,
+        nextCompleted,
+        new Date(),
+        { expectedVersion },
+        nextCompleted
+          ? async (database) => {
+              await cancelTaskLifecycleReminder(
+                createAdvancedRepositories(database).reminders,
+                ownerId,
+                input.taskId,
+                "task_completed"
+              );
+            }
+          : undefined
+      );
+      expectedVersion = updated.version;
+    }
+    return repositories().statuses.assign(ownerId, input.taskId, input.statusId, expectedVersion);
+  };
 
   return {
     async getRecurrence(ownerId, input) {
@@ -1851,55 +1936,54 @@ export function createAdvancedTaskPersistencePort(
     },
 
     async getTaskStatuses(ownerId, input) {
-      return (await repositories().statuses.getForTasks(ownerId, input.taskIds)).map(
-        canonicalStatusSelection
-      );
+      return (await repositories().statuses.getForTasks(ownerId, input.taskIds))
+        .filter((selection) => selection.status !== null)
+        .map(canonicalStatusSelection);
     },
 
     async assignTaskStatus(ownerId, input) {
-      const [current] = await repositories().statuses.getForTasks(ownerId, [input.taskId]);
-      if (!current) throw new ApplicationError("NOT_FOUND", "The task was not found.");
-      const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
-      if (!next) throw new ApplicationError("NOT_FOUND", "The status was not found.");
-      let expectedVersion = input.expectedTaskVersion;
-      const currentCompleted = current.status.category === "complete";
-      const nextCompleted = next.category === "complete";
-      if (currentCompleted !== nextCompleted) {
-        const recurrence = await repositories().recurrence.getByTask(ownerId, input.taskId);
-        if (recurrence?.status === "active" || recurrence?.status === "paused") {
-          throw new ApplicationError(
-            "CONFLICT",
-            nextCompleted
-              ? "Complete this recurring task with its Complete action."
-              : "Reopen this recurring task with its Reopen action."
-          );
-        }
-        const updated = await repositories().tasks.setCompletion(
-          ownerId,
-          input.taskId,
-          nextCompleted,
-          new Date(),
-          { expectedVersion },
-          nextCompleted
-            ? async (database) => {
-                await cancelTaskLifecycleReminder(
-                  createAdvancedRepositories(database).reminders,
-                  ownerId,
-                  input.taskId,
-                  "task_completed"
-                );
-              }
-            : undefined
-        );
-        expectedVersion = updated.version;
-      }
-      const assigned = await repositories().statuses.assign(
-        ownerId,
-        input.taskId,
-        input.statusId,
-        expectedVersion
+      return canonicalStatusSelection(await assignStatus(ownerId, input));
+    },
+
+    async listStatusesV2(ownerId, input) {
+      return canonicalStatusCatalogV2(
+        await repositories().statuses.listCatalog(ownerId, input.listId)
       );
-      return canonicalStatusSelection(assigned);
+    },
+
+    async updateStatusCatalogV2(ownerId, command) {
+      const catalog =
+        command.kind === "replace"
+          ? await repositories().statuses.replaceCatalog(
+              ownerId,
+              command.listId,
+              command.expectedVersion,
+              command.statuses
+            )
+          : command.kind === "set_list_mode"
+            ? await repositories().statuses.setListMode(
+                ownerId,
+                command.listId,
+                command.inherited,
+                command.expectedVersion
+              )
+            : await repositories().statuses.setListSettings(
+                ownerId,
+                command.listId,
+                { enabled: command.enabled, assignByDefault: command.assignByDefault },
+                command.expectedVersion
+              );
+      return canonicalStatusCatalogV2(catalog);
+    },
+
+    async getTaskStatusesV2(ownerId, input) {
+      return (await repositories().statuses.getForTasks(ownerId, input.taskIds)).map(
+        canonicalStatusSelectionV2
+      );
+    },
+
+    async assignTaskStatusV2(ownerId, input) {
+      return canonicalStatusSelectionV2(await assignStatus(ownerId, input));
     },
 
     async listSavedViews(ownerId, input) {

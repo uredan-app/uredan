@@ -147,7 +147,7 @@ function TaskStatusPicker({
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const disabled = loading || pending || actionPending || readOnly || offline;
-  const label = loading ? "Loading status…" : (value?.name ?? "Status");
+  const label = loading ? "Loading status…" : (value?.name ?? "Add status");
 
   async function selectStatus(status: TaskStatusOption) {
     if (disabled || status.id === value?.id) {
@@ -156,11 +156,12 @@ function TaskStatusPicker({
     }
     setActionPending(true);
     setActionError(null);
+    setOpen(false);
     try {
       await onSelect(status);
-      setOpen(false);
     } catch {
       setActionError("Status could not be changed. Try again.");
+      setOpen(true);
     } finally {
       setActionPending(false);
     }
@@ -170,7 +171,7 @@ function TaskStatusPicker({
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
-        if (actionPending) return;
+        if (actionPending && nextOpen) return;
         setOpen(nextOpen);
         if (!nextOpen) setActionError(null);
       }}

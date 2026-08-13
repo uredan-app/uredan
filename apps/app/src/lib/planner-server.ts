@@ -192,7 +192,9 @@ function serializeTask(
       : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder,
     attachmentPreview: metadata.attachmentPreview,
-    ...(metadata.status ? { status: metadata.status, statusOptions: metadata.statusOptions } : {}),
+    ...(metadata.statusOptions
+      ? { status: metadata.status, statusOptions: metadata.statusOptions }
+      : {}),
     origin:
       task.originKind === "google_calendar"
         ? { kind: "google_calendar", externalHref: task.originUrl }
@@ -237,7 +239,9 @@ function serializeSyncTask(
       : { recurrencePreviewTemplate: metadata.recurrencePreviewTemplate }),
     reminder: metadata.reminder ?? null,
     attachmentPreview: metadata.attachmentPreview ?? null,
-    ...(metadata.status ? { status: metadata.status, statusOptions: metadata.statusOptions } : {}),
+    ...(metadata.statusOptions
+      ? { status: metadata.status, statusOptions: metadata.statusOptions }
+      : {}),
     origin:
       task.originKind === "google_calendar"
         ? { kind: "google_calendar", externalHref: task.originUrl }
@@ -355,14 +359,16 @@ async function loadTaskCardMetadata(
     statusRows.map((selection) => [
       selection.taskId,
       {
-        status: {
-          id: selection.status.id,
-          name: selection.status.name,
-          colorToken: selection.status.colorToken,
-          category: selection.status.category,
-          isDefault: selection.status.isDefault,
-          position: selection.status.position
-        },
+        status: selection.status
+          ? {
+              id: selection.status.id,
+              name: selection.status.name,
+              colorToken: selection.status.colorToken,
+              category: selection.status.category,
+              isDefault: selection.status.isDefault,
+              position: selection.status.position
+            }
+          : undefined,
         statusOptions: selection.catalog.statuses.map((status) => ({
           id: status.id,
           name: status.name,

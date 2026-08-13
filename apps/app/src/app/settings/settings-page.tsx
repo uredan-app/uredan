@@ -32,6 +32,8 @@ const mockStatusSettings = {
     id: "10000000-0000-4000-8000-000000000001",
     listId: null,
     inherited: false,
+    enabled: false,
+    assignByDefault: false,
     version: 1,
     privateVersion: 1,
     statuses: [
@@ -69,7 +71,14 @@ const mockStatusSettings = {
       }
     ]
   },
-  lists: [{ id: "20000000-0000-4000-8000-000000000001", name: "Work" }],
+  lists: [
+    {
+      id: "20000000-0000-4000-8000-000000000001",
+      name: "Work",
+      icon: "briefcase" as const,
+      colorToken: "blue" as const
+    }
+  ],
   readOnly: false,
   mock: true
 };
@@ -248,7 +257,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     ),
     statusApplication
       ? Promise.all([
-          statusApplication.application.listStatuses(statusApplication.principal, {
+          statusApplication.application.listStatusesV2(statusApplication.principal, {
             listId: null
           }),
           taskApplication.application.listListsV3(taskApplication.principal, { archived: false })
@@ -285,7 +294,12 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
         statusSettingsResult
           ? {
               catalog: statusSettingsResult[0].catalog,
-              lists: statusSettingsResult[1].lists.map(({ id, name }) => ({ id, name })),
+              lists: statusSettingsResult[1].lists.map(({ id, name, icon, colorToken }) => ({
+                id,
+                name,
+                icon,
+                colorToken
+              })),
               readOnly: !context.entitlement.canWrite
             }
           : null

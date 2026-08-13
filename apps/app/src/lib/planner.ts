@@ -48,6 +48,7 @@ export const DEFAULT_PLANNER_TASK_STATUSES: PlannerTaskStatus[] = [
 
 export function effectivePlannerTaskStatus(task: PlannerTask): PlannerTaskStatus | undefined {
   const selected = task.status;
+  if (!selected) return undefined;
   if (selected && (selected.category === "complete") === task.completed) return selected;
   return task.statusOptions?.find(
     ({ category, isDefault }) => (category === "complete") === task.completed && isDefault
@@ -379,9 +380,13 @@ export function createDemoTasks(today: string): PlannerTask[] {
       sortKey: 2048
     }
   ];
-  return tasks.map((task) => ({
-    ...task,
-    status: DEFAULT_PLANNER_TASK_STATUSES[0],
-    statusOptions: DEFAULT_PLANNER_TASK_STATUSES
-  }));
+  return tasks.map((task) =>
+    task.listId
+      ? {
+          ...task,
+          status: DEFAULT_PLANNER_TASK_STATUSES[0],
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        }
+      : task
+  );
 }

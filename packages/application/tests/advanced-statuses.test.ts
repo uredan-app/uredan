@@ -57,4 +57,56 @@ describe("task status contracts", () => {
       ]).success
     ).toBe(false);
   });
+
+  it("keeps the global vocabulary disabled and accepts an unassigned task", () => {
+    const catalog = taskAdvancedStatuses.taskStatusCatalogV2Schema.parse({
+      id: "55555555-5555-4555-8555-555555555555",
+      listId: null,
+      inherited: false,
+      enabled: false,
+      assignByDefault: false,
+      version: 1,
+      privateVersion: 1,
+      statuses: taskAdvancedStatuses.taskStatusDraftsSchema.parse(statuses)
+    });
+
+    expect(
+      taskAdvancedStatuses.taskStatusSelectionV2Schema.parse({
+        taskId: "66666666-6666-4666-8666-666666666666",
+        taskVersion: 2,
+        catalog,
+        status: null
+      }).status
+    ).toBeNull();
+    expect(
+      taskAdvancedStatuses.taskStatusCatalogV2Schema.safeParse({
+        ...catalog,
+        enabled: true
+      }).success
+    ).toBe(false);
+  });
+
+  it("requires enabled List statuses before opt-in default assignment", () => {
+    const baseCommand = {
+      kind: "set_list_settings" as const,
+      idempotencyKey: "status-settings-1",
+      listId: "77777777-7777-4777-8777-777777777777",
+      expectedVersion: 1
+    };
+
+    expect(
+      taskAdvancedStatuses.taskStatusCatalogCommandV2Schema.safeParse({
+        ...baseCommand,
+        enabled: false,
+        assignByDefault: true
+      }).success
+    ).toBe(false);
+    expect(
+      taskAdvancedStatuses.taskStatusCatalogCommandV2Schema.safeParse({
+        ...baseCommand,
+        enabled: true,
+        assignByDefault: false
+      }).success
+    ).toBe(true);
+  });
 });

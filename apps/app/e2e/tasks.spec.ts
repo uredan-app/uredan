@@ -801,11 +801,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   await expect(statusMenu.getByText("Not started", { exact: true })).toBeVisible();
   await expect(statusMenu.getByText("In progress", { exact: true })).toBeVisible();
   await expect(statusMenu.getByText("Complete", { exact: true })).toBeVisible();
-  await expect(
-    statusMenu
-      .getByRole("menuitem", { name: "New", exact: true })
-      .locator("[data-task-status-current]")
-  ).toHaveCount(1);
+  await expect(statusMenu.locator("[data-task-status-current]")).toHaveCount(0);
   await statusMenu.getByRole("menuitem", { name: "Doing", exact: true }).click();
   await expect(
     page.locator('[data-desktop-braindump-task="demo-book"]').getByText("Doing", { exact: true })

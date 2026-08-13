@@ -1043,3 +1043,78 @@ color, Timeline panel/Plan parity, and reduced motion.
   desktop and 375 px layout without overflow.
 - Re-run format, architecture, MCP, lint, typecheck, unit, Storybook,
   application build, and focused desktop/mobile Planner journeys.
+
+## Duration-aware Move to tomorrow insertion amendment
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+Moving one task or a selected block to tomorrow produces a plausible workday
+order immediately: work that fits before the first scheduled commitment goes
+there, while work that would overfill the gap follows that commitment. This is
+a frequent rescheduling shortcut and adds no prompt or planning step.
+
+### Existing journey and regression surface
+
+The existing Planner appends moved tasks and the Tasks surface prepends them,
+so the same action can put work at opposite ends of tomorrow. Neither path uses
+estimated duration or scheduled boundaries. The affected surface includes
+single and multi-select movement, canonical order, offline replica placement,
+working-hours and increment preferences, unset estimates, scheduled tasks,
+Busy events, rollover, fixed-start preservation, and later Timeline rendering.
+
+### Current pattern evidence
+
+The accepted Uredan Timeline contract already derives flexible work from
+working-hours start, list order, estimated duration, scheduled blocks, and Busy
+intervals without persisting automatic starts. Its automatic-placement repair
+also makes list order authoritative across a fixed block. This amendment reuses
+that exact model to choose one insertion index, so no new competitor workflow
+or research track is needed.
+
+### Options and rejected alternatives
+
+1. Always prepend or append. Rejected because it ignores both free capacity and
+   the user's deliberate schedule.
+2. Persist calculated start times for moved tasks. Rejected because an insertion
+   shortcut must not turn flexible work into scheduled work.
+3. Globally optimize tomorrow by duration. Rejected because it would reorder
+   unrelated tasks and make the shortcut unpredictable.
+4. Select the first list-order gap where the complete moved block fits.
+   Selected because it is deterministic, bounded, and preserves existing and
+   selected-task relative order.
+
+### Recommended integration and before/after steps
+
+On **Move to tomorrow**, collect tomorrow's active tasks in canonical order and
+the moved task or selected block in its current visible order. Starting at the
+saved workday start, consume flexible durations and fixed intervals. Before
+each scheduled boundary, insert only when the full moved block fits at the saved
+planning increment; otherwise continue after the boundary. Use 30 minutes for
+an unset estimate. With no scheduled boundary, append after existing flexible
+work. Persist the requested date and resulting canonical order atomically.
+
+### State, responsive, accessibility, and data contract
+
+The existing action label, confirmation, focus, touch target, loading, offline,
+read-only, destructive, and rollback behavior is unchanged. A selected block
+keeps its relative order. Completed tasks do not consume automatic placement;
+fixed task starts choose the canonical insertion index, and the existing
+Timeline projection subsequently flows flexible work around Busy events. Moving
+a task retains its own fixed wall-clock start under ADR 0022. The calculation is
+local and pure; the server remains authoritative for versioned placement and
+conflict handling.
+
+### Verification plan
+
+- Unit tests cover fit before 10:00 from a 09:00 start, overflow after 10:00,
+  multiple boundaries, unset duration, no boundary, saved increment, and a
+  multi-task block whose combined duration must fit.
+- Planner and Tasks interaction tests verify the same insertion index, selected
+  order, optimistic/offline replica placement, and rollback/conflict behavior.
+- Timeline regression tests prove no overlap, no inferred start persistence,
+  fixed-start preservation, and unchanged rollover semantics.
+- Inspect tomorrow movement and the resulting Timeline at desktop and mobile,
+  then run required format, architecture, MCP, lint, type, unit, build, and
+  focused Playwright gates.

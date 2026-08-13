@@ -1036,10 +1036,10 @@ function TaskInspector({
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
             <span className="block text-sm font-medium">Status</span>
-            {effectiveStatus && task.statusOptions ? (
+            {task.statusOptions ? (
               <TaskStatusPicker
                 taskTitle={task.title}
-                value={effectiveStatus}
+                value={effectiveStatus ?? null}
                 options={task.statusOptions}
                 trigger="field"
                 readOnly={readOnly}

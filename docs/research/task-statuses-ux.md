@@ -281,3 +281,112 @@ and server authority remain unchanged.
   375 px mobile journeys to prove they do not regress.
 - Run formatting, architecture, MCP, lint, typecheck, shared UI tests and
   Storybook, focused Planner/Tasks Playwright coverage, and the app build.
+
+## List enablement, opt-in assignment, and editor refinement amendment
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+An owner can introduce Status only on the Lists where it adds value, decide
+separately whether unassigned tasks receive a default, change a task Status
+without waiting on the network, and maintain the workflow with a quiet
+reorderable editor. Status changes are frequent; enablement, assignment, and
+workflow ordering are occasional Settings actions.
+
+### Existing journey and regression surface
+
+The initial accepted implementation inherited Status onto every task, resolved
+every missing selection to a default, waited for assignment before updating the
+card, exposed Move up, Move down, and Delete as persistent row controls, and
+used native selects. The amendment changes no capture or List-creation step.
+It affects catalog reads, task projection, completion synchronization, List
+moves, dormant selections, optimistic rollback, Settings responsiveness,
+keyboard/touch reordering, browser/MCP schemas, and additive database defaults.
+
+### Current pattern evidence
+
+- [Linear workflow configuration](https://linear.app/docs/configuring-workflows),
+  reviewed 2026-08-13, keeps reorder as direct manipulation while edit and
+  removal live behind the trailing menu; defaults remain explicit workflow
+  configuration.
+- [Notion database properties](https://www.notion.com/help/database-properties),
+  reviewed 2026-08-13, groups Status values under visible progress headings and
+  supports direct option reordering.
+- [ClickUp status management](https://help.clickup.com/hc/en-us/articles/6309452618647-Manage-task-statuses)
+  and [status templates](https://help.clickup.com/hc/en-us/articles/6309533958935-Status-templates),
+  reviewed 2026-08-13, make status behavior scoped and inherited at hierarchy
+  boundaries instead of forcing one workflow everywhere.
+
+The transferable choices are direct reordering, quiet secondary commands,
+visible grouping, and scoped enablement. Team permissions, boards, templates,
+and automation remain outside Uredan.
+
+### Options and rejected alternatives
+
+1. Keep global Status active everywhere and add only a hide control. Rejected
+   because hidden tasks would still receive and synchronize invisible state.
+2. Couple List enablement and automatic assignment. Rejected because an owner
+   may want an available manual property without changing every task.
+3. Delete dormant assignments when Status is disabled. Rejected because a
+   reversible Settings choice must not destroy user intent.
+4. Add per-task opt-out. Rejected because an unassigned task already expresses
+   that state without another property.
+5. Use per-List enablement plus separate opt-in assignment. Selected because it
+   keeps ordinary Lists unchanged while preserving a concise manual workflow.
+
+### Recommended integration and before/after steps
+
+Global statuses are an editable vocabulary, not an all-task assignment scope.
+Each List starts with **Enable statuses for this List** off. Turning it on
+exposes the inherited global values; **Assign the default status automatically**
+is a separate checkbox and remains off. With assignment off, eligible tasks
+show **Add status** until the owner chooses one. Turning assignment on supplies
+the lifecycle-compatible default without backfilling stored selections.
+
+The Status-set Select renders **Global statuses**, then a labelled **Lists**
+group whose options retain their List icons and colors. Catalog values reorder
+by drag with keyboard support. The ellipsis menu contains Move up, Move down,
+and Delete. A task choice closes immediately and updates all projections
+optimistically; background success confirms it, while failure rolls back only
+the affected Status/completion fields and exposes retry feedback.
+
+Moving a task to a disabled List or Braindump removes Status from its active
+projection without deleting dormant selections. Moving it back to an enabled
+List restores that catalog's explicit selection when compatible. Complete and
+Reopen do not create a Status for an unassigned task while automatic assignment
+is off; once assigned, they continue using the catalog's lifecycle defaults.
+
+### State, responsive, accessibility, and data contract
+
+- Loading retains the last confirmed catalog and disables Settings writes;
+  empty enabled catalogs remain invalid. Disablement is direct and reversible.
+- Rich Select and drag controls use Base UI and dnd-kit keyboard semantics,
+  visible labels, focus return, announcements, 44 px coarse-pointer targets,
+  viewport-bounded content, and no color-only meaning.
+- The List enablement checkbox remains usable offline only as read-only
+  confirmed state; assignment and catalog writes are online-only. Automatic
+  assignment is disabled while Status itself is disabled.
+- The expand migration adds nullable `enabled` and `assign_by_default` columns;
+  application reads treat null as false and new writes persist explicit booleans.
+  No backfill, rename, or drop is required. Older builds ignore them; rollback
+  deploys the older build and retains configuration for a forward fix.
+- v2 provider-neutral capabilities carry enablement and nullable selection.
+  Existing v1 schemas stay strict. Browser and MCP adapters share ownership,
+  version, entitlement, lifecycle, and idempotency enforcement.
+
+### Verification plan
+
+- Database and application tests cover default-off settings, independent
+  assignment opt-in, manual assignment, dormant restoration, completion while
+  unassigned, owner isolation, and version conflicts.
+- Registry, MCP, and route tests cover each v2 read/write and prove v1 schemas
+  are unchanged.
+- Settings interaction tests cover the grouped rich selector, List icon/color,
+  drag and keyboard reorder, ellipsis commands, enablement, assignment, failure,
+  narrow layout, and focus.
+- Planner, Tasks, and details tests prove immediate optimistic projection,
+  background confirmation, isolated rollback, late-response protection, and
+  hidden Status on disabled/no-List tasks.
+- Run the complete required repository gates and inspect desktop, mobile,
+  dark, keyboard-only, touch, offline, read-only, and 200% zoom states.

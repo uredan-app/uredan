@@ -18,6 +18,15 @@ import {
   type VisualTheme
 } from "@uredan/brand";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger
+} from "@uredan/ui";
+import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
+import {
   createContext,
   type ReactNode,
   useCallback,
@@ -257,6 +266,12 @@ export function WebsiteLogo(props: Omit<LogoProps, "appearance" | "at" | "timeZo
 
 export function WebsiteAppearanceControl() {
   const { appearance, persistenceError, statusMessage, updateAppearance } = useWebsiteTheme();
+  const ColorModeIcon =
+    appearance.colorMode === "system"
+      ? MonitorIcon
+      : appearance.colorMode === "light"
+        ? SunIcon
+        : MoonIcon;
 
   return (
     <fieldset className="website-appearance">
@@ -267,35 +282,63 @@ export function WebsiteAppearanceControl() {
       <div className="website-appearance__controls">
         <label>
           <span>Color mode</span>
-          <select
+          <Select
             aria-describedby="website-appearance-description"
             value={appearance.colorMode}
-            onChange={(event) =>
-              updateAppearance("colorMode", event.currentTarget.value as ColorMode)
-            }
+            onValueChange={(value) => updateAppearance("colorMode", value as ColorMode)}
           >
-            {colorModes.map((colorMode) => (
-              <option key={colorMode} value={colorMode}>
-                {colorModeLabels[colorMode]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Color mode">
+              <span className="website-appearance__select-value">
+                <ColorModeIcon aria-hidden="true" /> {colorModeLabels[appearance.colorMode]}
+              </span>
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectGroup>
+                <SelectLabel>Color mode</SelectLabel>
+                {colorModes.map((colorMode) => {
+                  const Icon =
+                    colorMode === "system"
+                      ? MonitorIcon
+                      : colorMode === "light"
+                        ? SunIcon
+                        : MoonIcon;
+                  return (
+                    <SelectItem key={colorMode} value={colorMode}>
+                      <span className="website-appearance__select-value">
+                        <Icon aria-hidden="true" /> {colorModeLabels[colorMode]}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </label>
         <label>
           <span>Theme</span>
-          <select
+          <Select
             aria-describedby="website-appearance-description"
             value={appearance.visualTheme}
-            onChange={(event) =>
-              updateAppearance("visualTheme", event.currentTarget.value as VisualTheme)
-            }
+            onValueChange={(value) => updateAppearance("visualTheme", value as VisualTheme)}
           >
-            {visualThemes.map((visualTheme) => (
-              <option key={visualTheme} value={visualTheme}>
-                {visualThemeLabels[visualTheme]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Theme">
+              <span className="website-appearance__select-value">
+                <PaletteIcon aria-hidden="true" /> {visualThemeLabels[appearance.visualTheme]}
+              </span>
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectGroup>
+                <SelectLabel>Theme</SelectLabel>
+                {visualThemes.map((visualTheme) => (
+                  <SelectItem key={visualTheme} value={visualTheme}>
+                    <span className="website-appearance__select-value">
+                      <PaletteIcon aria-hidden="true" /> {visualThemeLabels[visualTheme]}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </label>
       </div>
       {persistenceError ? (

@@ -169,6 +169,13 @@
       "when": 1786624553927,
       "tag": "0023_strong_ikaris",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1786648260489,
+      "tag": "0024_amused_mindworm",
+      "breakpoints": true
     }
   ]
 }

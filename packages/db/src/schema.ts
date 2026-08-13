@@ -381,6 +381,8 @@ export const taskStatusCatalogs = pgTable(
       .references(() => profiles.userId, { onDelete: "cascade" }),
     listId: uuid("list_id"),
     inherited: boolean("inherited").notNull().default(false),
+    enabled: boolean("enabled"),
+    assignByDefault: boolean("assign_by_default"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()

@@ -1012,7 +1012,7 @@ summary:focus-visible {
   font-weight: var(--uredan-font-medium);
 }
 
-.website-appearance select {
+.website-appearance [data-slot="select-trigger"] {
   width: 100%;
   min-height: var(--uredan-touch-target);
   padding: 0.65rem 2rem 0.65rem 0.75rem;
@@ -1022,6 +1022,13 @@ summary:focus-visible {
   color: var(--uredan-text-primary);
   font: inherit;
   font-size: 0.8rem;
+}
+
+.website-appearance__select-value {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .website-appearance__status,

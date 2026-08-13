@@ -43,7 +43,7 @@ export type TaskSystemTaskPayload = {
     kind: "google_calendar";
     externalHref: string | null;
   } | null;
-  status?: PlannerTaskStatus;
+  status?: PlannerTaskStatus | null;
   statusOptions?: PlannerTaskStatus[];
   deletedAt?: string;
 };
@@ -84,7 +84,9 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
     ...("reminder" in task ? { reminder: task.reminder } : {}),
     ...("attachmentPreview" in task ? { attachmentPreview: task.attachmentPreview ?? null } : {}),
     ...("origin" in task ? { origin: task.origin ?? null } : {}),
-    ...("status" in task ? { status: task.status, statusOptions: task.statusOptions } : {}),
+    ...("status" in task
+      ? { status: task.status ?? undefined, statusOptions: task.statusOptions }
+      : {}),
     ...(task.deletedAt ? { trashed: true } : {})
   };
 }
@@ -92,23 +94,52 @@ export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): Planne
 type TaskStatusSelectionPayload = {
   taskId: string;
   taskVersion: number;
-  status: PlannerTaskStatus;
+  status: PlannerTaskStatus | null;
   catalog: { statuses: PlannerTaskStatus[] };
 };
 
 export async function loadTaskStatuses(
-  taskIds: readonly string[]
+  taskIds: readonly string[],
+  request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch
 ): Promise<TaskStatusSelectionPayload[]> {
   if (taskIds.length === 0) return [];
   const payload = await readTaskSystemJson<{ selections: TaskStatusSelectionPayload[] }>(
-    await fetch("/api/task-system/statuses/tasks", {
+    await request("/api/task-system/statuses/tasks", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ taskIds })
     }),
     "Task statuses could not be loaded."
   );
-  return payload.selections;
+  return payload.selections ?? [];
+}
+
+export async function enrichPlannerTasksWithStatuses(
+  tasks: readonly PlannerTask[],
+  request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch
+): Promise<PlannerTask[]> {
+  if (tasks.length === 0) return [];
+  let selections: TaskStatusSelectionPayload[];
+  try {
+    selections = await loadTaskStatuses(
+      tasks.map(({ id }) => id),
+      request
+    );
+  } catch {
+    return tasks.map((task) => ({ ...task, status: undefined, statusOptions: undefined }));
+  }
+  const byTask = new Map(selections.map((selection) => [selection.taskId, selection]));
+  return tasks.map((task) => {
+    const selection = byTask.get(task.id);
+    return selection
+      ? {
+          ...task,
+          version: Math.max(task.version ?? 0, selection.taskVersion),
+          status: selection.status ?? undefined,
+          statusOptions: selection.catalog.statuses
+        }
+      : { ...task, status: undefined, statusOptions: undefined };
+  });
 }
 
 export async function assignTaskStatus(
@@ -127,6 +158,7 @@ export async function assignTaskStatus(
     }),
     "Status could not be changed."
   );
+  if (!payload.selection.status) throw new Error("The assigned status was not returned.");
   return {
     ...task,
     version: payload.selection.taskVersion,

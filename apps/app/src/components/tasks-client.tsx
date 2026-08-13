@@ -7,12 +7,15 @@ import {
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
+  DEFAULT_PLANNER_TASK_STATUSES,
   effectivePlannerTaskStatus,
   getPlannerWeekStart,
   placementForGroup,
+  taskGroup,
   type EntitlementView,
   type PlannerTask
 } from "@/lib/planner";
+import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
@@ -23,6 +26,7 @@ import {
 } from "@/lib/background-refresh-focus";
 import {
   assignTaskStatus as assignCanonicalTaskStatus,
+  enrichPlannerTasksWithStatuses,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -961,7 +965,9 @@ function mergeTaskRecord(existing: PlannerTask, incoming: PlannerTask): PlannerT
     ...(incoming.recurrenceStatus === undefined
       ? { recurrenceStatus: existing.recurrenceStatus }
       : {}),
-    ...(incoming.reminder === undefined ? { reminder: existing.reminder } : {})
+    ...(incoming.reminder === undefined ? { reminder: existing.reminder } : {}),
+    ...(!Object.hasOwn(incoming, "status") ? { status: existing.status } : {}),
+    ...(!Object.hasOwn(incoming, "statusOptions") ? { statusOptions: existing.statusOptions } : {})
   };
 }
 
@@ -1189,7 +1195,10 @@ export async function loadTaskPageWindow(
         signal
       })
     );
-    tasks = mergeUniqueTasks(tasks, payload.tasks.map(taskSystemTaskToPlannerTask), "append");
+    const pageTasks = await enrichPlannerTasksWithStatuses(
+      payload.tasks.map(taskSystemTaskToPlannerTask)
+    );
+    tasks = mergeUniqueTasks(tasks, pageTasks, "append");
     loadedPageCount += 1;
     nextCursor = payload.nextCursor;
     total = payload.total ?? total;
@@ -1225,7 +1234,10 @@ export async function loadEveryTaskPage(
         `Select all supports up to ${maximumTaskCount.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
       );
     }
-    loaded = mergeUniqueTasks(loaded, payload.tasks.map(taskSystemTaskToPlannerTask), "append");
+    const pageTasks = await enrichPlannerTasksWithStatuses(
+      payload.tasks.map(taskSystemTaskToPlannerTask)
+    );
+    loaded = mergeUniqueTasks(loaded, pageTasks, "append");
     if (loaded.length > maximumTaskCount) {
       throw new Error(
         `Select all supports up to ${maximumTaskCount.toLocaleString("en-US")} tasks. Narrow the current filters and try again.`
@@ -1328,6 +1340,7 @@ export function TasksClient({
   const tasksRef = useRef<PlannerTask[]>([]);
   const braindumpTasksRef = useRef<PlannerTask[]>([]);
   const taskLabelMutationRevisionRef = useRef(new Map<string, number>());
+  const taskStatusMutationRevisionRef = useRef(new Map<string, number>());
   const taskLabelAuthoritativeRef = useRef(
     new Map<string, { version: number; labelIds: string[]; labels: string[] }>()
   );
@@ -2280,7 +2293,10 @@ export function TasksClient({
                 signal: controller.signal
               })
             );
-            loadedTasks = payload.tasks.map(taskSystemTaskToPlannerTask);
+            loadedTasks = await enrichPlannerTasksWithStatuses(
+              payload.tasks.map(taskSystemTaskToPlannerTask),
+              fetch
+            );
             loadedNextCursor = payload.nextCursor;
             loadedTotal = payload.total;
           }
@@ -3933,9 +3949,63 @@ export function TasksClient({
     clearTaskSelection();
   }
 
+  async function tomorrowDestinationIndex(
+    destinationGroup: string,
+    destinationTasks: readonly PlannerTask[],
+    movingTasks: readonly PlannerTask[]
+  ): Promise<number> {
+    const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+    if (destinationGroup !== tomorrow) return destinationTasks.length;
+    let workdayStartMinutes = 9 * 60;
+    let planningIncrementMinutes: 5 | 10 | 15 | 30 | 60 = 5;
+    if (mode === "live" && offlineQuickAdd.online) {
+      try {
+        const [workingHoursResponse, incrementResponse] = await Promise.all([
+          fetch("/api/preferences/working-hours", { headers: { accept: "application/json" } }),
+          fetch("/api/preferences/planning-increment", { headers: { accept: "application/json" } })
+        ]);
+        if (workingHoursResponse.ok && incrementResponse.ok) {
+          const [workingHoursPayload, incrementPayload] = (await Promise.all([
+            workingHoursResponse.json(),
+            incrementResponse.json()
+          ])) as [
+            { workingHours?: { startMinutes: number } },
+            { planningIncrementMinutes?: 5 | 10 | 15 | 30 | 60 }
+          ];
+          workdayStartMinutes =
+            workingHoursPayload.workingHours?.startMinutes ?? workdayStartMinutes;
+          planningIncrementMinutes =
+            incrementPayload.planningIncrementMinutes ?? planningIncrementMinutes;
+        }
+      } catch {
+        // The saved preference read is advisory; offline movement uses accepted defaults.
+      }
+    }
+    return tomorrowTaskInsertionIndex(destinationTasks, movingTasks, {
+      workdayStartMinutes,
+      planningIncrementMinutes
+    });
+  }
+
   async function moveSelectedTasks(destination: string | null) {
-    for (const task of selectedTasksInVisibleOrder()) {
-      await moveInspectedTask(task, destination);
+    const selectedTasks = selectedTasksInVisibleOrder();
+    if (selectedTasks.length === 0) return;
+    const destinationGroup = destination ?? BRAINDUMP_GROUP;
+    if (mode === "live") await quickAddReplica.initialize();
+    const destinationTasks = (
+      mode === "live" ? quickAddReplica.getSnapshot().tasks : mockTasksRef.current
+    ).filter(
+      (candidate) =>
+        taskGroup(candidate) === destinationGroup &&
+        !selectedTasks.some(({ id }) => id === candidate.id)
+    );
+    const firstIndex = await tomorrowDestinationIndex(
+      destinationGroup,
+      destinationTasks,
+      selectedTasks
+    );
+    for (const [offset, task] of selectedTasks.entries()) {
+      await moveInspectedTask(task, destination, true, firstIndex + offset);
     }
     clearTaskSelection();
   }
@@ -5596,7 +5666,8 @@ export function TasksClient({
   async function moveInspectedTask(
     task: PlannerTask,
     destination: string | null,
-    viewScoped = true
+    viewScoped = true,
+    destinationIndex?: number
   ): Promise<void> {
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Task planning is unavailable while Tasks is read-only.");
@@ -5604,14 +5675,24 @@ export function TasksClient({
     try {
       if (mode === "live") await quickAddReplica.initialize();
       const placement = placementForGroup(destination ?? BRAINDUMP_GROUP);
+      const destinationGroup = destination ?? BRAINDUMP_GROUP;
+      const destinationTasks = (
+        mode === "live" ? quickAddReplica.getSnapshot().tasks : mockTasksRef.current
+      ).filter(
+        (candidate) => candidate.id !== task.id && taskGroup(candidate) === destinationGroup
+      );
+      const index =
+        destinationIndex ??
+        (await tomorrowDestinationIndex(destinationGroup, destinationTasks, [task]));
       const updated =
         mode === "mock"
           ? {
               ...task,
               ...placement,
+              sortKey: (index + 1) * 1024,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.place(task.id, { ...placement, index: 0 });
+          : await quickAddReplica.place(task.id, { ...placement, index });
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
@@ -5670,6 +5751,20 @@ export function TasksClient({
       braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
       task;
     if (currentTask.status?.id === status.id) return;
+    const previous = {
+      status: currentTask.status,
+      completed: currentTask.completed,
+      completedAt: currentTask.completedAt
+    };
+    const revision = (taskStatusMutationRevisionRef.current.get(task.id) ?? 0) + 1;
+    taskStatusMutationRevisionRef.current.set(task.id, revision);
+    const completed = status.category === "complete";
+    mergeTaskLocally({
+      ...currentTask,
+      status,
+      completed,
+      completedAt: completed ? (currentTask.completedAt ?? new Date().toISOString()) : null
+    });
     try {
       const saved =
         mode === "mock"
@@ -5687,7 +5782,9 @@ export function TasksClient({
               await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
               status
             );
-      mergeTaskLocally(saved);
+      if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
+        mergeTaskLocally(saved);
+      }
       setError(null);
       setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
       if (mode === "live") {
@@ -5695,6 +5792,13 @@ export function TasksClient({
         setRefreshRevision((current) => current + 1);
       }
     } catch (error) {
+      if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
+        const latest =
+          tasksRef.current.find((candidate) => candidate.id === task.id) ??
+          braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
+          currentTask;
+        mergeTaskLocally({ ...latest, ...previous });
+      }
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
     }
@@ -5718,12 +5822,32 @@ export function TasksClient({
           ? {
               ...task,
               listId,
+              status: undefined,
+              statusOptions: listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.assignList(task.id, listId, targetList?.version);
+          : {
+              ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
+              status: undefined,
+              statusOptions: undefined
+            };
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") {
+        void offlineQuickAdd
+          .drain()
+          .then(async () => {
+            const [enriched] = await enrichPlannerTasksWithStatuses([updated]);
+            const latest =
+              tasksRef.current.find((candidate) => candidate.id === task.id) ??
+              braindumpTasksRef.current.find((candidate) => candidate.id === task.id);
+            if (enriched && (latest?.listId ?? null) === listId) mergeTaskLocally(enriched);
+            setRefreshRevision((current) => current + 1);
+          })
+          .catch(() => {
+            setRefreshRevision((current) => current + 1);
+          });
+      }
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -6391,12 +6515,10 @@ export function TasksClient({
                 )
               }
               statusControl={
-                taskCardReadOnly ||
-                !effectivePlannerTaskStatus(plannerTask) ||
-                !plannerTask.statusOptions ? undefined : (
+                taskCardReadOnly || !plannerTask.statusOptions ? undefined : (
                   <TaskStatusPicker
                     taskTitle={plannerTask.title}
-                    value={effectivePlannerTaskStatus(plannerTask)!}
+                    value={effectivePlannerTaskStatus(plannerTask) ?? null}
                     options={plannerTask.statusOptions}
                     offline={mode === "live" && !offlineQuickAdd.online}
                     onSelect={(status) => setInspectedTaskStatus(plannerTask, status, false)}
@@ -8797,12 +8919,10 @@ export function TasksClient({
                                       )
                                     }
                                     statusControl={
-                                      taskCardReadOnly ||
-                                      !effectivePlannerTaskStatus(task) ||
-                                      !task.statusOptions ? undefined : (
+                                      taskCardReadOnly || !task.statusOptions ? undefined : (
                                         <TaskStatusPicker
                                           taskTitle={task.title}
-                                          value={effectivePlannerTaskStatus(task)!}
+                                          value={effectivePlannerTaskStatus(task) ?? null}
                                           options={task.statusOptions}
                                           offline={mode === "live" && !offlineQuickAdd.online}
                                           onSelect={(status) =>
