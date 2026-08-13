@@ -57,6 +57,7 @@ function renderInspector(suggestions: boolean, inspectedTask = task): string {
       onMove={vi.fn(async () => undefined)}
       onSetScheduledTime={vi.fn(async () => undefined)}
       onSetDue={vi.fn(async () => undefined)}
+      onSetStatus={vi.fn(async () => undefined)}
       onAssignList={vi.fn(async () => undefined)}
       onAdvancedMetadataChange={vi.fn()}
       onDelete={vi.fn()}

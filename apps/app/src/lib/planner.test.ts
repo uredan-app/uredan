@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BRAINDUMP_GROUP,
   createDemoTasks,
+  effectivePlannerTaskStatus,
   flattenTaskGroups,
   getPlannerDayLabel,
   getPlannerDates,
@@ -76,6 +77,22 @@ describe("planner view helpers", () => {
       plannedDate: null,
       backlogWeekStart: "2026-07-27"
     });
+  });
+
+  it("keeps completion and Status as one lifecycle truth", () => {
+    const task = createDemoTasks("2026-07-27")[0]!;
+    const doing = task.statusOptions!.find(({ name }) => name === "Doing")!;
+    expect(effectivePlannerTaskStatus({ ...task, status: doing })?.name).toBe("Doing");
+    expect(effectivePlannerTaskStatus({ ...task, status: doing, completed: true })?.name).toBe(
+      "Done"
+    );
+    expect(
+      effectivePlannerTaskStatus({
+        ...task,
+        status: task.statusOptions!.find(({ name }) => name === "Done"),
+        completed: false
+      })?.name
+    ).toBe("New");
   });
 
   it("projects every task into exactly one Planner placement", () => {

@@ -1,0 +1,179 @@
+"use client";
+
+import { CheckIcon, ChevronDownIcon, CircleDotIcon } from "lucide-react";
+import { useState } from "react";
+
+import { cn } from "../lib/utils";
+import { buttonVariants } from "./button";
+import { InlineError } from "./inline-error";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { TASK_LABEL_COLOR_CLASS_NAMES, type TaskLabelColorToken } from "./task-label-picker";
+
+export type TaskStatusCategory = "not_started" | "in_progress" | "complete";
+
+export type TaskStatusOption = {
+  id: string;
+  name: string;
+  colorToken: TaskLabelColorToken;
+  category: TaskStatusCategory;
+  isDefault: boolean;
+  position: number;
+};
+
+const categoryLabels: Record<TaskStatusCategory, string> = {
+  not_started: "Not started",
+  in_progress: "In progress",
+  complete: "Complete"
+};
+
+function TaskStatusIndicator({
+  colorToken,
+  className
+}: {
+  colorToken: TaskLabelColorToken;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-status-color={colorToken}
+      className={cn(
+        "size-2.5 shrink-0 rounded-full bg-current ring-2 ring-current/15",
+        TASK_LABEL_COLOR_CLASS_NAMES[colorToken],
+        className
+      )}
+    />
+  );
+}
+
+export type TaskStatusPickerProps = {
+  taskTitle: string;
+  value: TaskStatusOption | null;
+  options: readonly TaskStatusOption[];
+  onSelect: (status: TaskStatusOption) => void | Promise<void>;
+  loading?: boolean;
+  pending?: boolean;
+  readOnly?: boolean;
+  offline?: boolean;
+  error?: string | null;
+  trigger?: "compact" | "field";
+  className?: string;
+};
+
+function TaskStatusPicker({
+  taskTitle,
+  value,
+  options,
+  onSelect,
+  loading = false,
+  pending = false,
+  readOnly = false,
+  offline = false,
+  error,
+  trigger = "compact",
+  className
+}: TaskStatusPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [actionPending, setActionPending] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const disabled = loading || pending || actionPending || readOnly || offline;
+  const label = loading ? "Loading status…" : (value?.name ?? "Status");
+
+  async function selectStatus(status: TaskStatusOption) {
+    if (disabled || status.id === value?.id) {
+      setOpen(false);
+      return;
+    }
+    setActionPending(true);
+    setActionError(null);
+    try {
+      await onSelect(status);
+      setOpen(false);
+    } catch {
+      setActionError("Status could not be changed. Try again.");
+    } finally {
+      setActionPending(false);
+    }
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (actionPending) return;
+        setOpen(nextOpen);
+        if (!nextOpen) setActionError(null);
+      }}
+    >
+      <PopoverTrigger
+        disabled={disabled}
+        aria-label={`Status for ${taskTitle}: ${label}`}
+        data-task-status-trigger
+        className={cn(
+          buttonVariants({ variant: trigger === "field" ? "outline" : "ghost", size: "sm" }),
+          trigger === "field"
+            ? "w-full min-w-0 justify-between px-3 font-normal"
+            : "min-w-0 gap-1.5 px-2 text-muted-foreground",
+          className
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {value ? (
+            <TaskStatusIndicator colorToken={value.colorToken} />
+          ) : (
+            <CircleDotIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
+          <span className="truncate text-[0.6875rem]">{label}</span>
+        </span>
+        {trigger === "field" ? (
+          <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={`Choose status for ${taskTitle}`}
+        className="w-[min(18rem,calc(100vw-2rem))] p-2"
+      >
+        <div className="px-2 pb-2 pt-1">
+          <p className="text-sm font-semibold">Status</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Complete statuses finish the task.</p>
+        </div>
+        {(["not_started", "in_progress", "complete"] as const).map((category) => {
+          const statuses = options.filter((option) => option.category === category);
+          if (statuses.length === 0) return null;
+          return (
+            <section key={category} aria-label={categoryLabels[category]} className="mb-1">
+              <p className="px-2 py-1 text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">
+                {categoryLabels[category]}
+              </p>
+              {statuses.map((status) => (
+                <button
+                  key={status.id}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={status.id === value?.id}
+                  className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 motion-reduce:transition-none"
+                  onClick={() => void selectStatus(status)}
+                >
+                  <TaskStatusIndicator colorToken={status.colorToken} />
+                  <span className="min-w-0 flex-1 truncate">{status.name}</span>
+                  {status.id === value?.id ? (
+                    <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+                  ) : null}
+                </button>
+              ))}
+            </section>
+          );
+        })}
+        {offline ? (
+          <p className="px-2 py-1 text-xs text-muted-foreground">
+            Connect to the internet to change status.
+          </p>
+        ) : null}
+        {(actionError ?? error) ? <InlineError>{actionError ?? error}</InlineError> : null}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export { TaskStatusIndicator, TaskStatusPicker };

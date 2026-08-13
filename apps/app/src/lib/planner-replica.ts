@@ -866,6 +866,8 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       checklistProgress: task.checklistProgress,
       labels: task.labels.map(({ name }) => name),
       labelIds: task.labels.map(({ id }) => id),
+      status: task.status,
+      statusOptions: task.statusOptions,
       recurrenceStatus: task.recurrenceStatus,
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
       recurrencePreviewTemplate: task.recurrencePreviewTemplate,
@@ -1120,6 +1122,8 @@ export class PlannerReplica {
         const name = task.labels?.[index];
         return name ? [{ id, name }] : [];
       }),
+      status: task.status,
+      statusOptions: task.statusOptions,
       recurrenceStatus: task.recurrenceStatus ?? null,
       recurrenceFutureDates: task.recurrenceFutureDates ?? [],
       recurrencePreviewTemplate: task.recurrencePreviewTemplate,

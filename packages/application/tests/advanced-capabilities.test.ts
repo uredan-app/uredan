@@ -123,6 +123,10 @@ describe("advanced capability contracts", () => {
       "list_labels.apply",
       "list_labels.assign",
       "list_labels.remove",
+      "statuses.list",
+      "statuses.update",
+      "statuses.get_for_tasks",
+      "statuses.assign",
       "saved_views.list",
       "saved_views.apply",
       "imports.preview",
@@ -170,6 +174,13 @@ describe("advanced capability contracts", () => {
         operation: "PUT"
       },
       mcp: { tool: "list_labels_assign", scope: "tasks:write" }
+    });
+    expect(getCapability("statuses.assign")).toMatchObject({
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "statuses_assign", scope: "tasks:write" }
     });
   });
 
@@ -524,6 +535,70 @@ describe("advanced capability contracts", () => {
       idempotencyKey,
       labelIds: [entityId]
     });
+  });
+
+  it("reads and assigns a versioned task status through the shared application boundary", async () => {
+    const statuses = [
+      {
+        id: entityId,
+        name: "New",
+        normalizedName: "new",
+        colorToken: "blue" as const,
+        category: "not_started" as const,
+        isDefault: true,
+        position: 0
+      },
+      {
+        id: nextTaskId,
+        name: "Done",
+        normalizedName: "done",
+        colorToken: "green" as const,
+        category: "complete" as const,
+        isDefault: true,
+        position: 1
+      }
+    ];
+    const catalog = {
+      id: "77777777-7777-4777-8777-777777777777",
+      listId: null,
+      inherited: false,
+      version: 1,
+      privateVersion: 1,
+      statuses
+    };
+    const selection = { taskId, taskVersion: 4, catalog, status: statuses[0]! };
+    const getTaskStatuses = vi.fn().mockResolvedValue([selection]);
+    const assignTaskStatus = vi.fn().mockResolvedValue({
+      ...selection,
+      taskVersion: 5,
+      status: statuses[1]!
+    });
+    const { application, executeIdempotently } = createHarness({
+      getTaskStatuses,
+      assignTaskStatus
+    });
+
+    await expect(application.getTaskStatuses(principal, { taskIds: [taskId] })).resolves.toEqual({
+      selections: [selection]
+    });
+    await expect(
+      application.assignTaskStatus(principal, {
+        idempotencyKey,
+        taskId,
+        expectedTaskVersion: 4,
+        statusId: nextTaskId
+      })
+    ).resolves.toMatchObject({ selection: { taskVersion: 5, status: statuses[1] } });
+    expect(assignTaskStatus).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      taskId,
+      expectedTaskVersion: 4,
+      statusId: nextTaskId
+    });
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "statuses.assign", idempotencyKey }),
+      expect.any(Function)
+    );
   });
 
   it("fails closed when advanced persistence has not been composed", async () => {

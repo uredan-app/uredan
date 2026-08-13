@@ -119,7 +119,7 @@ shared identity omits the Alpha flag, and the desktop header retains a
 Braindump action. Because Settings mounts no Braindump panel, that action opens
 the Planner Braindump destination instead of claiming disclosure state.
 
-Use canonical routes for Profile, Planning, Appearance, Notifications,
+Use canonical routes for Profile, Planning, Statuses, Appearance, Notifications,
 Integrations, Subscription, optional AI access, and Account. Place Integrations
 after Notifications and before Subscription. `/settings` redirects to Profile.
 At wide widths, the shadcn/Base UI Settings sidebar links between those routes
@@ -128,6 +128,32 @@ Settings selector for the same route navigation. Render only the selected
 page's content so each settings area has room to expand. Keep Settings out of
 the three-item Braindump, Planner, Tasks mobile navigation; Account remains the
 Settings entry in authenticated header actions.
+
+## Task status workflows
+
+Every task exposes one named Status in the existing compact property row and
+task-details property area. The default global workflow is **New** in blue,
+**To Do** in Stone, **Doing** in amber, and **Done** in green. Keep every name
+visible beside its small color dot; color is recognition metadata and never the
+only progress cue. The anchored picker groups options under **Not started**,
+**In progress**, and **Complete**, returns focus to its trigger, and uses the
+existing field-scoped pending, failure, read-only, and rollback behavior.
+
+Status and completion are one lifecycle truth. Choosing a Complete status uses
+the canonical completion path; choosing a non-complete status reopens the task.
+Complete/Reopen remains a direct one-action control and resolves to the
+effective catalog's defaults without adding a capture or confirmation step.
+Recurring tasks continue through their recurrence-aware completion transition.
+
+Global status configuration lives in canonical `/settings/statuses` after
+Planning. The page edits the ordered global catalog first, then lets an active
+List inherit it or explicitly use a custom copy. List customization stays on
+that Settings page; do not add a status destination, board, setup wizard, or
+List-creation step. Resetting a List to global inheritance preserves its private
+workflow for reversible restoration. The complete responsive, accessibility,
+state, authority, and regression contract is recorded in
+[`task-statuses-ux.md`](../research/task-statuses-ux.md) and
+[ADR 0032](../adr/0032-task-status-workflows.md).
 
 ## Scroll and feedback state refinement UX impact
 

@@ -13,6 +13,7 @@ import {
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
+  effectivePlannerTaskStatus,
   flattenTaskGroups,
   getPlannerDayLabel,
   getPlannerDates,
@@ -72,6 +73,7 @@ import {
   type BackgroundRefreshFocusSnapshot
 } from "@/lib/background-refresh-focus";
 import {
+  assignTaskStatus as assignCanonicalTaskStatus,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -184,6 +186,7 @@ import {
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
+  TaskStatusPicker,
   TrialBanner,
   buttonVariants,
   cn,
@@ -561,6 +564,7 @@ function taskCardProjection(
     : null;
   return {
     ...task,
+    status: effectivePlannerTaskStatus(task),
     listName: list?.name ?? null,
     listIcon: list?.icon ?? null,
     listColorToken: list?.colorToken ?? null,
@@ -1566,6 +1570,7 @@ type SortableTaskProps = {
     dueDate: string | null,
     dueTime: string | null
   ) => void | Promise<void>;
+  onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   onToggleLabel: (
     task: PlannerTask,
     label: TaskLabelOption,
@@ -1622,6 +1627,7 @@ function SortableTask({
   onUpdate,
   onSetScheduledTime,
   onSetDue,
+  onSetStatus,
   onToggleLabel,
   onAssignList,
   onMove,
@@ -1771,6 +1777,18 @@ function SortableTask({
                   taskTitle={task.title}
                   disabled={inlinePropertiesDisabled}
                   onSelect={(priority) => onUpdate(task, { priority })}
+                />
+              )
+            }
+            statusControl={
+              readOnly || !projectedTask.status || !task.statusOptions ? undefined : (
+                <TaskStatusPicker
+                  taskTitle={task.title}
+                  value={projectedTask.status}
+                  options={task.statusOptions}
+                  readOnly={inlinePropertiesDisabled}
+                  offline={listLabelsOffline}
+                  onSelect={(status) => onSetStatus(task, status)}
                 />
               )
             }
@@ -5173,6 +5191,46 @@ export function PlannerClient({
     }
   }
 
+  async function setTaskStatus(
+    task: PlannerTask,
+    status: NonNullable<PlannerTask["status"]>
+  ): Promise<void> {
+    if (!ensureWritable()) return;
+    if (mode === "live" && quickAddOffline) {
+      throw new Error("Connect to the internet to change status.");
+    }
+    const selectedTask = currentTask(task);
+    if (selectedTask.status?.id === status.id) return;
+    const completed = status.category === "complete";
+    const keys = [taskQueueKey(selectedTask.id)];
+    const mutationId = beginMutation(
+      { kind: "update", taskId: selectedTask.id, values: { completed } },
+      keys
+    );
+    try {
+      const saved = await enqueueMutationRef.current(keys, async () => {
+        if (mode === "mock") {
+          return {
+            ...selectedTask,
+            completed,
+            completedAt: completed ? (selectedTask.completedAt ?? new Date().toISOString()) : null,
+            status,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
+        const canonical = usesReplica ? await synchronizeCanonicalTask(selectedTask) : selectedTask;
+        return assignCanonicalTaskStatus(canonical, status);
+      });
+      confirmMutation(mutationId, [saved]);
+      if (mode === "live" && usesReplica) void syncReplica();
+      setActionAnnouncement(`${selectedTask.title} moved to ${status.name}.`);
+    } catch (error) {
+      failMutation(mutationId);
+      reconcileTaskSystemConflict(error, { contextual: true });
+      throw error instanceof Error ? error : new Error("Status was not changed.");
+    }
+  }
+
   async function toggleTaskLabel(
     task: PlannerTask,
     label: TaskLabelOption,
@@ -6814,7 +6872,7 @@ export function PlannerClient({
                 labelsById={allTaskLabelsById}
                 labelsLoading={quickAddLabelsLoading}
                 labelsOffline={quickAddOffline && !usesReplica}
-                listLabelsOffline={quickAddOffline}
+                listLabelsOffline={mode === "live" && quickAddOffline}
                 instructionsId={instructionsId}
                 onToggle={(selectedTask, origin) =>
                   void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -6850,6 +6908,7 @@ export function PlannerClient({
                 onToggleLabel={toggleTaskLabel}
                 onAssignList={assignTaskOrganization}
                 onSetDue={setTaskDue}
+                onSetStatus={setTaskStatus}
                 renderRecurrenceControl={(disabled) => renderTaskRecurrenceControl(task, disabled)}
                 renderChecklistControl={(disabled) => renderTaskChecklistControl(task, disabled)}
               />
@@ -7325,7 +7384,7 @@ export function PlannerClient({
           labelsById={allTaskLabelsById}
           labelsLoading={quickAddLabelsLoading}
           labelsOffline={quickAddOffline && !usesReplica}
-          listLabelsOffline={quickAddOffline}
+          listLabelsOffline={mode === "live" && quickAddOffline}
           instructionsId={instructionsId}
           onToggle={(selectedTask, origin) =>
             void toggleTask(selectedTask, { celebrationOrigin: origin })
@@ -7348,6 +7407,7 @@ export function PlannerClient({
           onMove={moveTaskToGroup}
           onUpdate={updateTask}
           onSetDue={setTaskDue}
+          onSetStatus={setTaskStatus}
           onToggleLabel={toggleTaskLabel}
           onAssignList={assignTaskOrganization}
           renderRecurrenceControl={(disabled) => renderTaskRecurrenceControl(plannerTask, disabled)}
@@ -7549,7 +7609,7 @@ export function PlannerClient({
                   labelsById={allTaskLabelsById}
                   labelsLoading={quickAddLabelsLoading}
                   labelsOffline={quickAddOffline && !usesReplica}
-                  listLabelsOffline={quickAddOffline}
+                  listLabelsOffline={mode === "live" && quickAddOffline}
                   instructionsId={instructionsId}
                   onToggle={(selectedTask, origin) =>
                     void toggleTask(selectedTask as PlannerTask, {
@@ -7586,6 +7646,7 @@ export function PlannerClient({
                   onSetDue={(selectedTask, dueDate, dueTime) =>
                     setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                   }
+                  onSetStatus={setTaskStatus}
                   renderRecurrenceControl={(disabled) =>
                     renderTaskRecurrenceControl(task as PlannerTask, disabled)
                   }
@@ -8394,7 +8455,7 @@ export function PlannerClient({
                                     labelsById={allTaskLabelsById}
                                     labelsLoading={quickAddLabelsLoading}
                                     labelsOffline={quickAddOffline && !usesReplica}
-                                    listLabelsOffline={quickAddOffline}
+                                    listLabelsOffline={mode === "live" && quickAddOffline}
                                     instructionsId={instructionsId}
                                     onToggle={(selectedTask, origin) =>
                                       void toggleTask(selectedTask as PlannerTask, {
@@ -8455,6 +8516,7 @@ export function PlannerClient({
                                     onSetDue={(selectedTask, dueDate, dueTime) =>
                                       setTaskDue(selectedTask as PlannerTask, dueDate, dueTime)
                                     }
+                                    onSetStatus={setTaskStatus}
                                     renderRecurrenceControl={(disabled) =>
                                       renderTaskRecurrenceControl(task as PlannerTask, disabled)
                                     }
@@ -8672,6 +8734,7 @@ export function PlannerClient({
                   }
                 }}
                 onSetDue={setTaskDue}
+                onSetStatus={setTaskStatus}
                 onAssignList={assignTaskOrganization}
                 labelOptions={allTaskLabels}
                 onSetLabels={setInspectorTaskLabels}

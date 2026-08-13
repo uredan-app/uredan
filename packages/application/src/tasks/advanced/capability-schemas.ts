@@ -33,6 +33,11 @@ import {
 } from "./recurrence";
 import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
+  taskStatusCatalogCommandSchema,
+  taskStatusCatalogSchema,
+  taskStatusSelectionSchema
+} from "./statuses";
+import {
   advancedEntityIdSchema,
   dateOnlySchema,
   entityVersionSchema,
@@ -482,6 +487,36 @@ const importRollbackResultSchema = z.discriminatedUnion("kind", [
 ]);
 const rollbackImportOutputSchema = z.object({ result: importRollbackResultSchema }).strict();
 
+const listStatusesInputSchema = z.object({ listId: z.uuid().nullable().default(null) }).strict();
+const listStatusesOutputSchema = z.object({ catalog: taskStatusCatalogSchema }).strict();
+const updateStatusCatalogInputSchema = z
+  .object({ command: taskStatusCatalogCommandSchema })
+  .strict();
+const updateStatusCatalogOutputSchema = listStatusesOutputSchema;
+const getTaskStatusesInputSchema = z
+  .object({
+    taskIds: z
+      .array(taskIdSchema)
+      .min(1)
+      .max(10_000)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Task IDs must be unique."
+      })
+  })
+  .strict();
+const getTaskStatusesOutputSchema = z
+  .object({ selections: z.array(taskStatusSelectionSchema).max(10_000) })
+  .strict();
+const assignTaskStatusInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    expectedTaskVersion: taskVersionSchema,
+    statusId: advancedEntityIdSchema
+  })
+  .strict();
+const assignTaskStatusOutputSchema = z.object({ selection: taskStatusSelectionSchema }).strict();
+
 export const advancedCapabilitySchemasById = {
   "recurrence.get": {
     input: recurrenceLookupInputSchema,
@@ -575,6 +610,22 @@ export const advancedCapabilitySchemasById = {
     input: removeListLabelInputSchema,
     output: removeLabelOutputSchema
   },
+  "statuses.list": {
+    input: listStatusesInputSchema,
+    output: listStatusesOutputSchema
+  },
+  "statuses.update": {
+    input: updateStatusCatalogInputSchema,
+    output: updateStatusCatalogOutputSchema
+  },
+  "statuses.get_for_tasks": {
+    input: getTaskStatusesInputSchema,
+    output: getTaskStatusesOutputSchema
+  },
+  "statuses.assign": {
+    input: assignTaskStatusInputSchema,
+    output: assignTaskStatusOutputSchema
+  },
   "saved_views.list": {
     input: listSavedViewsInputSchema,
     output: listSavedViewsOutputSchema
@@ -614,6 +665,8 @@ export type AdvancedTaskReadCapabilityId =
   | "labels.get_for_task"
   | "list_labels.list"
   | "list_labels.get_for_task"
+  | "statuses.list"
+  | "statuses.get_for_tasks"
   | "saved_views.list"
   | "imports.status";
 export type AdvancedTaskMutationCapabilityId = Exclude<
@@ -627,6 +680,7 @@ export {
   applyListLabelInputSchema,
   applyRecurrenceInputSchema,
   applySavedViewInputSchema,
+  assignTaskStatusInputSchema,
   assignLabelsInputSchema,
   assignListLabelsInputSchema,
   cancelImportInputSchema,
@@ -639,14 +693,17 @@ export {
   getReminderInputSchema,
   getTaskLabelsInputSchema,
   getTaskListLabelsInputSchema,
+  getTaskStatusesInputSchema,
   importBatchInputSchema,
   listLabelsInputSchema,
   listListLabelsInputSchema,
   listSavedViewsInputSchema,
+  listStatusesInputSchema,
   previewImportInputSchema,
   removeLabelInputSchema,
   removeListLabelInputSchema,
   rollbackImportInputSchema,
+  updateStatusCatalogInputSchema,
   snoozeReminderInputSchema,
   dismissReminderInputSchema
 };

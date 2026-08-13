@@ -219,6 +219,13 @@ const taskApplicationDispatch: Record<
     application.assignListLabels(principal, input),
   "list_labels.remove": (application, principal, input) =>
     application.removeListLabel(principal, input),
+  "statuses.list": (application, principal, input) => application.listStatuses(principal, input),
+  "statuses.update": (application, principal, input) =>
+    application.updateStatusCatalog(principal, input),
+  "statuses.get_for_tasks": (application, principal, input) =>
+    application.getTaskStatuses(principal, input),
+  "statuses.assign": (application, principal, input) =>
+    application.assignTaskStatus(principal, input),
   "saved_views.list": (application, principal, input) =>
     application.listSavedViews(principal, input),
   "saved_views.apply": (application, principal, input) =>
@@ -300,6 +307,10 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "list_labels.apply": "Apply List-label command",
   "list_labels.assign": "Assign task List labels",
   "list_labels.remove": "Permanently delete List label",
+  "statuses.list": "List task statuses",
+  "statuses.update": "Update task statuses",
+  "statuses.get_for_tasks": "Get task statuses",
+  "statuses.assign": "Assign task status",
   "saved_views.list": "List saved views",
   "saved_views.apply": "Apply saved-view command",
   "imports.preview": "Preview task import",

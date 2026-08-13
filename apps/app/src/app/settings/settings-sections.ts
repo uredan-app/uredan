@@ -1,6 +1,7 @@
 export const settingsSectionIds = [
   "profile",
   "planning",
+  "statuses",
   "appearance",
   "notifications",
   "integrations",
@@ -14,6 +15,7 @@ export type SettingsSectionId = (typeof settingsSectionIds)[number];
 export const settingsSectionLabels: Record<SettingsSectionId, string> = {
   profile: "Profile",
   planning: "Planning",
+  statuses: "Statuses",
   appearance: "Appearance",
   notifications: "Notifications",
   integrations: "Integrations",

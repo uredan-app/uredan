@@ -40,6 +40,21 @@ describe("task-system client mapping", () => {
     });
   });
 
+  it("preserves Status metadata across canonical query and refresh payloads", () => {
+    const status = {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Doing",
+      colorToken: "amber" as const,
+      category: "in_progress" as const,
+      isDefault: false,
+      position: 2
+    };
+
+    expect(taskSystemTaskToPlannerTask({ ...task, status, statusOptions: [status] })).toMatchObject(
+      { status, statusOptions: [status] }
+    );
+  });
+
   it("maps absent checklist metadata to the explicit empty state", () => {
     expect(
       taskSystemTaskToPlannerTask({

@@ -9,6 +9,7 @@ const routeMocks = vi.hoisted(() => {
     applySavedView: vi.fn(),
     assignLabels: vi.fn(),
     assignListLabels: vi.fn(),
+    assignTaskStatus: vi.fn(),
     cancelImport: vi.fn(),
     cancelReminder: vi.fn(),
     commitImport: vi.fn(),
@@ -21,16 +22,19 @@ const routeMocks = vi.hoisted(() => {
     getReminder: vi.fn(),
     getTaskLabels: vi.fn(),
     getTaskListLabels: vi.fn(),
+    getTaskStatuses: vi.fn(),
     listLabels: vi.fn(),
     listListLabels: vi.fn(),
     listSavedViews: vi.fn(),
+    listStatuses: vi.fn(),
     previewImport: vi.fn(),
     removeLabel: vi.fn(),
     removeListLabel: vi.fn(),
     reorderLabels: vi.fn(),
     rollbackImport: vi.fn(),
     setReminder: vi.fn(),
-    snoozeReminder: vi.fn()
+    snoozeReminder: vi.fn(),
+    updateStatusCatalog: vi.fn()
   };
   return {
     application,
@@ -77,6 +81,9 @@ import { POST as previewImport } from "./imports/route";
 import { DELETE as cancelImport, GET as getImportStatus } from "./imports/[batchId]/route";
 import { POST as commitImport } from "./imports/[batchId]/commit/route";
 import { POST as rollbackImport } from "./imports/[batchId]/rollback/route";
+import { GET as listStatuses, PATCH as updateStatusCatalog } from "./statuses/route";
+import { POST as getTaskStatuses } from "./statuses/tasks/route";
+import { PUT as assignTaskStatus } from "./tasks/[taskId]/status/route";
 
 const principal = {
   ownerId: "99999999-9999-4999-8999-999999999999",
@@ -393,6 +400,40 @@ describe("advanced task-system routes", () => {
     expect(routeMocks.application.rollbackImport).toHaveBeenCalledWith(principal, {
       batchId,
       confirmEditedTasks: true
+    });
+  });
+
+  it("maps global, List, and task status operations without trusting a body task ID", async () => {
+    const command = { kind: "set_list_mode", listId, inherited: false };
+    await listStatuses(request("/api/task-system/statuses"));
+    await listStatuses(request(`/api/task-system/statuses?listId=${listId}`));
+    expect(routeMocks.application.listStatuses).toHaveBeenNthCalledWith(1, principal, {
+      listId: null
+    });
+    expect(routeMocks.application.listStatuses).toHaveBeenNthCalledWith(2, principal, { listId });
+
+    await updateStatusCatalog(request("/api/task-system/statuses", "PATCH", { command }));
+    expect(routeMocks.application.updateStatusCatalog).toHaveBeenCalledWith(principal, { command });
+
+    await getTaskStatuses(
+      request("/api/task-system/statuses/tasks", "POST", { taskIds: [taskId] })
+    );
+    expect(routeMocks.application.getTaskStatuses).toHaveBeenCalledWith(principal, {
+      taskIds: [taskId]
+    });
+
+    await assignTaskStatus(
+      request(`/api/task-system/tasks/${taskId}/status`, "PUT", {
+        taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        statusId: labelId,
+        expectedTaskVersion: 2
+      }),
+      { params: Promise.resolve({ taskId }) }
+    );
+    expect(routeMocks.application.assignTaskStatus).toHaveBeenCalledWith(principal, {
+      taskId,
+      statusId: labelId,
+      expectedTaskVersion: 2
     });
   });
 });

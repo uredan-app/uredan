@@ -1,0 +1,58 @@
+import { expect, test } from "@playwright/test";
+
+import { APP_URL, gotoPlanner, plannerTask, runsInteractionChecks } from "./helpers";
+
+test.use({ serviceWorkers: "block" });
+
+test("changes task Status from the task card with a full touch target", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const trigger = task.getByRole("button", {
+    name: "Status for Shape the day before it shapes you: New"
+  });
+  await expect(trigger).toBeVisible();
+  const target = await trigger.boundingBox();
+  expect(target).not.toBeNull();
+  expect(target!.height).toBeGreaterThanOrEqual(testInfo.project.name.includes("mobile") ? 44 : 32);
+
+  await trigger.click();
+  const picker = page.locator('[data-slot="popover-content"]').filter({
+    has: page.getByText("Complete statuses finish the task.")
+  });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("button", { name: "Doing" }).click();
+  await expect(
+    task.getByRole("button", {
+      name: "Status for Shape the day before it shapes you: Doing"
+    })
+  ).toBeVisible();
+});
+
+test("edits global statuses and enables a custom List workflow in Settings", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.goto(`${APP_URL}/settings/statuses`);
+  await expect(page.getByRole("heading", { name: "Statuses" })).toBeVisible();
+  await expect(page.getByLabel("Name for New")).toHaveValue("New");
+  await expect(page.getByLabel("Name for Doing")).toHaveValue("Doing");
+  await page.getByLabel("Name for Doing").fill("In progress");
+  await page.getByRole("button", { name: "Save statuses" }).click();
+  await expect(page.getByText("Global statuses saved.", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Status set").selectOption({ label: "Work" });
+  await expect(page.getByText("Using global statuses.")).toBeVisible();
+  await expect(page.getByLabel("Name for In progress")).toHaveValue("In progress");
+  await page.getByRole("button", { name: "Use custom statuses" }).click();
+  await expect(page.getByText("Using a private status set for this List.")).toBeVisible();
+  await page.getByLabel("Name for In progress").fill("In review");
+  await page.getByRole("button", { name: "Save statuses" }).click();
+  await expect(page.getByText("Work statuses saved.", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Status set").selectOption({ label: "Global statuses" });
+  await expect(page.getByLabel("Name for In progress")).toHaveValue("In progress");
+});

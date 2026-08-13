@@ -228,6 +228,16 @@ eight-token allowlist, text hierarchy, and contrast rules as global labels.
 Scope is communicated by the List name and picker grouping, never by a new
 color family or color alone.
 
+Task statuses accepted by
+[ADR 0032](../adr/0032-task-status-workflows.md) reuse the same Stone, blue,
+teal, green, amber, orange, rose, and violet recognition-token allowlist. A
+small status dot stays beside the visible status name and fixed progress
+category; it does not authorize arbitrary colors, badge-only meaning, or a
+second semantic success/error palette. The default recognition mapping is New
+blue, To Do Stone, Doing amber, and Done green, while completion remains
+structurally explicit through the existing Complete/Reopen control and
+completed projection.
+
 Quick Add may expose existing labels inside its optional details region. Label
 selection uses the same neutral checkbox and text treatment as task details;
 an optional colored tag glyph remains subordinate to the visible label name. It does

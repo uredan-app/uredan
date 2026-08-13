@@ -78,7 +78,8 @@ import {
   ShieldCheckIcon,
   SunIcon,
   Trash2Icon,
-  UserRoundCogIcon
+  UserRoundCogIcon,
+  WorkflowIcon
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -98,6 +99,11 @@ import {
   useCompletionCelebrationPreference
 } from "@/lib/completion-celebration-preference";
 import { NotificationSettings } from "./notification-settings";
+import {
+  StatusSettingsSection,
+  type StatusCatalogView,
+  type StatusSettingsList
+} from "./status-settings-section";
 
 import {
   CalendarIntegrationsController,
@@ -157,6 +163,12 @@ export type SettingsClientProps = {
   timezone: string;
   workingHours: { startMinutes: number; endMinutes: number };
   planningIncrementMinutes: 5 | 10 | 15 | 30 | 60;
+  statusSettings: {
+    catalog: StatusCatalogView;
+    lists: StatusSettingsList[];
+    readOnly: boolean;
+    mock?: boolean;
+  } | null;
   calendarAccess?: Omit<
     CalendarIntegrationsControllerProps,
     "timeZone" | "replicaOwnerId" | "replicaSessionBinding"
@@ -207,6 +219,7 @@ const visualThemeOptions: {
 const settingsSectionDefinitions = [
   { id: "profile", label: settingsSectionLabels.profile, icon: CircleUserRoundIcon },
   { id: "planning", label: settingsSectionLabels.planning, icon: Clock3Icon },
+  { id: "statuses", label: settingsSectionLabels.statuses, icon: WorkflowIcon },
   { id: "appearance", label: settingsSectionLabels.appearance, icon: PaletteIcon },
   { id: "notifications", label: settingsSectionLabels.notifications, icon: BellIcon },
   {
@@ -283,6 +296,7 @@ export function SettingsClient({
   timezone,
   workingHours,
   planningIncrementMinutes,
+  statusSettings,
   calendarAccess,
   mcpAccess,
   quickAdd
@@ -1101,6 +1115,15 @@ export function SettingsClient({
                   ) : null}
                 </div>
               </section>
+            ) : null}
+
+            {activeSection === "statuses" && statusSettings ? (
+              <StatusSettingsSection
+                initialCatalog={statusSettings.catalog}
+                lists={statusSettings.lists}
+                readOnly={statusSettings.readOnly}
+                mock={statusSettings.mock}
+              />
             ) : null}
 
             {activeSection === "appearance" ? (
