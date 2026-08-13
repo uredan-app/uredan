@@ -402,6 +402,7 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     const listRepository = createTaskListRepository(harness.database);
     const statusRepository = createTaskStatusRepository(harness.database);
     const global = await statusRepository.listCatalog(ownerId);
+    expect(global).toEqual(expect.objectContaining({ enabled: false, assignByDefault: false }));
     expect(global.statuses.map(({ name, colorToken }) => ({ name, colorToken }))).toEqual([
       { name: "New", colorToken: "blue" },
       { name: "To Do", colorToken: "stone" },
@@ -431,7 +432,17 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     ).resolves.toEqual(["New", "To Do", "Doing", "Done"]);
 
     const list = await listRepository.create(ownerId, { name: "Client work" });
-    const custom = await statusRepository.setListMode(ownerId, list.id, false, global.version);
+    const initialListCatalog = await statusRepository.listCatalog(ownerId, list.id);
+    expect(initialListCatalog).toEqual(
+      expect.objectContaining({ inherited: true, enabled: false, assignByDefault: false })
+    );
+    const enabled = await statusRepository.setListSettings(
+      ownerId,
+      list.id,
+      { enabled: true, assignByDefault: false },
+      initialListCatalog.version
+    );
+    const custom = await statusRepository.setListMode(ownerId, list.id, false, enabled.version);
     const edited = await statusRepository.replaceCatalog(
       ownerId,
       list.id,
@@ -452,6 +463,9 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
       { taskIds: [createdTask.id], listId: list.id },
       { expectedVersions: { [createdTask.id]: createdTask.version } }
     );
+    await expect(statusRepository.getForTasks(ownerId, [createdTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: null })
+    ]);
     const doing = edited.statuses.find(({ name }) => name === "In progress")!;
     const assignedDoing = await statusRepository.assign(
       ownerId,

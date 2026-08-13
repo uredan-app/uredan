@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { Globe2Icon } from "lucide-react";
+import { TaskListIcon } from "./task-list-icon";
 
 import {
   Select,
@@ -7,6 +9,7 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue
 } from "./select";
@@ -33,6 +36,42 @@ export const Priority: Story = {
           <SelectItem value="low">Low</SelectItem>
           <SelectItem value="medium">Medium</SelectItem>
           <SelectItem value="high">High</SelectItem>
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+};
+
+export const GroupedRichLists: Story = {
+  render: () => (
+    <Select defaultValue="global">
+      <SelectTrigger aria-label="Status set">
+        <span className="flex items-center gap-2">
+          <Globe2Icon aria-hidden="true" /> Global statuses
+        </span>
+      </SelectTrigger>
+      <SelectContent align="start">
+        <SelectGroup>
+          <SelectLabel>Global</SelectLabel>
+          <SelectItem value="global">
+            <span className="flex items-center gap-2">
+              <Globe2Icon aria-hidden="true" /> Global statuses
+            </span>
+          </SelectItem>
+        </SelectGroup>
+        <SelectSeparator />
+        <SelectGroup>
+          <SelectLabel>Lists</SelectLabel>
+          <SelectItem value="work">
+            <span className="flex items-center gap-2">
+              <TaskListIcon icon="briefcase" colorToken="blue" /> Work
+            </span>
+          </SelectItem>
+          <SelectItem value="home">
+            <span className="flex items-center gap-2">
+              <TaskListIcon icon="home" colorToken="green" /> Home
+            </span>
+          </SelectItem>
         </SelectGroup>
       </SelectContent>
     </Select>

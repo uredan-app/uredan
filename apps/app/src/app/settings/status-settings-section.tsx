@@ -2,29 +2,67 @@
 
 import {
   Button,
+  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   InlineError,
   Input,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  TaskListIcon,
   TASK_LABEL_COLOR_NAMES,
   TASK_LABEL_COLOR_TOKENS,
   TaskStatusIndicator,
   cn,
+  type TaskListColorToken,
+  type TaskListIconName,
   type TaskLabelColorToken,
   type TaskStatusCategory,
   type TaskStatusOption
 } from "@uredan/ui";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckCircle2Icon,
+  CircleIcon,
+  EllipsisIcon,
+  Globe2Icon,
+  GripVerticalIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  Trash2Icon
+} from "lucide-react";
+import { DragDropProvider, type DragEndEvent } from "@dnd-kit/react";
+import { useSortable } from "@dnd-kit/react/sortable";
+import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
 import { useState } from "react";
 
 export type StatusCatalogView = {
   id: string;
   listId: string | null;
   inherited: boolean;
+  enabled: boolean;
+  assignByDefault: boolean;
   version: number;
   privateVersion: number | null;
   statuses: TaskStatusOption[];
 };
 
-export type StatusSettingsList = { id: string; name: string };
+export type StatusSettingsList = {
+  id: string;
+  name: string;
+  icon?: TaskListIconName | null;
+  colorToken?: TaskListColorToken | null;
+};
 
 export type StatusSettingsSectionProps = {
   initialCatalog: StatusCatalogView;
@@ -38,6 +76,149 @@ const categoryLabels: Record<TaskStatusCategory, string> = {
   in_progress: "In progress",
   complete: "Complete"
 };
+
+const categoryIcons = {
+  not_started: CircleIcon,
+  in_progress: LoaderCircleIcon,
+  complete: CheckCircle2Icon
+} satisfies Record<TaskStatusCategory, typeof CircleIcon>;
+
+type StatusRowProps = {
+  status: TaskStatusOption;
+  index: number;
+  count: number;
+  disabled: boolean;
+  onUpdate: (id: string, patch: Partial<TaskStatusOption>) => void;
+  onMove: (index: number, direction: -1 | 1) => void;
+  onRemove: (id: string) => void;
+};
+
+function StatusRow({ status, index, count, disabled, onUpdate, onMove, onRemove }: StatusRowProps) {
+  const { ref, handleRef, isDragging, isDropping } = useSortable({
+    id: status.id,
+    index,
+    group: "status-settings",
+    type: "status-setting",
+    accept: "status-setting",
+    plugins: [SortableKeyboardPlugin],
+    disabled
+  });
+  const CategoryIcon = categoryIcons[status.category];
+
+  return (
+    <div
+      ref={ref}
+      data-status-id={status.id}
+      className={cn(
+        "grid gap-2 rounded-lg border bg-background/85 p-3 transition-opacity motion-reduce:transition-none sm:grid-cols-[auto_minmax(9rem,1fr)_9rem_9rem_auto] sm:items-center",
+        (isDragging || isDropping) && "opacity-70"
+      )}
+    >
+      <Button
+        ref={handleRef}
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        disabled={disabled || count < 2}
+        aria-label={`Reorder ${status.name}`}
+        className="cursor-grab touch-none active:cursor-grabbing"
+      >
+        <GripVerticalIcon aria-hidden="true" />
+      </Button>
+      <label className="text-xs font-medium text-muted-foreground">
+        Name
+        <Input
+          value={status.name}
+          disabled={disabled}
+          maxLength={100}
+          aria-label={`Name for ${status.name}`}
+          className="mt-1"
+          onChange={(event) => onUpdate(status.id, { name: event.target.value })}
+        />
+      </label>
+      <label className="text-xs font-medium text-muted-foreground">
+        Color
+        <Select
+          value={status.colorToken}
+          disabled={disabled}
+          onValueChange={(value) =>
+            onUpdate(status.id, { colorToken: value as TaskLabelColorToken })
+          }
+        >
+          <SelectTrigger aria-label={`Color for ${status.name}`} className="mt-1 w-full">
+            <span className="flex min-w-0 items-center gap-2">
+              <TaskStatusIndicator colorToken={status.colorToken} />
+              <span className="truncate">{TASK_LABEL_COLOR_NAMES[status.colorToken]}</span>
+            </span>
+          </SelectTrigger>
+          <SelectContent align="start">
+            {TASK_LABEL_COLOR_TOKENS.map((token) => (
+              <SelectItem key={token} value={token}>
+                <span className="flex items-center gap-2">
+                  <TaskStatusIndicator colorToken={token} />
+                  {TASK_LABEL_COLOR_NAMES[token]}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </label>
+      <label className="text-xs font-medium text-muted-foreground">
+        Category
+        <Select
+          value={status.category}
+          disabled={disabled}
+          onValueChange={(value) => onUpdate(status.id, { category: value as TaskStatusCategory })}
+        >
+          <SelectTrigger aria-label={`Category for ${status.name}`} className="mt-1 w-full">
+            <span className="flex min-w-0 items-center gap-2">
+              <CategoryIcon aria-hidden="true" />
+              <span className="truncate">{categoryLabels[status.category]}</span>
+            </span>
+          </SelectTrigger>
+          <SelectContent align="start">
+            {(Object.keys(categoryLabels) as TaskStatusCategory[]).map((category) => {
+              const Icon = categoryIcons[category];
+              return (
+                <SelectItem key={category} value={category}>
+                  <span className="flex items-center gap-2">
+                    <Icon aria-hidden="true" />
+                    {categoryLabels[category]}
+                  </span>
+                </SelectItem>
+              );
+            })}
+          </SelectContent>
+        </Select>
+      </label>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={disabled}
+          aria-label={`More actions for ${status.name}`}
+          className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 sm:size-8"
+        >
+          <EllipsisIcon aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={index === 0} onClick={() => onMove(index, -1)}>
+            <ArrowUpIcon aria-hidden="true" /> Move up
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={index === count - 1} onClick={() => onMove(index, 1)}>
+            <ArrowDownIcon aria-hidden="true" /> Move down
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={count <= 2}
+            onClick={() => onRemove(status.id)}
+          >
+            <Trash2Icon aria-hidden="true" /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
 
 function freshStatus(position: number): TaskStatusOption {
   return {
@@ -94,6 +275,8 @@ export function StatusSettingsSection({
         id: "30000000-0000-4000-8000-000000000001",
         listId: nextScope,
         inherited: true,
+        enabled: false,
+        assignByDefault: false,
         privateVersion: null
       };
       setCatalog(next);
@@ -148,7 +331,14 @@ export function StatusSettingsSection({
   async function patchCatalog(body: object) {
     if (mock) {
       const command = body as
-        { kind: "set_list_mode"; inherited: boolean; listId: string } | { kind: "replace" };
+        | { kind: "set_list_mode"; inherited: boolean; listId: string }
+        | {
+            kind: "set_list_settings";
+            listId: string;
+            enabled: boolean;
+            assignByDefault: boolean;
+          }
+        | { kind: "replace" };
       if (command.kind === "set_list_mode") {
         return {
           ...catalog,
@@ -157,6 +347,16 @@ export function StatusSettingsSection({
           version: catalog.version + 1,
           privateVersion: catalog.version + 1,
           statuses: command.inherited ? globalCatalog.statuses : draft
+        };
+      }
+      if (command.kind === "set_list_settings") {
+        return {
+          ...catalog,
+          listId: command.listId,
+          enabled: command.enabled,
+          assignByDefault: command.enabled && command.assignByDefault,
+          version: catalog.version + 1,
+          privateVersion: catalog.version + 1
         };
       }
       return {
@@ -201,6 +401,53 @@ export function StatusSettingsSection({
     } finally {
       setPending(false);
     }
+  }
+
+  async function setListSettings(enabled: boolean, assignByDefault: boolean) {
+    if (!selectedList || disabled) return;
+    setPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const next = await patchCatalog({
+        kind: "set_list_settings",
+        idempotencyKey: crypto.randomUUID(),
+        listId: selectedList.id,
+        enabled,
+        assignByDefault: enabled && assignByDefault,
+        expectedVersion: catalog.version
+      });
+      setCatalog(next);
+      setDraft(next.statuses);
+      setMessage(
+        enabled
+          ? `Statuses enabled for ${selectedList.name}.`
+          : `Statuses disabled for ${selectedList.name}.`
+      );
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : "Status settings could not be changed."
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    if (event.canceled) return;
+    const sourceId = String(event.operation.source?.id ?? "");
+    const targetId = String(event.operation.target?.id ?? "");
+    const sourceIndex = draft.findIndex(({ id }) => id === sourceId);
+    const targetIndex = draft.findIndex(({ id }) => id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+    setDraft((current) => {
+      const next = [...current];
+      const [moved] = next.splice(sourceIndex, 1);
+      if (!moved) return current;
+      next.splice(targetIndex, 0, moved);
+      return next.map((status, position) => ({ ...status, position }));
+    });
+    setMessage(`${draft[sourceIndex]?.name ?? "Status"} moved to position ${targetIndex + 1}.`);
   }
 
   async function saveStatuses() {
@@ -251,7 +498,7 @@ export function StatusSettingsSection({
     }
   }
 
-  const editorDisabled = disabled || catalog.inherited;
+  const editorDisabled = disabled || catalog.inherited || Boolean(selectedList && !catalog.enabled);
   const openStatuses = draft.filter(({ category }) => category !== "complete");
   const completeStatuses = draft.filter(({ category }) => category === "complete");
 
@@ -260,47 +507,111 @@ export function StatusSettingsSection({
       <div>
         <h2 className="text-base font-semibold">Statuses</h2>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Shape the workflow used by every task. Lists inherit these global statuses unless you give
-          them a custom set.
+          Shape a reusable workflow, then enable it only for the Lists where Status is useful.
         </p>
       </div>
 
       <label className="mt-5 block max-w-md text-sm font-medium">
         Status set
-        <select
-          aria-label="Status set"
+        <Select
           value={scope}
           disabled={disabled}
-          onChange={(event) => void selectScope(event.target.value)}
-          className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          onValueChange={(value) => {
+            if (value) void selectScope(value);
+          }}
         >
-          <option value="global">Global statuses</option>
-          {lists.map((list) => (
-            <option key={list.id} value={list.id}>
-              {list.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Status set" className="mt-2 h-10 w-full">
+            {selectedList ? (
+              <span className="flex min-w-0 items-center gap-2">
+                <TaskListIcon icon={selectedList.icon} colorToken={selectedList.colorToken} />
+                <span className="truncate">{selectedList.name}</span>
+              </span>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2">
+                <Globe2Icon aria-hidden="true" />
+                <span className="truncate">Global statuses</span>
+              </span>
+            )}
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectGroup>
+              <SelectLabel>Global</SelectLabel>
+              <SelectItem value="global">
+                <span className="flex items-center gap-2">
+                  <Globe2Icon aria-hidden="true" /> Global statuses
+                </span>
+              </SelectItem>
+            </SelectGroup>
+            {lists.length > 0 ? (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Lists</SelectLabel>
+                  {lists.map((list) => (
+                    <SelectItem key={list.id} value={list.id}>
+                      <span className="flex items-center gap-2">
+                        <TaskListIcon icon={list.icon} colorToken={list.colorToken} />
+                        {list.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            ) : null}
+          </SelectContent>
+        </Select>
       </label>
 
       {selectedList ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/85 p-4">
-          <div>
-            <p className="text-sm font-medium">{selectedList.name}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {catalog.inherited
-                ? "Using global statuses."
-                : "Using a private status set for this List."}
-            </p>
+        <div className="mt-4 space-y-3 rounded-lg border bg-background/85 p-4">
+          <label className="flex items-start gap-3">
+            <Checkbox
+              checked={catalog.enabled}
+              disabled={disabled}
+              onCheckedChange={(checked) =>
+                void setListSettings(checked, checked && catalog.assignByDefault)
+              }
+            />
+            <span>
+              <span className="block text-sm font-medium">Enable statuses for this List</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Tasks outside enabled Lists do not show or receive a Status.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3">
+            <Checkbox
+              checked={catalog.assignByDefault}
+              disabled={disabled || !catalog.enabled}
+              onCheckedChange={(checked) => void setListSettings(true, checked)}
+            />
+            <span>
+              <span className="block text-sm font-medium">
+                Assign the default status automatically
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Off by default. Otherwise tasks stay unassigned until you choose a Status.
+              </span>
+            </span>
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+            <div>
+              <p className="text-sm font-medium">Workflow source</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {catalog.inherited
+                  ? "Using global statuses."
+                  : "Using a private status set for this List."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled || !catalog.enabled}
+              onClick={() => void setInherited(!catalog.inherited)}
+            >
+              {catalog.inherited ? "Use custom statuses" : "Use global statuses"}
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => void setInherited(!catalog.inherited)}
-          >
-            {catalog.inherited ? "Use custom statuses" : "Use global statuses"}
-          </Button>
         </div>
       ) : null}
 
@@ -308,103 +619,39 @@ export function StatusSettingsSection({
         className={cn("mt-5 space-y-2", loading && "animate-pulse opacity-60")}
         aria-busy={loading || pending}
       >
-        {draft.map((status, index) => (
-          <div
-            key={status.id}
-            className="grid gap-2 rounded-lg border bg-background/85 p-3 sm:grid-cols-[minmax(9rem,1fr)_9rem_9rem_auto] sm:items-center"
-          >
-            <label className="text-xs font-medium text-muted-foreground">
-              Name
-              <Input
-                value={status.name}
-                disabled={editorDisabled}
-                maxLength={100}
-                aria-label={`Name for ${status.name}`}
-                className="mt-1"
-                onChange={(event) => updateStatus(status.id, { name: event.target.value })}
-              />
-            </label>
-            <label className="text-xs font-medium text-muted-foreground">
-              Color
-              <span className="mt-1 flex items-center gap-2">
-                <TaskStatusIndicator colorToken={status.colorToken} />
-                <select
-                  aria-label={`Color for ${status.name}`}
-                  value={status.colorToken}
-                  disabled={editorDisabled}
-                  className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
-                  onChange={(event) =>
-                    updateStatus(status.id, {
-                      colorToken: event.target.value as TaskLabelColorToken
-                    })
-                  }
-                >
-                  {TASK_LABEL_COLOR_TOKENS.map((token) => (
-                    <option key={token} value={token}>
-                      {TASK_LABEL_COLOR_NAMES[token]}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
-            <label className="text-xs font-medium text-muted-foreground">
-              Category
-              <select
-                aria-label={`Category for ${status.name}`}
-                value={status.category}
-                disabled={editorDisabled}
-                className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                onChange={(event) =>
-                  updateStatus(status.id, { category: event.target.value as TaskStatusCategory })
-                }
-              >
-                {(Object.keys(categoryLabels) as TaskStatusCategory[]).map((category) => (
-                  <option key={category} value={category}>
-                    {categoryLabels[category]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="flex items-center justify-end gap-1 pt-4 sm:pt-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={editorDisabled || index === 0}
-                aria-label={`Move ${status.name} up`}
-                onClick={() => moveStatus(index, -1)}
-              >
-                <ArrowUpIcon />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={editorDisabled || index === draft.length - 1}
-                aria-label={`Move ${status.name} down`}
-                onClick={() => moveStatus(index, 1)}
-              >
-                <ArrowDownIcon />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={editorDisabled || draft.length <= 2}
-                aria-label={`Remove ${status.name}`}
-                onClick={() =>
-                  setDraft((current) =>
-                    current
-                      .filter(({ id }) => id !== status.id)
-                      .map((item, position) => ({ ...item, position }))
-                  )
-                }
-              >
-                <Trash2Icon />
-              </Button>
-            </span>
-          </div>
-        ))}
+        <DragDropProvider
+          sensors={(defaults) => [
+            ...defaults.filter((sensor) => sensor !== PointerSensor),
+            PointerSensor.configure({
+              activationConstraints(event) {
+                return event.pointerType === "touch"
+                  ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+                  : [new PointerActivationConstraints.Distance({ value: 5 })];
+              }
+            }),
+            ...(defaults.includes(KeyboardSensor) ? [] : [KeyboardSensor])
+          ]}
+          onDragEnd={handleDragEnd}
+        >
+          {draft.map((status, index) => (
+            <StatusRow
+              key={status.id}
+              status={status}
+              index={index}
+              count={draft.length}
+              disabled={editorDisabled}
+              onUpdate={updateStatus}
+              onMove={moveStatus}
+              onRemove={(id) =>
+                setDraft((current) =>
+                  current
+                    .filter((item) => item.id !== id)
+                    .map((item, position) => ({ ...item, position }))
+                )
+              }
+            />
+          ))}
+        </DragDropProvider>
       </div>
 
       {!catalog.inherited ? (
@@ -421,41 +668,67 @@ export function StatusSettingsSection({
           <div className="mt-5 grid gap-3 border-t pt-5 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Default open status
-              <select
-                aria-label="Default open status"
+              <Select
                 disabled={editorDisabled || openStatuses.length === 0}
-                value={openStatuses.find(({ isDefault }) => isDefault)?.id ?? ""}
-                onChange={(event) => chooseDefault("open", event.target.value)}
-                className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={openStatuses.find(({ isDefault }) => isDefault)?.id ?? null}
+                onValueChange={(value) => {
+                  if (value) chooseDefault("open", value);
+                }}
               >
-                <option value="" disabled>
-                  Choose status
-                </option>
-                {openStatuses.map((status) => (
-                  <option key={status.id} value={status.id}>
-                    {status.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Default open status" className="mt-2 h-10 w-full">
+                  {openStatuses.find(({ isDefault }) => isDefault) ? (
+                    <span className="flex items-center gap-2">
+                      <TaskStatusIndicator
+                        colorToken={openStatuses.find(({ isDefault }) => isDefault)!.colorToken}
+                      />
+                      {openStatuses.find(({ isDefault }) => isDefault)!.name}
+                    </span>
+                  ) : (
+                    "Choose status"
+                  )}
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {openStatuses.map((status) => (
+                    <SelectItem key={status.id} value={status.id}>
+                      <span className="flex items-center gap-2">
+                        <TaskStatusIndicator colorToken={status.colorToken} /> {status.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="text-sm font-medium">
               Default complete status
-              <select
-                aria-label="Default complete status"
+              <Select
                 disabled={editorDisabled || completeStatuses.length === 0}
-                value={completeStatuses.find(({ isDefault }) => isDefault)?.id ?? ""}
-                onChange={(event) => chooseDefault("complete", event.target.value)}
-                className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={completeStatuses.find(({ isDefault }) => isDefault)?.id ?? null}
+                onValueChange={(value) => {
+                  if (value) chooseDefault("complete", value);
+                }}
               >
-                <option value="" disabled>
-                  Choose status
-                </option>
-                {completeStatuses.map((status) => (
-                  <option key={status.id} value={status.id}>
-                    {status.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Default complete status" className="mt-2 h-10 w-full">
+                  {completeStatuses.find(({ isDefault }) => isDefault) ? (
+                    <span className="flex items-center gap-2">
+                      <TaskStatusIndicator
+                        colorToken={completeStatuses.find(({ isDefault }) => isDefault)!.colorToken}
+                      />
+                      {completeStatuses.find(({ isDefault }) => isDefault)!.name}
+                    </span>
+                  ) : (
+                    "Choose status"
+                  )}
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {completeStatuses.map((status) => (
+                    <SelectItem key={status.id} value={status.id}>
+                      <span className="flex items-center gap-2">
+                        <TaskStatusIndicator colorToken={status.colorToken} /> {status.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
           </div>
           <Button

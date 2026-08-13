@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-13
+- Amended: 2026-08-13 (List enablement and opt-in default assignment)
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -30,10 +31,10 @@ global catalog is New (blue, Not started), To Do (Stone, Not started), Doing
 token are always visible together where color appears.
 
 Every catalog has exactly one default non-complete status and one default
-complete status and retains at least one value on both lifecycle sides. Active
-tasks without an explicit selection resolve to the non-complete default;
-completed tasks resolve to the complete default. This logically normalizes
-existing tasks without migration DML.
+complete status and retains at least one value on both lifecycle sides. Those
+defaults are lifecycle fallbacks for tasks that already have a Status and are
+also available for optional automatic assignment; they do not make Status a
+property on every task.
 
 Status and completion are one lifecycle truth. Choosing a Complete status uses
 the canonical completion transition. Choosing a non-complete status reopens a
@@ -45,32 +46,53 @@ semantics continue through their existing completion owners. No adapter may
 write a Complete status while bypassing a required recurrence transition.
 
 Global status configuration lives in the canonical authenticated
-`/settings/statuses` section. An active List inherits that global catalog until
-the owner explicitly enables custom statuses. The initial custom workflow is a
-copy of the current global workflow with List-owned identities. Later global
-changes do not rewrite it. Returning a List to global inheritance deactivates
-rather than deletes its private catalog, so re-enabling restores its definitions
-and per-task selections.
+`/settings/statuses` section and provides the reusable vocabulary. Status is
+enabled per active List and is disabled by default. Braindump tasks and tasks
+without a List do not expose Status. Enabling Status for a List uses the global
+catalog unless the owner separately enables custom statuses. The initial custom
+workflow is a copy of the current global workflow with List-owned identities.
+Later global changes do not rewrite it. Returning a List to global inheritance
+deactivates rather than deletes its private catalog, so re-enabling restores its
+definitions and per-task selections.
+
+Automatic assignment is a separate List setting and is off by default. With it
+off, eligible tasks show **Add status** and remain unassigned until the owner
+chooses a value. With it on, active and completed tasks without an explicit
+selection resolve to the applicable non-complete or complete default. Changing
+this setting does not backfill stored task selections.
 
 Task selections are stored per task and catalog. Moving a task therefore
 changes the effective workflow without deleting its prior global or List-local
-selection. A missing, disabled, removed, or lifecycle-incompatible selection
-resolves to the effective default. Removing a definition with stored selections
-is rejected until those tasks are reassigned; catalog replacement never
-silently broadens or remaps workflow meaning.
+selection. A disabled List or missing assignment resolves to no Status unless
+automatic assignment is enabled. A removed or lifecycle-incompatible selection
+for a task that already has Status resolves to the applicable default. Removing
+a definition with stored selections is rejected until those tasks are
+reassigned; catalog replacement never silently broadens or remaps workflow
+meaning.
 
 The compact task-card property row and task details share one anchored Status
 picker. It groups visible named values by progress category, saves a discrete
 choice immediately, returns focus to its trigger on dismissal, and shows
-field-scoped failure. Status remains visible but immutable in read-only or
-offline state. Settings catalog changes and task status assignment are
-online-only in this release; offline-created tasks acquire the effective
-non-complete default when first synchronized.
+field-scoped failure. The client applies that choice optimistically, closes the
+picker, and synchronizes in the background; a rejected write rolls back only
+the affected Status and lifecycle fields and reopens an actionable error.
+Status remains visible but immutable in read-only or offline state. Settings
+catalog changes and task status assignment are online-only in this release;
+offline-created tasks remain unassigned unless the List opts into automatic
+assignment when they synchronize.
+
+Settings uses the shared rich Base UI selection control for catalogs, colors,
+categories, and defaults. The Status-set selector separates the global
+vocabulary from a labelled **Lists** group and shows each List's configured
+color and icon. Status rows reorder by pointer or keyboard drag. Less frequent
+Move up, Move down, and Delete commands live in the row's trailing ellipsis
+menu instead of occupying the primary editor surface.
 
 Provider-neutral versioned `statuses.*` capabilities own global/List catalog
-reads, catalog updates, task-status reads, and assignments. Browser and MCP
-adapters use the same strict schemas and `tasks:read` or `tasks:write` scopes.
-Existing task v1 capability schemas are not widened. The server derives the
+reads, catalog updates, List enablement and automatic-assignment settings,
+task-status reads, and assignments. Browser and MCP adapters use the same
+strict schemas and `tasks:read` or `tasks:write` scopes. The nullable opt-in
+contract ships as v2 rather than widening v1 schemas. The server derives the
 owner from its validated principal and validates exact task/catalog versions,
 List ownership, entitlement, and idempotency at every mutation.
 
@@ -85,8 +107,8 @@ available to a forward fix.
 
 - Uredan gains a customizable progress vocabulary without adding a board,
   project hierarchy, capture step, or second completion truth.
-- Global inheritance keeps Lists useful without configuration; custom List
-  workflows stay isolated and reversible.
+- List-level enablement keeps Status out of ordinary capture until it is useful;
+  global inheritance and custom List workflows remain isolated and reversible.
 - Completion and Status changes must share lifecycle, recurrence, reminder,
   version, optimistic rollback, and projection coverage.
 - Catalog changes can affect the text and color shown across many tasks, so

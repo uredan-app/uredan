@@ -44,7 +44,13 @@ test("edits global statuses and enables a custom List workflow in Settings", asy
   await page.getByRole("button", { name: "Save statuses" }).click();
   await expect(page.getByText("Global statuses saved.", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Status set").selectOption({ label: "Work" });
+  await page.getByLabel("Status set").click();
+  await expect(page.getByText("Lists", { exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "Work" }).click();
+  await page.getByRole("checkbox", { name: "Enable statuses for this List" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Assign the default status automatically" })
+  ).not.toBeChecked();
   await expect(page.getByText("Using global statuses.")).toBeVisible();
   await expect(page.getByLabel("Name for In progress")).toHaveValue("In progress");
   await page.getByRole("button", { name: "Use custom statuses" }).click();
@@ -53,6 +59,7 @@ test("edits global statuses and enables a custom List workflow in Settings", asy
   await page.getByRole("button", { name: "Save statuses" }).click();
   await expect(page.getByText("Work statuses saved.", { exact: true })).toBeVisible();
 
-  await page.getByLabel("Status set").selectOption({ label: "Global statuses" });
+  await page.getByLabel("Status set").click();
+  await page.getByRole("option", { name: "Global statuses" }).click();
   await expect(page.getByLabel("Name for In progress")).toHaveValue("In progress");
 });

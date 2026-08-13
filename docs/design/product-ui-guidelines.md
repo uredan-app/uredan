@@ -131,8 +131,9 @@ Settings entry in authenticated header actions.
 
 ## Task status workflows
 
-Every task exposes one named Status in the existing compact property row and
-task-details property area. The default global workflow is **New** in blue,
+Status is an opt-in property for tasks assigned to an enabled List. Braindump
+tasks and tasks on a List where Status is disabled do not expose it. The default
+global workflow is **New** in blue,
 **To Do** in Stone, **Doing** in amber, and **Done** in green. Keep every name
 visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
@@ -144,6 +145,10 @@ read-only/offline disabling, and focus-return behavior. Multi-task menus do not
 offer Status because selected tasks may resolve to different List-specific
 workflow catalogs. Mobile keeps the visible card and details pickers instead of
 gaining a long-press context menu.
+Automatic default assignment is a separate per-List option and remains off
+until the owner enables it; otherwise the property reads **Add status** until a
+value is chosen. Apply task choices optimistically and reconcile in the
+background without blocking the picker on network latency.
 
 Status and completion are one lifecycle truth. Choosing a Complete status uses
 the canonical completion path; choosing a non-complete status reopens the task.
@@ -152,14 +157,78 @@ effective catalog's defaults without adding a capture or confirmation step.
 Recurring tasks continue through their recurrence-aware completion transition.
 
 Global status configuration lives in canonical `/settings/statuses` after
-Planning. The page edits the ordered global catalog first, then lets an active
-List inherit it or explicitly use a custom copy. List customization stays on
-that Settings page; do not add a status destination, board, setup wizard, or
-List-creation step. Resetting a List to global inheritance preserves its private
-workflow for reversible restoration. The complete responsive, accessibility,
-state, authority, and regression contract is recorded in
+Planning. The page edits the ordered global vocabulary first, then lets an
+active List enable Status and either inherit it or use a custom copy. The
+Status-set selector labels its List group and shows each List's normal color
+and icon. Drag reorders values; the trailing ellipsis menu contains Move up,
+Move down, and Delete. List customization stays on that Settings page; do not
+add a status destination, board, setup wizard, or List-creation step. Resetting
+a List to global inheritance preserves its private workflow for reversible
+restoration. The complete responsive, accessibility, state, authority, and
+regression contract is recorded in
 [`task-statuses-ux.md`](../research/task-statuses-ux.md) and
 [ADR 0032](../adr/0032-task-status-workflows.md).
+
+## Rich selection controls UX impact
+
+### User outcome and frequency
+
+Every bounded choice communicates what its options mean before selection. A
+List choice retains its color and icon, a Status color shows its dot, and
+related choices use visible groups. Selects occur throughout frequent task
+editing and occasional Settings/import configuration; this refinement adds no
+step to any journey.
+
+### Existing journey and regression surface
+
+The repository had nine native `<select>` elements across authenticated
+Settings, CSV import, and public appearance controls even though the shared
+Base UI Select already owns keyboard, touch, focus, portal, and theme behavior.
+The regression surface is selected-value rendering, form labels, keyboard
+navigation, mobile portal placement, disabled state, dark mode, and CSV mapping
+semantics.
+
+### Current pattern evidence
+
+Uredan already uses rich anchored List, Label, Priority, and Status pickers and
+the shared `@uredan/ui` Select primitive. Reusing that primitive preserves the
+accepted Base UI system and keeps color and icons as supplemental recognition
+cues. The current Status research also confirms visible progress groups and
+named color cues; no new destination or workflow is introduced.
+
+### Options and rejected alternatives
+
+1. Style native selects. Rejected because native option rows cannot reliably
+   render the product's List icons, color cues, and labelled groups.
+2. Build feature-specific popovers. Rejected because that duplicates keyboard,
+   focus, portal, and disabled-state ownership.
+3. Compose rich option content through the shared Select. Selected because it
+   preserves one control contract while allowing domain-specific meaning.
+
+### Recommended integration and before/after steps
+
+Replace product native selects with shared Select composition. The trigger
+shows the current option's meaningful icon and text. Content groups options
+only when the grouping explains the domain—for example **Global** and
+**Lists**, or **Not imported** and **Task fields**—and otherwise stays flat.
+The before/after action count remains open then choose.
+
+### State, responsive, accessibility, and data contract
+
+Labels remain programmatically associated, disabled/loading states retain
+visible text, and option names always accompany color or icons. Arrow keys,
+Home/End, typeahead, Enter, Escape, outside dismissal, and focus return use the
+shared Base UI behavior. Triggers keep 44 px coarse-pointer targets, content is
+viewport-bounded, long names truncate without hiding the selected meaning, and
+reduced motion relies on the shared primitive. Selection changes preserve the
+same validated values and server boundaries.
+
+### Verification plan
+
+Source checks reject remaining product `<select>` elements. Shared stories
+cover grouped rich options and selected rendering. Focused Settings, import,
+and public appearance tests exercise pointer and keyboard selection at desktop
+and 375 px, followed by Storybook accessibility, lint, type, and build gates.
 
 ## Scroll and feedback state refinement UX impact
 
@@ -346,6 +415,11 @@ Desktop planner:
   begins no earlier than that scheduled block's end. A later list item must not
   appear earlier on the scale merely because open time exists before the
   scheduled block.
+  When **Move to tomorrow** changes that list order, insert the moved task or
+  selected block before the first scheduled boundary where all of its estimated
+  durations fit from working-hours start; otherwise continue after that
+  boundary. Use the saved increment and 30-minute unset-duration fallback,
+  preserve moved-task order, and never persist an inferred start.
   A stationary primary click or tap on a Timeline task block opens the same
   task-details dialog as its canonical card; Enter or Space supplies the same
   keyboard action. Pointer movement that schedules a block must not also open

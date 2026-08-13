@@ -1,6 +1,17 @@
 "use client";
 
-import { Button, cn } from "@uredan/ui";
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  cn
+} from "@uredan/ui";
+import { BanIcon, FileTextIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import {
@@ -123,31 +134,61 @@ export function GenericImportMapping({
                     <code className="break-all text-xs">{header}</code>
                   </th>
                   <td className="px-3 py-2">
-                    <label className="sr-only" htmlFor={`generic-map-${header}`}>
-                      Map {header}
-                    </label>
-                    <select
-                      id={`generic-map-${header}`}
-                      value={selected}
+                    <Select
+                      value={selected || "ignore"}
                       disabled={disabled}
-                      onChange={(event) => setField(header, event.currentTarget.value)}
-                      className="min-h-11 w-full min-w-40 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      onValueChange={(next) => {
+                        if (next) setField(header, next === "ignore" ? "" : next);
+                      }}
                     >
-                      <option value="">Ignore</option>
-                      {GENERIC_IMPORT_FIELDS.map((field) => {
-                        const mappedHeader = value[field.value];
-                        return (
-                          <option
-                            key={field.value}
-                            value={field.value}
-                            disabled={Boolean(mappedHeader && mappedHeader !== header)}
-                          >
-                            {field.label}
-                            {"required" in field && field.required ? " (required)" : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
+                      <SelectTrigger
+                        aria-label={`Map ${header}`}
+                        className="min-h-11 w-full min-w-40"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {selected ? (
+                            <FileTextIcon aria-hidden="true" />
+                          ) : (
+                            <BanIcon aria-hidden="true" />
+                          )}
+                          <span className="truncate">
+                            {GENERIC_IMPORT_FIELDS.find(({ value: field }) => field === selected)
+                              ?.label ?? "Ignore"}
+                            {selected === "title" ? " (required)" : ""}
+                          </span>
+                        </span>
+                      </SelectTrigger>
+                      <SelectContent align="start">
+                        <SelectGroup>
+                          <SelectLabel>Not imported</SelectLabel>
+                          <SelectItem value="ignore">
+                            <span className="flex items-center gap-2">
+                              <BanIcon aria-hidden="true" /> Ignore
+                            </span>
+                          </SelectItem>
+                        </SelectGroup>
+                        <SelectSeparator />
+                        <SelectGroup>
+                          <SelectLabel>Task fields</SelectLabel>
+                          {GENERIC_IMPORT_FIELDS.map((field) => {
+                            const mappedHeader = value[field.value];
+                            return (
+                              <SelectItem
+                                key={field.value}
+                                value={field.value}
+                                disabled={Boolean(mappedHeader && mappedHeader !== header)}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <FileTextIcon aria-hidden="true" />
+                                  {field.label}
+                                  {"required" in field && field.required ? " (required)" : ""}
+                                </span>
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
                   </td>
                   <td className="max-w-64 truncate px-3 py-3 text-muted-foreground">
                     {inspection.samples[0]?.values[header] || "Empty"}

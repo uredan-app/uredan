@@ -204,6 +204,8 @@ async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
   privateCatalog: TaskStatusCatalog | null;
   definitions: TaskStatusDefinition[];
   inherited: boolean;
+  enabled: boolean;
+  assignByDefault: boolean;
 }> {
   const global = await requireGlobalCatalog(database, ownerId);
   if (listId === null) {
@@ -211,7 +213,9 @@ async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
       catalog: global,
       privateCatalog: global,
       definitions: await listDefinitions(database, ownerId, global.id),
-      inherited: false
+      inherited: false,
+      enabled: false,
+      assignByDefault: false
     };
   }
   await requireOwnedList(database, ownerId, listId);
@@ -221,14 +225,18 @@ async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
       catalog: global,
       privateCatalog,
       definitions: await listDefinitions(database, ownerId, global.id),
-      inherited: true
+      inherited: true,
+      enabled: privateCatalog?.enabled ?? false,
+      assignByDefault: privateCatalog?.assignByDefault ?? false
     };
   }
   return {
     catalog: privateCatalog,
     privateCatalog,
     definitions: await listDefinitions(database, ownerId, privateCatalog.id),
-    inherited: false
+    inherited: false,
+    enabled: privateCatalog.enabled ?? false,
+    assignByDefault: privateCatalog.assignByDefault ?? false
   };
 }
 
@@ -268,6 +276,8 @@ export function createTaskStatusRepository<
           id: effective.catalog.id,
           listId,
           inherited: effective.inherited,
+          enabled: effective.enabled,
+          assignByDefault: effective.assignByDefault,
           version: effective.inherited
             ? (effective.privateCatalog?.version ?? effective.catalog.version)
             : effective.catalog.version,
@@ -396,6 +406,8 @@ export function createTaskStatusRepository<
           id: updated.id,
           listId,
           inherited: false,
+          enabled: updated.enabled ?? false,
+          assignByDefault: updated.assignByDefault ?? false,
           version: updated.version,
           privateVersion: updated.version,
           statuses: await listDefinitions(transaction, ownerId, updated.id)
@@ -426,6 +438,8 @@ export function createTaskStatusRepository<
               ownerId,
               listId,
               inherited,
+              enabled: false,
+              assignByDefault: false,
               version: 1,
               createdAt: now,
               updatedAt: now
@@ -495,6 +509,80 @@ export function createTaskStatusRepository<
           id: effective.id,
           listId,
           inherited,
+          enabled: catalog.enabled ?? false,
+          assignByDefault: catalog.assignByDefault ?? false,
+          version: catalog.version,
+          privateVersion: catalog.version,
+          statuses: await listDefinitions(transaction, ownerId, effective.id)
+        };
+      });
+    },
+
+    async setListSettings(
+      ownerId: string,
+      listId: string,
+      settings: { enabled: boolean; assignByDefault: boolean },
+      expectedVersion: number
+    ) {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        await requireOwnedList(transaction, ownerId, listId, true);
+        const global = await requireGlobalCatalog(transaction, ownerId);
+        let catalog = await loadOwnCatalog(transaction, ownerId, listId, true);
+        const now = new Date();
+        if (!catalog) {
+          if (expectedVersion !== global.version) {
+            throw new AdvancedEntityConflictError("The inherited status catalog changed.");
+          }
+          const [created] = await transaction
+            .insert(taskStatusCatalogs)
+            .values({
+              id: randomUUID(),
+              ownerId,
+              listId,
+              inherited: true,
+              enabled: settings.enabled,
+              assignByDefault: settings.enabled && settings.assignByDefault,
+              version: 1,
+              createdAt: now,
+              updatedAt: now
+            })
+            .returning();
+          catalog = created!;
+        } else {
+          if (catalog.version !== expectedVersion) {
+            throw new AdvancedEntityVersionConflictError(
+              "status catalog",
+              expectedVersion,
+              catalog.version
+            );
+          }
+          const [updated] = await transaction
+            .update(taskStatusCatalogs)
+            .set({
+              enabled: settings.enabled,
+              assignByDefault: settings.enabled && settings.assignByDefault,
+              version: sql`${taskStatusCatalogs.version} + 1`,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskStatusCatalogs.ownerId, ownerId),
+                eq(taskStatusCatalogs.id, catalog.id),
+                eq(taskStatusCatalogs.version, expectedVersion)
+              )
+            )
+            .returning();
+          if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
+          catalog = updated;
+        }
+        const effective = catalog.inherited ? global : catalog;
+        return {
+          id: effective.id,
+          listId,
+          inherited: catalog.inherited,
+          enabled: catalog.enabled ?? false,
+          assignByDefault: catalog.assignByDefault ?? false,
           version: catalog.version,
           privateVersion: catalog.version,
           statuses: await listDefinitions(transaction, ownerId, effective.id)
@@ -557,6 +645,7 @@ export function createTaskStatusRepository<
         for (const taskId of taskIds) {
           const task = tasksById.get(taskId)!;
           const effective = effectiveByList.get(task.listId ?? "")!;
+          if (task.listId === null || !effective.enabled) continue;
           const stored = selectionsByTaskCatalog.get(`${task.id}:${effective.catalog.id}`);
           const completed = task.completedAt !== null;
           const selectedId =
@@ -565,10 +654,13 @@ export function createTaskStatusRepository<
               ? stored?.lastNonCompleteStatusId
               : stored?.statusId;
           const selected = effective.definitions.find(({ id }) => id === selectedId);
-          const status =
-            selected && (selected.category === "complete") === completed
+          const status = selected
+            ? (selected.category === "complete") === completed
               ? selected
-              : defaultDefinition(effective.definitions, completed);
+              : defaultDefinition(effective.definitions, completed)
+            : effective.assignByDefault
+              ? defaultDefinition(effective.definitions, completed)
+              : null;
           result.push({
             taskId: task.id,
             taskVersion: taskVersion(task),
@@ -576,6 +668,8 @@ export function createTaskStatusRepository<
               id: effective.catalog.id,
               listId: task.listId ?? null,
               inherited: effective.inherited,
+              enabled: effective.enabled,
+              assignByDefault: effective.assignByDefault,
               version: effective.inherited
                 ? (effective.privateCatalog?.version ?? effective.catalog.version)
                 : effective.catalog.version,
@@ -601,6 +695,9 @@ export function createTaskStatusRepository<
         }
         const listId = await taskListId(transaction, ownerId, taskId);
         const effective = await effectiveCatalog(transaction, ownerId, listId);
+        if (listId === null || !effective.enabled) {
+          throw new AdvancedEntityConflictError("Statuses are not enabled for this task's List.");
+        }
         const status = effective.definitions.find(({ id }) => id === statusId);
         if (!status) throw new AdvancedEntityNotFoundError("status");
         const [previousSelection] = await transaction
@@ -659,6 +756,8 @@ export function createTaskStatusRepository<
             id: effective.catalog.id,
             listId,
             inherited: effective.inherited,
+            enabled: effective.enabled,
+            assignByDefault: effective.assignByDefault,
             version: effective.inherited
               ? (effective.privateCatalog?.version ?? effective.catalog.version)
               : effective.catalog.version,

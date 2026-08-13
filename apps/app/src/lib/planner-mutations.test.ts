@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { BRAINDUMP_GROUP, groupTasks, weeklyBacklogGroup, type PlannerTask } from "./planner";
+import {
+  BRAINDUMP_GROUP,
+  DEFAULT_PLANNER_TASK_STATUSES,
+  groupTasks,
+  weeklyBacklogGroup,
+  type PlannerTask
+} from "./planner";
 import {
   appendPlannerRangePage,
   beginPlannerMutation,
@@ -197,6 +203,54 @@ describe("planner optimistic mutation ledger", () => {
     ]);
 
     expect(materializePlannerMutations(state)[dates[0]!]?.[0]?.title).toBe("newest");
+  });
+
+  it("clears stale status metadata when a List move explicitly has no active workflow", () => {
+    const current = {
+      ...task("one", dates[0]!),
+      status: DEFAULT_PLANNER_TASK_STATUSES[0],
+      statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+    };
+    let state = createPlannerMutationState([current], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: {
+        kind: "update",
+        taskId: "one",
+        values: { listId: "another-list", status: undefined, statusOptions: undefined }
+      }
+    });
+    state = confirmPlannerMutation(state, 1, [
+      { ...current, listId: "another-list", status: undefined, statusOptions: undefined }
+    ]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      listId: "another-list",
+      status: undefined,
+      statusOptions: undefined
+    });
+  });
+
+  it("retains status metadata when an unrelated response omits those fields", () => {
+    const current = {
+      ...task("one", dates[0]!),
+      status: DEFAULT_PLANNER_TASK_STATUSES[0],
+      statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+    };
+    let state = createPlannerMutationState([current], dates);
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("one")],
+      change: { kind: "update", taskId: "one", values: { title: "Saved" } }
+    });
+    state = confirmPlannerMutation(state, 1, [task("one", dates[0]!, "Saved")]);
+
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      title: "Saved",
+      status: DEFAULT_PLANNER_TASK_STATUSES[0],
+      statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+    });
   });
 
   it("keeps a confirmed details edit at its authoritative list position", () => {

@@ -1041,25 +1041,36 @@ export function SettingsClient({
                     <div className="mt-3 flex flex-wrap items-end gap-3">
                       <label className="text-sm">
                         <span className="mb-1 block text-muted-foreground">Round to</span>
-                        <select
-                          className="h-10 min-w-40 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                        <Select
                           value={planningIncrement}
                           disabled={preferencePending}
-                          aria-describedby="profile-planning-increment-description"
-                          onChange={(event) => {
-                            setPlanningIncrement(
-                              Number(event.currentTarget.value) as 5 | 10 | 15 | 30 | 60
-                            );
+                          onValueChange={(value) => {
+                            setPlanningIncrement(Number(value) as 5 | 10 | 15 | 30 | 60);
                             setPlanningIncrementError(null);
                             setPlanningIncrementMessage(null);
                           }}
                         >
-                          {[5, 10, 15, 30, 60].map((minutes) => (
-                            <option key={minutes} value={minutes}>
-                              {minutes === 60 ? "1 hour" : `${minutes} minutes`}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            className="h-10 min-w-40"
+                            aria-label="Planning increment"
+                            aria-describedby="profile-planning-increment-description"
+                          >
+                            <span className="flex items-center gap-2">
+                              <Clock3Icon aria-hidden="true" />
+                              {planningIncrement === 60 ? "1 hour" : `${planningIncrement} minutes`}
+                            </span>
+                          </SelectTrigger>
+                          <SelectContent align="start">
+                            {[5, 10, 15, 30, 60].map((minutes) => (
+                              <SelectItem key={minutes} value={minutes}>
+                                <span className="flex items-center gap-2">
+                                  <Clock3Icon aria-hidden="true" />
+                                  {minutes === 60 ? "1 hour" : `${minutes} minutes`}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </label>
                       <Button
                         type="submit"

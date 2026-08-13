@@ -68,6 +68,25 @@ export const Compact: Story = {
 };
 
 export const Field: Story = { args: { trigger: "field" } };
+export const Unassigned: Story = { args: { value: null, trigger: "field" } };
+export const FailureReopens: Story = {
+  args: {
+    value: null,
+    onSelect: fn(async () => {
+      throw new Error("No connection");
+    })
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: /Add status/ });
+    await userEvent.click(trigger);
+    await userEvent.click(body.getByRole("button", { name: "Doing" }));
+    await waitFor(() =>
+      expect(body.getByText("Status could not be changed. Try again.")).toBeVisible()
+    );
+  }
+};
 export const ReadOnly: Story = { args: { readOnly: true } };
 export const Offline: Story = { args: { offline: true } };
 

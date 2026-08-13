@@ -13,6 +13,7 @@ import {
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
+  DEFAULT_PLANNER_TASK_STATUSES,
   effectivePlannerTaskStatus,
   flattenTaskGroups,
   getPlannerDayLabel,
@@ -50,6 +51,7 @@ import {
   type PlannerReorderList,
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
+import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import {
   createPlannerReplica,
   recoverPlannerReplicaSession,
@@ -74,6 +76,7 @@ import {
 } from "@/lib/background-refresh-focus";
 import {
   assignTaskStatus as assignCanonicalTaskStatus,
+  enrichPlannerTasksWithStatuses,
   taskSystemTaskToPlannerTask,
   transitionRecurringTask,
   type TaskSystemTaskPayload
@@ -1782,10 +1785,10 @@ function SortableTask({
               )
             }
             statusControl={
-              readOnly || !projectedTask.status || !task.statusOptions ? undefined : (
+              readOnly || !task.statusOptions ? undefined : (
                 <TaskStatusPicker
                   taskTitle={task.title}
-                  value={projectedTask.status}
+                  value={projectedTask.status ?? null}
                   options={task.statusOptions}
                   readOnly={inlinePropertiesDisabled}
                   offline={listLabelsOffline}
@@ -3926,9 +3929,17 @@ export function PlannerClient({
       const sourceGroups = Object.entries(previous)
         .filter(([, tasks]) => tasks.some((task) => taskIds.includes(task.id)))
         .map(([group]) => group);
-      const destinationIndex = (previous[destinationGroup] ?? []).filter(
+      const destinationTasks = (previous[destinationGroup] ?? []).filter(
         (task) => !taskIds.includes(task.id)
-      ).length;
+      );
+      const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+      const destinationIndex =
+        destinationGroup === tomorrow
+          ? tomorrowTaskInsertionIndex(destinationTasks, selectedTasks, {
+              workdayStartMinutes: workingHours.startMinutes,
+              planningIncrementMinutes
+            })
+          : destinationTasks.length;
       const finalGroups = normalizeMovedGroups(
         placeTaskBlockInGroup(previous, taskIds, destinationGroup, destinationIndex)
       );
@@ -4987,6 +4998,8 @@ export function PlannerClient({
           | "recurrencePreviewTemplate"
           | "reminder"
           | "attachmentPreview"
+          | "status"
+          | "statusOptions"
         >
       >
     ) => {
@@ -5222,7 +5235,15 @@ export function PlannerClient({
     const completed = status.category === "complete";
     const keys = [taskQueueKey(selectedTask.id)];
     const mutationId = beginMutation(
-      { kind: "update", taskId: selectedTask.id, values: { completed } },
+      {
+        kind: "update",
+        taskId: selectedTask.id,
+        values: {
+          completed,
+          completedAt: completed ? (selectedTask.completedAt ?? new Date().toISOString()) : null,
+          status
+        }
+      },
       keys
     );
     try {
@@ -5533,7 +5554,11 @@ export function PlannerClient({
     }
     const keys = [taskQueueKey(selectedTask.id), plannerOrganizationKey()];
     const mutationId = beginMutation(
-      { kind: "update", taskId: selectedTask.id, values: { listId } },
+      {
+        kind: "update",
+        taskId: selectedTask.id,
+        values: { listId, status: undefined, statusOptions: undefined }
+      },
       keys
     );
 
@@ -5541,7 +5566,16 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica) {
-          return currentReplica().assignList(persistedTaskId, listId, targetList?.version);
+          const assigned = await currentReplica().assignList(
+            persistedTaskId,
+            listId,
+            targetList?.version
+          );
+          return {
+            ...assigned,
+            status: undefined,
+            statusOptions: mode === "mock" && listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined
+          };
         }
         const persistedTask = await synchronizeCanonicalTask({
           ...selectedTask,
@@ -5551,6 +5585,8 @@ export function PlannerClient({
           return {
             ...persistedTask,
             listId,
+            status: undefined,
+            statusOptions: listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined,
             version: (persistedTask.version ?? 0) + 1
           };
         }
@@ -5571,10 +5607,24 @@ export function PlannerClient({
         );
         const nextTask = payload.tasks[0];
         if (!nextTask) throw new Error("The task organization response was incomplete.");
-        return taskSystemTaskToPlannerTask(nextTask);
+        const [enriched] = await enrichPlannerTasksWithStatuses([
+          taskSystemTaskToPlannerTask(nextTask)
+        ]);
+        return enriched ?? taskSystemTaskToPlannerTask(nextTask);
       });
       confirmMutation(mutationId, [saved]);
-      if (usesReplica) void syncReplica();
+      if (usesReplica) {
+        void syncReplica().then(async (synced) => {
+          if (!synced || mode !== "live") return;
+          const [enriched] = await enrichPlannerTasksWithStatuses([saved]);
+          if (!enriched || (currentTask(saved).listId ?? null) !== listId) return;
+          updateAdvancedTaskMetadata(saved.id, {
+            version: enriched.version,
+            status: enriched.status,
+            statusOptions: enriched.statusOptions
+          });
+        });
+      }
       setNotice(null);
       setActionAnnouncement(
         listId
@@ -6146,65 +6196,33 @@ export function PlannerClient({
       if (taskGroup(selectedTask) === destinationGroup) return;
 
       const sourceGroup = taskGroup(selectedTask);
-      const destinationPlacement = placementForGroup(destinationGroup);
-      const keys = [
-        taskQueueKey(selectedTask.id),
-        plannerListKey(selectedTask.plannedDate, selectedTask.backlogWeekStart),
-        plannerListKey(destinationPlacement.plannedDate, destinationPlacement.backlogWeekStart)
-      ];
-
-      let mutationId = usesReplica
-        ? beginMutation(
-            {
-              kind: "update",
-              taskId: selectedTask.id,
-              values: destinationPlacement
-            },
-            keys
-          )
-        : null;
-
-      try {
-        const savedTask = await enqueueMutationRef.current(keys, async () => {
-          const persistedTaskId = resolveTaskId(selectedTask.id);
-          if (usesReplica) {
-            await currentReplica().place(persistedTaskId, {
-              ...destinationPlacement,
-              index: (groupsRef.current[destinationGroup] ?? []).filter(
-                (candidate) => candidate.id !== persistedTaskId
-              ).length
-            });
-            return undefined;
-          }
-          const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-          return mutations?.onUpdateTask
-            ? mutations.onUpdateTask(persistedTaskId, destinationPlacement)
-            : usesLiveMutationTransport
-              ? patchTask(persistedTask, {
-                  action: "move",
-                  values: destinationPlacement
-                })
-              : undefined;
-        });
-        const movedTaskId = resolveTaskId(selectedTask.id);
-        mutationId ??= beginMutation(
-          {
-            kind: "update",
-            taskId: movedTaskId,
-            values: destinationPlacement
-          },
-          keys
-        );
-        confirmMutation(mutationId, savedTask ? [savedTask] : []);
-        if (usesReplica) void syncReplica();
-        setActionAnnouncement(
-          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
-        );
-      } catch (error) {
-        if (mutationId !== null) failMutation(mutationId);
-        reconcileTaskSystemConflict(error, { draftPreserved: true, contextual: true });
-        throw error;
-      }
+      const previous = groupsRef.current;
+      const destinationTasks = (previous[destinationGroup] ?? []).filter(
+        (candidate) => candidate.id !== selectedTask.id
+      );
+      const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+      const destinationIndex =
+        destinationGroup === tomorrow
+          ? tomorrowTaskInsertionIndex(destinationTasks, [selectedTask], {
+              workdayStartMinutes: workingHours.startMinutes,
+              planningIncrementMinutes
+            })
+          : destinationTasks.length;
+      const finalGroups = normalizeMovedGroups(
+        placeTaskBlockInGroup(previous, [selectedTask.id], destinationGroup, destinationIndex)
+      );
+      const moved = await persistReorder(
+        toReorderLists(finalGroups, [sourceGroup, destinationGroup]),
+        `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`,
+        "The task was not moved. Newer planner changes were kept.",
+        {
+          lockHeld: true,
+          taskId: selectedTask.id,
+          taskIds: [selectedTask.id],
+          announceSuccess: true
+        }
+      );
+      if (!moved) throw new Error("The task was not moved.");
 
       if (activeInspectedTask?.id !== selectedTask.id) focusGroupFallback(sourceGroup);
     } finally {

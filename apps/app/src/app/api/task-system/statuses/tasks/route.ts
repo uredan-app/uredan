@@ -7,7 +7,7 @@ import {
 export async function POST(request: Request): Promise<Response> {
   try {
     const browser = await getReadableAdvancedBrowserTaskApplication(request.headers);
-    const result = await browser.application.getTaskStatuses(
+    const result = await browser.application.getTaskStatusesV2(
       browser.principal,
       await readAdvancedTaskJsonObject(request)
     );

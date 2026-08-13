@@ -34,8 +34,11 @@ import {
 import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
   taskStatusCatalogCommandSchema,
+  taskStatusCatalogCommandV2Schema,
   taskStatusCatalogSchema,
-  taskStatusSelectionSchema
+  taskStatusCatalogV2Schema,
+  taskStatusSelectionSchema,
+  taskStatusSelectionV2Schema
 } from "./statuses";
 import {
   advancedEntityIdSchema,
@@ -516,6 +519,16 @@ const assignTaskStatusInputSchema = z
   })
   .strict();
 const assignTaskStatusOutputSchema = z.object({ selection: taskStatusSelectionSchema }).strict();
+const listStatusesV2OutputSchema = z.object({ catalog: taskStatusCatalogV2Schema }).strict();
+const updateStatusCatalogV2InputSchema = z
+  .object({ command: taskStatusCatalogCommandV2Schema })
+  .strict();
+const getTaskStatusesV2OutputSchema = z
+  .object({ selections: z.array(taskStatusSelectionV2Schema).max(10_000) })
+  .strict();
+const assignTaskStatusV2OutputSchema = z
+  .object({ selection: taskStatusSelectionV2Schema })
+  .strict();
 
 export const advancedCapabilitySchemasById = {
   "recurrence.get": {
@@ -626,6 +639,22 @@ export const advancedCapabilitySchemasById = {
     input: assignTaskStatusInputSchema,
     output: assignTaskStatusOutputSchema
   },
+  "statuses.list_v2": {
+    input: listStatusesInputSchema,
+    output: listStatusesV2OutputSchema
+  },
+  "statuses.update_v2": {
+    input: updateStatusCatalogV2InputSchema,
+    output: listStatusesV2OutputSchema
+  },
+  "statuses.get_for_tasks_v2": {
+    input: getTaskStatusesInputSchema,
+    output: getTaskStatusesV2OutputSchema
+  },
+  "statuses.assign_v2": {
+    input: assignTaskStatusInputSchema,
+    output: assignTaskStatusV2OutputSchema
+  },
   "saved_views.list": {
     input: listSavedViewsInputSchema,
     output: listSavedViewsOutputSchema
@@ -667,6 +696,8 @@ export type AdvancedTaskReadCapabilityId =
   | "list_labels.get_for_task"
   | "statuses.list"
   | "statuses.get_for_tasks"
+  | "statuses.list_v2"
+  | "statuses.get_for_tasks_v2"
   | "saved_views.list"
   | "imports.status";
 export type AdvancedTaskMutationCapabilityId = Exclude<

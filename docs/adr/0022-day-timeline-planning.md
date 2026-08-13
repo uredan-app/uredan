@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-11 (calendar Busy-time constraints)
+- Amended: 2026-08-13 (calendar Busy-time constraints and tomorrow insertion)
 - Partially superseded by:
   [ADR 0027](./0027-read-only-calendar-integrations.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
@@ -45,6 +45,16 @@ Accept one in-context **Plan** mode for a selected planned day.
 - Moving a task to Braindump or Weekly Backlog clears its timeline start. Moving
   it to another planned day keeps the wall-clock start so deliberate multi-day
   rescheduling stays concise; the user may clear or move it afterward.
+- The explicit **Move to tomorrow** action chooses a deterministic insertion
+  point in tomorrow's list rather than always prepending or appending. It walks
+  tomorrow's existing list order from working-hours start, treats scheduled
+  tasks as fixed ordering boundaries, and places the moved task or selected
+  block before the first boundary where the complete block's estimated durations
+  fit. If it does not fit, it continues after that boundary. The existing
+  Timeline projection then flows flexible work around Busy calendar intervals.
+  The 30-minute unset-duration fallback and saved planning increment are used.
+  This persists only canonical list order and the requested day move; it does
+  not infer or persist start times or globally optimize the day.
 - Owner preferences store one daily work window, defaulting to 09:00–17:00, and
   one planning increment, defaulting to five minutes. The increment may be 5,
   10, 15, 30, or 60 minutes. The work window guides shading and the initial flexible

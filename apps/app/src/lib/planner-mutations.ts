@@ -75,7 +75,9 @@ function replaceTask(
     labelIds: task.labelIds === undefined ? previous?.labelIds : task.labelIds,
     recurrenceStatus:
       task.recurrenceStatus === undefined ? previous?.recurrenceStatus : task.recurrenceStatus,
-    reminder: task.reminder === undefined ? previous?.reminder : task.reminder
+    reminder: task.reminder === undefined ? previous?.reminder : task.reminder,
+    ...(!Object.hasOwn(task, "status") ? { status: previous?.status } : {}),
+    ...(!Object.hasOwn(task, "statusOptions") ? { statusOptions: previous?.statusOptions } : {})
   };
   const next = Object.fromEntries(
     Object.entries(groups).map(([group, tasks]) => [
@@ -407,6 +409,8 @@ export function mergePlannerTaskMetadata(
       | "recurrencePreviewTemplate"
       | "reminder"
       | "attachmentPreview"
+      | "status"
+      | "statusOptions"
     >
   >
 ): PlannerMutationState {

@@ -226,6 +226,14 @@ const taskApplicationDispatch: Record<
     application.getTaskStatuses(principal, input),
   "statuses.assign": (application, principal, input) =>
     application.assignTaskStatus(principal, input),
+  "statuses.list_v2": (application, principal, input) =>
+    application.listStatusesV2(principal, input),
+  "statuses.update_v2": (application, principal, input) =>
+    application.updateStatusCatalogV2(principal, input),
+  "statuses.get_for_tasks_v2": (application, principal, input) =>
+    application.getTaskStatusesV2(principal, input),
+  "statuses.assign_v2": (application, principal, input) =>
+    application.assignTaskStatusV2(principal, input),
   "saved_views.list": (application, principal, input) =>
     application.listSavedViews(principal, input),
   "saved_views.apply": (application, principal, input) =>
@@ -311,6 +319,10 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "statuses.update": "Update task statuses",
   "statuses.get_for_tasks": "Get task statuses",
   "statuses.assign": "Assign task status",
+  "statuses.list_v2": "List opt-in task statuses",
+  "statuses.update_v2": "Update opt-in task statuses",
+  "statuses.get_for_tasks_v2": "Get opt-in task statuses",
+  "statuses.assign_v2": "Assign opt-in task status",
   "saved_views.list": "List saved views",
   "saved_views.apply": "Apply saved-view command",
   "imports.preview": "Preview task import",
