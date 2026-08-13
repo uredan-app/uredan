@@ -1,7 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { TaskStatusPicker, type TaskStatusOption } from "./task-status-picker";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./context-menu";
+import {
+  TaskStatusContextMenu,
+  TaskStatusPicker,
+  type TaskStatusOption
+} from "./task-status-picker";
 
 const statuses = [
   {
@@ -65,3 +70,83 @@ export const Compact: Story = {
 export const Field: Story = { args: { trigger: "field" } };
 export const ReadOnly: Story = { args: { readOnly: true } };
 export const Offline: Story = { args: { offline: true } };
+
+export const ContextMenuProperty: Story = {
+  render: (args) => (
+    <ContextMenu>
+      <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
+        Right-click task with status
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label="Task actions">
+        <TaskStatusContextMenu value={args.value} options={args.options} onSelect={args.onSelect} />
+      </ContextMenuContent>
+    </ContextMenu>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByText("Right-click task with status");
+    const bounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    const statusTrigger = await body.findByRole("menuitem", { name: "Status" });
+    statusTrigger.focus();
+    fireEvent.keyDown(statusTrigger, { key: "ArrowRight" });
+    const statusMenuElement = await body.findByRole("menu", { name: "Status" });
+    const statusMenu = within(statusMenuElement);
+    await waitFor(() => expect(statusMenuElement).toBeVisible());
+    await expect(statusMenu.getByText("Not started")).toBeVisible();
+    await expect(statusMenu.getByText("In progress")).toBeVisible();
+    await expect(statusMenu.getByText("Complete")).toBeVisible();
+    await expect(
+      statusMenu.getByRole("menuitem", { name: "New" }).querySelector("[data-task-status-current]")
+    ).not.toBeNull();
+    await expect(statusMenu.getByRole("menuitem", { name: "New" })).toHaveAttribute(
+      "aria-current",
+      "true"
+    );
+
+    await userEvent.click(statusMenu.getByRole("menuitem", { name: "Doing" }));
+    await expect(args.onSelect).toHaveBeenCalledWith(statuses[2]);
+    await waitFor(() =>
+      expect(body.queryByRole("menu", { name: "Status" })).not.toBeInTheDocument()
+    );
+  }
+};
+
+export const ContextMenuPropertyDisabled: Story = {
+  render: (args) => (
+    <ContextMenu>
+      <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
+        Right-click read-only task
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label="Read-only task actions">
+        <TaskStatusContextMenu
+          value={args.value}
+          options={args.options}
+          onSelect={args.onSelect}
+          disabled
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByText("Right-click read-only task");
+    const bounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    await expect(await body.findByRole("menuitem", { name: "Status" })).toHaveAttribute(
+      "data-disabled"
+    );
+    fireEvent.keyDown(canvasElement.ownerDocument.activeElement ?? trigger, { key: "Escape" });
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+  }
+};

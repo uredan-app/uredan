@@ -276,7 +276,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
       )
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
-  for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
+  for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
   await singleMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
@@ -307,6 +307,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
     await expect(multiMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
+  await expect(multiMenu.getByRole("menuitem", { name: "Status", exact: true })).toHaveCount(0);
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).hover();
   await multiMenu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -334,6 +335,52 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(
     page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
   ).toBeVisible();
+});
+
+test("sets task status from the desktop Planner context menu", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "Fine-pointer and keyboard context-menu status paths need one desktop reference."
+  );
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const details = plannerTaskDetails(page, "demo-focus", title, "2026-07-27");
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  await details.focus();
+  await page.keyboard.press("Shift+F10");
+
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  const statusTrigger = menu.getByRole("menuitem", { name: "Status", exact: true });
+  await statusTrigger.hover();
+  let statusMenu = page.getByRole("menu", { name: "Status", exact: true });
+  await expect(
+    statusMenu
+      .getByRole("menuitem", { name: "New", exact: true })
+      .locator("[data-task-status-current]")
+  ).toHaveCount(1);
+  await statusMenu.getByRole("menuitem", { name: "Doing", exact: true }).click();
+
+  await expect(task.getByRole("button", { name: `Status for ${title}: Doing` })).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText(`${title} moved to Doing.`);
+  await expect(details).toBeFocused();
+
+  await page.keyboard.press("Shift+F10");
+  await page
+    .getByRole("menu", { name: `Actions for ${title}` })
+    .getByRole("menuitem", { name: "Status", exact: true })
+    .hover();
+  statusMenu = page.getByRole("menu", { name: "Status", exact: true });
+  await statusMenu.getByRole("menuitem", { name: "Done", exact: true }).click();
+
+  const day = page.locator('[data-task-group="2026-07-27"]');
+  await expect(day.getByRole("button", { name: "Completed, 1" })).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  );
+  await expect(task.getByRole("button", { name: `Reopen: ${title}` })).toBeVisible();
+  await expect(task.getByText("Done", { exact: true })).toBeVisible();
+  await expect(plannerActionStatus(page)).toContainText(`${title} moved to Done.`);
 });
 
 test("clears a confirmed completion from desktop task selection", async ({ page }, testInfo) => {

@@ -194,3 +194,90 @@ deleting prior per-catalog selections.
 - Run the required format, architecture, MCP, lint, type, database migration,
   unit, Storybook accessibility/interaction, product build, and focused
   Playwright gates before merge.
+
+## 2026-08-13 task context-menu parity follow-up
+
+### User outcome and frequency
+
+A desktop user can set one task's Status from the same context-menu property
+group that already carries List, Label, Priority, Plan, and Due date. This is a
+frequent in-place extension of the accepted task menu. Success means
+**right-click task -> Status -> named value** performs the same authoritative
+lifecycle transition as the card and details pickers without opening details.
+
+### Existing journey and regression surface
+
+The card and details already expose Status, while the Planner and Tasks
+single-task context menus omit it. Adding one nested property trigger changes
+no standard click, capture, completion, details, or mobile flow. The context
+menu path has the same two action steps as the anchored picker. Adjacent
+regressions are menu scan order, category and current-value recognition,
+keyboard submenu traversal and focus return, read-only/offline disabling,
+completion and reopening, List-specific catalogs, optimistic rollback, and
+the existing mobile ellipsis and visible Status controls.
+
+### Current pattern evidence
+
+The accepted
+[desktop task context-menu research](./task-context-menu-multi-select-ux.md)
+already chooses nested Base UI property submenus with pointer and keyboard
+parity, while this document and ADR 0032 already choose grouped named Status
+values and the canonical lifecycle mutation. These exact patterns were
+revalidated in the current Planner, Tasks, shared context-menu primitive, Status
+picker stories, and Playwright journeys on 2026-08-13. Additional competitor
+research would not change the insertion point or interaction model.
+
+### Options and rejected alternatives
+
+1. Require opening task details. Rejected because Status is already a frequent
+   direct task property and details adds an unnecessary transition.
+2. Put every status value in the context-menu root. Rejected because custom
+   catalogs would make the root harder to scan and discard the accepted
+   category hierarchy.
+3. Add Status as one nested, category-grouped submenu for a single task.
+   Selected because it matches the other context properties and reuses the
+   existing assignment path.
+4. Add a multi-task Status command. Rejected for this narrow correction because
+   selected tasks can resolve to different inherited or List-specific catalogs,
+   and no atomic owner-scoped bulk Status capability exists.
+
+### Recommended integration and before/after steps
+
+On a desktop fine pointer, one task's **Properties** group adds **Status** after
+Priority. Opening it shows **Not started**, **In progress**, and **Complete**
+groups, each available named value with its recognition color, and a checkmark
+on the confirmed current value. Choosing a different value closes the menu and
+calls the same task Status assignment used by the visible picker. The existing
+status announcement, conflict reconciliation, completion/reopening semantics,
+and server authority remain unchanged.
+
+### State, responsive, accessibility, and data contract
+
+- Pointer and keyboard users open the submenu through the existing Base UI
+  menu model; Left Arrow or Escape returns to the parent, and final dismissal
+  returns focus to the task trigger.
+- The submenu remains desktop fine-pointer behavior. Mobile and coarse-pointer
+  journeys keep the visible card/details Status controls and gain no long-press
+  dependency or extra step.
+- Missing catalog data, read-only access, an in-flight mutation, or offline
+  state leaves the Status trigger visible but disabled. Empty task/loading
+  surfaces have no menu trigger.
+- Names, category labels, the current-value checkmark, and color dots keep
+  meaning independent of color. No new motion is introduced.
+- Failure uses the existing field/task conflict reconciliation and confirmed
+  projection; the menu does not invent a second optimistic state. Status is
+  reversible and adds no destructive action.
+- The composition reuses `statuses.assign`; no schema, owner input, browser
+  route, MCP tool, capability manifest, or persistence change is introduced.
+
+### Verification plan
+
+- Add shared Storybook interaction coverage for grouped Status submenu
+  keyboard entry, current-value indication, selection, and disabled state.
+- Browser-test Planner and Tasks single-task context menus setting an
+  in-progress status, then a Complete status, and verify the card projection
+  and existing lifecycle result.
+- Retain multi-selection property-menu, read-only, keyboard focus-return, and
+  375 px mobile journeys to prove they do not regress.
+- Run formatting, architecture, MCP, lint, typecheck, shared UI tests and
+  Storybook, focused Planner/Tasks Playwright coverage, and the app build.
