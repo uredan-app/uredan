@@ -90,20 +90,20 @@ export const calendarExternalUrlSchema = z
   .max(4_096)
   .refine(isSafeGoogleCalendarUrl, "Expected a supported Google Calendar event URL.");
 
+const calendarEventSourceFields = {
+  calendarLabel: z.string().trim().min(1).max(500),
+  accountLabel: z.string().trim().min(1).max(320).nullable(),
+  availableViaAccounts: z.number().int().min(1).max(100),
+  externalUrl: calendarExternalUrlSchema.nullable()
+} as const;
+
 const calendarEventProjectionFields = {
   id: z.uuid(),
   provider: z.literal("google"),
   title: z.string().trim().min(1).max(500),
   visibility: z.enum(["details", "busy"]),
   interval: calendarEventIntervalSchema,
-  source: z
-    .object({
-      calendarLabel: z.string().trim().min(1).max(500),
-      accountLabel: z.string().trim().min(1).max(320).nullable(),
-      availableViaAccounts: z.number().int().min(1).max(100),
-      externalUrl: calendarExternalUrlSchema.nullable()
-    })
-    .strict(),
+  source: z.object(calendarEventSourceFields).strict(),
   stale: z.boolean(),
   lastConfirmedAt: z.iso.datetime({ offset: true })
 } as const;
@@ -135,6 +135,21 @@ export const calendarEventProjectionV2Schema = z
   .strict()
   .superRefine(validateRedactedTitle);
 
+export const calendarEventProjectionV3Schema = z
+  .object({
+    ...calendarEventProjectionFields,
+    source: z
+      .object({
+        ...calendarEventSourceFields,
+        calendarColor: z.string().regex(/^#[0-9A-F]{6}$/)
+      })
+      .strict(),
+    availability: z.enum(["busy", "free"]),
+    plannerDisposition: z.enum(["visible", "dismissed", "task_created"])
+  })
+  .strict()
+  .superRefine(validateRedactedTitle);
+
 export const calendarEventsListOutputSchema = z
   .object({
     projectionEpoch: calendarProjectionEpochSchema,
@@ -146,6 +161,13 @@ export const calendarEventsListV2OutputSchema = z
   .object({
     projectionEpoch: calendarProjectionEpochSchema,
     events: z.array(calendarEventProjectionV2Schema).max(5_000)
+  })
+  .strict();
+
+export const calendarEventsListV3OutputSchema = z
+  .object({
+    projectionEpoch: calendarProjectionEpochSchema,
+    events: z.array(calendarEventProjectionV3Schema).max(5_000)
   })
   .strict();
 
@@ -192,6 +214,10 @@ export const calendarCapabilitySchemasById = {
     input: calendarEventsListInputSchema,
     output: calendarEventsListV2OutputSchema
   },
+  "calendar.events.list_v3": {
+    input: calendarEventsListInputSchema,
+    output: calendarEventsListV3OutputSchema
+  },
   "calendar.events.set_planner_visibility": {
     input: calendarEventPlannerVisibilityInputSchema,
     output: calendarEventPlannerVisibilityOutputSchema
@@ -206,8 +232,10 @@ export type CalendarEventsListInput = z.output<typeof calendarEventsListInputSch
 export type CalendarEventInterval = z.output<typeof calendarEventIntervalSchema>;
 export type CalendarEventProjection = z.output<typeof calendarEventProjectionSchema>;
 export type CalendarEventProjectionV2 = z.output<typeof calendarEventProjectionV2Schema>;
+export type CalendarEventProjectionV3 = z.output<typeof calendarEventProjectionV3Schema>;
 export type CalendarEventsListOutput = z.output<typeof calendarEventsListOutputSchema>;
 export type CalendarEventsListV2Output = z.output<typeof calendarEventsListV2OutputSchema>;
+export type CalendarEventsListV3Output = z.output<typeof calendarEventsListV3OutputSchema>;
 export type CalendarEventPlannerVisibilityInput = z.output<
   typeof calendarEventPlannerVisibilityInputSchema
 >;

@@ -109,6 +109,7 @@ function reminderForGeneratedTask(overrides: Partial<TaskReminder> = {}): TaskRe
     timezone: "Europe/Zagreb",
     scheduleKind: "exact",
     dueOffsetMinutes: null,
+    plannedStartOffsetMinutes: null,
     resolvedAt: new Date("2026-08-11T07:30:00.000Z"),
     resolution: "exact",
     status: "scheduled",

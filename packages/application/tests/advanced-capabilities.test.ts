@@ -105,6 +105,7 @@ describe("advanced capability contracts", () => {
       "recurrence.apply",
       "reminders.get",
       "reminders.set",
+      "reminders.set_v2",
       "reminders.cancel",
       "reminders.snooze",
       "reminders.dismiss",
@@ -360,6 +361,47 @@ describe("advanced capability contracts", () => {
         ownerId,
         idempotencyKey,
         operation: "reminders.set",
+        payload: expect.objectContaining({ taskId })
+      },
+      expect.any(Function)
+    );
+  });
+
+  it("accepts planned-start-relative reminders through the versioned write capability", async () => {
+    const setReminder = vi.fn().mockResolvedValue({
+      ...reminder,
+      schedule: { kind: "relative_to_planned_start" as const, minutesBeforeStart: 15 }
+    });
+    const { application, executeIdempotently } = createHarness({ setReminder });
+
+    await expect(
+      application.setReminderV2(principal, {
+        idempotencyKey,
+        reminderId: entityId,
+        taskId,
+        expectedVersion: null,
+        schedule: { kind: "relative_to_planned_start", minutesBeforeStart: 15 }
+      })
+    ).resolves.toMatchObject({
+      reminder: {
+        schedule: { kind: "relative_to_planned_start", minutesBeforeStart: 15 }
+      }
+    });
+
+    expect(setReminder).toHaveBeenCalledWith(ownerId, {
+      idempotencyKey,
+      reminderId: entityId,
+      taskId,
+      expectedVersion: null,
+      schedule: { kind: "relative_to_planned_start", minutesBeforeStart: 15 },
+      timezone: "Europe/Zagreb",
+      now: "2026-07-30T10:00:00.000Z"
+    });
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      {
+        ownerId,
+        idempotencyKey,
+        operation: "reminders.set_v2",
         payload: expect.objectContaining({ taskId })
       },
       expect.any(Function)

@@ -1,0 +1,1 @@
+ALTER TABLE "task_reminders" ADD COLUMN "planned_start_offset_minutes" integer;

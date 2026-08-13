@@ -33,9 +33,11 @@ export {
   calendarEventPlannerVisibilityOutputSchema,
   calendarEventProjectionSchema,
   calendarEventProjectionV2Schema,
+  calendarEventProjectionV3Schema,
   calendarEventsListInputSchema,
   calendarEventsListOutputSchema,
   calendarEventsListV2OutputSchema,
+  calendarEventsListV3OutputSchema,
   calendarExternalUrlSchema,
   calendarProjectionEpochSchema,
   type CalendarCapabilityId,
@@ -46,9 +48,11 @@ export {
   type CalendarEventPlannerVisibilityOutput,
   type CalendarEventProjection,
   type CalendarEventProjectionV2,
+  type CalendarEventProjectionV3,
   type CalendarEventsListInput,
   type CalendarEventsListOutput,
-  type CalendarEventsListV2Output
+  type CalendarEventsListV2Output,
+  type CalendarEventsListV3Output
 } from "./calendar/schemas";
 export type {
   CalendarApplicationPorts,

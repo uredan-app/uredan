@@ -42,7 +42,8 @@ import { z } from "zod";
 import {
   cancelDueRelativeReminder,
   cancelTaskLifecycleReminder,
-  rescheduleDueRelativeReminder
+  rescheduleDueRelativeReminder,
+  reschedulePlannedStartRelativeReminder
 } from "./advanced-task-persistence";
 import { assertSameOrigin, UnsafeRequestError } from "./http";
 import { requestNow } from "./clock";
@@ -953,7 +954,18 @@ export async function reorderTaskPlanning(
       const tasks = await taskRepository.reorder(
         context.ownerId,
         { lists: input.lists },
-        { expectedVersions: input.expectedVersions }
+        { expectedVersions: input.expectedVersions },
+        async (database, updatedTasks) => {
+          const reminderRepository = context.repositoriesFor(database).taskReminderRepository;
+          for (const task of updatedTasks) {
+            await reschedulePlannedStartRelativeReminder(
+              reminderRepository,
+              context.ownerId,
+              task,
+              context.now
+            );
+          }
+        }
       );
       return {
         value: tasks,
@@ -1045,9 +1057,35 @@ export async function mutateTask(
                 : undefined
             )
           : input.action === "update"
-            ? await taskRepository.update(context.ownerId, taskId, input.values, options)
+            ? await taskRepository.update(
+                context.ownerId,
+                taskId,
+                input.values,
+                options,
+                async (database, updatedTask) => {
+                  await reschedulePlannedStartRelativeReminder(
+                    context.repositoriesFor(database).taskReminderRepository,
+                    context.ownerId,
+                    updatedTask,
+                    context.now
+                  );
+                }
+              )
             : input.action === "move"
-              ? await taskRepository.move(context.ownerId, taskId, input.values, options)
+              ? await taskRepository.move(
+                  context.ownerId,
+                  taskId,
+                  input.values,
+                  options,
+                  async (database, updatedTask) => {
+                    await reschedulePlannedStartRelativeReminder(
+                      context.repositoriesFor(database).taskReminderRepository,
+                      context.ownerId,
+                      updatedTask,
+                      context.now
+                    );
+                  }
+                )
               : input.action === "set_due"
                 ? await taskRepository.setDue(
                     context.ownerId,

@@ -962,6 +962,26 @@
       "exemption": null
     },
     {
+      "id": "reminders.set_v2",
+      "description": "Create or replace one exact, due-relative, or planned-start-relative task reminder using the saved timezone while updating recurring defaults.",
+      "application": "reminders.set_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.set_v2.input.v1",
+      "outputSchema": "reminders.set_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_set_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "reminders.cancel",
       "description": "Cancel a task reminder and its pending delivery schedule.",
       "application": "reminders.cancel",
@@ -1677,6 +1697,26 @@
       },
       "mcp": {
         "tool": "calendar_events_list_v2",
+        "scope": "calendar:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "calendar.events.list_v3",
+      "description": "List privacy-minimal external calendar events with Planner state and the owner-selected effective calendar color.",
+      "application": "calendar.events.list_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "calendar.events.list_v3.input.v1",
+      "outputSchema": "calendar.events.list_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/calendar/events/v3/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "calendar_events_list_v3",
         "scope": "calendar:read"
       },
       "exemption": null

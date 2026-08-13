@@ -15,6 +15,23 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 
 Reviewed: 2026-08-13
 
+### Layout and event-color clarification
+
+The provider action order is **Add another account**, connected accounts, then
+a separate **Calendar preferences** surface. The Add action belongs at the top
+because it changes the account collection; it is not a footer for the last
+account. Connected accounts and calendar preferences remain sibling sections
+under the one Google Calendar provider rather than nesting preferences inside
+the account card. This changes no setup step, authority, or focus contract.
+
+The effective Uredan display color selected for a calendar is also the
+subordinate leading accent and low-chroma tint for that calendar's events in
+Planner and Timeline. Event title, calendar provenance, and Busy or Free text
+remain visible, so color is never the only identifier. The provider color or a
+deterministic neutral is used when no owner preference exists. Existing v1 and
+v2 projection contracts remain stable; a versioned projection adds the
+effective color for browser and MCP consumers.
+
 ### User outcome and frequency
 
 A person with one or more connected Google accounts can recognize the provider
@@ -146,10 +163,10 @@ not an ambient, identity, selection, status, or control gradient.
   bounded plain text and uppercase `#RRGGBB`; no owner ID or provider identifier
   is accepted from the browser.
 - The effective display label is used for Uredan calendar provenance. The color
-  is a subordinate indicator in calendar preferences and does not recolor task
-  cards, semantic states, or the Google provider identity. Connection and
-  presentation mutations remain accepted account-administration exemptions;
-  event-read MCP schemas and scopes do not change.
+  is a subordinate calendar-event accent and does not recolor task cards,
+  semantic states, or the Google provider identity. Connection and presentation
+  mutations remain accepted account-administration exemptions; the effective
+  event color is exposed through a versioned event-read browser/MCP contract.
 - Disconnect remains the only destructive action. Selection failure rolls back
   only the checkbox. Preference failure keeps the last confirmed label/color in
   the page and preserves the unsaved draft in the open editor.
@@ -165,8 +182,9 @@ not an ambient, identity, selection, status, or control gradient.
 - Give the shared picker Storybook variants for preset, custom, disabled,
   keyboard, narrow, dark, high-contrast-friendly, and reduced-motion states;
   test synchronized HSV, hue, hex, and RGB input plus focus-visible swatches.
-- Verify provider labels remain safe, effective renamed provenance is returned,
-  and existing event/task/MCP contracts remain structurally unchanged.
+- Verify provider labels remain safe, effective renamed provenance and color
+  are returned through the versioned event projection, and old event contracts
+  remain structurally unchanged.
 - Re-run Settings navigation, Add/Reconnect/Retry/Disconnect, account deletion,
   Planner calendar projections, format, architecture, MCP, database migration
   chain, lint, typecheck, unit, Storybook interaction/accessibility, app build,

@@ -120,7 +120,11 @@ function TaskScheduledTimePicker({
           className
         )}
       >
-        {value == null ? <Clock3Icon aria-hidden="true" /> : formatScheduledTime(value)}
+        {value == null ? (
+          <Clock3Icon aria-hidden="true" />
+        ) : (
+          <span>{formatScheduledTime(value)}</span>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" aria-busy={busy || undefined} className="w-64 p-3">
         <PopoverHeader>

@@ -189,6 +189,8 @@ const taskApplicationDispatch: Record<
     application.applyRecurrence(principal, input),
   "reminders.get": (application, principal, input) => application.getReminder(principal, input),
   "reminders.set": (application, principal, input) => application.setReminder(principal, input),
+  "reminders.set_v2": (application, principal, input) =>
+    application.setReminderV2(principal, input),
   "reminders.cancel": (application, principal, input) =>
     application.cancelReminder(principal, input),
   "reminders.snooze": (application, principal, input) =>
@@ -297,6 +299,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "recurrence.apply": "Apply recurrence command",
   "reminders.get": "Get task reminder",
   "reminders.set": "Set task reminder",
+  "reminders.set_v2": "Set task reminder from due or scheduled time",
   "reminders.cancel": "Cancel task reminder",
   "reminders.snooze": "Snooze delivered reminder",
   "reminders.dismiss": "Dismiss delivered reminder",
@@ -335,6 +338,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
 const calendarTitles: Record<CalendarCapabilityId, string> = {
   "calendar.events.list": "List calendar events",
   "calendar.events.list_v2": "List calendar events with Planner state",
+  "calendar.events.list_v3": "List calendar events with display colors",
   "calendar.events.set_planner_visibility": "Set calendar event Planner visibility",
   "calendar.events.create_task": "Create task from calendar event"
 };
@@ -350,6 +354,8 @@ function executeCalendarCapability(
       return application.listEvents(principal, input);
     case "calendar.events.list_v2":
       return application.listEventsV2(principal, input);
+    case "calendar.events.list_v3":
+      return application.listEventsV3(principal, input);
     case "calendar.events.set_planner_visibility":
       return application.setPlannerVisibility(principal, input);
     case "calendar.events.create_task":

@@ -104,6 +104,8 @@ export const FixedStart: Story = {
     const duration = canvas.getByRole("button", {
       name: `Planned time for ${task.title}: 45 minutes`
     });
+    const timeValue = timeTrigger.querySelector<HTMLElement>("span")!;
+    const durationValue = duration.querySelector<HTMLElement>("span")!;
     const separator = canvasElement.querySelector<HTMLElement>(
       '[data-slot="task-card-time-separator"]'
     )!;
@@ -123,6 +125,16 @@ export const FixedStart: Story = {
     await expect(duration.getBoundingClientRect().top).toBeLessThan(
       title.getBoundingClientRect().top
     );
+    for (const [button, value] of [
+      [timeTrigger, timeValue],
+      [duration, durationValue]
+    ] as const) {
+      const buttonBounds = button.getBoundingClientRect();
+      const valueBounds = value.getBoundingClientRect();
+      await expect(
+        Math.abs(valueBounds.top - buttonBounds.top - (buttonBounds.bottom - valueBounds.bottom))
+      ).toBeLessThanOrEqual(1);
+    }
     await userEvent.click(timeTrigger);
     await expect(within(canvasElement.ownerDocument.body).getByLabelText("Time")).toHaveValue(
       "15:20"
@@ -154,15 +166,20 @@ export const DurationOnlyTimingRow: Story = {
     await expect(timeRow).toBeVisible();
     await expect(duration.querySelector("svg")).toBeNull();
     await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    const durationBounds = duration.getBoundingClientRect();
+    const valueBounds = durationValue.getBoundingClientRect();
+    await expect(
+      Math.abs(valueBounds.top - durationBounds.top - (durationBounds.bottom - valueBounds.bottom))
+    ).toBeLessThanOrEqual(1);
     await expect(
       Math.abs(duration.getBoundingClientRect().x - title.getBoundingClientRect().x)
     ).toBeLessThanOrEqual(8);
     await expect(durationValue.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       title.getBoundingClientRect().top
     );
-    await expect(
-      title.getBoundingClientRect().top - durationValue.getBoundingClientRect().bottom
-    ).toBeLessThanOrEqual(8);
+    await expect(title.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      durationValue.getBoundingClientRect().bottom
+    );
   }
 };
 
@@ -804,8 +821,12 @@ export const NarrowLongTitle: Story = {
     await expect(durationBox.left).toBeLessThanOrEqual(detailsBox.left + 8);
     await expect(durationBox.bottom).toBeLessThanOrEqual(title.getBoundingClientRect().top);
     await expect(
-      title.getBoundingClientRect().top - durationValue.getBoundingClientRect().bottom
-    ).toBeLessThanOrEqual(8);
+      Math.abs(
+        durationValue.getBoundingClientRect().top -
+          durationBox.top -
+          (durationBox.bottom - durationValue.getBoundingClientRect().bottom)
+      )
+    ).toBeLessThanOrEqual(1);
     await expect(completionBox.height).toBeLessThanOrEqual(44);
     await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
     await expect(actions.firstElementChild).toBe(completion);

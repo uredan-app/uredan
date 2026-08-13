@@ -22,6 +22,7 @@ const calendarEvents = {
       },
       source: {
         calendarLabel: "Work",
+        calendarColor: "#0B8043",
         accountLabel: "work@example.com",
         availableViaAccounts: 1,
         externalUrl: "https://calendar.google.com/calendar/event?eid=opaque"
@@ -43,6 +44,7 @@ const calendarEvents = {
       },
       source: {
         calendarLabel: "Work",
+        calendarColor: "#0B8043",
         accountLabel: "work@example.com",
         availableViaAccounts: 1,
         externalUrl: null
@@ -162,6 +164,8 @@ const denseCalendarEvents = {
     provider: "google",
     title: `Dense overlap ${index + 1}`,
     visibility: "details",
+    availability: "busy",
+    plannerDisposition: "visible",
     interval: {
       kind: "timed",
       startsAt: "2026-07-27T09:45:00.000Z",
@@ -170,6 +174,7 @@ const denseCalendarEvents = {
     },
     source: {
       calendarLabel: "Work",
+      calendarColor: "#0B8043",
       accountLabel: "work@example.com",
       availableViaAccounts: 1,
       externalUrl: `https://calendar.google.com/calendar/event?eid=dense-${index + 1}`
@@ -191,7 +196,7 @@ test("loads calendar events with Planner and retains them in Plan and Timeline",
     expect(route.request().method()).toBe("GET");
     calendarRequestCount += 1;
     const url = new URL(route.request().url());
-    expect(url.pathname).toBe("/api/calendar/events/v2");
+    expect(url.pathname).toBe("/api/calendar/events/v3");
     expect(url.searchParams.get("start")).toBe("2026-07-27");
     expect(url.searchParams.get("days")).toBe("28");
     await route.fulfill({
@@ -207,6 +212,7 @@ test("loads calendar events with Planner and retains them in Plan and Timeline",
   await expect(eventCard).toContainText("Partner planning call");
   await expect(eventCard).toContainText("10:00–11:00");
   await expect(eventCard).toContainText("Work · Busy");
+  await expect(eventCard).toHaveCSS("border-left-color", "rgb(11, 128, 67)");
   await expect(
     page.getByRole("button", { name: "Create task from Partner planning call" })
   ).toBeVisible();
@@ -246,7 +252,7 @@ test("dismisses, restores, and explicitly creates a task from a Planner event", 
   );
   const visibilityBodies: unknown[] = [];
   let createBody: unknown = null;
-  await page.route("**/api/calendar/events/v2?**", async (route) => {
+  await page.route("**/api/calendar/events/v3?**", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -347,6 +353,8 @@ test("renders independently managed Google Calendar account rows in Settings", a
   const privacyNotice = page.getByRole("link", { name: /Read the privacy notice/ });
   await expect(privacyNotice).toHaveAttribute("href", `${WEB_URL}/privacy`);
   await expect(page.getByRole("button", { name: "Add another account" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 4, name: "Connected accounts" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 4, name: "Calendar preferences" })).toBeVisible();
   await expect(page.getByText(/advertising or general AI model training/)).toBeVisible();
   expect(
     await privacyNotice.evaluate((link) => {
@@ -356,6 +364,20 @@ test("renders independently managed Google Calendar account rows in Settings", a
       return Boolean(add && link.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING);
     })
   ).toBe(true);
+  const settingsOrder = await page
+    .getByRole("heading", { level: 3, name: "Google Calendar" })
+    .locator("xpath=ancestor::section[1]")
+    .evaluate((section) => {
+      const text = section.textContent ?? "";
+      return [
+        text.indexOf("Add another account"),
+        text.indexOf("Connected accounts"),
+        text.indexOf("Calendar preferences")
+      ];
+    });
+  expect(settingsOrder[0]).toBeGreaterThanOrEqual(0);
+  expect(settingsOrder[0]).toBeLessThan(settingsOrder[1]!);
+  expect(settingsOrder[1]).toBeLessThan(settingsOrder[2]!);
 
   const workAccount = calendarAccountSection(page, "work@example.com");
   await workAccount.getByRole("button", { name: "Manage work@example.com" }).click();

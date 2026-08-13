@@ -10,13 +10,15 @@ import {
   calendarEventsListInputSchema,
   calendarEventsListOutputSchema,
   calendarEventsListV2OutputSchema,
+  calendarEventsListV3OutputSchema,
   type CalendarEventCreateTaskInput,
   type CalendarEventCreateTaskOutput,
   type CalendarEventPlannerVisibilityInput,
   type CalendarEventPlannerVisibilityOutput,
   type CalendarEventsListInput,
   type CalendarEventsListOutput,
-  type CalendarEventsListV2Output
+  type CalendarEventsListV2Output,
+  type CalendarEventsListV3Output
 } from "./schemas";
 
 export interface CalendarApplication {
@@ -28,6 +30,10 @@ export interface CalendarApplication {
     principal: ApplicationPrincipal,
     input: CalendarEventsListInput
   ): Promise<CalendarEventsListV2Output>;
+  listEventsV3(
+    principal: ApplicationPrincipal,
+    input: CalendarEventsListInput
+  ): Promise<CalendarEventsListV3Output>;
   setPlannerVisibility(
     principal: ApplicationPrincipal,
     input: CalendarEventPlannerVisibilityInput
@@ -98,6 +104,38 @@ export function createCalendarApplication(ports: CalendarApplicationPorts): Cale
         });
       }
       const parsedOutput = calendarEventsListV2OutputSchema.safeParse(output);
+      if (!parsedOutput.success) {
+        throw new ApplicationError("UNAVAILABLE", "Calendar events are temporarily unavailable.", {
+          cause: parsedOutput.error
+        });
+      }
+      if (
+        new TextEncoder().encode(JSON.stringify(parsedOutput.data)).byteLength >
+        CALENDAR_PROJECTION_UTF8_BYTE_LIMIT
+      ) {
+        throw new ApplicationError("UNAVAILABLE", "Calendar events are temporarily unavailable.");
+      }
+      return parsedOutput.data;
+    },
+
+    async listEventsV3(principal, input) {
+      assertApplicationPrincipal(principal);
+      principal.requireScope("calendar:read");
+      const parsedInput = calendarEventsListInputSchema.safeParse(input);
+      if (!parsedInput.success) throw invalidInputError(parsedInput.error);
+      if (!ports.projections.listV3) {
+        throw new ApplicationError("UNAVAILABLE", "Calendar events are temporarily unavailable.");
+      }
+      let output;
+      try {
+        output = await ports.projections.listV3(principal.ownerId, parsedInput.data);
+      } catch (error) {
+        if (error instanceof ApplicationError) throw error;
+        throw new ApplicationError("UNAVAILABLE", "Calendar events are temporarily unavailable.", {
+          cause: error
+        });
+      }
+      const parsedOutput = calendarEventsListV3OutputSchema.safeParse(output);
       if (!parsedOutput.success) {
         throw new ApplicationError("UNAVAILABLE", "Calendar events are temporarily unavailable.", {
           cause: parsedOutput.error

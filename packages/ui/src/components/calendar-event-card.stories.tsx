@@ -11,6 +11,7 @@ const event = {
   endMinutes: 645,
   providerLabel: "Google Calendar",
   calendarLabel: "Work",
+  calendarColor: "#8B5CF6",
   accountLabel: "alex@example.com",
   availability: "busy" as const,
   externalHref: "https://calendar.google.com/calendar/event?eid=opaque"
@@ -37,6 +38,9 @@ export const TimedBusy: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("10:00–10:45")).toBeVisible();
     await expect(canvas.getByText("Work · Busy")).toBeVisible();
+    await expect(
+      canvasElement.querySelector<HTMLElement>('[data-slot="calendar-event-card"]')
+    ).toHaveStyle({ borderLeftColor: "#8B5CF6" });
     await userEvent.tab();
     await expect(canvas.getByRole("link", { name: /Open Weekly product review/ })).toHaveFocus();
     await userEvent.tab();

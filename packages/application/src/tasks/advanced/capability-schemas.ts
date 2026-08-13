@@ -183,6 +183,32 @@ const setReminderInputSchema = z
   })
   .strict();
 
+const setReminderV2InputSchema = setReminderInputSchema
+  .extend({
+    schedule: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("exact"),
+          localDate: dateOnlySchema,
+          localTime: localTimeSchema
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("relative_to_due"),
+          minutesBeforeDue: z.number().int().min(0).max(40_320)
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("relative_to_planned_start"),
+          minutesBeforeStart: z.number().int().min(0).max(40_320)
+        })
+        .strict()
+    ])
+  })
+  .strict();
+
 const cancelReminderInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -549,6 +575,10 @@ export const advancedCapabilitySchemasById = {
   },
   "reminders.set": {
     input: setReminderInputSchema,
+    output: reminderMutationResultSchema
+  },
+  "reminders.set_v2": {
+    input: setReminderV2InputSchema,
     output: reminderMutationResultSchema
   },
   "reminders.cancel": {

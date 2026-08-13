@@ -84,6 +84,10 @@ describe("CalendarIntegrationsSection", () => {
     const disclosureIndex = html.lastIndexOf("Read the privacy notice");
     expect(disclosureIndex).toBeGreaterThan(-1);
     expect(disclosureIndex).toBeLessThan(html.indexOf("Add another account"));
+    expect(html.indexOf("Add another account")).toBeLessThan(html.indexOf("Connected accounts"));
+    expect(html.indexOf("Connected accounts")).toBeLessThan(
+      html.lastIndexOf(">Calendar preferences<")
+    );
   });
 
   it("shows the same-use disclosure immediately before reconnecting Google", () => {

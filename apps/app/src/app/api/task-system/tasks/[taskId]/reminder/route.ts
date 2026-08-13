@@ -31,7 +31,7 @@ export async function PUT(request: Request, routeContext: RouteContext): Promise
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
     const body = await readAdvancedTaskJsonObject(request);
-    const result = await browser.application.setReminder(browser.principal, {
+    const result = await browser.application.setReminderV2(browser.principal, {
       ...body,
       taskId: await taskIdFrom(routeContext)
     });

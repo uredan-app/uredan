@@ -222,7 +222,7 @@ function TaskCard({
         {hasTimingMetadata ? (
           <div
             data-slot="task-card-time-row"
-            className="flex min-h-11 min-w-0 items-end px-1 [&_[data-task-duration-trigger]]:items-end [&_[data-task-duration-trigger]]:pb-1 [&_[data-task-scheduled-time-trigger]]:items-end [&_[data-task-scheduled-time-trigger]]:pb-1 sm:min-h-8 sm:[&_[data-task-duration-trigger]]:pb-0.5 sm:[&_[data-task-scheduled-time-trigger]]:pb-0.5"
+            className="flex min-h-11 min-w-0 items-center px-1 [&_[data-task-duration-trigger]]:items-center [&_[data-task-scheduled-time-trigger]]:items-center sm:min-h-8"
           >
             {plannedStartLabel ? (
               <span
@@ -230,22 +230,20 @@ function TaskCard({
                 data-task-card-start-time={plannedStartLabel}
                 data-state={plannedStartPassed ? "past" : "scheduled"}
                 className={cn(
-                  "inline-flex shrink-0 items-end bg-transparent text-[0.6875rem] font-semibold tabular-nums",
+                  "inline-flex shrink-0 items-center bg-transparent text-[0.6875rem] font-semibold tabular-nums",
                   plannedStartPassed
                     ? "text-warning-foreground"
                     : "text-[color:color-mix(in_oklab,var(--uredan-planning-accent)_78%,var(--foreground))]"
                 )}
               >
-                {plannedStartControl ?? (
-                  <span className="px-1.5 pb-1 sm:pb-0.5">{plannedStartLabel}</span>
-                )}
+                {plannedStartControl ?? <span className="px-1.5">{plannedStartLabel}</span>}
               </span>
             ) : null}
             {plannedStartLabel && task.plannedMinutes ? (
               <span
                 data-slot="task-card-time-separator"
                 aria-hidden="true"
-                className="pb-1 text-[0.6875rem] text-muted-foreground sm:pb-0.5"
+                className="text-[0.6875rem] text-muted-foreground"
               >
                 ·
               </span>
@@ -254,10 +252,10 @@ function TaskCard({
               <span
                 data-task-card-optional-control="duration"
                 data-assigned="true"
-                className="inline-flex min-h-11 shrink-0 items-end sm:min-h-8"
+                className="inline-flex min-h-11 shrink-0 items-center sm:min-h-8"
               >
                 {durationControl ?? (
-                  <span className="inline-flex px-1.5 pb-1 text-[0.6875rem] tabular-nums text-muted-foreground sm:pb-0.5">
+                  <span className="inline-flex px-1.5 text-[0.6875rem] tabular-nums text-muted-foreground">
                     {formatPlannedDuration(task.plannedMinutes)}
                   </span>
                 )}

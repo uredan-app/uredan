@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-09
 - Amended: 2026-08-12 (Planner projection, explicit task creation, Busy time, task provenance, and linked-task recovery)
-- Amended: 2026-08-13 (provider-led Settings and local calendar presentation preferences)
+- Amended: 2026-08-13 (provider-led Settings, separate account/preferences layout,
+  and calendar-colored event presentation)
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md), and
@@ -126,6 +127,11 @@ state. Only calendars whose CalendarList `accessRole` permits event reads are
 selectable. A `freeBusyReader` calendar is shown unavailable because busy-only
 FreeBusy access is not part of v1.
 
+After the read-only disclosure, **Add another account** precedes the connected
+account list. Connected accounts and **Calendar preferences** are separate
+sibling cards under the provider rather than one nested card. This preserves
+account-scoped focus and recovery while making preferences a distinct concern.
+
 The connected provider group uses one provider-approved Google Calendar mark
 beside the visible provider name, followed by quiet account rows and one
 selected account's inline calendar preferences. The mark is not repeated as an
@@ -139,8 +145,10 @@ and display-color override. These preferences never rename or recolor Google
 Calendar and never affect provider identity. Provider rediscovery updates the
 provider label and provider color while preserving the nullable overrides. The
 effective label is used for Uredan source provenance; the effective color is a
-subordinate indicator beside the visible calendar name in Settings and never
-recolors task cards or semantic state. Rename and color use an anchored editor
+subordinate indicator beside the visible calendar name in Settings and a narrow
+leading accent plus low-chroma event tint in Planner and Timeline. It never
+recolors task cards or semantic state, and event text/provenance prevents
+color-only identity. Rename and color use an anchored editor
 with explicit Save, Cancel, Restore provider defaults, focus return, scoped
 pending/error state, and no page-level Save.
 

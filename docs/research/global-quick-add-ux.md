@@ -10,6 +10,37 @@ Extended by:
 [offline Quick Add UX](./offline-quick-add-ux.md) under
 [ADR 0014](../adr/0014-advanced-personal-task-workflows.md)
 
+## Planner entry and desktop anchoring addendum
+
+Reviewed: 2026-08-13
+
+### UX impact brief
+
+The Planner header's **New task** button and the application-level `Q` shortcut
+are two invokers for the same Quick Add command. Both open the existing
+non-modal panel, focus Title, and return focus to the exact invoker on Escape.
+The header button no longer redirects focus to the selected day's contextual
+composer; that composer remains available in its day column for deliberate
+in-context capture. This removes inconsistent behavior without adding a step.
+
+On desktop, measure the visible New task trigger and place the panel one compact
+space below it, aligned to its right edge and clamped inside the viewport.
+Recalculate on resize and scroll. Mobile retains the accepted bottom-attached
+surface and safe-area behavior. If a keyboard invocation has no measurable
+trigger, use the header trigger as the return and anchoring reference.
+
+The existing Todoist, Things, and Sunsama evidence above was revalidated for
+this exact pattern: one title-first capture command with equivalent pointer and
+keyboard entry. A second Planner-only command or a viewport-fixed panel lower
+than its trigger would add ambiguity or visual separation and is rejected.
+
+Loading, empty, pending, error, read-only, offline, destructive, focus,
+keyboard, touch, narrow-viewport, and reduced-motion behavior remain owned by
+the existing Quick Add surface. Verification must activate New task and `Q`
+from Planner, assert the same panel and focused Title, verify its desktop anchor
+against the trigger bounds, and re-run contextual day-composer capture so the
+local workflow remains reachable.
+
 ## User outcome and frequency
 
 The user can capture a thought from any authenticated Uredan route without first

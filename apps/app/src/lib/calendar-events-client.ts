@@ -62,6 +62,7 @@ const projectionSchema = z
     source: z
       .object({
         calendarLabel: safeDisplayTextSchema,
+        calendarColor: z.string().regex(/^#[0-9A-F]{6}$/),
         accountLabel: safeDisplayTextSchema.nullable(),
         availableViaAccounts: z.number().int().min(1).max(100),
         externalUrl: z.string().max(4_096).nullable()
@@ -192,6 +193,7 @@ export function calendarEventsForDate(
       plannerDisposition: event.plannerDisposition,
       providerLabel: "Google Calendar",
       calendarLabel: event.source.calendarLabel,
+      calendarColor: event.source.calendarColor,
       accountLabel: event.source.accountLabel,
       sourceCount: event.source.availableViaAccounts,
       externalHref: safeGoogleCalendarEventUrl(event.source.externalUrl),

@@ -1194,7 +1194,11 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       ownerId: string,
       taskId: string,
       input: UpdateTaskInput,
-      options: TaskMutationOptions = {}
+      options: TaskMutationOptions = {},
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        task: TaskView
+      ) => Promise<void>
     ): Promise<TaskView> {
       const parsed = updateTaskInputSchema.parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
@@ -1272,6 +1276,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: task.updatedAt }
         ]);
+        const changed = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+        if (afterChange) await afterChange(taskDatabase, changed);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
@@ -1280,7 +1286,11 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       ownerId: string,
       taskId: string,
       input: MoveTaskInput,
-      options: TaskMutationOptions = {}
+      options: TaskMutationOptions = {},
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        task: TaskView
+      ) => Promise<void>
     ): Promise<TaskView> {
       const parsed = moveTaskInputSchema.parse(input);
       const parsedOptions = taskMutationOptionsSchema.parse(options);
@@ -1330,6 +1340,8 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: task.updatedAt }
         ]);
+        const changed = await getRequiredActiveView(taskDatabase, ownerId, taskId);
+        if (afterChange) await afterChange(taskDatabase, changed);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
     },
@@ -1337,7 +1349,11 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
     async reorder(
       ownerId: string,
       input: ReorderTasksInput,
-      options?: ReorderTaskMutationOptions
+      options?: ReorderTaskMutationOptions,
+      afterChange?: (
+        taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+        tasks: TaskView[]
+      ) => Promise<void>
     ): Promise<TaskView[]> {
       const parsed = reorderTasksInputSchema.parse(input);
       const parsedOptions = parseReorderMutationOptions(options);
@@ -1404,11 +1420,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
           );
           const views = await getActiveTaskViews(taskDatabase, ownerId, requestedIds);
           const viewsById = new Map(views.map((task) => [task.id, task]));
-          return requestedIds.map((taskId) => {
+          const ordered = requestedIds.map((taskId) => {
             const task = viewsById.get(taskId);
             if (!task) throw new TaskReorderConflictError();
             return task;
           });
+          if (afterChange) await afterChange(taskDatabase, ordered);
+          return ordered;
         },
         () => new TaskReorderConflictError()
       );
