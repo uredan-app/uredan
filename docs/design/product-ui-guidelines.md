@@ -1594,10 +1594,12 @@ launch failure, and recoverable destructive actions such as Move to Trash.
 - Do not show a success notification for a task placement move. Confirm it
   through the changed destination and one polite status announcement; the same
   placement control remains available to reverse the move.
-- Show passive action failures for eight seconds and deduplicate repeated
+- Show passive action failures for five seconds and deduplicate repeated
   failures by operation.
-- Keep a notification with Undo or another unique recovery action present until
-  the user acts or dismisses it. Expose at most one action.
+- Keep a notification with Undo or another bounded recovery action present for
+  five seconds unless the user acts or dismisses it first. Expose at most one
+  action. Only unresolved sync, conflict, or unsafe-storage recovery may request
+  an explicit persistent duration.
 - Compose an action notification as one compact two-row layout: title and
   optional description first, followed by one trailing-aligned high-contrast
   action in a footer row. The action must read as the next step after the

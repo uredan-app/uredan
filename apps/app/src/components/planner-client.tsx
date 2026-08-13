@@ -5048,7 +5048,12 @@ export function PlannerClient({
 
   async function toggleTask(
     task: PlannerTask,
-    options: { celebrate?: boolean; celebrationOrigin?: TaskCompletionOrigin } = {}
+    options: {
+      celebrate?: boolean;
+      celebrationOrigin?: TaskCompletionOrigin;
+      focusFailure?: boolean;
+      notifyFailure?: boolean;
+    } = {}
   ): Promise<boolean> {
     if (!ensureWritable()) return false;
 
@@ -5115,17 +5120,21 @@ export function PlannerClient({
     } catch (error) {
       failMutation(mutationId);
       const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
-      showPlannerNotification(() => {
-        notifications.error(conflictMessage ? "Task changed elsewhere" : "Task wasn’t changed", {
-          id: "planner-task-toggle",
-          description: conflictMessage ?? "Your latest planner changes were kept. Try again."
+      if (options.notifyFailure !== false) {
+        showPlannerNotification(() => {
+          notifications.error(conflictMessage ? "Task changed elsewhere" : "Task wasn’t changed", {
+            id: "planner-task-toggle",
+            description: conflictMessage ?? "Your latest planner changes were kept. Try again."
+          });
         });
-      });
-      focusTaskControl(
-        selectedTask.id,
-        taskGroup(selectedTask),
-        "[data-task-completion]:not([disabled])"
-      );
+      }
+      if (options.focusFailure !== false) {
+        focusTaskControl(
+          selectedTask.id,
+          taskGroup(selectedTask),
+          "[data-task-completion]:not([disabled])"
+        );
+      }
       return false;
     }
   }
@@ -8740,6 +8749,13 @@ export function PlannerClient({
                 onSetLabels={setInspectorTaskLabels}
                 onAdvancedMetadataChange={updateAdvancedTaskMetadata}
                 onTaskCreated={mergeChecklistCreatedTask}
+                onToggleComplete={(task, origin) =>
+                  toggleTask(task, {
+                    celebrationOrigin: origin,
+                    focusFailure: false,
+                    notifyFailure: false
+                  })
+                }
                 onDelete={requestDeleteTask}
               />
             </DialogContent>

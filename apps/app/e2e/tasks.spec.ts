@@ -537,6 +537,31 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   await expect(page.getByRole("button", { name: `View details for ${longTitle}` })).toBeFocused();
 });
 
+test("completes and reopens a task without closing Task Library details", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoTasks(page);
+
+  const title = "Review launch notes";
+  await page.getByRole("button", { name: `View details for ${title}` }).click();
+  const dialog = page.getByRole("dialog", { name: `Task details for ${title}` });
+  const inspector = dialog.locator("[data-task-inspector]");
+
+  await inspector.getByRole("button", { name: "Complete task" }).click();
+  const reopen = inspector.getByRole("button", { name: "Reopen task" });
+  await expect(dialog).toBeVisible();
+  await expect(reopen).toBeFocused();
+  await expect(inspector.getByRole("button", { name: `Status for ${title}: Done` })).toBeVisible();
+
+  await reopen.click();
+  await expect(dialog).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Complete task" })).toBeFocused();
+  await expect(inspector.getByRole("button", { name: `Status for ${title}: New` })).toBeVisible();
+  await inspector.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
+  await expect(page.getByRole("button", { name: `View details for ${title}` })).toBeVisible();
+});
+
 test("keeps library filters URL-addressable across views and clears them together", async ({
   page
 }, testInfo) => {
@@ -946,6 +971,29 @@ test("offers immediate Trash undo and restores focus to the task", async ({ page
   await expect(
     page.getByRole("button", { name: "View details for Review launch notes" })
   ).toBeFocused();
+});
+
+test("auto-dismisses an action notification after five seconds", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop browser reference verifies the elapsed notification timeout."
+  );
+  await gotoTasks(page);
+
+  await page
+    .getByRole("button", { name: "View details for Shape the day before it shapes you" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
+    .getByRole("button", { name: "Move to Trash" })
+    .click();
+
+  const notification = taskNotification(
+    page,
+    "Moved “Shape the day before it shapes you” to Trash"
+  );
+  await expect(notification).toBeVisible();
+  await expect(notification).toBeHidden({ timeout: 7_000 });
 });
 
 test("keeps Trash completion read-only and requires the exact title for permanent deletion", async ({

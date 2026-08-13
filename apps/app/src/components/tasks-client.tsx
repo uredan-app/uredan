@@ -2145,7 +2145,7 @@ export function TasksClient({
 
   function reconcileTaskSystemConflict(
     error: unknown,
-    options: { draftPreserved?: boolean } = {}
+    options: { draftPreserved?: boolean; surfaceError?: boolean } = {}
   ): string | null {
     if (!isTaskSystemConflict(error)) return null;
 
@@ -2154,10 +2154,12 @@ export function TasksClient({
       mergeTaskLocally(taskSystemTaskToPlannerTask({ ...currentPayload }));
     }
     const message =
-      taskSystemConflictMessage(error, options) ??
+      taskSystemConflictMessage(error, { draftPreserved: options.draftPreserved }) ??
       "This item changed elsewhere. Review the latest version and try again.";
-    setError(message);
-    setStatusMessage(null);
+    if (options.surfaceError !== false) {
+      setError(message);
+      setStatusMessage(null);
+    }
     setRefreshRevision((current) => current + 1);
     return message;
   }
@@ -5842,7 +5844,8 @@ export function TasksClient({
     task: PlannerTask,
     action: "complete" | "trash" | "restore",
     values: Record<string, unknown> = {},
-    viewScoped = true
+    viewScoped = true,
+    surfaceFailure = true
   ): Promise<boolean> {
     const mutationDisabled = viewScoped
       ? destructiveChangesDisabled
@@ -5899,6 +5902,8 @@ export function TasksClient({
             }
           );
           if (recurring.handled) {
+            mergeTaskLocally(recurring.closedTask);
+            if (recurring.nextTask) mergeTaskLocally(recurring.nextTask);
             if (action === "trash") {
               setTrashUndo(null);
               notifications.dismiss("tasks-task-trash-undo");
@@ -5982,10 +5987,14 @@ export function TasksClient({
       if (action === "complete") clearTaskSelection();
       return true;
     } catch (mutationError) {
-      if (!reconcileTaskSystemConflict(mutationError)) {
-        setError(
-          mutationError instanceof Error ? mutationError.message : "The task could not be changed."
-        );
+      if (!reconcileTaskSystemConflict(mutationError, { surfaceError: surfaceFailure })) {
+        if (surfaceFailure) {
+          setError(
+            mutationError instanceof Error
+              ? mutationError.message
+              : "The task could not be changed."
+          );
+        }
         setRefreshRevision((current) => current + 1);
       }
       return false;
@@ -9029,6 +9038,9 @@ export function TasksClient({
                 onSetLabels={setInspectedTaskLabels}
                 onAdvancedMetadataChange={updateTaskMetadata}
                 onTaskCreated={mergeChecklistCreatedTask}
+                onToggleComplete={(task) =>
+                  mutateTask(task, "complete", { completed: !task.completed }, true, false)
+                }
                 onDelete={trashInspectedTask}
               />
             </DialogContent>

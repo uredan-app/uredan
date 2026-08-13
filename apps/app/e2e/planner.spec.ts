@@ -2475,6 +2475,51 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(taskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("completes and reopens a task without closing task details", async ({ page }, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const card = plannerTask(page, "demo-focus", "2026-07-27");
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").click();
+
+  const inspector = plannerTaskInspector(page);
+  const dialog = page.getByRole("dialog", { name: `Task details for ${title}` });
+  const complete = inspector.getByRole("button", { name: "Complete task" });
+  await expect(complete).toBeEnabled();
+  await complete.click();
+
+  const reopen = inspector.getByRole("button", { name: "Reopen task" });
+  await expect(dialog).toBeVisible();
+  await expect(reopen).toBeFocused();
+  await expect(inspector.getByRole("button", { name: `Status for ${title}: Done` })).toBeVisible();
+
+  await reopen.click();
+  await expect(dialog).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Complete task" })).toBeFocused();
+  await expect(inspector.getByRole("button", { name: `Status for ${title}: New` })).toBeVisible();
+  await inspector.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
+  await expect(card.getByRole("button", { name: `Complete: ${title}` })).toBeVisible();
+});
+
+test("keeps task details open when completion fails", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop browser reference verifies the scoped failure state."
+  );
+  await gotoPlanner(page, { failMutations: true });
+
+  const title = "Shape the day before it shapes you";
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").click();
+  const inspector = plannerTaskInspector(page);
+  await inspector.getByRole("button", { name: "Complete task" }).click();
+
+  await expect(page.getByRole("dialog", { name: `Task details for ${title}` })).toBeVisible();
+  await expect(inspector.getByText("The task could not be completed. Try again.")).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Complete task" })).toBeFocused();
+  await expect(appNotification(page, "Task wasn’t changed")).toHaveCount(0);
+});
+
 test("keeps the focused composer outline inside the day and exposes List assignment", async ({
   page
 }, testInfo) => {

@@ -5,8 +5,7 @@ import { Toaster as SonnerToaster, toast, type ExternalToast, type ToasterProps 
 
 import { cn } from "../lib/utils";
 
-const PASSIVE_NOTIFICATION_DURATION = 8_000;
-const PERSISTENT_NOTIFICATION_DURATION = Number.POSITIVE_INFINITY;
+const DEFAULT_NOTIFICATION_DURATION = 5_000;
 
 type ActionNotificationOptions = Omit<ExternalToast, "action"> & {
   action: {
@@ -25,16 +24,16 @@ function withDefaultDuration(options: ExternalToast | undefined, duration: numbe
 
 const notifications = {
   message(message: ReactNode, options?: ExternalToast) {
-    return toast(message, withDefaultDuration(options, PASSIVE_NOTIFICATION_DURATION));
+    return toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
   },
   info(message: ReactNode, options?: ExternalToast) {
-    return toast.info(message, withDefaultDuration(options, PASSIVE_NOTIFICATION_DURATION));
+    return toast.info(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
   },
   error(message: ReactNode, options?: ExternalToast) {
-    return toast.error(message, withDefaultDuration(options, PASSIVE_NOTIFICATION_DURATION));
+    return toast.error(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
   },
   action(message: ReactNode, options: ActionNotificationOptions) {
-    return toast(message, withDefaultDuration(options, PERSISTENT_NOTIFICATION_DURATION));
+    return toast(message, withDefaultDuration(options, DEFAULT_NOTIFICATION_DURATION));
   },
   dismiss(id?: string | number) {
     return toast.dismiss(id);
@@ -45,7 +44,7 @@ function NotificationToaster({
   className,
   closeButton = true,
   containerAriaLabel = "Notifications",
-  duration = PASSIVE_NOTIFICATION_DURATION,
+  duration = DEFAULT_NOTIFICATION_DURATION,
   mobileOffset,
   offset,
   position = "bottom-right",
@@ -133,5 +132,5 @@ function NotificationToaster({
   );
 }
 
-export { NotificationToaster, notifications };
+export { DEFAULT_NOTIFICATION_DURATION, NotificationToaster, notifications };
 export type { ActionNotificationOptions };

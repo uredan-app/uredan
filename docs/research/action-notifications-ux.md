@@ -8,6 +8,8 @@ Visual composition amended: 2026-08-01
 
 Action placement amended: 2026-08-12
 
+Auto-dismiss amended: 2026-08-13
+
 Placement-move feedback amended: 2026-08-02 by
 [ADR 0019](../adr/0019-exclusive-braindump-placement.md)
 
@@ -101,10 +103,10 @@ verified.
 
 Mount one theme-token-driven toaster in the authenticated app shell. Use it for
 transient action feedback that is not tied to a corrective field. Passive
-errors remain for eight seconds and can be dismissed. Repeated failures reuse a
-stable operation ID instead of stacking. Notifications with a unique recovery
-action, such as restoring a task moved to Trash, remain until the action or
-explicit dismissal.
+errors and notifications with a bounded recovery action remain for five seconds
+and can be dismissed. Repeated failures reuse a stable operation ID instead of
+stacking. A caller may explicitly keep an unresolved sync, storage, or conflict
+state present until recovery or dismissal.
 
 When a modal dialog originates a notification and remains open, mount a scoped
 instance of the same toaster inside that dialog and route only that
@@ -166,10 +168,10 @@ control and adds no permanent UI.
 | State                          | Treatment                                                    |
 | ------------------------------ | ------------------------------------------------------------ |
 | Routine success                | No notification; changed UI is confirmation                  |
-| Passive action failure         | Error notification for 8 seconds, closeable                  |
+| Passive action failure         | Error notification for 5 seconds, closeable                  |
 | Repeated same failure          | Replace by stable operation ID                               |
 | Successful placement move      | Changed destination plus one polite status announcement      |
-| Destructive action with Undo   | Persistent neutral notification with one Undo action         |
+| Destructive action with Undo   | Neutral notification with one Undo action for 5 seconds      |
 | Undo pending                   | Dismiss Undo immediately; keep originating controls pending  |
 | Undo failure                   | Error notification; authoritative restored state remains     |
 | Field or validation error      | Inline at the affected control                               |
@@ -209,7 +211,7 @@ rollback; it never grants access or changes mutation semantics.
 
 ## Whole-journey verification plan
 
-- Storybook: passive error, persistent Undo, deduplicated error, dark theme,
+- Storybook: passive error, timed Undo, deduplicated error, dark theme,
   375 px width, keyboard access/focus restoration, and reduced motion.
 - Planner E2E: completion/reorder failure rolls back and produces one
   notification; contextual create/date/delete/inspector failures remain inline
@@ -274,10 +276,10 @@ the workflow decision.
 Before, title and description occupy the left grid column while the action is
 centered in a right column. After, title and description occupy the first row
 and one compact action occupies a trailing-aligned footer row. The action
-remains persistent, deduplicated, polite, and focus-neutral. The labelled close
+remains timed, deduplicated, polite, and focus-neutral. The labelled close
 action still appears on hover or keyboard focus, touch keeps swipe dismissal,
 and route cleanup still removes stale actions. Passive failures retain their
-always-visible close action and eight-second timeout.
+always-visible close action and five-second timeout.
 
 ### State, responsive, accessibility, and data contract
 
@@ -316,8 +318,9 @@ unreliable for keyboard and assistive-technology users while still duplicating
 the changed UI. Removing only its description was rejected because the action
 surface would remain. The chosen option omits the successful placement
 notification entirely, retains one polite status announcement, and uses the
-same placement picker or drag command as the reversal path. Trash Undo remains
-persistent because moving to Trash removes the task from active context.
+same placement picker or drag command as the reversal path. Trash keeps its
+distinct five-second Undo notification because moving to Trash removes the task
+from active context.
 
 Picker, pointer, touch-hold, and keyboard moves share this feedback contract on
 desktop and mobile. Success never takes focus; the initiating view uses its
@@ -448,7 +451,7 @@ state, and contextual errors that must remain inline.
 
 The shared notification decision above and its Planner implementation were
 revalidated on 2026-08-12. Planner already presents task Trash and device-local
-delete Undo through stable persistent notification IDs, presents storage
+delete Undo through stable timed notification IDs, presents storage
 recovery as a stable notification, and dismisses route-owned feedback on
 cleanup. The labels and saved-views research already requires unavailable
 stable IDs to remain visible without broadening their query. This is a narrow
@@ -471,7 +474,7 @@ product research would not change the integration choice.
 Before, the user archives, removes, or trashes an item; Tasks inserts a full-
 width row above the library and may insert another warning row for a retained
 filter. After, the same action leaves the Tasks geometry unchanged and opens
-one persistent notification with Undo. A retained unavailable List or label
+one timed notification with Undo. A retained unavailable List or label
 criterion opens one deduplicated passive information notification and remains
 visible in the filter controls. Undo restores through the existing owner-
 scoped command and dismisses its notification. Leaving Tasks dismisses all
@@ -500,7 +503,7 @@ route-owned notifications.
 ### Verification plan
 
 - End-to-end test task Trash, device-local delete, empty-List removal, and List,
-  label, and saved-view archive as persistent action notifications with Undo.
+  label, and saved-view archive as timed action notifications with Undo.
 - Archive a label selected in the URL and assert the task library does not gain
   an in-flow status row, the filter remains active, the action notification
   explains that results were not broadened, and Undo restores the label.
@@ -510,3 +513,79 @@ route-owned notifications.
 - Re-run contextual management/list-load/archived-List states to confirm they
   remain inline, then run format, architecture, MCP, lint, typecheck, focused
   app tests, the relevant browser matrix, and the app build.
+
+## Narrow follow-up: five-second notification auto-dismiss
+
+Reviewed: 2026-08-13
+
+### User outcome and frequency
+
+Transient feedback clears itself after it has been readable, so notifications
+do not remain over the next task action. Action failures and recoverable
+lifecycle changes are occasional; success means passive and Undo notifications
+default to five seconds while retaining manual Close, swipe dismissal, and
+interaction pause.
+
+### Existing journey and regression surface
+
+Passive notifications currently default to eight seconds and action
+notifications remain indefinitely. The shared Sonner layer already owns timing,
+hover/focus pause, keyboard access, swipe, Close, route cleanup, and stable IDs.
+Changing its default preserves every producer and adds no destination, modal,
+control, focus transition, or standard-flow step. The regression surface is
+passive failures, Trash and archive Undo, scoped dialog notifications,
+deduplication, hover/focus pause, narrow safe-area placement, reduced motion,
+and explicit persistent sync/storage recovery.
+
+### Current pattern evidence
+
+The current first-party Sonner implementation and the Carbon, Atlassian, WAI,
+and WCAG sources recorded above remain applicable. They support bounded passive
+feedback, pausing during interaction, manual dismissal, and keeping only truly
+ongoing recovery states persistent. This is a timing correction to that exact
+accepted layer, so additional product research would not change the shared
+integration choice.
+
+### Options and rejected alternatives
+
+1. Keep action notifications indefinitely. Rejected because they obscure later
+   work until manually dismissed.
+2. Shorten only passive failures. Rejected because the reported lingering
+   behavior comes from action notifications with recovery controls.
+3. Default every transient notification to five seconds and preserve explicit
+   infinite duration for unresolved system recovery. Selected because it gives
+   predictable cleanup without making a temporary signal represent ongoing
+   state.
+
+### Recommended integration and before/after steps
+
+The shared notification helper and toaster use one 5,000 ms default for message,
+info, error, and action notifications. Producers may still supply an explicit
+duration. The notification appears without taking focus, pauses while hovered
+or keyboard-focused, and then dismisses. The standard action and optional Undo
+steps do not change.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px, touch, keyboard, scoped-dialog, focus restoration, Close,
+  swipe, deduplication, and reduced-motion behavior are unchanged.
+- Hovering or focusing pauses the timeout so the Close or Undo action remains
+  operable. An elapsed Undo removes only its presentation; it does not execute
+  or reverse a mutation.
+- Passive errors and bounded recovery actions use five seconds. Offline,
+  conflict, unsafe-storage, or other unresolved state may remain persistent only
+  through an explicit infinite duration and still has manual dismissal or
+  recovery where appropriate.
+- Loading, empty, read-only, rollback, destructive authority, ownership,
+  entitlement, persistence, browser, application, and MCP contracts do not
+  change.
+
+### Verification plan
+
+- Unit-test that message, info, error, action, and toaster defaults use 5,000 ms
+  while an explicit duration is preserved.
+- Storybook-test passive and Undo auto-dismiss, hover/focus pause, manual Close,
+  scoped and narrow placement, and reduced motion.
+- Re-run Planner and Tasks lifecycle notification coverage plus formatting,
+  architecture, MCP, lint, typecheck, UI/app tests, Storybook, browser smoke,
+  and production builds.

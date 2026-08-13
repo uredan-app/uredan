@@ -38,7 +38,7 @@ const task: PlannerTask = {
   labels: []
 };
 
-function renderInspector(suggestions: boolean, inspectedTask = task): string {
+function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = false): string {
   return renderToStaticMarkup(
     <TaskInspector
       task={inspectedTask}
@@ -49,7 +49,7 @@ function renderInspector(suggestions: boolean, inspectedTask = task): string {
       dayOptions={[]}
       dueDayOptions={[]}
       listOptions={[]}
-      readOnly={false}
+      readOnly={readOnly}
       onSuggestDuration={suggestions ? async () => 60 : undefined}
       onSuggestLabels={suggestions ? async () => [] : undefined}
       onClose={vi.fn()}
@@ -60,6 +60,7 @@ function renderInspector(suggestions: boolean, inspectedTask = task): string {
       onSetStatus={vi.fn(async () => undefined)}
       onAssignList={vi.fn(async () => undefined)}
       onAdvancedMetadataChange={vi.fn()}
+      onToggleComplete={vi.fn(async () => true)}
       onDelete={vi.fn()}
     />
   );
@@ -123,5 +124,23 @@ describe("TaskInspector AI suggestions", () => {
     expect(unplanned).toContain("Plan this task for a day to set its scheduled time.");
     expect(unplanned).toContain('type="time"');
     expect(unplanned).toContain("disabled");
+  });
+
+  it("places the task completion action before Trash and adapts it to task state", () => {
+    const active = renderInspector(false);
+    const completionIndex = active.indexOf("data-task-inspector-completion");
+    const trashIndex = active.indexOf("data-task-inspector-trash");
+
+    expect(completionIndex).toBeGreaterThan(-1);
+    expect(completionIndex).toBeLessThan(trashIndex);
+    expect(active).toContain("Complete task");
+    expect(renderInspector(false, { ...task, completed: true })).toContain("Reopen task");
+  });
+
+  it("disables task completion in read-only details", () => {
+    const html = renderInspector(false, task, true);
+    const completion = html.match(/<button[^>]*data-task-inspector-completion[^>]*>/)?.[0];
+
+    expect(completion).toContain("disabled");
   });
 });

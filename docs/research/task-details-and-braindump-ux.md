@@ -315,3 +315,76 @@ and MCP task create/update paths. Persisted legacy reads retain their wider
   limits, save/reload, mobile wrapping, and accessibility; run architecture,
   MCP, database, formatting, lint, typecheck, relevant tests, Storybook, and
   app build gates.
+
+## 2026-08-13 task-details completion follow-up
+
+### User outcome and frequency
+
+A user who is already reviewing a task can complete it without closing details
+and finding the same task card. Completion is frequent, but task details remains
+an optional focused surface. Success means the existing details footer offers
+one direct **Complete task** action for an active task and **Reopen task** after
+completion, using the same canonical completion behavior as the card.
+
+### Existing journey and regression surface
+
+Today, completing from a card is one activation, while completing from details
+requires Close or Back, locating the card, and activating its completion
+control. The accepted details dialog already keeps lifecycle state current and
+its footer already owns direct Move to Trash. The standard details flow changes
+from **open details -> close -> complete card** to **open details -> complete**,
+removing two steps without changing ordinary card completion.
+
+This is a narrow extension of the accepted Uredan task-details and card
+completion patterns, so the existing Todoist, Asana, and Uredan evidence above
+still applies and new external research would not change the insertion point.
+The regression surface is active and completed projections, recurring-task
+transition, optimistic rollback, completion celebration, read-only state,
+footer wrapping, modal focus, mobile safe areas, and details history/focus
+return.
+
+### Options and rejected alternatives
+
+1. Put completion in another overflow menu. Rejected because completion is a
+   frequent direct action and the details footer has room for lifecycle actions.
+2. Complete and close the dialog automatically. Rejected because it discards
+   the user's focused context and makes immediate reversal harder.
+3. Add a direct Complete/Reopen action to the existing footer. Selected because
+   it preserves the dialog, reuses the canonical mutation, and adds no new
+   surface or confirmation.
+
+### Recommended integration and before/after steps
+
+The status remains at the footer's leading edge. A wrapping action group at the
+trailing edge places Complete/Reopen before Move to Trash. Activation keeps the
+dialog open, changes the action label from Complete to Reopen after the
+authoritative local mutation, and keeps focus on that same action. Completion
+from Planner retains the existing optional device-local celebration from the
+button's bounds; reopening never celebrates.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and 375 px mobile use the same footer order and wrapping. Both actions
+  retain at least 44 px effective touch targets without horizontal overflow.
+- The visible action and accessible name are **Complete task** or **Reopen
+  task**. Pending completion makes both footer lifecycle actions unavailable;
+  the dialog remains dismissible. Success does not move focus.
+- Read-only and Trash details keep lifecycle mutation unavailable. Empty and
+  loading states do not apply because the action exists only for a resolved
+  task. Reduced motion suppresses celebration through the existing preference.
+- Failure leaves the previous lifecycle state in place and reports recovery in
+  the details surface. Completion is reversible rather than destructive; Move
+  to Trash remains separate.
+- The browser and MCP completion contracts do not change. Planner and Tasks
+  call their existing owner-scoped, entitlement-enforced completion path,
+  including effective Status selection, recurring-task transition, and
+  optimistic rollback.
+
+### Verification plan
+
+- Static-test active, completed, and read-only footer states and action order.
+- Browser-test completion and reopening inside details at 1280 px and 375 px,
+  focus retention, dialog persistence, completed projection, recurring behavior,
+  and the unchanged Close/Back path.
+- Re-run task-card completion, accessibility, Storybook, formatting,
+  architecture, MCP, lint, typecheck, app tests, and production builds.
