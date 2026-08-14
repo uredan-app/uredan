@@ -90,6 +90,7 @@ import {
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
+import { codexTaskDeepLink } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import {
   duplicateIncompleteChecklistItems,
@@ -988,6 +989,7 @@ export function SortableTask({
           mutationDisabled={readOnly}
           duplicate={{ disabled: duplicateDisabled, onSelect: () => onDuplicate(task) }}
           group={{ disabled: groupingDisabled, onSelect: onGroupSelection }}
+          openInCodexHref={codexTaskDeepLink(task)}
           onOpenDetails={() => onEdit(task)}
           onToggleCompletion={onToggleSelectionCompletion}
           onCopy={onCopySelection}

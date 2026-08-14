@@ -276,6 +276,15 @@ test("uses native desktop selection and copies the task context as Markdown", as
       )
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
+  const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
+  await expect(openInCodex).toHaveAttribute("href", /^codex:\/\/new\?/);
+  const codexLink = new URL((await openInCodex.getAttribute("href")) ?? "");
+  expect(codexLink.searchParams.get("prompt")).toBe(
+    "Work on this Uredan task:\n\n" +
+      "Shape the day before it shapes you\n\n" +
+      "Choose the one outcome that would make today feel complete."
+  );
+  expect(codexLink.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -301,9 +310,10 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(secondTask.getByRole("article")).toHaveAttribute("data-selected", "true");
 
   await secondDetails.click({ button: "right" });
-  const multiMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  const multiMenu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
   await expect(multiMenu.getByText("2 tasks selected")).toBeVisible();
   await expect(multiMenu.getByRole("menuitem", { name: "Open details" })).toHaveCount(0);
+  await expect(multiMenu.getByRole("menuitem", { name: "Open in Codex" })).toHaveCount(0);
   for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
     await expect(multiMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -316,7 +326,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
 
   await secondDetails.click({ button: "right" });
   await page
-    .getByRole("menu", { name: "Actions for 2 selected tasks" })
+    .getByRole("menu", { name: "Actions for 2 tasks selected" })
     .getByRole("menuitem", { name: "Group as checklist" })
     .click();
   const groupingDialog = page.getByRole("dialog", {

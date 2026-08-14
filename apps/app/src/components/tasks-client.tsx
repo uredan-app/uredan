@@ -34,6 +34,7 @@ import {
 } from "@/lib/task-system-client";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
+import { codexTaskDeepLink } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { visibleTaskIds } from "@/lib/task-selection";
@@ -5201,6 +5202,7 @@ export function TasksClient({
           disabled: contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online,
           onSelect: openGroupingDialog
         }}
+        openInCodexHref={codexTaskDeepLink(task)}
         onOpenDetails={() => handleTaskActivation(task)}
         onToggleCompletion={toggleSelectedTasksCompletion}
         onCopy={copySelectedTasks}

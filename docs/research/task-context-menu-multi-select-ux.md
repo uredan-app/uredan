@@ -651,3 +651,93 @@ confirmation, or standard-flow step is added.
 - Run format, architecture, MCP, lint, typecheck, app/UI tests, Storybook
   accessibility/interactions/build, the app build, and focused Planner/Tasks
   Playwright coverage.
+
+## 2026-08-14 Open in Codex follow-up
+
+### User outcome and frequency
+
+A desktop user can hand one task to the local Codex app directly from the
+task's existing context menu. This is an occasional, explicit continuation of
+task work: success means Codex opens a new local chat with the task title and
+notes prefilled for review, without submitting the prompt or changing the task.
+
+The insertion point remains the shared single-task context menu used by Planner
+and Tasks. The standard flow remains **right-click task -> Open in Codex ->
+review and send in Codex**. Ordinary task opening, completion, copying, and
+property changes gain no step.
+
+### Existing journey and current-pattern evidence
+
+The accepted menu already groups non-destructive task actions before the
+Properties separator and excludes single-task actions from a multi-selection.
+Its shared Base UI composition owns desktop fine-pointer anchoring, keyboard
+navigation, focus return, reduced motion, and consistent Planner/Tasks
+behavior. This is a narrow extension of that exact accepted pattern, so another
+competitor comparison would not change the insertion point.
+
+[Official OpenAI deep-link documentation](https://learn.chatgpt.com/docs/reference/commands#deep-links)
+was reviewed on 2026-08-14. It documents `codex://new` with encoded `prompt`,
+`path`, and `originUrl` query values; `path` must be an absolute local
+directory, while `originUrl` matches an existing local workspace by Git remote.
+The prompt is placed in the composer and is not sent automatically.
+
+### Options and rejected alternatives
+
+1. Add a permanent Codex control to every task card. Rejected because this is
+   an occasional external handoff and would compete with daily task controls.
+2. Ask for or hard-code an absolute repository path. Rejected because the
+   hosted Uredan browser cannot discover a user's local checkout, and exposing
+   one machine's path would be brittle and privacy-sensitive.
+3. Add a repository-path setting or task field. Rejected because the requested
+   simple handoff does not justify a new configuration journey or data model.
+4. Add **Open in Codex** to the existing single-task context menu and use the
+   canonical Uredan Git remote through `originUrl`. Selected because it is
+   portable across local checkout paths, explicit, and zero-state on Uredan's
+   server.
+
+### Recommended integration and before/after steps
+
+The shared single-task menu shows **Open in Codex** with a Lucide external-app
+icon after Duplicate task and before completion/copy actions. It is an ordinary
+menu item backed by a `codex://new` link. The encoded prompt contains a short
+handoff instruction, the current task title, and trimmed notes when present.
+The link also includes the canonical `https://github.com/uredan-app/uredan.git`
+remote as `originUrl`, allowing Codex to match an already-open local checkout
+without Uredan knowing its absolute path.
+
+The item is absent for multi-selection because the request is task-scoped and
+the menu already has copy/group actions for a selected set. Codex remains the
+place where the user reviews and submits the prompt; Uredan neither sends it
+nor claims that work started.
+
+### State, responsive, accessibility, privacy, and data contract
+
+- Desktop pointer and keyboard users reach the item through the existing Base
+  UI menu. Its visible name remains the accessible name; Escape and dismissal
+  retain the menu's existing focus-return behavior.
+- Mobile and touch retain visible card/details controls and gain no long-press
+  context menu or duplicate Codex entry point. The custom URL has no layout or
+  reduced-motion effect.
+- Loading, empty, offline, read-only, and mutation-pending task states do not
+  disable the item because it performs no Uredan request or mutation. No task
+  means no menu trigger. There is no rollback or destructive state.
+- The explicit activation places title and notes in a local Codex composer.
+  Nothing is submitted automatically. Uredan logs no prompt or deep link and
+  stores no local path, thread ID, token, or Codex state.
+- This is a presentation-only external handoff. It adds no schema, owner input,
+  entitlement rule, route, application capability, or MCP tool. ADR 0033
+  records the bounded provider-specific product exception.
+
+### Verification plan
+
+- Unit-test exact prompt composition, whitespace handling, query encoding, and
+  canonical `originUrl` output without launching an external application.
+- Storybook-test that the shared single-task menu exposes an icon-labelled
+  `codex://new` item and the multi-task/read-only menu omits it.
+- Browser-test Planner and Tasks desktop menus for the encoded link and confirm
+  multi-selection exclusion, ordinary details entry, copy, and property actions
+  remain unchanged. Retain existing 375 px coverage proving no context menu is
+  introduced on touch layouts.
+- Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
+  Storybook interaction/accessibility coverage, the app build, and focused
+  Planner/Tasks Playwright coverage.
