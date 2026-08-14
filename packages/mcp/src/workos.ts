@@ -65,6 +65,11 @@ export interface AuthorizedMcpApplication {
   readonly scopes: readonly string[];
 }
 
+export interface ResolvedStandaloneConnectAuthorization {
+  readonly ownerId: string;
+  readonly scopes: readonly string[];
+}
+
 export class McpProviderError extends Error {
   readonly code: string | null;
   readonly operation: string;
@@ -190,6 +195,71 @@ export async function resolveStandaloneConnectOwnerId(
   }
 }
 
+async function getAuthorizedApplicationsForUser(
+  config: WorkosMcpConfig,
+  userId: string,
+  request: typeof fetch
+): Promise<z.output<typeof authorizedApplicationsSchema>["data"]> {
+  const response = await workosRequest(
+    config,
+    `https://api.workos.com/user_management/users/${encodeURIComponent(
+      providerIdSchema.parse(userId)
+    )}/authorized_applications?limit=100`,
+    { method: "GET" },
+    request
+  );
+  if (!response.ok) {
+    throw new McpProviderError("list-authorized-applications", response.status);
+  }
+  try {
+    return authorizedApplicationsSchema.parse(await response.json()).data;
+  } catch {
+    throw new McpProviderError("list-authorized-applications-response", response.status);
+  }
+}
+
+export async function resolveStandaloneConnectAuthorization(
+  config: WorkosMcpConfig,
+  input: { readonly providerUserId: string; readonly clientId: string },
+  request: typeof fetch = fetch
+): Promise<ResolvedStandaloneConnectAuthorization> {
+  const providerUserId = providerIdSchema.parse(input.providerUserId);
+  const clientId = providerIdSchema.parse(input.clientId);
+  const response = await workosRequest(
+    config,
+    `https://api.workos.com/user_management/users/${encodeURIComponent(providerUserId)}`,
+    { method: "GET" },
+    request
+  );
+  if (!response.ok) throw new McpProviderError("get-user", response.status);
+
+  let user: z.output<typeof workosUserSchema>;
+  try {
+    user = workosUserSchema.parse(await response.json());
+    if (user.id !== providerUserId) throw new Error("Unexpected WorkOS user.");
+  } catch {
+    throw new McpProviderError("get-user-response", response.status);
+  }
+
+  const ownerId = ownerIdSchema.safeParse(user.external_id);
+  if (!ownerId.success) {
+    throw new McpProviderError("get-user-response", response.status);
+  }
+  const grants = await getAuthorizedApplicationsForUser(config, user.id, request);
+  const matches = grants.filter(
+    (grant) =>
+      grant.oauth_resource === config.resourceUrl && grant.application.client_id === clientId
+  );
+  if (matches.length !== 1) {
+    throw new McpProviderError("resolve-authorization-response", response.status);
+  }
+
+  return {
+    ownerId: ownerId.data,
+    scopes: matches[0]!.granted_scopes
+  };
+}
+
 async function getWorkosUser(
   config: WorkosMcpConfig,
   ownerId: string,
@@ -219,24 +289,8 @@ export async function listAuthorizedMcpApplications(
 ): Promise<readonly AuthorizedMcpApplication[]> {
   const user = await getWorkosUser(config, ownerId, request);
   if (!user) return [];
-  const response = await workosRequest(
-    config,
-    `https://api.workos.com/user_management/users/${encodeURIComponent(
-      user.id
-    )}/authorized_applications?limit=100`,
-    { method: "GET" },
-    request
-  );
-  if (!response.ok) {
-    throw new McpProviderError("list-authorized-applications", response.status);
-  }
-  let result: z.output<typeof authorizedApplicationsSchema>;
-  try {
-    result = authorizedApplicationsSchema.parse(await response.json());
-  } catch {
-    throw new McpProviderError("list-authorized-applications-response", response.status);
-  }
-  return result.data
+  const grants = await getAuthorizedApplicationsForUser(config, user.id, request);
+  return grants
     .filter((grant) => grant.oauth_resource === config.resourceUrl)
     .map((grant) => ({
       applicationId: grant.application.id,

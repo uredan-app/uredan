@@ -6,12 +6,17 @@ import { z } from "zod";
 
 import type { EnabledMcpConfig, WorkosMcpConfig } from "./config";
 import { uredanMcpScopes } from "./metadata";
-import { resolveStandaloneConnectOwnerId } from "./workos";
+import { resolveStandaloneConnectAuthorization, resolveStandaloneConnectOwnerId } from "./workos";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const providerIdSchema = z.string().trim().min(1).max(500);
 const ownerClaimSchema = z.uuid();
 const scopeSchema = z.enum(uredanMcpScopes);
+const scopeClaimSchema = z.union([z.string(), z.array(z.string())]);
+const resolvedAuthorizationSchema = z.object({
+  ownerId: ownerClaimSchema,
+  scopes: z.array(z.string())
+});
 const introspectionSchema = z.discriminatedUnion("active", [
   z.object({ active: z.literal(false) }).passthrough(),
   z
@@ -22,6 +27,8 @@ const introspectionSchema = z.discriminatedUnion("active", [
       exp: z.number().int().positive(),
       iss: z.url(),
       sid: providerIdSchema,
+      scope: scopeClaimSchema.optional(),
+      scopes: scopeClaimSchema.optional(),
       sub: providerIdSchema,
       token_type: z.literal("access_token")
     })
@@ -54,6 +61,10 @@ export interface VerifiedMcpPrincipal {
 export interface WorkosTokenVerifierDependencies {
   readonly grantStore: McpGrantStore;
   readonly introspect?: (token: string) => Promise<unknown>;
+  readonly resolveAuthorization?: (input: {
+    readonly clientId: string;
+    readonly providerUserId: string;
+  }) => Promise<unknown>;
   readonly resolveOwnerId?: (providerUserId: string) => Promise<unknown>;
   readonly verifyJwt?: (token: string, config: WorkosMcpConfig) => Promise<JWTPayload>;
 }
@@ -75,8 +86,9 @@ function opaqueDigest(value: string, secret: string, purpose: string): string {
     .digest("hex");
 }
 
-function parseScopes(payload: JWTPayload): readonly z.output<typeof scopeSchema>[] {
-  const claim = payload.scope ?? payload.scopes;
+function parseScopes(payload: object): readonly z.output<typeof scopeSchema>[] {
+  const claims = payload as Record<string, unknown>;
+  const claim = claims.scope ?? claims.scopes;
   const values =
     typeof claim === "string"
       ? claim.split(/\s+/).filter(Boolean)
@@ -146,8 +158,7 @@ export async function verifyWorkosMcpToken(
     const payload = await (dependencies.verifyJwt ?? defaultVerifyJwt)(token, config);
     const sub = providerIdSchema.parse(payload.sub);
     const sid = providerIdSchema.parse(payload.sid);
-    const scopes = parseScopes(payload);
-    if (scopes.length === 0) throw new McpAuthenticationError();
+    const jwtScopes = parseScopes(payload);
 
     const rawIntrospection = await (
       dependencies.introspect ?? ((value) => defaultIntrospect(value, config))
@@ -164,15 +175,42 @@ export async function verifyWorkosMcpToken(
       throw new McpAuthenticationError();
     }
 
+    const introspectionScopes = parseScopes(introspection);
+    let scopes =
+      jwtScopes.length > 0 && introspectionScopes.length > 0
+        ? jwtScopes.filter((scope) => introspectionScopes.includes(scope))
+        : jwtScopes.length > 0
+          ? jwtScopes
+          : introspectionScopes;
+    if (jwtScopes.length > 0 && introspectionScopes.length > 0 && scopes.length === 0) {
+      throw new McpAuthenticationError();
+    }
+
     const ownerClaim = payload["urn:uredan:owner_id"];
-    const ownerId = ownerClaimSchema.parse(
-      ownerClaim === undefined
-        ? await (
-            dependencies.resolveOwnerId ??
-            ((providerUserId) => resolveStandaloneConnectOwnerId(config, providerUserId))
-          )(sub)
-        : ownerClaim
-    );
+    let ownerId: string;
+    if (scopes.length === 0) {
+      const resolved = resolvedAuthorizationSchema.parse(
+        await (
+          dependencies.resolveAuthorization ??
+          ((input) => resolveStandaloneConnectAuthorization(config, input))
+        )({ providerUserId: sub, clientId: introspection.client_id })
+      );
+      scopes = parseScopes({ scopes: resolved.scopes });
+      if (scopes.length === 0) throw new McpAuthenticationError();
+      ownerId = resolved.ownerId;
+      if (ownerClaim !== undefined && ownerClaimSchema.parse(ownerClaim) !== ownerId) {
+        throw new McpAuthenticationError();
+      }
+    } else {
+      ownerId = ownerClaimSchema.parse(
+        ownerClaim === undefined
+          ? await (
+              dependencies.resolveOwnerId ??
+              ((providerUserId) => resolveStandaloneConnectOwnerId(config, providerUserId))
+            )(sub)
+          : ownerClaim
+      );
+    }
 
     const tokenSubjectHash = digestSchema.parse(
       opaqueDigest(sub, config.grantHashSecret, "subject")

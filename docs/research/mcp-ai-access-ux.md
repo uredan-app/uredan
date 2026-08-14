@@ -289,6 +289,106 @@ remains the production MCP feature flag.
   callback no longer emits `user_consent_options_not_supported`, and complete
   an authenticated tool read before declaring the OAuth journey complete.
 
+## Production bearer scope and refresh correction
+
+Reviewed: 2026-08-14
+
+### User outcome and frequency
+
+An authenticated owner can connect Uredan to Codex once, use the granted MCP
+capabilities immediately, and keep using them across normal access-token
+refreshes. This is an occasional setup and recovery journey. Success means the
+first authenticated MCP request succeeds after consent and an expired access
+token refreshes without asking the owner to reconnect while the provider grant
+remains active.
+
+### Existing journey and regression surface
+
+The existing journey remains external client -> Uredan OAuth -> existing Uredan
+session or Google sign-in -> WorkOS consent -> external client. The standard
+flow step delta is zero. Cancellation still returns control to the external
+client, Settings still lists and revokes active connections, and the Planner is
+unchanged. The regression surface is OAuth discovery, requested scopes, token
+verification, owner resolution, exact resource and client binding, local grant
+persistence, revocation, refresh, and unauthenticated failure behavior.
+
+On 2026-08-14, production discovery returned the canonical Uredan resource and
+WorkOS authorization server successfully. Uredan completed `/auth/mcp` with a
+302 at 17:55:26 UTC, but every following `/mcp` request during the reported
+Codex reconnect failure returned 401. The current
+[WorkOS Connect token reference](https://workos.com/docs/reference/workos-connect/token/client-credentials-grant)
+does not guarantee a `scope` claim on its documented access token, while the
+[authorized-applications API](https://workos.com/docs/reference/authkit/user)
+returns the active grant's `granted_scopes`, exact `oauth_resource`, and OAuth
+client identity. The current
+[Codex MCP guidance](https://developers.openai.com/codex/mcp) states that Codex
+prefers protected-resource `scopes_supported`; WorkOS issues a refresh token
+only when authorization requests include `offline_access`.
+
+### Options and rejected alternatives
+
+1. Keep requiring custom scopes only from the JWT. Rejected because WorkOS does
+   not document that claim for Connect access tokens and production rejects the
+   resulting bearer before a tool can run.
+2. Treat an active token as permission for every Uredan tool. Rejected because
+   it would erase least-privilege consent and the capability registry's scope
+   boundary.
+3. Infer permissions from the OAuth client registration. Rejected because
+   configured application scopes are not the same as the owner's active grant.
+4. When the verified token and introspection response omit Uredan capability
+   scopes, resolve the matching active WorkOS authorized application by the
+   already-verified subject, client ID, and exact resource, and use only its
+   allowlisted `granted_scopes`. Also advertise `offline_access` for client token
+   persistence while continuing to exclude it from application capabilities.
+   Selected because it uses provider-authoritative consent without broadening a
+   token, preserves revocation, and enables the refresh flow Codex already
+   supports.
+
+### Recommended integration and before/after steps
+
+Before: complete the existing OAuth steps, return to Codex, receive an immediate
+401 when the WorkOS access token omits a custom scope claim, then see Reconnect;
+later token expiry also has no guaranteed refresh token. After: complete the
+same OAuth steps, verify signature, issuer, audience, expiry, introspection,
+subject, session, and client, resolve the exact active provider grant only when
+the token supplies no Uredan scopes, persist the same owner-scoped local grant,
+and continue. Codex requests `offline_access` with the resource scopes and can
+refresh normally. No Uredan UI or external consent step is added.
+
+### State, responsive, accessibility, and data contract
+
+There is no Uredan-rendered layout change, so desktop, 375 px mobile, keyboard,
+touch, focus, reduced motion, loading, empty, disabled, read-only, rollback, and
+destructive presentation behavior remains unchanged. The external client owns
+its existing loading and reconnect presentation. Provider or network failure
+remains a generic 401/503 without exposing credentials or identity.
+
+JWT and introspection agreement remains mandatory before provider grant lookup.
+The lookup must match one WorkOS user, the verified OAuth client ID, and the
+exact Uredan resource. Only known Uredan capability scopes enter the application
+principal; `openid`, `profile`, `email`, and `offline_access` never become tool
+permissions. The validated WorkOS external owner ID and the active local grant
+remain required. Revocation stays server-authoritative, and rollback remains
+`UREDAN_MCP_ENABLED=false`.
+
+### Verification plan
+
+- Assert protected-resource metadata includes `offline_access` alongside every
+  Uredan capability scope, while capability parsing still ignores it.
+- Accept a verified active WorkOS token without a custom scope claim only when
+  exactly one provider grant matches its subject, client, and resource and that
+  grant contains an allowlisted Uredan scope.
+- Reject missing, mismatched, duplicated, revoked, wrong-resource, unknown-only,
+  and provider-unavailable grants; retain the narrower intersection when the
+  token or introspection response does assert Uredan scopes.
+- Re-run metadata, WorkOS adapter, bearer verification, MCP route and protocol,
+  Settings revocation, parity, architecture, formatting, lint, typecheck, tests,
+  and production builds.
+- After protected production promotion, reconnect from Codex, invoke a read-only
+  tool, confirm a non-revoked Settings connection, and verify privacy-safe logs.
+  Do not claim refresh success until a controlled expired-token refresh or an
+  equivalent provider/client test succeeds.
+
 ## Plugin marketplace distribution extension
 
 Status: Accepted implementation brief

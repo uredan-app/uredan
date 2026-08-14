@@ -4,6 +4,7 @@ import type { WorkosMcpConfig } from "../src/config";
 import {
   completeStandaloneConnect,
   deleteStandaloneConnectUser,
+  resolveStandaloneConnectAuthorization,
   resolveStandaloneConnectOwnerId,
   revokeAuthorizedMcpApplication
 } from "../src/workos";
@@ -90,6 +91,94 @@ describe("WorkOS Standalone Connect adapter", () => {
       operation: "get-user-response",
       status: 200
     });
+  });
+
+  it("resolves scopes only from the exact subject, client, and resource authorization", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          id: "user_workos",
+          external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+        })
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              granted_scopes: ["tasks:read", "offline_access"],
+              oauth_resource: "https://app.uredan.test/mcp",
+              application: {
+                id: "conn_app_123",
+                client_id: "client_123",
+                name: "Codex"
+              }
+            },
+            {
+              granted_scopes: ["tasks:write"],
+              oauth_resource: "https://another-resource.test/mcp",
+              application: {
+                id: "conn_app_456",
+                client_id: "client_123",
+                name: "Other"
+              }
+            }
+          ]
+        })
+      );
+
+    await expect(
+      resolveStandaloneConnectAuthorization(
+        config,
+        { providerUserId: "user_workos", clientId: "client_123" },
+        request
+      )
+    ).resolves.toEqual({
+      ownerId: "674025ac-5930-46d2-98e1-4fb9f6b61c8d",
+      scopes: ["tasks:read", "offline_access"]
+    });
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://api.workos.com/user_management/users/user_workos",
+      "https://api.workos.com/user_management/users/user_workos/authorized_applications?limit=100"
+    ]);
+  });
+
+  it("fails closed when the exact provider authorization is missing or ambiguous", async () => {
+    const user = {
+      id: "user_workos",
+      external_id: "674025ac-5930-46d2-98e1-4fb9f6b61c8d"
+    };
+    const grant = {
+      granted_scopes: ["tasks:read"],
+      oauth_resource: "https://app.uredan.test/mcp",
+      application: {
+        id: "conn_app_123",
+        client_id: "client_123",
+        name: "Codex"
+      }
+    };
+
+    for (const data of [
+      [{ ...grant, application: { ...grant.application, client_id: "other_client" } }],
+      [{ ...grant, oauth_resource: "https://another-resource.test/mcp" }],
+      [grant, { ...grant, application: { ...grant.application, id: "conn_app_456" } }]
+    ]) {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json(user))
+        .mockResolvedValueOnce(json({ data }));
+      await expect(
+        resolveStandaloneConnectAuthorization(
+          config,
+          { providerUserId: "user_workos", clientId: "client_123" },
+          request
+        )
+      ).rejects.toMatchObject({
+        name: "McpProviderError",
+        operation: "resolve-authorization-response",
+        status: 200
+      });
+    }
   });
 
   it("rejects a provider-controlled off-origin redirect", async () => {
