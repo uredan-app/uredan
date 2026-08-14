@@ -4,7 +4,9 @@ import {
   AUTHENTICATED_PRODUCT_IDENTITY_ID,
   ProductShellActions,
   ProductShellCenter,
-  useAuthenticatedProductShell
+  useAuthenticatedProductShell,
+  useProductShellAccount,
+  useProductShellQuickAdd
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
@@ -84,6 +86,7 @@ import {
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
+import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { isTextEditingTarget, visibleTaskIds } from "@/lib/task-selection";
 import {
@@ -314,7 +317,6 @@ import {
   plannedRepeatTimeBreakdownItem,
   restoreFocusAfterPendingAction,
   restoreFocusAfterNotificationDismissal,
-  initials,
   taskGroupLabel,
   createTaskDayOptions,
   createTaskId,
@@ -1451,6 +1453,14 @@ export function PlannerClient({
       );
     } catch {
       setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  async function openTaskInCodex(task: PlannerTask) {
+    try {
+      await openCodexTaskHandoff(task);
+    } catch {
+      setActionAnnouncement("The task could not be opened in Codex. Try again.");
     }
   }
 
@@ -3980,7 +3990,22 @@ export function PlannerClient({
   }
 
   const weekLabel = getPlannerWeekLabel(startDate, today);
-  const userInitials = initials(user.name, user.email);
+  useProductShellQuickAdd({
+    disabled: quickAddReadOnly,
+    expanded: quickAddOpen,
+    shortcutReady: true,
+    onActivate: (trigger) => {
+      quickAddTriggerRef.current = trigger;
+      setQuickAddOpen(true);
+    }
+  });
+  useProductShellAccount({
+    name: user.name ?? null,
+    email: user.email,
+    onOpenBilling: openPricing,
+    onOpenSettings: openSettings,
+    onSignOut: () => void signOut()
+  });
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const completedBraindumpTasks =
@@ -4178,6 +4203,7 @@ export function PlannerClient({
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
       onEdit: (selectedTask, event) => handleTaskActivation(selectedTask, group, event),
       onContextMenuOpen: handleTaskContextMenuOpen,
+      onOpenInCodex: openTaskInCodex,
       onCopySelection: copySelectedTasks,
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || quickAddOffline || placementControlsDisabled,
@@ -4719,13 +4745,9 @@ export function PlannerClient({
           onCopyOfflineItem={(title) => void copyOfflineCapture(title)}
           onDeleteOfflineItem={(itemId) => void deleteOfflineCapture(itemId)}
           onNextWeek={() => shiftWeek(1)}
-          onOpenPricing={openPricing}
-          onOpenQuickAdd={() => setQuickAddOpen(true)}
-          onOpenSettings={openSettings}
           onPreviousWeek={() => shiftWeek(-1)}
           onRetryOfflineItem={(itemId) => void retryOfflineCapture(itemId)}
           onReturnToToday={returnToToday}
-          onSignOut={() => void signOut()}
           onToggleTimeline={() => {
             setShowWeeklyBacklog(false);
             setTimelinePanelOpen((current) => {
@@ -4735,12 +4757,8 @@ export function PlannerClient({
             });
           }}
           plannerMode={plannerMode}
-          quickAddReadOnly={quickAddReadOnly}
-          quickAddTriggerRef={quickAddTriggerRef}
           timelinePanelOpen={timelinePanelOpen}
           timelinePanelToggleRef={timelinePanelToggleRef}
-          user={user}
-          userInitials={userInitials}
           weekLabel={weekLabel}
         />
 

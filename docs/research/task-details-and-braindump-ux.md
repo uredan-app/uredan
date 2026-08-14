@@ -298,9 +298,10 @@ and MCP task create/update paths. Persisted legacy reads retain their wider
 
 ### State and verification contract
 
-- The visible details header contains only **Task details** and Close/Back; the
-  modal's screen-reader title may still include the task title so simultaneous
-  dialogs remain distinguishable.
+- The visible details header contains **Task details**, the presentation-only
+  **Open in Codex** action accepted by ADR 0033, and Close/Back; the modal's
+  screen-reader title may still include the task title so simultaneous dialogs
+  remain distinguishable.
 - Long title and notes fields wrap and scroll inside the existing bounded
   desktop/full-screen mobile dialog without page overflow at 375 px and 200%
   zoom. Touch targets and focus order do not change.

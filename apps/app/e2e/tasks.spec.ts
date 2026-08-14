@@ -506,6 +506,7 @@ test("opens Task Library details, saves changes, and restores row focus", async 
   }
   const inspector = page.locator("[data-task-inspector]");
   await expect(inspector.getByRole("heading", { name: "Task details" })).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Open in Codex" })).toBeVisible();
   await expect(
     page.getByRole("dialog", { name: "Task details for Review launch notes" })
   ).toHaveAttribute("aria-modal", "true");
@@ -817,12 +818,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
     name: "Actions for Book the dentist appointment"
   });
   const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
-  await expect(openInCodex).toHaveAttribute("href", /^codex:\/\/new\?/);
-  const codexLink = new URL((await openInCodex.getAttribute("href")) ?? "");
-  expect(codexLink.searchParams.get("prompt")).toContain(
-    "Work on this Uredan task:\n\nBook the dentist appointment"
-  );
-  expect(codexLink.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
+  await expect(openInCodex).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -1564,5 +1560,5 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   await expect(tasksItem).toHaveAttribute("aria-current", "page");
   await expect(tasksItem).toHaveClass(/bg-accent/);
   await expect(navigation.getByRole("link", { name: "Account" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open account settings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
 });

@@ -62,10 +62,7 @@ test("appearance settings remain usable at every supported viewport", async ({ p
   await gotoAppearanceSettings(page);
 
   const viewportWidth = page.viewportSize()!.width;
-  await expect(page.getByRole("link", { name: "Account settings" })).toHaveAttribute(
-    "aria-current",
-    "page"
-  );
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
   const authenticatedShell = page.locator("[data-authenticated-product-shell]");
   await expect(authenticatedShell).toBeVisible();
   await expect(authenticatedShell.locator('[data-slot="alpha-flag"]')).toHaveCount(0);
@@ -160,7 +157,7 @@ test("settings navigation opens one canonical section page at a time", async ({
   await expect(page.getByRole("heading", { level: 2, name: "Planning" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toHaveCount(0);
   await expect(page.locator("[data-quick-add-trigger]:visible")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Account settings" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toHaveCount(1);
 
   await page.goBack();
   await expect(page).toHaveURL(/\/settings\/profile$/);

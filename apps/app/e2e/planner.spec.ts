@@ -295,14 +295,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
   const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
-  await expect(openInCodex).toHaveAttribute("href", /^codex:\/\/new\?/);
-  const codexLink = new URL((await openInCodex.getAttribute("href")) ?? "");
-  expect(codexLink.searchParams.get("prompt")).toBe(
-    "Work on this Uredan task:\n\n" +
-      "Shape the day before it shapes you\n\n" +
-      "Choose the one outcome that would make today feel complete."
-  );
-  expect(codexLink.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
+  await expect(openInCodex).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -360,9 +353,12 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(secondTask.getByRole("article")).not.toHaveAttribute("data-selected");
 
   await firstDetails.click();
-  await expect(
-    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
-  ).toBeVisible();
+  const taskDetailsDialog = page.getByRole("dialog", {
+    name: "Task details for Shape the day before it shapes you"
+  });
+  await expect(taskDetailsDialog).toBeVisible();
+  await expect(taskDetailsDialog.getByRole("button", { name: "Open in Codex" })).toBeVisible();
+  await expectNoDocumentOverflow(page);
 });
 
 test("sets task status from the desktop Planner context menu", async ({ page }, testInfo) => {
@@ -2537,6 +2533,73 @@ test("supports the account menu by keyboard and discloses the read-only contract
   await expect(pricing).toContainText("€7.99/week");
   await expect(pricing).toContainText("€407.49 billed once yearly");
   await expect(pricing).toContainText("your tasks stay safe if access becomes read-only");
+});
+
+test("keeps New task and the account menu mounted across product routes", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference verifies persistent authenticated header actions."
+  );
+  await gotoPlanner(page);
+
+  const newTask = page.getByRole("button", { name: "New task" });
+  const accountMenu = page.getByRole("button", { name: /Open account menu for/ });
+  const newTaskHandle = await newTask.elementHandle();
+  const accountMenuHandle = await accountMenu.elementHandle();
+  expect(newTaskHandle).not.toBeNull();
+  expect(accountMenuHandle).not.toBeNull();
+
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await expect(page).toHaveURL(/\/tasks\/today$/);
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  expect(
+    await newTaskHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-new-task-trigger]")
+    )
+  ).toBe(true);
+  expect(
+    await accountMenuHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-account-trigger]")
+    )
+  ).toBe(true);
+
+  await newTask.click();
+  const tasksQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(tasksQuickAdd).toBeVisible();
+  await tasksQuickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  await expect(newTask).toBeFocused();
+
+  await accountMenu.click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  expect(
+    await newTaskHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-new-task-trigger]")
+    )
+  ).toBe(true);
+  expect(
+    await accountMenuHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-account-trigger]")
+    )
+  ).toBe(true);
+
+  await newTask.click();
+  const settingsQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(settingsQuickAdd).toBeVisible();
+  await settingsQuickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  await expect(newTask).toBeFocused();
 });
 
 test("keeps checkout failure visible above the open pricing dialog", async ({ page }, testInfo) => {

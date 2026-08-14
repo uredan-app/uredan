@@ -1267,6 +1267,17 @@ and the labelled Close action all dismiss the same dialog without changing the
 URL or the planner's horizontal scroll position. Browser Forward may restore a
 still-existing task; a stale or deleted task removes its history marker.
 
+The task-details header keeps **Task details** at the leading edge and groups
+**Open in Codex** immediately before Close or Back. The Codex action uses the
+same Markdown task export as **Copy as Markdown**, adds the explicit Uredan task
+ID, and opens a reviewable unsent local composer through the accepted deep-link
+handoff in ADR 0033. At narrow widths it may show only the labelled external-link
+icon with the shared hover explanation while retaining a 44 px touch target.
+Preparing checklist content may make only that action pending; failure keeps the
+dialog open, returns focus to the action, and reports one inline retryable error.
+The action remains presentation-only and never changes task state, logs the
+prompt, or adds a task capability.
+
 At 768 px and wider, keep the dialog centered with a bounded width and height.
 Below 768 px, fill the viewport and respect safe-area insets. The background is
 inert in both cases. Dismissal returns focus to the exact originating task
