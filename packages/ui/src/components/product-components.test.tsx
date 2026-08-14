@@ -611,7 +611,7 @@ describe("shared product components", () => {
     expect(html).not.toContain("block truncate text-[0.9375rem]");
   });
 
-  it("uses an assigned priority circle and plain accessible due date instead of badges", () => {
+  it("uses an assigned priority flag and plain accessible due date instead of badges", () => {
     const html = renderToStaticMarkup(
       <TaskCard
         task={{
@@ -625,7 +625,8 @@ describe("shared product components", () => {
 
     expect(html).toContain('data-task-priority="high"');
     expect(html).toContain('aria-label="High priority"');
-    expect(html).toContain("border-error-foreground bg-error-foreground");
+    expect(html).toContain("lucide-flag-triangle-right");
+    expect(html).toContain("text-error-foreground");
     expect(html).toContain("text-muted-foreground");
     expect(html).toContain('aria-label="Overdue: Jul 26"');
     expect(html).toContain('aria-hidden="true">Jul 26</span>');

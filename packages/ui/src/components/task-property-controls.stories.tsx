@@ -27,11 +27,12 @@ export const Priority: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      canvas.getByRole("button", {
-        name: "Priority for Prepare weekly review: Medium priority"
-      })
-    );
+    const trigger = canvas.getByRole("button", {
+      name: "Priority for Prepare weekly review: Medium priority"
+    });
+    const indicator = trigger.querySelector<SVGElement>('[data-task-priority="medium"]')!;
+    await expect(indicator).toHaveClass("lucide-flag-triangle-right", "text-warning");
+    await userEvent.click(trigger);
     await userEvent.click(body.getByRole("button", { name: "High priority" }));
     await expect(args.onSelect).toHaveBeenCalledWith("high");
     await waitFor(async () => {
@@ -48,15 +49,15 @@ export const NoPriority: Story = {
       name: "Priority for Prepare weekly review: No priority"
     });
     await expect(trigger).toBeVisible();
-    const indicator = canvasElement.querySelector<HTMLElement>('[data-task-priority="none"]')!;
+    const indicator = canvasElement.querySelector<SVGElement>('[data-task-priority="none"]')!;
     await expect(indicator).toBeVisible();
-    await expect(indicator).toHaveClass("border-2", "border-current", "bg-background");
+    await expect(indicator).toHaveClass("lucide-flag-triangle-right", "text-current");
     await expect(trigger).toHaveClass("hover:text-accent-foreground");
     const idleColor = getComputedStyle(trigger).color;
-    await expect(getComputedStyle(indicator).borderTopColor).toBe(idleColor);
+    await expect(getComputedStyle(indicator).color).toBe(idleColor);
     await userEvent.hover(trigger);
     await waitFor(() => {
-      expect(getComputedStyle(indicator).borderTopColor).toBe(getComputedStyle(trigger).color);
+      expect(getComputedStyle(indicator).color).toBe(getComputedStyle(trigger).color);
     });
   }
 };

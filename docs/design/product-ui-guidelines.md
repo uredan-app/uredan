@@ -913,7 +913,7 @@ A compact task row contains:
    Reopen renders a filled semantic-success circle with a contrasting
    checkmark so completion is immediately visible without relying on color or
    title decoration alone.
-4. Stable clock, priority-circle, List, due-date, and Labels control slots on
+4. Stable clock, priority-flag, List, due-date, and Labels control slots on
    writable rows. On a desktop fine pointer, a truly unset duration, priority,
    List, due date, or Labels action may collapse to zero visual width at rest and be
    revealed by card hover or `focus-within`; its DOM order remains stable so
@@ -921,8 +921,10 @@ A compact task row contains:
    unexplained gaps between assigned values. Touch layouts keep every writable action visible. A
    set duration adds a compact planned-time value: minutes below one hour and
    hours plus any remaining minutes from one hour onward. Touch layouts keep
-   an unset writable priority action visible. Visible picker options and
-   accessible names state priority in text.
+   an unset writable priority action visible. Priority uses the Lucide
+   `FlagTriangleRight` icon: assigned values apply their semantic priority
+   color to the flag, while no priority uses the neutral foreground. Visible
+   picker options and accessible names state priority in text.
    The Labels action shows at most two assigned names with their small colored
    tag glyph on the left plus a count; its anchored picker retains visible
    names and checkbox semantics. An active or paused repeat uses the same

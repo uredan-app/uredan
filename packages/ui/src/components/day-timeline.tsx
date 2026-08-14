@@ -183,7 +183,7 @@ function TimelineTaskMetadata({ task }: { task: DayTimelineTask }) {
     >
       {priority !== "none" ? (
         <span className="inline-flex shrink-0 items-center gap-1">
-          <TaskPriorityIndicator priority={priority} decorative className="size-2" />
+          <TaskPriorityIndicator priority={priority} decorative />
           <span>{timelinePriorityLabels[priority]}</span>
         </span>
       ) : null}
