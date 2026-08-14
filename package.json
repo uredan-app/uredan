@@ -18,6 +18,7 @@
     "dev:app": "turbo run dev --filter=@uredan/app",
     "dev:web": "turbo run dev --filter=@uredan/web",
     "format": "prettier --write .",
+    "format:changed": "node scripts/format-changed.mjs",
     "format:check": "prettier --check .",
     "lint": "biome lint scripts && turbo run lint",
     "mcp:check": "node scripts/mcp-check.mjs && node scripts/check-mcp.mjs",

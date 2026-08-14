@@ -42,17 +42,37 @@ describe("CI impact classification", () => {
     });
   });
 
-  it("runs database and browser checks for application API changes", () => {
+  it("keeps server-only application API changes out of generic browser smoke", () => {
     expect(classifyCiImpact(["apps/app/src/app/api/tasks/route.ts"])).toEqual({
       all: false,
       app: true,
-      browser: true,
+      browser: false,
       code: true,
       database: true,
       release: true,
       storybook: false,
       web: false
     });
+  });
+
+  it("keeps server helpers and unit-only changes out of generic browser smoke", () => {
+    expect(classifyCiImpact(["apps/app/src/lib/planner-server.ts"])).toMatchObject({
+      app: true,
+      browser: false,
+      database: true
+    });
+    expect(classifyCiImpact(["apps/app/src/app/api/tasks/route.test.ts"])).toMatchObject({
+      app: false,
+      browser: false,
+      code: true,
+      database: true,
+      release: false
+    });
+  });
+
+  it("retains browser smoke for client libraries and end-to-end tests", () => {
+    expect(classifyCiImpact(["apps/app/src/lib/task-system-client.ts"]).browser).toBe(true);
+    expect(classifyCiImpact(["apps/app/e2e/planner.spec.ts"]).browser).toBe(true);
   });
 
   it("runs database coverage for provider-neutral capability changes", () => {
@@ -77,6 +97,7 @@ describe("CI impact classification", () => {
       ])
     ).toMatchObject({
       app: false,
+      browser: true,
       code: true,
       release: false,
       storybook: true,

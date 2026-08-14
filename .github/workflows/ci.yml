@@ -40,25 +40,19 @@ env:
   TURBO_SCM_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
-  validate:
-    name: Validate monorepo
+  classify:
+    name: Classify CI impact
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: uredan_test
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d uredan_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 3
+    outputs:
+      all: ${{ steps.impact.outputs.all }}
+      app: ${{ steps.impact.outputs.app }}
+      browser: ${{ steps.impact.outputs.browser }}
+      code: ${{ steps.impact.outputs.code }}
+      database: ${{ steps.impact.outputs.database }}
+      storybook: ${{ steps.impact.outputs.storybook }}
+      web: ${{ steps.impact.outputs.web }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -80,6 +74,114 @@ jobs:
             node scripts/ci-impact.mjs --all --github-output "$GITHUB_OUTPUT"
           fi
 
+  quality:
+    name: Quality and unit tests
+    needs: classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Restore reusable Turbo cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-quality-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ runner.arch }}-quality-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Check affected formatting
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            pnpm format:changed --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            pnpm format:changed --all
+          fi
+
+      - name: Check architecture policies
+        run: pnpm check:architecture
+
+      - name: Check MCP capability parity
+        run: pnpm mcp:check
+
+      - name: Check plugin distribution package
+        run: pnpm plugins:check
+
+      - name: Lint affected workspaces
+        if: needs.classify.outputs.code == 'true'
+        run: |
+          if [[ "${{ needs.classify.outputs.all }}" == "true" ]]; then
+            pnpm lint
+          else
+            pnpm exec biome lint scripts
+            pnpm exec turbo run lint --affected
+          fi
+
+      - name: Typecheck affected workspaces
+        if: needs.classify.outputs.code == 'true'
+        run: |
+          if [[ "${{ needs.classify.outputs.all }}" == "true" ]]; then
+            pnpm typecheck
+          else
+            pnpm exec turbo run typecheck --affected
+          fi
+
+      - name: Test affected workspaces
+        if: needs.classify.outputs.code == 'true'
+        env:
+          VITEST_CHANGED_BASE: ${{ github.event.pull_request.base.sha || '' }}
+          VITEST_CHANGED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "${{ needs.classify.outputs.all }}" == "true" ]]; then
+            VITEST_FORCE_FULL=1 pnpm test
+          else
+            pnpm test:scripts
+            pnpm exec turbo run test --affected --filter=!@uredan/storybook
+          fi
+
+  database:
+    name: PostgreSQL and migration integration
+    needs: classify
+    if: needs.classify.outputs.database == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: uredan_test
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d uredan_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
       - name: Install pnpm
         uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
 
@@ -92,60 +194,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
 
-      - name: Check formatting
-        run: pnpm format:check
-
-      - name: Check architecture policies
-        run: pnpm check:architecture
-
-      - name: Check MCP capability parity
-        run: pnpm mcp:check
-
-      - name: Check plugin distribution package
-        run: pnpm plugins:check
-
-      - name: Lint affected workspaces
-        if: steps.impact.outputs.code == 'true'
-        run: |
-          if [[ "${{ steps.impact.outputs.all }}" == "true" ]]; then
-            pnpm lint
-          else
-            pnpm exec biome lint scripts
-            pnpm exec turbo run lint --affected
-          fi
-
       - name: Validate migrations
-        if: steps.impact.outputs.database == 'true'
         run: pnpm db:check
 
-      - name: Typecheck affected workspaces
-        if: steps.impact.outputs.code == 'true'
-        run: |
-          if [[ "${{ steps.impact.outputs.all }}" == "true" ]]; then
-            pnpm typecheck
-          else
-            pnpm exec turbo run typecheck --affected
-          fi
-
-      - name: Test affected workspaces
-        if: steps.impact.outputs.code == 'true'
-        run: |
-          if [[ "${{ steps.impact.outputs.all }}" == "true" ]]; then
-            pnpm test
-          else
-            pnpm test:scripts
-            pnpm exec turbo run test --affected --filter=!@uredan/storybook
-          fi
-
       - name: Prepare managed Auth schema fixture
-        if: steps.impact.outputs.database == 'true'
         run: >-
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1
           -c 'create schema if not exists neon_auth'
           -c 'create table if not exists neon_auth."user" (id uuid primary key)'
 
       - name: Prepare isolated migration test database
-        if: steps.impact.outputs.database == 'true'
         run: |
           psql postgresql://postgres:postgres@localhost:5432/postgres \
             -v ON_ERROR_STOP=1 \
@@ -155,26 +213,17 @@ jobs:
             -c 'create table if not exists neon_auth."user" (id uuid primary key)'
 
       - name: Apply complete migration chain
-        if: steps.impact.outputs.database == 'true'
         run: pnpm --filter @uredan/db db:migrate
 
       - name: Prove migration idempotence
-        if: steps.impact.outputs.database == 'true'
         run: pnpm --filter @uredan/db db:migrate
 
       - name: Run application PostgreSQL integration tests
-        if: steps.impact.outputs.database == 'true'
         env:
           UREDAN_RUN_DB_INTEGRATION: "1"
-        run: >-
-          pnpm --filter @uredan/app exec vitest run
-          src/app/api/tasks/live-postgres.integration.test.ts
-          src/app/api/sync/live-postgres.integration.test.ts
-          src/lib/advanced-task-persistence-import-large.integration.test.ts
-          --no-file-parallelism
+        run: pnpm --filter @uredan/app test:db
 
       - name: Run database capability integration tests
-        if: steps.impact.outputs.database == 'true'
         env:
           UREDAN_RUN_DB_INTEGRATION: "1"
         run: >-
@@ -185,7 +234,6 @@ jobs:
           --no-file-parallelism
 
       - name: Run migration-runner integration tests
-        if: steps.impact.outputs.database == 'true'
         env:
           UREDAN_RUN_MIGRATION_INTEGRATION: "1"
         run: >-
@@ -193,32 +241,65 @@ jobs:
           tests/migrations.integration.test.mjs
           --no-file-parallelism
 
+  product:
+    name: Browser and product validation
+    needs: classify
+    if: >-
+      needs.classify.outputs.app == 'true' ||
+      needs.classify.outputs.browser == 'true' ||
+      needs.classify.outputs.storybook == 'true' ||
+      needs.classify.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Restore reusable Turbo cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-product-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ runner.arch }}-product-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
       - name: Install Chromium
-        if: steps.impact.outputs.browser == 'true' || steps.impact.outputs.storybook == 'true'
+        if: needs.classify.outputs.browser == 'true' || needs.classify.outputs.storybook == 'true'
         run: pnpm --filter @uredan/app exec playwright install --with-deps chromium
 
       - name: Build Storybook
-        if: steps.impact.outputs.storybook == 'true'
+        if: needs.classify.outputs.storybook == 'true'
         run: pnpm storybook:build
 
       - name: Test Storybook interactions and accessibility
-        if: steps.impact.outputs.storybook == 'true'
+        if: needs.classify.outputs.storybook == 'true'
         run: pnpm storybook:test
 
       - name: Run critical mobile and desktop browser smoke
-        if: steps.impact.outputs.browser == 'true'
+        if: needs.classify.outputs.browser == 'true'
         run: pnpm test:e2e:smoke
 
       - name: Check Vercel preview builds
         id: vercel
         if: >-
           github.event_name == 'pull_request' &&
-          (steps.impact.outputs.app == 'true' || steps.impact.outputs.web == 'true')
+          (needs.classify.outputs.app == 'true' || needs.classify.outputs.web == 'true')
         env:
-          APP_REQUIRED: ${{ steps.impact.outputs.app }}
+          APP_REQUIRED: ${{ needs.classify.outputs.app }}
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          WEB_REQUIRED: ${{ steps.impact.outputs.web }}
+          WEB_REQUIRED: ${{ needs.classify.outputs.web }}
         run: |
           contexts=()
           if [[ "$APP_REQUIRED" == "true" ]]; then
@@ -236,11 +317,11 @@ jobs:
       - name: Build production applications when previews are unavailable
         if: >-
           success() &&
-          (steps.impact.outputs.app == 'true' || steps.impact.outputs.web == 'true') &&
+          (needs.classify.outputs.app == 'true' || needs.classify.outputs.web == 'true') &&
           steps.vercel.outputs.available != 'true'
         env:
-          APP_REQUIRED: ${{ steps.impact.outputs.app }}
-          WEB_REQUIRED: ${{ steps.impact.outputs.web }}
+          APP_REQUIRED: ${{ needs.classify.outputs.app }}
+          WEB_REQUIRED: ${{ needs.classify.outputs.web }}
         run: |
           if [[ "$APP_REQUIRED" == "true" && "$WEB_REQUIRED" == "true" ]]; then
             pnpm build:products
@@ -257,10 +338,53 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ci-diagnostics-${{ github.run_id }}
+          name: product-diagnostics-${{ github.run_id }}
           path: |
             apps/app/playwright-report
             apps/app/test-results
             apps/storybook/storybook-static
           if-no-files-found: ignore
           retention-days: 14
+
+  validate:
+    name: Validate monorepo
+    needs: [classify, quality, database, product]
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every affected macro-lane to pass
+        env:
+          APP_REQUIRED: ${{ needs.classify.outputs.app }}
+          BROWSER_REQUIRED: ${{ needs.classify.outputs.browser }}
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          DATABASE_REQUIRED: ${{ needs.classify.outputs.database }}
+          DATABASE_RESULT: ${{ needs.database.result }}
+          PRODUCT_RESULT: ${{ needs.product.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          STORYBOOK_REQUIRED: ${{ needs.classify.outputs.storybook }}
+          WEB_REQUIRED: ${{ needs.classify.outputs.web }}
+        run: |
+          if [[ "$CLASSIFY_RESULT" != "success" || "$QUALITY_RESULT" != "success" ]]; then
+            echo "::error::Classification and quality/unit validation must pass."
+            exit 1
+          fi
+
+          if [[ "$DATABASE_REQUIRED" == "true" && "$DATABASE_RESULT" != "success" ]]; then
+            echo "::error::Affected PostgreSQL and migration validation must pass."
+            exit 1
+          fi
+
+          product_required=false
+          if [[ "$APP_REQUIRED" == "true" || "$BROWSER_REQUIRED" == "true" || \
+            "$STORYBOOK_REQUIRED" == "true" || "$WEB_REQUIRED" == "true" ]]; then
+            product_required=true
+          fi
+          if [[ "$product_required" == "true" && "$PRODUCT_RESULT" != "success" ]]; then
+            echo "::error::Affected browser and product validation must pass."
+            exit 1
+          fi
+
+          echo "All affected CI macro-lanes passed."
