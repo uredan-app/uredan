@@ -1,6 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "globalDependencies": [".env", ".env.local", ".env.*.local"],
+  "globalDependencies": [".env", ".env.local", ".env.*.local", "scripts/run-app-tests.mjs"],
   "globalEnv": [
     "CI",
     "NEXT_PUBLIC_APP_URL",
@@ -46,9 +46,14 @@
       "outputs": [".next/**", "!.next/cache/**"]
     },
     "@uredan/app#test": {
-      "cache": false,
       "dependsOn": ["^build"],
-      "env": ["DATABASE_URL", "UREDAN_RUN_DB_INTEGRATION", "VERCEL_ENV"]
+      "env": [
+        "DATABASE_URL",
+        "VERCEL_ENV",
+        "VITEST_CHANGED_BASE",
+        "VITEST_CHANGED_HEAD",
+        "VITEST_FORCE_FULL"
+      ]
     },
     "@uredan/db#test": {
       "cache": false,

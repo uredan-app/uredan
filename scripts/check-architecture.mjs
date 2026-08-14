@@ -155,9 +155,17 @@ try {
     "converted_to_draft",
     "cancel-in-progress: true",
     "statuses: read",
+    "name: Classify CI impact",
+    "name: Quality and unit tests",
+    "name: PostgreSQL and migration integration",
+    "name: Browser and product validation",
     "name: Validate monorepo",
+    "needs: [classify, quality, database, product]",
+    "pnpm format:changed",
     "node scripts/ci-impact.mjs",
     "node scripts/vercel-preview-status.mjs",
+    "actions/cache@",
+    "VITEST_CHANGED_BASE",
     "Vercel – uredan-app",
     "Vercel – uredan-web"
   ];
@@ -168,9 +176,24 @@ try {
       );
     }
   }
-  if (workflow.match(/^\s*runs-on:\s+/gm)?.length !== 1) {
+  if (workflow.match(/^\s*runs-on:\s+ubuntu-latest\s*$/gm)?.length !== 5) {
     violations.push(
-      `${pullRequestWorkflowPath}: pull-request validation must retain one hosted job and one minute-rounding boundary.`
+      `${pullRequestWorkflowPath}: pull-request validation must retain one classifier, three macro-lanes, one required aggregator, and standard runners.`
+    );
+  }
+  if (workflow.match(/^\s*runs-on:\s+.+$/gm)?.length !== 5) {
+    violations.push(
+      `${pullRequestWorkflowPath}: pull-request validation must not add unreviewed runner jobs.`
+    );
+  }
+  if (workflow.match(/^\s*uses:\s+actions\/cache@/gm)?.length !== 2) {
+    violations.push(
+      `${pullRequestWorkflowPath}: only the quality and product lanes may persist reusable Turbo caches.`
+    );
+  }
+  if (workflow.match(/^\s*image:\s+postgres:/gm)?.length !== 1) {
+    violations.push(
+      `${pullRequestWorkflowPath}: PostgreSQL must remain isolated to one uncached integration lane.`
     );
   }
 } catch {

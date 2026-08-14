@@ -8,20 +8,34 @@ pnpm test
 
 ## Pull-request and full CI
 
-Pull-request CI uses one always-required `Validate monorepo` job. It performs one checkout and
-dependency installation, then runs the applicable validation in fail-fast order so a cheap policy
-failure does not start later browser or build work. Formatting, architecture, MCP parity, plugin
-packaging, lint, migration policy, typechecking, unit tests, affected product builds, Storybook,
-focused Chromium smoke, and the opt-in PostgreSQL suites remain merge-blocking when applicable.
-Draft pull requests do not acquire a runner; `ready_for_review` starts validation and
-`converted_to_draft` cancels stale work.
+Pull-request CI retains one always-required `Validate monorepo` status. A small classifier starts
+up to three parallel macro-lanes for quality and unit tests, PostgreSQL and migration integration,
+and browser plus product validation. A lightweight aggregator succeeds only when every affected
+lane succeeds. Formatting, architecture, MCP parity, plugin packaging, lint, migration policy,
+typechecking, unit tests, affected product builds, Storybook, focused Chromium smoke, and the
+opt-in PostgreSQL suites therefore remain merge-blocking when applicable. Draft pull requests do
+not acquire a runner; `ready_for_review` starts validation and `converted_to_draft` cancels stale
+work.
+
+The quality and product lanes restore lane-scoped `.turbo/cache` artifacts. Ordinary app changes
+run Vitest tests related to the exact base/head comparison; package manifests, root task graphs,
+test configuration, missing comparison metadata, and manual validation run the complete app unit
+suite. The app unit command explicitly disables live PostgreSQL integration so its successful
+result is safe to cache. PostgreSQL suites use the separate `test:db` command and always execute
+uncached against the disposable service database.
+
+Formatting checks added and modified files through `pnpm format:changed --base <sha> --head <sha>`.
+Prettier configuration, package metadata, an empty comparison, or manual validation fails open to
+the full `pnpm format:check` contract.
 
 `scripts/ci-impact.mjs` classifies the pull-request diff. Application API, server persistence,
 provider-neutral capability, database, authentication, billing, MCP, release-controller, workflow,
 and root task-graph changes run the disposable PostgreSQL and migration-runner suites. Shared UI,
-brand, and Storybook changes run Storybook interactions and accessibility. App, website, brand, and
-shared UI changes run a focused Chromium smoke at the reviewed 375 px and 1280 px viewports.
-Classification fails open for an empty diff or changes to CI and root task configuration.
+brand, and Storybook changes run Storybook interactions and accessibility. Application and website
+presentation code, brand, shared UI, and end-to-end test changes run focused Chromium smoke at the
+reviewed 375 px and 1280 px viewports. Unit tests, Storybook-only files, application API routes, and
+explicit `*-server` helpers do not independently trigger generic browser smoke. Classification
+fails open for an empty diff or changes to CI and root task configuration.
 
 Affected app and website builds normally run as exact-head Vercel Previews. The required GitHub job
 waits for the corresponding `Vercel – uredan-app` or `Vercel – uredan-web` status. A discovered
@@ -43,7 +57,7 @@ repositories against PostgreSQL. It is opt-in:
 ```sh
 UREDAN_RUN_DB_INTEGRATION=1 \
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/uredan_test \
-pnpm --filter @uredan/app test
+pnpm --filter @uredan/app test:db
 ```
 
 The target must already have the complete checked-in migration chain. The

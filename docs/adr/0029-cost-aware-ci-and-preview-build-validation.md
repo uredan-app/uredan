@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-10
+- Amended: 2026-08-14
 - Partially supersedes: [ADR 0009](./0009-automatic-production-releases.md)
 - Related:
   [ADR 0001](./0001-turborepo-and-vercel-projects.md),
@@ -30,12 +31,26 @@ can perform the same affected product build.
 
 ## Decision
 
-Pull requests have one required GitHub-hosted job named `Validate monorepo`.
-The job classifies the exact pull-request diff, performs one checkout and
-dependency installation, and then runs the applicable policy, type, unit,
-PostgreSQL, Storybook, and focused browser lanes in fail-fast order. Draft pull
-requests do not acquire a runner; marking a pull request ready starts
-validation, and converting it back to draft cancels stale work.
+Pull requests retain one required status named `Validate monorepo`. A small
+classifier fans the exact pull-request diff into three coarse hosted lanes:
+
+- quality policies, typechecking, and affected unit tests;
+- disposable PostgreSQL and migration integration when server or data behavior
+  is affected; and
+- Storybook, focused browser smoke, and affected product-build proof.
+
+The required status is a lightweight fail-closed aggregator over those lanes.
+This restores bounded parallel feedback without returning to one hosted job per
+tool. Draft pull requests do not acquire a runner; marking a pull request ready
+starts validation, and converting it back to draft cancels stale work.
+
+Quality and product lanes restore lane-scoped Turborepo artifacts from GitHub's
+cache. Deterministic app unit tests are cacheable and use Vitest's static
+changed-file graph for ordinary pull requests. Root task graphs, package
+manifests, test configuration, unavailable comparisons, and manual validation
+fail open to the complete app unit suite. Formatting normally checks only added
+or modified files and fails open to the whole repository when formatting or
+package configuration changes.
 
 Product build validation is target-aware:
 
@@ -65,17 +80,24 @@ running the full release, and manual dispatch always runs it. Migration,
 provenance, staging, smoke, promotion, and restoration behavior inside the
 release remains unchanged.
 
-No Actions spending cap, overage budget, or artificial test-count limit is part
-of this decision. Cost reduction comes from avoiding duplicate work, repeated
-runner setup, rounded tiny jobs, stale draft runs, and redundant builds.
+No Actions spending cap, overage budget, artificial test-count limit, or larger
+runner is part of this decision. Cost reduction comes from avoiding duplicate
+work, reusing content-addressed task results, selecting related unit tests,
+skipping irrelevant browser work, stale draft runs, and redundant builds. The
+three macro-lanes are the maximum normal fan-out; classifier and aggregator
+remain setup-free apart from checkout in the classifier.
 
 ## Consequences
 
 - The required context name remains stable, so branch protection does not need
   a migration while the job topology changes.
-- Pull-request feedback is less parallel but uses one runner setup and one
-  per-job rounding boundary. Cheap failures prevent later expensive steps from
-  starting.
+- Pull-request feedback is bounded by the longest affected macro-lane instead
+  of the sum of every test family. The small number of repeated runner setups
+  is offset by affected-test selection and cache reuse; one-job-per-tool fan-out
+  remains rejected.
+- Test selection and caching never apply to the opt-in PostgreSQL suites.
+  Database integration always executes against newly prepared disposable
+  databases when the classifier marks that lane required.
 - Vercel absorbs normal app and website Preview builds after its Git integration
   is healthy; GitHub remains a safe automatic fallback rather than a second
   mandatory build provider.
