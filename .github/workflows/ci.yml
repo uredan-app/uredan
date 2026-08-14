@@ -95,7 +95,7 @@ jobs:
           cache: pnpm
 
       - name: Restore reusable Turbo cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ runner.arch }}-quality-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
@@ -265,7 +265,7 @@ jobs:
           cache: pnpm
 
       - name: Restore reusable Turbo cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ runner.arch }}-product-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
