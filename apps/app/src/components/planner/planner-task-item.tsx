@@ -172,7 +172,6 @@ import {
   LabelColorIcon,
   TaskCard,
   TaskActionsContextMenuContent,
-  TaskChecklistPopover,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
@@ -930,13 +929,13 @@ export function SortableTask({
                 ? undefined
                 : renderRecurrenceControl?.(inlinePropertiesDisabled)
             }
-            checklistControl={
+            checklistExpandedContent={
               task.checklistProgress
                 ? renderChecklistControl?.(inlinePropertiesDisabled)
                 : undefined
             }
             listControl={
-              readOnly ? undefined : (
+              readOnly || task.parentTaskId ? undefined : (
                 <Select
                   value={task.listId ?? "none"}
                   disabled={inlinePropertiesDisabled}
@@ -1015,7 +1014,11 @@ export function SortableTask({
           allCompleted={contextSelectionAllCompleted}
           mutationDisabled={readOnly}
           duplicate={{ disabled: duplicateDisabled, onSelect: () => onDuplicate(task) }}
-          group={{ disabled: groupingDisabled, onSelect: onGroupSelection }}
+          group={{
+            disabled:
+              groupingDisabled || contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)),
+            onSelect: onGroupSelection
+          }}
           onOpenInCodex={() => onOpenInCodex(task)}
           onOpenDetails={() => onEdit(task)}
           onToggleCompletion={onToggleSelectionCompletion}
@@ -1023,7 +1026,7 @@ export function SortableTask({
         >
           <TaskListContextMenuSubmenu
             options={listOptions}
-            disabled={readOnly}
+            disabled={readOnly || contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId))}
             onSelect={onAssignSelectionList}
           />
           <TaskLabelContextMenuSubmenu

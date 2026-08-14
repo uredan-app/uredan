@@ -633,6 +633,7 @@ export function filterMockTasks(
   return tasks
     .filter(
       (task) =>
+        (!task.parentTaskId || task.plannedDate !== null || task.backlogWeekStart !== null) &&
         matchesView(
           task,
           view,

@@ -113,7 +113,6 @@ import {
   SelectValue,
   TaskCard,
   TaskActionsContextMenuContent,
-  TaskChecklistPopover,
   TaskDayPicker,
   TaskDetailsDialog,
   TaskDueContextMenuSubmenu,
@@ -201,6 +200,7 @@ import {
 import type { SetStateAction } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
+import { patchTask, patchTimelineStart } from "./planner/planner-core";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
@@ -1071,13 +1071,16 @@ export function TasksClient({
   function mergeBraindumpTaskLocally(task: PlannerTask) {
     setBraindumpTasks((current) => {
       const withoutTask = current.filter((candidate) => candidate.id !== task.id);
-      return !task.completed && isBraindumpProjection(task)
+      return !task.parentTaskId && !task.completed && isBraindumpProjection(task)
         ? sortBraindumpProjection([...withoutTask, task])
         : withoutTask;
     });
     setCompletedBraindumpTasks((current) => {
       const withoutTask = current.filter((candidate) => candidate.id !== task.id);
-      return completedBraindumpStatus === "loaded" && task.completed && isBraindumpProjection(task)
+      return !task.parentTaskId &&
+        completedBraindumpStatus === "loaded" &&
+        task.completed &&
+        isBraindumpProjection(task)
         ? sortBraindumpProjection([...withoutTask, task])
         : withoutTask;
     });
@@ -1093,19 +1096,18 @@ export function TasksClient({
       mockTasksRef.current = mergeTasksInStableOrder(mockTasksRef.current, [task], "prepend");
     }
     setTasks((current) => {
-      if (mode === "mock") {
-        return filterMockTasks(
-          mockTasksRef.current,
+      const visible =
+        filterMockTasks(
+          mode === "mock" ? mockTasksRef.current : [task],
           selectedView,
           query,
           today,
           filters,
           mockTrashIdsRef.current
-        );
-      }
-      return current.some((candidate) => candidate.id === task.id)
+        ).length > 0;
+      return visible
         ? mergeTasksInStableOrder(current, [task], "append")
-        : current;
+        : current.filter((candidate) => candidate.id !== task.id);
     });
     setInspectedTask((current) =>
       current?.id === task.id ? mergeTasksInStableOrder([current], [task], "append")[0]! : current
@@ -1167,23 +1169,18 @@ export function TasksClient({
     const progress = task.checklistProgress;
     if (!progress) return null;
     return (
-      <TaskChecklistPopover
-        taskTitle={task.title}
-        completed={progress.completed}
-        total={progress.total}
-      >
-        <TaskAdvancedProperties
-          task={task}
-          today={today}
-          timeZone={timeZone}
-          mode={mode}
-          readOnly={disabled}
-          online={mode === "mock" || offlineQuickAdd.online}
-          display="checklist"
-          onTaskCreated={mergeChecklistCreatedTask}
-          onTaskMetadataChange={updateTaskMetadata}
-        />
-      </TaskChecklistPopover>
+      <TaskAdvancedProperties
+        task={task}
+        today={today}
+        timeZone={timeZone}
+        mode={mode}
+        readOnly={disabled}
+        online={mode === "mock" || offlineQuickAdd.online}
+        display="checklist"
+        onTaskCreated={mergeChecklistCreatedTask}
+        onOpenTask={openTaskInspector}
+        onTaskMetadataChange={updateTaskMetadata}
+      />
     );
   }
 
@@ -4378,21 +4375,29 @@ export function TasksClient({
             }
           : task;
       if (mode === "live") {
-        await quickAddReplica.initialize();
         const patch = {
           ...(values.title !== undefined ? { title: values.title } : {}),
           ...(values.notes !== undefined ? { notes: values.notes } : {}),
           ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
           ...(values.priority !== undefined ? { priority: values.priority } : {})
         };
-        if (Object.keys(patch).length > 0) updated = await quickAddReplica.patch(task.id, patch);
+        if (task.parentTaskId) {
+          if (Object.keys(patch).length > 0) {
+            updated = await patchTask(updated, { action: "update", values: patch });
+          }
+        } else {
+          await quickAddReplica.initialize();
+          if (Object.keys(patch).length > 0) updated = await quickAddReplica.patch(task.id, patch);
+        }
         if (values.completed !== undefined) {
-          updated = await quickAddReplica.setCompletion(task.id, values.completed);
+          updated = task.parentTaskId
+            ? await patchTask(updated, { action: "complete", completed: values.completed })
+            : await quickAddReplica.setCompletion(task.id, values.completed);
         }
       }
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4417,13 +4422,15 @@ export function TasksClient({
               plannedStartMinutes,
               version: (task.version ?? 0) + 1
             }
-          : await (async () => {
-              await quickAddReplica.initialize();
-              return quickAddReplica.patch(task.id, { plannedStartMinutes });
-            })();
+          : task.parentTaskId
+            ? await patchTimelineStart(task, plannedStartMinutes)
+            : await (async () => {
+                await quickAddReplica.initialize();
+                return quickAddReplica.patch(task.id, { plannedStartMinutes });
+              })();
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4539,6 +4546,31 @@ export function TasksClient({
               })
             };
           }
+          if (currentTask.parentTaskId) {
+            const payload = await readJson<{
+              taskId: string;
+              taskVersion: number;
+              labels: TaskLibraryLabel[];
+            }>(
+              await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
+                method: "PUT",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  idempotencyKey: createMutationId(),
+                  expectedTaskVersion: authoritative.version,
+                  labelIds: nextLabelIds.filter((labelId) => !allLabelsById.get(labelId)?.listId)
+                })
+              })
+            );
+            return {
+              taskId: payload.taskId,
+              taskVersion: payload.taskVersion,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = allLabelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            };
+          }
           await quickAddReplica.initialize();
           const saved = await quickAddReplica.setLabels(
             currentTask.id,
@@ -4596,7 +4628,7 @@ export function TasksClient({
       throw new Error("Task planning is unavailable while Tasks is read-only.");
     }
     try {
-      if (mode === "live") await quickAddReplica.initialize();
+      if (mode === "live" && !task.parentTaskId) await quickAddReplica.initialize();
       const placement = placementForGroup(destination ?? BRAINDUMP_GROUP);
       const destinationGroup = destination ?? BRAINDUMP_GROUP;
       const destinationTasks = (
@@ -4615,10 +4647,15 @@ export function TasksClient({
               sortKey: (index + 1) * 1024,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.place(task.id, { ...placement, index });
+          : task.parentTaskId
+            ? await patchTask(task, { action: "move", values: placement })
+            : await quickAddReplica.place(task.id, { ...placement, index });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
+      if (mode === "live" && task.parentTaskId) {
+        setRefreshRevision((current) => current + 1);
+      }
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4645,13 +4682,20 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.patch(task.id, {
-              dueDate,
-              dueTime: normalizedDueTime
-            });
+          : task.parentTaskId
+            ? await patchTask(
+                task,
+                dueDate
+                  ? { action: "set_due", dueDate, dueTime: normalizedDueTime }
+                  : { action: "clear_due" }
+              )
+            : await quickAddReplica.patch(task.id, {
+                dueDate,
+                dueTime: normalizedDueTime
+              });
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live" && !task.parentTaskId) void offlineQuickAdd.drain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -4702,7 +4746,9 @@ export function TasksClient({
               version: (currentTask.version ?? 0) + 1
             }
           : await assignCanonicalTaskStatus(
-              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+              currentTask.parentTaskId
+                ? currentTask
+                : await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
               status
             );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
@@ -4711,7 +4757,7 @@ export function TasksClient({
       setError(null);
       setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
       if (mode === "live") {
-        void offlineQuickAdd.drain();
+        if (!currentTask.parentTaskId) void offlineQuickAdd.drain();
         setRefreshRevision((current) => current + 1);
       }
     } catch (error) {
@@ -4843,6 +4889,28 @@ export function TasksClient({
           labelIds: authoritativeLabels.map(({ id }) => id),
           labels: authoritativeLabels.map(({ name }) => name)
         };
+      } else if (currentTask.parentTaskId) {
+        const payload = await readJson<{
+          taskId: string;
+          taskVersion: number;
+          labels: TaskLibraryLabel[];
+        }>(
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/labels`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              idempotencyKey: createMutationId(),
+              expectedTaskVersion: currentTask.version ?? 0,
+              labelIds: nextLabels.filter((label) => !label.listId).map(({ id }) => id)
+            })
+          })
+        );
+        saved = {
+          ...currentTask,
+          version: payload.taskVersion,
+          labelIds: nextLabels.map(({ id }) => id),
+          labels: nextLabels.map(({ name }) => name)
+        };
       } else {
         await quickAddReplica.initialize();
         const globallySaved = await quickAddReplica.setLabels(
@@ -4880,7 +4948,7 @@ export function TasksClient({
         ];
       });
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live" && !currentTask.parentTaskId) void offlineQuickAdd.drain();
       return saved;
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
@@ -4933,7 +5001,10 @@ export function TasksClient({
           )
         );
       } else {
-        await quickAddReplica.initialize();
+        if (task.parentTaskId && action === "trash") {
+          throw new Error("Remove a checklist task from its parent checklist.");
+        }
+        if (!task.parentTaskId) await quickAddReplica.initialize();
         if (
           task.recurrenceStatus &&
           ((action === "complete" && values.completed === true) || action === "trash")
@@ -4977,8 +5048,13 @@ export function TasksClient({
           }
         }
         if (action === "complete") {
-          savedTask = await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
-          void offlineQuickAdd.drain();
+          savedTask = task.parentTaskId
+            ? await patchTask(task, {
+                action: "complete",
+                completed: Boolean(values.completed)
+              })
+            : await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
+          if (!task.parentTaskId) void offlineQuickAdd.drain();
         } else if (action === "trash") {
           await quickAddReplica.delete(task.id);
           savedTask = task;
@@ -5283,7 +5359,11 @@ export function TasksClient({
           onSelect: () => duplicateTask(task)
         }}
         group={{
-          disabled: contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online,
+          disabled:
+            contextMutationDisabled ||
+            contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
+            mode === "mock" ||
+            !offlineQuickAdd.online,
           onSelect: openGroupingDialog
         }}
         onOpenInCodex={() => openTaskInCodex(task)}
@@ -5293,7 +5373,10 @@ export function TasksClient({
       >
         <TaskListContextMenuSubmenu
           options={activeLists}
-          disabled={contextMutationDisabled}
+          disabled={
+            contextMutationDisabled ||
+            contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId))
+          }
           onSelect={assignSelectedTasks}
         />
         <TaskLabelContextMenuSubmenu
@@ -5492,13 +5575,13 @@ export function TasksClient({
                   ? undefined
                   : renderTaskRecurrenceControl(plannerTask, false)
               }
-              checklistControl={
+              checklistExpandedContent={
                 plannerTask.checklistProgress
                   ? renderTaskChecklistControl(plannerTask, taskCardReadOnly)
                   : undefined
               }
               listControl={
-                taskCardReadOnly ? undefined : (
+                taskCardReadOnly || plannerTask.parentTaskId ? undefined : (
                   <Select
                     value={plannerTask.listId ?? "none"}
                     onValueChange={(value) => {
@@ -7905,7 +7988,7 @@ export function TasksClient({
                                         ? undefined
                                         : renderTaskRecurrenceControl(task, false)
                                     }
-                                    checklistControl={
+                                    checklistExpandedContent={
                                       task.checklistProgress
                                         ? renderTaskChecklistControl(task, taskCardReadOnly)
                                         : undefined
@@ -8052,6 +8135,7 @@ export function TasksClient({
               onSetLabels={setInspectedTaskLabels}
               onAdvancedMetadataChange={updateTaskMetadata}
               onTaskCreated={mergeChecklistCreatedTask}
+              onOpenTask={openTaskInspector}
               onToggleComplete={(task) =>
                 mutateTask(task, "complete", { completed: !task.completed }, true, false)
               }
@@ -8069,6 +8153,7 @@ export {
   exactLabelVersions,
   exactListVersions,
   exactTaskVersions,
+  filterMockTasks,
   loadEveryTaskPage,
   loadTaskPageWindow,
   mergeTasksInStableOrder,

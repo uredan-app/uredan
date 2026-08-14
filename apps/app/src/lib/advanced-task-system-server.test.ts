@@ -161,6 +161,38 @@ describe("advanced browser task application", () => {
     }
   );
 
+  it("replays canonical checklist task writes from the authoritative relationship state", async () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const checklist = {
+      taskId,
+      taskVersion: 4,
+      items: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          taskId: "22222222-2222-4222-8222-222222222222",
+          title: "Draft announcement",
+          completed: false,
+          version: 1
+        }
+      ]
+    };
+    const getChecklistTasks = vi.fn().mockResolvedValue(checklist);
+
+    await expect(
+      replayAdvancedTaskMutation({
+        operation: "checklists.apply_v2",
+        ownerId,
+        payload: {
+          taskId,
+          command: { idempotencyKey: "checklist-apply-command-0001" }
+        },
+        repositories: {} as AdvancedRepositories,
+        port: fakePort({ getChecklistTasks })
+      })
+    ).resolves.toEqual({ ...checklist, undo: null });
+    expect(getChecklistTasks).toHaveBeenCalledWith(ownerId, taskId);
+  });
+
   it("uses the request instant instead of a fabricated local-noon reminder clock", async () => {
     const setReminder = vi.fn().mockRejectedValue(new Error("stop after observing input"));
     const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] = async (

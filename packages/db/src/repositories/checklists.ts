@@ -51,6 +51,49 @@ export function createTaskChecklistRepository<
       return list(database, ownerId, taskId);
     },
 
+    async getParentForLinkedTask(
+      ownerId: string,
+      linkedTaskId: string
+    ): Promise<{ parentTaskId: string; itemId: string } | null> {
+      const [row] = await database
+        .select({ parentTaskId: taskChecklistItems.taskId, itemId: taskChecklistItems.id })
+        .from(taskChecklistItems)
+        .where(
+          and(
+            eq(taskChecklistItems.ownerId, ownerId),
+            eq(taskChecklistItems.linkedTaskId, linkedTaskId)
+          )
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
+    async getParentsForLinkedTasks(
+      ownerId: string,
+      linkedTaskIds: string[]
+    ): Promise<Array<{ linkedTaskId: string; parentTaskId: string; itemId: string }>> {
+      const taskIds = taskIdSetSchema.parse(linkedTaskIds);
+      if (taskIds.length === 0) return [];
+      return database
+        .select({
+          linkedTaskId: taskChecklistItems.linkedTaskId,
+          parentTaskId: taskChecklistItems.taskId,
+          itemId: taskChecklistItems.id
+        })
+        .from(taskChecklistItems)
+        .where(
+          and(
+            eq(taskChecklistItems.ownerId, ownerId),
+            inArray(taskChecklistItems.linkedTaskId, taskIds)
+          )
+        )
+        .then((rows) =>
+          rows.flatMap((row) =>
+            row.linkedTaskId === null ? [] : [{ ...row, linkedTaskId: row.linkedTaskId }]
+          )
+        );
+    },
+
     async listProgressForTasks(
       ownerId: string,
       taskIdsValue: string[]
@@ -152,6 +195,7 @@ export function createTaskChecklistRepository<
             const [updated] = await transaction
               .update(taskChecklistItems)
               .set({
+                linkedTaskId: item.linkedTaskId ?? existing.linkedTaskId,
                 title: item.title,
                 completed: item.completed,
                 sortKey: index + 1,
@@ -175,6 +219,7 @@ export function createTaskChecklistRepository<
               id: item.id,
               taskId,
               ownerId,
+              linkedTaskId: item.linkedTaskId ?? null,
               title: item.title,
               completed: item.completed,
               sortKey: index + 1,

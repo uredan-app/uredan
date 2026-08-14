@@ -3,7 +3,7 @@ import { EllipsisIcon } from "lucide-react";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { PlannedRepeatTaskCard, TaskCard } from "./task-card";
-import { TaskChecklist, TaskChecklistPopover } from "./task-checklist";
+import { TaskChecklist } from "./task-checklist";
 import { TaskListIcon } from "./task-list-icon";
 import { Button } from "./button";
 import { TaskDayPicker } from "./task-day-picker";
@@ -471,40 +471,48 @@ export const InteractiveChecklist: Story = {
   render: (args) => (
     <TaskCard
       {...args}
-      checklistControl={
-        <TaskChecklistPopover taskTitle={task.title} completed={1} total={2}>
-          <TaskChecklist
-            items={[
-              { id: "item-1", title: "Gather metrics", completed: true, version: 1 },
-              { id: "item-2", title: "Draft agenda", completed: false, version: 1 }
-            ]}
-            onAdd={fn()}
-            onToggle={fn()}
-            onRename={fn()}
-            onDelete={fn()}
-            onMove={fn()}
-            onConvert={fn()}
-            onCopy={fn()}
-          />
-        </TaskChecklistPopover>
+      checklistExpandedContent={
+        <TaskChecklist
+          items={[
+            {
+              id: "item-1",
+              taskId: "task-item-1",
+              title: "Gather metrics",
+              completed: true,
+              version: 1
+            },
+            {
+              id: "item-2",
+              taskId: "task-item-2",
+              title: "Draft agenda",
+              completed: false,
+              version: 1
+            }
+          ]}
+          onAdd={fn()}
+          onToggle={fn()}
+          onRename={fn()}
+          onDelete={fn()}
+          onMove={fn()}
+          onOpenTask={fn()}
+          onCopy={fn()}
+        />
       }
     />
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const screen = within(canvasElement.ownerDocument.body);
     const trigger = canvas.getByRole("button", {
-      name: `Checklist for ${task.title}: 1 of 2 complete`
+      name: `Expand checklist for ${task.title}: 1 of 2 complete`
     });
     await userEvent.click(trigger);
-    await waitFor(async () => {
-      await expect(
-        screen.getByRole("dialog", { name: `Checklist for ${task.title}` })
-      ).toBeVisible();
-      await expect(screen.getByRole("checkbox", { name: "Complete: Draft agenda" })).toBeVisible();
-    });
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(trigger));
+    await expect(canvas.getByRole("region", { name: `Checklist for ${task.title}` })).toBeVisible();
+    await expect(canvas.getByRole("checkbox", { name: "Complete: Draft agenda" })).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(trigger);
+    await expect(
+      canvas.queryByRole("region", { name: `Checklist for ${task.title}` })
+    ).not.toBeInTheDocument();
   }
 };
 

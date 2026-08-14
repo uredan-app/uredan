@@ -951,9 +951,11 @@ A compact task row contains:
 
 Optional List, repeat, reminder, checklist progress, label, and read-only task
 origin metadata share one quiet metadata region. Checklist progress is a
-labelled action that opens the same checklist editor in a bounded anchored
-popover; it still renders only completed/total progress in the card and never
-expands children there. A calendar-created task shows
+labelled disclosure that expands the parent's one-level canonical checklist
+tasks immediately below that card. It starts collapsed, exposes
+`aria-expanded` and `aria-controls`, and never opens a second checklist
+popover. Scheduled checklist tasks also receive their ordinary Planner
+projection. A calendar-created task shows
 a visible provider name with a calendar icon and links only to its validated
 source event; the treatment never implies that task edits synchronize back to
 the provider. Planner rows omit label chips but may use the compact
@@ -1345,18 +1347,23 @@ delivery, Snooze, and Dismiss. Show Notifications off, Permission denied,
 Unsupported, scheduled, delivered, dismissed, snoozed, and suspended read-only
 states honestly.
 
-Checklist items remain one level deep in details and the card's anchored
-checklist editor. They have only title, completion, and order; parent completion
-never blocks on item state. Task rows show completed/total progress, never
-expanded children. Long item titles wrap in full. Pointer and touch reorder use
-a labelled drag handle; the item More menu keeps Convert to task, Move up, Move
-down, and Delete together as the complete keyboard/no-drag path. Conversion
-atomically removes the item and creates an active ordinary task with the stored
-title plus the parent's List and execution placement. Item addition,
-completion, rename, reorder, conversion, and deletion use the same inline,
-focus, Undo, and rollback rules as other task fields. The Checklist header
-offers Copy before Add item, and task Markdown nests item titles and completion
-under the parent so exported context is not lost.
+Checklist tasks remain one level deep in details and the expanded parent card.
+They are canonical tasks with their own title, notes, completion, status,
+priority, planned duration, placement, scheduled time, due date/time, labels,
+reminder, and attachments. They inherit the parent's List and applicable
+List-scoped label/status catalogs; List is visible but not independently
+editable. They cannot repeat or own another checklist. Parent completion never
+blocks on child state. Long titles wrap in full. Pointer and touch reorder use
+the labelled handle; a linked item's More menu keeps Open task details, Move
+up, Move down, and Delete together as the keyboard/no-drag path. Legacy rows
+retain Convert to task. Addition, completion, rename, reorder, delete, and Undo
+use the same focus and server-authoritative rollback rules as ordinary task
+fields. The Checklist header offers Copy before Add item, and task Markdown nests child
+titles and completion under the parent so exported context is not lost. The
+full relationship, projection, recurrence, lifecycle, and legacy-transition
+contract is recorded in
+[`checklist-task-cards-ux.md`](../research/checklist-task-cards-ux.md) and
+[ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md).
 
 Labels are flat named metadata independent of List and placement. Each label
 may use one curated Stone, blue, teal, green, amber, orange, rose, or violet

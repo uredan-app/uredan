@@ -430,6 +430,26 @@ function canonicalChecklist(
   );
 }
 
+function canonicalChecklistTasks(
+  items: readonly {
+    id: string;
+    linkedTaskId: string | null;
+    title: string;
+    completed: boolean;
+    version: number;
+  }[]
+): taskAdvancedChecklists.ChecklistTaskItem[] {
+  return taskAdvancedChecklists.checklistTasksSchema.parse(
+    items.map(({ id, linkedTaskId, title, completed, version }) => ({
+      id,
+      taskId: linkedTaskId,
+      title,
+      completed,
+      version
+    }))
+  );
+}
+
 function canonicalSavedView(view: TaskSavedView): taskAdvancedLabelsAndSavedViews.SavedTaskView {
   return taskAdvancedLabelsAndSavedViews.savedTaskViewSchema.parse({
     id: view.id,
@@ -1283,6 +1303,9 @@ export function createAdvancedTaskPersistencePort(
     },
 
     async createRecurrence(ownerId, input) {
+      if (await repositories().checklists.getParentForLinkedTask(ownerId, input.taskId)) {
+        throw new ApplicationError("CONFLICT", "Checklist tasks cannot repeat.");
+      }
       const created = await repositories().recurrence.create(ownerId, {
         id: input.seriesId,
         status: "active",
@@ -1792,6 +1815,19 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async getChecklistTasks(ownerId, taskId) {
+      const [task, items] = await Promise.all([
+        repositories().tasks.getById(ownerId, taskId),
+        repositories().checklists.listForTask(ownerId, taskId)
+      ]);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      return {
+        taskId,
+        taskVersion: task.version,
+        items: canonicalChecklistTasks(items)
+      };
+    },
+
     async applyChecklist(ownerId, input) {
       const current = canonicalChecklist(
         await repositories().checklists.listForTask(ownerId, input.taskId)
@@ -1808,6 +1844,132 @@ export function createAdvancedTaskPersistencePort(
         taskId: input.taskId,
         taskVersion: persisted.taskVersion,
         items: canonicalChecklist(persisted.items),
+        undo: transition.undo
+      };
+    },
+
+    async applyChecklistTasks(ownerId, input) {
+      const repositorySet = repositories();
+      const [parent, currentRows] = await Promise.all([
+        repositorySet.tasks.getById(ownerId, input.taskId),
+        repositorySet.checklists.listForTask(ownerId, input.taskId)
+      ]);
+      if (!parent) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (await repositorySet.checklists.getParentForLinkedTask(ownerId, parent.id)) {
+        throw new ApplicationError(
+          "CONFLICT",
+          "A checklist task cannot contain another checklist."
+        );
+      }
+
+      const current = canonicalChecklist(currentRows);
+      const transition = requireDomainResult(
+        taskAdvancedChecklists.applyChecklistCommand(current, input.command)
+      );
+      const currentRowsById = new Map(currentRows.map((item) => [item.id, item]));
+      let restoredLinkedTaskId: string | null = null;
+
+      if (input.command.kind === "add_many") {
+        for (const item of input.command.items) {
+          await repositorySet.tasks.createWithTaskSystemMetadata(ownerId, {
+            id: item.id,
+            title: item.title,
+            notes: null,
+            plannedMinutes: null,
+            plannedStartMinutes: null,
+            priority: "none",
+            plannedDate: null,
+            backlogWeekStart: null,
+            listId: parent.listId,
+            dueDate: null,
+            dueTime: null
+          });
+        }
+      } else if (input.command.kind === "rename" || input.command.kind === "set_completed") {
+        const row = currentRowsById.get(input.command.itemId);
+        if (row?.linkedTaskId) {
+          const child = await repositorySet.tasks.getById(ownerId, row.linkedTaskId);
+          if (!child) {
+            throw new ApplicationError("CONFLICT", "The checklist task is unavailable.");
+          }
+          if (input.command.kind === "rename") {
+            await repositorySet.tasks.update(
+              ownerId,
+              child.id,
+              { title: input.command.title },
+              { expectedVersion: child.version }
+            );
+          } else {
+            await repositorySet.tasks.setCompletion(
+              ownerId,
+              child.id,
+              input.command.completed,
+              new Date(),
+              { expectedVersion: child.version },
+              input.command.completed
+                ? async (database) => {
+                    await cancelTaskLifecycleReminder(
+                      repositoriesFor(database).reminders,
+                      ownerId,
+                      child.id,
+                      "task_completed"
+                    );
+                  }
+                : undefined
+            );
+          }
+        }
+      } else if (input.command.kind === "delete") {
+        const row = currentRowsById.get(input.command.itemId);
+        if (row?.linkedTaskId) {
+          const child = await repositorySet.tasks.getById(ownerId, row.linkedTaskId);
+          if (!child) {
+            throw new ApplicationError("CONFLICT", "The checklist task is unavailable.");
+          }
+          await repositorySet.tasks.trash(
+            ownerId,
+            child.id,
+            { expectedVersion: child.version },
+            async (database) => {
+              await cancelTaskLifecycleReminder(
+                repositoriesFor(database).reminders,
+                ownerId,
+                child.id,
+                "task_trashed"
+              );
+            }
+          );
+        }
+      } else if (input.command.kind === "restore") {
+        const child = await repositorySet.tasks.getByIdIncludingTrash(
+          ownerId,
+          input.command.undo.item.id
+        );
+        if (child && "deletedAt" in child) {
+          await repositorySet.tasks.restore(ownerId, child.id, { expectedVersion: child.version });
+          restoredLinkedTaskId = child.id;
+        }
+      }
+
+      const persisted = await repositorySet.checklists.replace(ownerId, input.taskId, {
+        expectedTaskVersion: input.expectedTaskVersion,
+        expectedItemVersions: Object.fromEntries(current.map(({ id, version }) => [id, version])),
+        items: transition.items.map((item) => ({
+          ...item,
+          linkedTaskId:
+            currentRowsById.get(item.id)?.linkedTaskId ??
+            (input.command.kind === "add_many" &&
+            input.command.items.some(({ id }) => id === item.id)
+              ? item.id
+              : input.command.kind === "restore" && item.id === input.command.undo.item.id
+                ? restoredLinkedTaskId
+                : null)
+        }))
+      });
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        items: canonicalChecklistTasks(persisted.items),
         undo: transition.undo
       };
     },
@@ -2964,6 +3126,12 @@ export async function replayAdvancedTaskMutation(input: {
     case "checklists.apply": {
       return {
         ...(await input.port.getChecklist(input.ownerId, String(payload.taskId))),
+        undo: null
+      };
+    }
+    case "checklists.apply_v2": {
+      return {
+        ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
         undo: null
       };
     }

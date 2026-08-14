@@ -277,9 +277,20 @@ function plannerRangeCondition(
   }>
 ): SQL {
   const endDate = addCalendarDays(range.startDate, range.days - 1);
+  const isStandaloneOrPlaced = or(
+    sql<boolean>`not exists (
+      select 1
+      from ${taskChecklistItems}
+      where ${taskChecklistItems.ownerId} = ${ownerId}
+        and ${taskChecklistItems.linkedTaskId} = ${tasks.id}
+    )`,
+    isNotNull(tasks.plannedDate),
+    isNotNull(tasks.backlogWeekStart)
+  );
   return and(
     eq(tasks.ownerId, ownerId),
     isNull(taskTrash.taskId),
+    isStandaloneOrPlaced,
     range.excludeCompletedBraindump
       ? or(
           isNull(tasks.completedAt),
@@ -442,9 +453,20 @@ function taskLibraryCondition(ownerId: string, query: TaskLibraryRepositoryQuery
           )`
         );
 
+  const hideInlineChecklistTasks =
+    query.view === "all" || query.view === "list"
+      ? sql<boolean>`not exists (
+          select 1
+          from ${taskChecklistItems}
+          where ${taskChecklistItems.ownerId} = ${ownerId}
+            and ${taskChecklistItems.linkedTaskId} = ${tasks.id}
+        )`
+      : undefined;
+
   return and(
     eq(tasks.ownerId, ownerId),
     libraryViewCondition(query),
+    hideInlineChecklistTasks,
     priorities === undefined ? undefined : inArray(tasks.priority, [...priorities]),
     query.listIds === undefined ? undefined : inArray(taskOrganization.listId, [...query.listIds]),
     query.placement === undefined

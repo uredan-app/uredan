@@ -183,6 +183,13 @@
       "when": 1786651154140,
       "tag": "0025_mean_shiva",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1786731140497,
+      "tag": "0026_illegal_thunderbird",
+      "breakpoints": true
     }
   ]
 }

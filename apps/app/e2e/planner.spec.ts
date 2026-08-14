@@ -3133,6 +3133,7 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   page,
   context
 }, testInfo) => {
+  test.slow();
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
   await gotoPlanner(page);
@@ -3264,20 +3265,29 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   await expect(inspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
 
   await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
-  const checklistTrigger = page.getByRole("button", {
-    name: "Checklist for Shape the day before it shapes you: 1 of 2 complete"
-  });
+  const parentCard = plannerTask(page, "demo-focus", "2026-07-27");
+  const checklistTrigger = parentCard.locator("[data-task-checklist-trigger]");
+  await expect(checklistTrigger).toHaveAttribute("aria-expanded", "false");
   await checklistTrigger.click();
-  const checklistPopover = page.getByRole("dialog", {
+  await expect(checklistTrigger).toHaveAttribute("aria-expanded", "true");
+  const expandedChecklist = parentCard.getByRole("region", {
     name: "Checklist for Shape the day before it shapes you"
   });
-  await expect(checklistPopover.getByRole("textbox", { name: "Checklist item 1" })).toHaveValue(
+  await expect(expandedChecklist.getByRole("textbox", { name: "Checklist item 1" })).toHaveValue(
     "Draft the outline"
   );
-  await expect(checklistPopover.getByRole("textbox", { name: "Checklist item 2" })).toHaveValue(
+  await expect(expandedChecklist.getByRole("textbox", { name: "Checklist item 2" })).toHaveValue(
     "Share outline"
   );
-  await page.keyboard.press("Escape");
+  if (isCompactLayout(page)) {
+    const disclosureBounds = await checklistTrigger.boundingBox();
+    expect(disclosureBounds).not.toBeNull();
+    expect(disclosureBounds!.height).toBeGreaterThanOrEqual(44);
+    expect(disclosureBounds!.width).toBeGreaterThanOrEqual(44);
+  }
+  await checklistTrigger.click();
+  await expect(expandedChecklist).toBeHidden();
+  await expect(checklistTrigger).toHaveAttribute("aria-expanded", "false");
   await expect(checklistTrigger).toBeFocused();
 
   if (!isCompactLayout(page)) {
@@ -3296,25 +3306,78 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
         "    - [x] Draft the outline\n" +
         "    - [ ] Share outline"
     );
-    await page.keyboard.press("Escape");
-    await expect(
-      page
-        .locator(
-          '[data-task-group="2026-07-27"] [data-task-id="demo-focus"] article[data-slot="task-card"]'
-        )
-        .first()
-    ).not.toHaveAttribute("data-selected", "true");
+    const emptyPoint = await emptyDesktopPlannerPoint(page);
+    await page.mouse.click(emptyPoint.x, emptyPoint.y);
+    await expect(parentCard.getByRole("article")).not.toHaveAttribute("data-selected");
   }
 
   await checklistTrigger.click();
-  await checklistPopover.getByRole("button", { name: "More actions for Share outline" }).click();
-  await page.getByRole("menuitem", { name: "Convert to task" }).click();
-  await expect(page.getByRole("button", { name: "View details for Share outline" })).toBeVisible();
+  const shareOutlineItem = expandedChecklist
+    .locator("[data-task-id]")
+    .filter({ hasText: "Share outline" });
+  const shareOutlineTaskId = await shareOutlineItem.getAttribute("data-task-id");
+  expect(shareOutlineTaskId).not.toBeNull();
+  await shareOutlineItem.getByRole("button", { name: "More actions for Share outline" }).click();
+  await page.getByRole("menuitem", { name: "Open task details" }).click();
+
+  const childInspector = plannerTaskInspector(page);
+  await expect(page.getByRole("dialog", { name: "Task details for Share outline" })).toBeVisible();
+  await expect(childInspector.getByRole("combobox", { name: "Task List" })).toBeDisabled();
   await expect(
-    page.getByRole("button", {
-      name: "Checklist for Shape the day before it shapes you: 1 of 1 complete"
-    })
+    childInspector.getByText(
+      "Inherited from the parent task. Change the parent List to move both together."
+    )
   ).toBeVisible();
+  await expect(childInspector.getByRole("button", { name: "Add item", exact: true })).toHaveCount(
+    0
+  );
+  await expect(childInspector.getByRole("button", { name: "Add repeat" })).toHaveCount(0);
+
+  await childInspector
+    .getByRole("button", { name: "Planned time for Share outline: Not set" })
+    .click();
+  const childDuration = page.getByRole("dialog", { name: "Planned time" });
+  await childDuration.getByLabel("Minutes").fill("30");
+  await childDuration.getByRole("button", { name: "Save" }).click();
+  await expect(
+    childInspector.getByRole("button", { name: "Planned time for Share outline: 30 minutes" })
+  ).toBeVisible();
+
+  await childInspector
+    .getByRole("button", { name: "Priority for Share outline: No priority" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Priority" })
+    .getByRole("button", { name: "Medium priority" })
+    .click();
+  await expect(
+    childInspector.getByRole("button", { name: "Priority for Share outline: Medium priority" })
+  ).toBeVisible();
+
+  await childInspector.getByRole("button", { name: "Labels for Share outline: No labels" }).click();
+  await expect(page.getByRole("checkbox", { name: "Apply Deep work" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await childInspector.getByRole("button", { name: /^Change task date:/ }).click();
+  await page
+    .getByRole("dialog", { name: /^(Move task|Plan task)$/ })
+    .getByRole("button", { name: "Tomorrow" })
+    .click();
+  await expect(
+    childInspector.getByRole("button", { name: "Change task date: Tomorrow" })
+  ).toBeVisible();
+  const scheduledChild = plannerTask(page, shareOutlineTaskId!, "2026-07-28");
+  if (isCompactLayout(page)) {
+    await expect(scheduledChild).toHaveCount(1);
+  } else {
+    await expect(scheduledChild).toBeVisible();
+  }
+
+  await childInspector.getByRole("button", { name: "Add reminder" }).click();
+  await childInspector.getByLabel("Reminder date").fill("2099-07-28");
+  await childInspector.getByLabel("Reminder time").fill("10:30");
+  await childInspector.getByRole("button", { name: "Set reminder" }).click();
+  await expect(childInspector.getByText(/2099-07-28 at 10:30/)).toBeVisible();
 });
 
 test("contains planner navigation while details are open and restores task focus on close", async ({

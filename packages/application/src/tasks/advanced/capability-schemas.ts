@@ -3,7 +3,12 @@ import { z } from "zod";
 import { TASK_TITLE_MAX_LENGTH } from "../../task-content-limits";
 
 import { expectedTaskVersionsSchema, taskIdSchema, taskVersionSchema } from "../schemas";
-import { checklistCommandSchema, checklistSchema, checklistUndoTokenSchema } from "./checklists";
+import {
+  checklistCommandSchema,
+  checklistSchema,
+  checklistTasksSchema,
+  checklistUndoTokenSchema
+} from "./checklists";
 import {
   importBatchStateSchema,
   importMappingVersionSchema,
@@ -250,6 +255,15 @@ const checklistResultSchema = z
     taskId: taskIdSchema,
     taskVersion: taskVersionSchema,
     items: checklistSchema,
+    undo: checklistUndoTokenSchema.nullable()
+  })
+  .strict();
+
+const checklistTasksResultSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    items: checklistTasksSchema,
     undo: checklistUndoTokenSchema.nullable()
   })
   .strict();
@@ -610,9 +624,17 @@ export const advancedCapabilitySchemasById = {
     input: getChecklistInputSchema,
     output: checklistResultSchema
   },
+  "checklists.get_v2": {
+    input: getChecklistInputSchema,
+    output: checklistTasksResultSchema
+  },
   "checklists.apply": {
     input: applyChecklistInputSchema,
     output: checklistResultSchema
+  },
+  "checklists.apply_v2": {
+    input: applyChecklistInputSchema,
+    output: checklistTasksResultSchema
   },
   "checklists.convert_to_task": {
     input: convertChecklistItemToTaskInputSchema,
@@ -749,6 +771,7 @@ export type AdvancedTaskReadCapabilityId =
   | "recurrence.get"
   | "reminders.get"
   | "checklists.get"
+  | "checklists.get_v2"
   | "labels.list"
   | "labels.get_for_task"
   | "list_labels.list"

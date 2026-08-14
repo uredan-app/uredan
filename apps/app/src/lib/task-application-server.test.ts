@@ -105,7 +105,11 @@ function contextWith(
     ...suppliedBaseTaskRepository
   };
   const baseListRepository = options.baseListRepository ?? {};
-  const baseChecklistRepository = options.baseChecklistRepository ?? {};
+  const baseChecklistRepository = {
+    getParentForLinkedTask: vi.fn().mockResolvedValue(null),
+    getParentsForLinkedTasks: vi.fn().mockResolvedValue([]),
+    ...(options.baseChecklistRepository ?? {})
+  };
   const baseLabelRepository = options.baseLabelRepository ?? {};
   const baseRecurrenceRepository = options.baseRecurrenceRepository ?? {};
   const baseReminderRepository = {
@@ -124,8 +128,9 @@ function contextWith(
       }
     : baseTaskRepository;
   const transactionListRepository = options.transactionListRepository ?? baseListRepository;
-  const transactionChecklistRepository =
-    options.transactionChecklistRepository ?? baseChecklistRepository;
+  const transactionChecklistRepository = options.transactionChecklistRepository
+    ? { ...baseChecklistRepository, ...options.transactionChecklistRepository }
+    : baseChecklistRepository;
   const transactionLabelRepository = options.transactionLabelRepository ?? baseLabelRepository;
   const transactionRecurrenceRepository =
     options.transactionRecurrenceRepository ?? baseRecurrenceRepository;
@@ -229,6 +234,102 @@ describe("browser TaskApplication composition", () => {
       kind: "google_calendar",
       externalHref: sourceUrl
     });
+  });
+
+  it("serializes a checklist parent for linked canonical tasks", async () => {
+    const getById = vi.fn().mockResolvedValue(task());
+    const getParentsForLinkedTasks = vi
+      .fn()
+      .mockResolvedValue([{ linkedTaskId: taskId, parentTaskId: secondTaskId, itemId: taskId }]);
+    const { context } = contextWith({
+      baseTaskRepository: { getById },
+      baseChecklistRepository: { getParentsForLinkedTasks }
+    });
+    const browser = createBrowserTaskApplication(context);
+
+    const result = await browser.application.get(browser.principal, { taskId });
+
+    expect(browser.serializeTask(result.task)).toMatchObject({
+      id: taskId,
+      parentTaskId: secondTaskId
+    });
+  });
+
+  it("keeps checklist title parity when a linked task is edited", async () => {
+    const update = vi.fn().mockResolvedValue(task({ title: "Updated child", version: 3 }));
+    const replace = vi.fn().mockResolvedValue({ items: [], taskVersion: 8 });
+    const checklistItem = {
+      id: taskId,
+      ownerId,
+      taskId: secondTaskId,
+      linkedTaskId: taskId,
+      title: "Plan launch",
+      completed: false,
+      sortKey: 1,
+      version: 4,
+      createdAt: new Date("2026-08-01T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-02T09:00:00.000Z")
+    };
+    const { context } = contextWith({
+      transactionTaskRepository: {
+        update,
+        getById: vi.fn(async (_ownerId: string, requestedTaskId: string) =>
+          requestedTaskId === secondTaskId ? task({ id: secondTaskId, version: 7 }) : task()
+        )
+      },
+      transactionChecklistRepository: {
+        getParentForLinkedTask: vi
+          .fn()
+          .mockResolvedValue({ parentTaskId: secondTaskId, itemId: taskId }),
+        listForTask: vi.fn().mockResolvedValue([checklistItem]),
+        replace
+      },
+      transactionRecurrenceRepository: { getOccurrencesByTasks: vi.fn().mockResolvedValue([]) }
+    });
+    const browser = createBrowserTaskApplication(context);
+
+    await browser.application.update(browser.principal, {
+      mutationId,
+      taskId,
+      expectedVersion: 2,
+      changes: { title: "Updated child" }
+    });
+
+    expect(replace).toHaveBeenCalledWith(ownerId, secondTaskId, {
+      expectedTaskVersion: 7,
+      expectedItemVersions: { [taskId]: 4 },
+      items: [expect.objectContaining({ id: taskId, title: "Updated child", version: 5 })]
+    });
+  });
+
+  it("cascades a parent List assignment to linked checklist tasks", async () => {
+    const parent = task({ id: secondTaskId, version: 3, listId: null });
+    const child = task({ id: taskId, version: 5, listId: listId });
+    const assignTasks = vi.fn().mockResolvedValueOnce([parent]).mockResolvedValueOnce([child]);
+    const { context } = contextWith({
+      transactionTaskRepository: { getById: vi.fn().mockResolvedValue(child) },
+      transactionListRepository: { assignTasks },
+      transactionChecklistRepository: {
+        getParentsForLinkedTasks: vi.fn().mockResolvedValue([]),
+        listForTask: vi.fn().mockResolvedValue([{ linkedTaskId: taskId }])
+      },
+      transactionRecurrenceRepository: { getOccurrencesByTasks: vi.fn().mockResolvedValue([]) }
+    });
+    const browser = createBrowserTaskApplication(context);
+
+    await browser.application.assignOrganization(browser.principal, {
+      mutationId,
+      taskIds: [secondTaskId],
+      organization: { kind: "braindump" },
+      expectedVersions: { [secondTaskId]: 2 }
+    });
+
+    expect(assignTasks).toHaveBeenNthCalledWith(
+      2,
+      ownerId,
+      { taskIds: [taskId], listId: null },
+      { expectedVersions: { [taskId]: 5 } }
+    );
   });
 
   it("serializes batched checklist and recurrence metadata for canonical task queries", async () => {

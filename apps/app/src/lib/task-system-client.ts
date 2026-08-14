@@ -8,6 +8,7 @@ import { readTaskSystemJson } from "./task-system-request";
 
 export type TaskSystemTaskPayload = {
   id: string;
+  parentTaskId?: string | null;
   title: string;
   notes: string | null;
   plannedMinutes: number | null;
@@ -51,6 +52,7 @@ export type TaskSystemTaskPayload = {
 export function taskSystemTaskToPlannerTask(task: TaskSystemTaskPayload): PlannerTask {
   return {
     id: task.id,
+    ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
     title: task.title,
     notes: task.notes ?? undefined,
     plannedMinutes: task.plannedMinutes ?? undefined,

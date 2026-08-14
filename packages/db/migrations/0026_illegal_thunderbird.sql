@@ -1,0 +1,1 @@
+ALTER TABLE "task_checklist_items" ADD COLUMN "linked_task_id" uuid;

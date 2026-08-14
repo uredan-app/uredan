@@ -929,6 +929,7 @@ export const taskChecklistItems = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => profiles.userId, { onDelete: "cascade" }),
+    linkedTaskId: uuid("linked_task_id"),
     title: text("title").notNull(),
     completed: boolean("completed").notNull().default(false),
     sortKey: integer("sort_key").notNull(),

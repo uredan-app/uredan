@@ -305,6 +305,7 @@ export const persistTaskReminderInputSchema = z
 export const checklistItemRecordSchema = z
   .object({
     id: advancedEntityIdSchema,
+    linkedTaskId: advancedEntityIdSchema.nullable().optional(),
     title: z.string().trim().min(1).max(500),
     completed: z.boolean(),
     version: advancedEntityVersionSchema

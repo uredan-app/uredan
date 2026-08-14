@@ -60,6 +60,7 @@ import {
 
 export type BrowserTaskPayload = {
   id: string;
+  parentTaskId?: string | null;
   title: string;
   notes: string | null;
   plannedMinutes: number | null;
@@ -372,6 +373,7 @@ export function createBrowserTaskApplication(
   authority?: TaskApplicationAuthority
 ): BrowserTaskApplication {
   const taskViews = new Map<string, TaskView>();
+  const checklistParents = new Map<string, string>();
   const attachmentPreviews = new Map<
     string,
     { id: string; filename: string; contentType: string }
@@ -396,6 +398,44 @@ export function createBrowserTaskApplication(
   function cacheTask(task: TaskView): Task {
     taskViews.set(task.id, task);
     return canonicalTask(task);
+  }
+
+  async function cacheChecklistParents(tasks: readonly Pick<TaskView, "id">[]): Promise<void> {
+    const rows = await activeRepositories.taskChecklistRepository.getParentsForLinkedTasks(
+      context.ownerId,
+      tasks.map(({ id }) => id)
+    );
+    for (const row of rows) checklistParents.set(row.linkedTaskId, row.parentTaskId);
+  }
+
+  async function synchronizeLinkedChecklistItem(
+    ownerId: string,
+    linkedTaskId: string,
+    changes: { title?: string; completed?: boolean }
+  ): Promise<void> {
+    const link = await activeRepositories.taskChecklistRepository.getParentForLinkedTask(
+      ownerId,
+      linkedTaskId
+    );
+    if (!link) return;
+    const [parent, items] = await Promise.all([
+      activeRepositories.taskRepository.getById(ownerId, link.parentTaskId),
+      activeRepositories.taskChecklistRepository.listForTask(ownerId, link.parentTaskId)
+    ]);
+    if (!parent) throw new TaskConflictError("The checklist parent is unavailable.");
+    const current = items.find(({ id }) => id === link.itemId);
+    if (!current) throw new TaskConflictError("The checklist item is unavailable.");
+    const title = changes.title ?? current.title;
+    const completed = changes.completed ?? current.completed;
+    if (title === current.title && completed === current.completed) return;
+    await activeRepositories.taskChecklistRepository.replace(ownerId, parent.id, {
+      expectedTaskVersion: parent.version,
+      expectedItemVersions: Object.fromEntries(items.map(({ id, version }) => [id, version])),
+      items: items.map((item) =>
+        item.id === current.id ? { ...item, title, completed, version: item.version + 1 } : item
+      )
+    });
+    checklistParents.set(linkedTaskId, parent.id);
   }
 
   function cacheList(list: TaskList): ApplicationTaskList {
@@ -745,6 +785,7 @@ export function createBrowserTaskApplication(
           ...(cursor ? { cursor } : {})
         });
         const taskIds = page.tasks.map(({ id }) => id);
+        await cacheChecklistParents(page.tasks);
         const [
           labelRows,
           checklistProgressRows,
@@ -828,6 +869,7 @@ export function createBrowserTaskApplication(
           ownerId,
           page.tasks.map(({ id }) => id)
         );
+        await cacheChecklistParents(page.tasks);
         for (const preview of previewRows) attachmentPreviews.set(preview.taskId, preview);
         return {
           tasks: page.tasks.map((task) => ({
@@ -845,6 +887,7 @@ export function createBrowserTaskApplication(
         assertOwner(ownerId);
         const task = await activeRepositories.taskRepository.getByIdIncludingTrash(ownerId, taskId);
         if (!task) throw new TaskNotFoundError(taskId);
+        await cacheChecklistParents([task]);
         const [preview] = await activeRepositories.taskAttachmentRepository.listPreviewsForTasks(
           ownerId,
           [taskId]
@@ -871,11 +914,18 @@ export function createBrowserTaskApplication(
       async update(ownerId, input) {
         assertOwner(ownerId);
         await rejectClosedRecurrenceMutation([input.taskId]);
-        return cacheTask(
-          await activeRepositories.taskRepository.update(ownerId, input.taskId, input.changes, {
-            expectedVersion: input.expectedVersion
-          })
+        const task = await activeRepositories.taskRepository.update(
+          ownerId,
+          input.taskId,
+          input.changes,
+          { expectedVersion: input.expectedVersion }
         );
+        if (input.changes.title !== undefined) {
+          await synchronizeLinkedChecklistItem(ownerId, input.taskId, {
+            title: input.changes.title
+          });
+        }
+        return cacheTask(task);
       },
       async setCompleted(ownerId, input) {
         assertOwner(ownerId);
@@ -897,6 +947,9 @@ export function createBrowserTaskApplication(
               }
             : undefined
         );
+        await synchronizeLinkedChecklistItem(ownerId, input.taskId, {
+          completed: input.completed
+        });
         return cacheTask(task);
       },
       async move(ownerId, input) {
@@ -948,6 +1001,17 @@ export function createBrowserTaskApplication(
       async assignOrganization(ownerId, input) {
         assertOwner(ownerId);
         await rejectClosedRecurrenceMutation(input.taskIds);
+        const linkedChildren =
+          await activeRepositories.taskChecklistRepository.getParentsForLinkedTasks(
+            ownerId,
+            input.taskIds
+          );
+        if (linkedChildren.length > 0) {
+          throw new ApplicationError(
+            "CONFLICT",
+            "A checklist task inherits its parent List and cannot move independently."
+          );
+        }
         const listId = input.organization.kind === "list" ? input.organization.listId : null;
         if (listId !== null) {
           const list = await activeRepositories.taskListRepository.getById(ownerId, listId);
@@ -963,6 +1027,31 @@ export function createBrowserTaskApplication(
           { taskIds: input.taskIds, listId },
           { expectedVersions: input.expectedVersions }
         );
+        for (const parentTask of tasks) {
+          const checklist = await activeRepositories.taskChecklistRepository.listForTask(
+            ownerId,
+            parentTask.id
+          );
+          const childIds = checklist.flatMap(({ linkedTaskId }) =>
+            linkedTaskId === null ? [] : [linkedTaskId]
+          );
+          if (childIds.length === 0) continue;
+          const children = await Promise.all(
+            childIds.map((taskId) => activeRepositories.taskRepository.getById(ownerId, taskId))
+          );
+          const activeChildren = children.filter((task): task is TaskView => task !== null);
+          if (activeChildren.length > 0) {
+            await activeRepositories.taskListRepository.assignTasks(
+              ownerId,
+              { taskIds: activeChildren.map(({ id }) => id), listId },
+              {
+                expectedVersions: Object.fromEntries(
+                  activeChildren.map(({ id, version }) => [id, version])
+                )
+              }
+            );
+          }
+        }
         return tasks.map(cacheTask);
       },
       async reorderOrganization(ownerId, input) {
@@ -1221,6 +1310,7 @@ export function createBrowserTaskApplication(
       const completedAt = task.lifecycle.state === "active" ? null : task.lifecycle.completedAt;
       return {
         id: task.id,
+        ...(checklistParents.has(task.id) ? { parentTaskId: checklistParents.get(task.id)! } : {}),
         title: task.title,
         notes: task.notes,
         plannedMinutes: task.plannedMinutes,

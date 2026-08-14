@@ -26,6 +26,17 @@ export const checklistSchema = z
   .max(100)
   .refine((items) => uniqueValues(items.map(({ id }) => id)), "Checklist item IDs must be unique.");
 
+export const checklistTaskItemSchema = checklistItemSchema
+  .extend({
+    taskId: advancedEntityIdSchema.nullable()
+  })
+  .strict();
+
+export const checklistTasksSchema = z
+  .array(checklistTaskItemSchema)
+  .max(100)
+  .refine((items) => uniqueValues(items.map(({ id }) => id)), "Checklist item IDs must be unique.");
+
 export const checklistUndoTokenSchema = z
   .object({
     item: checklistItemSchema,
@@ -103,6 +114,7 @@ export const checklistCommandSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type ChecklistItem = z.output<typeof checklistItemSchema>;
+export type ChecklistTaskItem = z.output<typeof checklistTaskItemSchema>;
 export type ChecklistCommand = z.output<typeof checklistCommandSchema>;
 export type ChecklistUndoToken = z.output<typeof checklistUndoTokenSchema>;
 

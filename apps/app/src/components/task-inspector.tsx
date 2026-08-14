@@ -127,6 +127,7 @@ type TaskInspectorProps = {
     >
   ) => void;
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
+  onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onToggleComplete: (task: PlannerTask, origin: TaskCompletionOrigin) => Promise<boolean>;
   onDelete: (task: PlannerTask) => void | Promise<void>;
 };
@@ -210,6 +211,7 @@ function TaskInspector({
   onAssignList,
   onAdvancedMetadataChange,
   onTaskCreated,
+  onOpenTask,
   onToggleComplete,
   onDelete
 }: TaskInspectorProps) {
@@ -1154,7 +1156,7 @@ function TaskInspector({
           <span className="block text-sm font-medium">List</span>
           <Select
             value={draft.listId ?? "none"}
-            disabled={readOnly}
+            disabled={readOnly || Boolean(task.parentTaskId)}
             onValueChange={(value) => {
               if (value) {
                 void assignList(value === "none" ? null : value).catch(() => undefined);
@@ -1195,6 +1197,11 @@ function TaskInspector({
               </SelectGroup>
             </SelectContent>
           </Select>
+          {task.parentTaskId ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              Inherited from the parent task. Change the parent List to move both together.
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -1308,6 +1315,7 @@ function TaskInspector({
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}
           onTaskCreated={onTaskCreated}
+          onOpenTask={onOpenTask}
           onTaskMetadataChange={onAdvancedMetadataChange}
         />
 
@@ -1358,18 +1366,20 @@ function TaskInspector({
                 ? "Reopen task"
                 : "Complete task"}
           </Button>
-          <Button
-            data-task-inspector-trash
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={readOnly || completionPending}
-            onClick={() => void moveToTrash()}
-            className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
-          >
-            <Trash2Icon aria-hidden="true" />
-            Move to Trash
-          </Button>
+          {task.parentTaskId ? null : (
+            <Button
+              data-task-inspector-trash
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={readOnly || completionPending}
+              onClick={() => void moveToTrash()}
+              className="text-error-foreground hover:bg-error-surface hover:text-error-foreground"
+            >
+              <Trash2Icon aria-hidden="true" />
+              Move to Trash
+            </Button>
+          )}
         </div>
       </footer>
     </aside>

@@ -18,6 +18,7 @@ const meta = {
     onRename: fn(),
     onDelete: fn(),
     onMove: fn(),
+    onOpenTask: fn(),
     onConvert: fn(),
     onCopy: fn(),
     onUndo: fn()
@@ -50,6 +51,22 @@ export const Default: Story = {
 
 export const Empty: Story = {
   args: { items: [] }
+};
+
+export const CanonicalTaskItems: Story = {
+  args: {
+    items: items.map((item) => ({ ...item, taskId: `task-${item.id}` }))
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Open task details" }));
+    await expect(args.onOpenTask).toHaveBeenCalledWith({
+      ...items[1],
+      taskId: "task-item-2"
+    });
+  }
 };
 
 export const Loading: Story = {
