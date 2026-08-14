@@ -343,6 +343,16 @@ function canonicalStatusCatalogV2(
 ) {
   return taskAdvancedStatuses.taskStatusCatalogV2Schema.parse({
     ...canonicalStatusCatalog(value),
+    enabled: value.listId === null ? false : value.enabled,
+    assignByDefault: value.listId === null ? false : value.assignByDefault
+  });
+}
+
+function canonicalStatusCatalogV3(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["listCatalog"]>>
+) {
+  return taskAdvancedStatuses.taskStatusCatalogV3Schema.parse({
+    ...canonicalStatusCatalog(value),
     enabled: value.enabled,
     assignByDefault: value.assignByDefault
   });
@@ -377,6 +387,27 @@ function canonicalStatusSelectionV2(
     taskId: value.taskId,
     taskVersion: value.taskVersion,
     catalog: canonicalStatusCatalogV2(value.catalog),
+    status: value.status
+      ? {
+          id: value.status.id,
+          name: value.status.name,
+          normalizedName: value.status.normalizedName,
+          colorToken: value.status.colorToken,
+          category: value.status.category,
+          isDefault: value.status.isDefault,
+          position: value.status.position
+        }
+      : null
+  });
+}
+
+function canonicalStatusSelectionV3(
+  value: Awaited<ReturnType<AdvancedRepositories["statuses"]["getForTasks"]>>[number]
+) {
+  return taskAdvancedStatuses.taskStatusSelectionV3Schema.parse({
+    taskId: value.taskId,
+    taskVersion: value.taskVersion,
+    catalog: canonicalStatusCatalogV3(value.catalog),
     status: value.status
       ? {
           id: value.status.id,
@@ -1193,7 +1224,8 @@ export function createAdvancedTaskPersistencePort(
 
   const assignStatus = async (
     ownerId: string,
-    input: { taskId: string; statusId: string; expectedTaskVersion: number }
+    input: { taskId: string; statusId: string; expectedTaskVersion: number },
+    allowGlobal = false
   ) => {
     const [current, task] = await Promise.all([
       repositories()
@@ -1202,7 +1234,7 @@ export function createAdvancedTaskPersistencePort(
       repositories().tasks.getById(ownerId, input.taskId)
     ]);
     if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
-    if (!current) {
+    if (!current || (!allowGlobal && current.catalog.listId === null)) {
       throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task's List.");
     }
     const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
@@ -2146,7 +2178,7 @@ export function createAdvancedTaskPersistencePort(
 
     async getTaskStatuses(ownerId, input) {
       return (await repositories().statuses.getForTasks(ownerId, input.taskIds))
-        .filter((selection) => selection.status !== null)
+        .filter((selection) => selection.catalog.listId !== null && selection.status !== null)
         .map(canonicalStatusSelection);
     },
 
@@ -2186,13 +2218,54 @@ export function createAdvancedTaskPersistencePort(
     },
 
     async getTaskStatusesV2(ownerId, input) {
-      return (await repositories().statuses.getForTasks(ownerId, input.taskIds)).map(
-        canonicalStatusSelectionV2
-      );
+      return (await repositories().statuses.getForTasks(ownerId, input.taskIds))
+        .filter((selection) => selection.catalog.listId !== null)
+        .map(canonicalStatusSelectionV2);
     },
 
     async assignTaskStatusV2(ownerId, input) {
       return canonicalStatusSelectionV2(await assignStatus(ownerId, input));
+    },
+
+    async listStatusesV3(ownerId, input) {
+      return canonicalStatusCatalogV3(
+        await repositories().statuses.listCatalog(ownerId, input.listId)
+      );
+    },
+
+    async updateStatusCatalogV3(ownerId, command) {
+      const catalog =
+        command.kind === "replace"
+          ? await repositories().statuses.replaceCatalog(
+              ownerId,
+              command.listId,
+              command.expectedVersion,
+              command.statuses
+            )
+          : command.kind === "set_list_mode"
+            ? await repositories().statuses.setListMode(
+                ownerId,
+                command.listId,
+                command.inherited,
+                command.expectedVersion
+              )
+            : await repositories().statuses.setListSettings(
+                ownerId,
+                command.listId,
+                { enabled: command.enabled, assignByDefault: command.assignByDefault },
+                command.expectedVersion
+              );
+      return canonicalStatusCatalogV3(catalog);
+    },
+
+    async getTaskStatusesV3(ownerId, input) {
+      return (await repositories().statuses.getForTasks(ownerId, input.taskIds)).map(
+        canonicalStatusSelectionV3
+      );
+    },
+
+    async assignTaskStatusV3(ownerId, input) {
+      return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true));
     },
 
     async listSavedViews(ownerId, input) {

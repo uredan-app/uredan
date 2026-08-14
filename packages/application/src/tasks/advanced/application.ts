@@ -25,9 +25,12 @@ import type {
   TaskStatusCatalog,
   TaskStatusCatalogCommand,
   TaskStatusCatalogCommandV2,
+  TaskStatusCatalogCommandV3,
   TaskStatusCatalogV2,
+  TaskStatusCatalogV3,
   TaskStatusSelection,
-  TaskStatusSelectionV2
+  TaskStatusSelectionV2,
+  TaskStatusSelectionV3
 } from "./statuses";
 
 type SchemaInput<Id extends keyof typeof advancedCapabilitySchemasById> = z.output<
@@ -162,6 +165,22 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"statuses.assign_v2">
   ): Promise<TaskStatusSelectionV2>;
+  listStatusesV3(
+    ownerId: string,
+    input: SchemaInput<"statuses.list_v3">
+  ): Promise<TaskStatusCatalogV3>;
+  updateStatusCatalogV3(
+    ownerId: string,
+    command: TaskStatusCatalogCommandV3
+  ): Promise<TaskStatusCatalogV3>;
+  getTaskStatusesV3(
+    ownerId: string,
+    input: SchemaInput<"statuses.get_for_tasks_v3">
+  ): Promise<readonly TaskStatusSelectionV3[]>;
+  assignTaskStatusV3(
+    ownerId: string,
+    input: SchemaInput<"statuses.assign_v3">
+  ): Promise<TaskStatusSelectionV3>;
   listSavedViews(
     ownerId: string,
     input: SchemaInput<"saved_views.list">
@@ -609,6 +628,42 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         ({ idempotencyKey }) => idempotencyKey,
         async (port, ownerId, parsed) => ({
           selection: await port.assignTaskStatusV2(ownerId, parsed)
+        })
+      );
+    },
+
+    listStatusesV3(principal: ApplicationPrincipal, input: unknown) {
+      return read("statuses.list_v3", principal, input, async (port, ownerId, parsed) => ({
+        catalog: await port.listStatusesV3(ownerId, parsed)
+      }));
+    },
+
+    updateStatusCatalogV3(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "statuses.update_v3",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          catalog: await port.updateStatusCatalogV3(ownerId, command)
+        })
+      );
+    },
+
+    getTaskStatusesV3(principal: ApplicationPrincipal, input: unknown) {
+      return read("statuses.get_for_tasks_v3", principal, input, async (port, ownerId, parsed) => ({
+        selections: await port.getTaskStatusesV3(ownerId, parsed)
+      }));
+    },
+
+    assignTaskStatusV3(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "statuses.assign_v3",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          selection: await port.assignTaskStatusV3(ownerId, parsed)
         })
       );
     },

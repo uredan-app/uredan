@@ -257,7 +257,7 @@ async function SettingsPageContent({ activeSection, searchParams }: SettingsRout
     ),
     statusApplication
       ? Promise.all([
-          statusApplication.application.listStatusesV2(statusApplication.principal, {
+          statusApplication.application.listStatusesV3(statusApplication.principal, {
             listId: null
           }),
           taskApplication.application.listListsV3(taskApplication.principal, { archived: false })

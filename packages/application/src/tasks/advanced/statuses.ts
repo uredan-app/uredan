@@ -186,6 +186,51 @@ export const taskStatusSelectionV2Schema = z
   })
   .strict();
 
+export const taskStatusCatalogV3Schema = z
+  .object({
+    id: advancedEntityIdSchema,
+    listId: taskListIdSchema.nullable(),
+    inherited: z.boolean(),
+    enabled: z.boolean(),
+    assignByDefault: z.boolean(),
+    version: entityVersionSchema,
+    privateVersion: entityVersionSchema.nullable(),
+    statuses: taskStatusDefinitionsSchema
+  })
+  .strict()
+  .superRefine((catalog, context) => {
+    if (catalog.listId === null && catalog.inherited) {
+      context.addIssue({
+        code: "custom",
+        message: "The global status catalog cannot inherit another catalog.",
+        path: ["inherited"]
+      });
+    }
+    if (!catalog.enabled && catalog.assignByDefault) {
+      context.addIssue({
+        code: "custom",
+        message: "Default assignment requires statuses to be enabled.",
+        path: ["assignByDefault"]
+      });
+    }
+    if (!catalog.inherited && catalog.privateVersion !== catalog.version) {
+      context.addIssue({
+        code: "custom",
+        message: "An active catalog must expose its own version.",
+        path: ["privateVersion"]
+      });
+    }
+  });
+
+export const taskStatusSelectionV3Schema = z
+  .object({
+    taskId: advancedEntityIdSchema,
+    taskVersion: taskVersionSchema,
+    catalog: taskStatusCatalogV3Schema,
+    status: taskStatusDefinitionSchema.nullable()
+  })
+  .strict();
+
 export const taskStatusCatalogCommandSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -225,6 +270,24 @@ export const taskStatusCatalogCommandV2Schema = z.discriminatedUnion("kind", [
     })
 ]);
 
+export const taskStatusCatalogCommandV3Schema = z.discriminatedUnion("kind", [
+  ...taskStatusCatalogCommandSchema.options,
+  z
+    .object({
+      kind: z.literal("set_scope_settings"),
+      idempotencyKey: idempotencyKeySchema,
+      listId: taskListIdSchema.nullable(),
+      enabled: z.boolean(),
+      assignByDefault: z.boolean(),
+      expectedVersion: entityVersionSchema
+    })
+    .strict()
+    .refine(({ enabled, assignByDefault }) => enabled || !assignByDefault, {
+      message: "Default assignment requires statuses to be enabled.",
+      path: ["assignByDefault"]
+    })
+]);
+
 export type TaskStatusCategory = z.output<typeof taskStatusCategorySchema>;
 export type TaskStatusColorToken = z.output<typeof taskStatusColorTokenSchema>;
 export type TaskStatusDefinition = z.output<typeof taskStatusDefinitionSchema>;
@@ -234,3 +297,6 @@ export type TaskStatusCatalogCommand = z.output<typeof taskStatusCatalogCommandS
 export type TaskStatusCatalogV2 = z.output<typeof taskStatusCatalogV2Schema>;
 export type TaskStatusSelectionV2 = z.output<typeof taskStatusSelectionV2Schema>;
 export type TaskStatusCatalogCommandV2 = z.output<typeof taskStatusCatalogCommandV2Schema>;
+export type TaskStatusCatalogV3 = z.output<typeof taskStatusCatalogV3Schema>;
+export type TaskStatusSelectionV3 = z.output<typeof taskStatusSelectionV3Schema>;
+export type TaskStatusCatalogCommandV3 = z.output<typeof taskStatusCatalogCommandV3Schema>;

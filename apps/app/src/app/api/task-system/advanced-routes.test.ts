@@ -11,6 +11,7 @@ const routeMocks = vi.hoisted(() => {
     assignListLabels: vi.fn(),
     assignTaskStatus: vi.fn(),
     assignTaskStatusV2: vi.fn(),
+    assignTaskStatusV3: vi.fn(),
     cancelImport: vi.fn(),
     cancelReminder: vi.fn(),
     commitImport: vi.fn(),
@@ -25,11 +26,13 @@ const routeMocks = vi.hoisted(() => {
     getTaskListLabels: vi.fn(),
     getTaskStatuses: vi.fn(),
     getTaskStatusesV2: vi.fn(),
+    getTaskStatusesV3: vi.fn(),
     listLabels: vi.fn(),
     listListLabels: vi.fn(),
     listSavedViews: vi.fn(),
     listStatuses: vi.fn(),
     listStatusesV2: vi.fn(),
+    listStatusesV3: vi.fn(),
     previewImport: vi.fn(),
     removeLabel: vi.fn(),
     removeListLabel: vi.fn(),
@@ -39,7 +42,8 @@ const routeMocks = vi.hoisted(() => {
     setReminderV2: vi.fn(),
     snoozeReminder: vi.fn(),
     updateStatusCatalog: vi.fn(),
-    updateStatusCatalogV2: vi.fn()
+    updateStatusCatalogV2: vi.fn(),
+    updateStatusCatalogV3: vi.fn()
   };
   return {
     application,
@@ -412,20 +416,20 @@ describe("advanced task-system routes", () => {
     const command = { kind: "set_list_mode", listId, inherited: false };
     await listStatuses(request("/api/task-system/statuses"));
     await listStatuses(request(`/api/task-system/statuses?listId=${listId}`));
-    expect(routeMocks.application.listStatusesV2).toHaveBeenNthCalledWith(1, principal, {
+    expect(routeMocks.application.listStatusesV3).toHaveBeenNthCalledWith(1, principal, {
       listId: null
     });
-    expect(routeMocks.application.listStatusesV2).toHaveBeenNthCalledWith(2, principal, { listId });
+    expect(routeMocks.application.listStatusesV3).toHaveBeenNthCalledWith(2, principal, { listId });
 
     await updateStatusCatalog(request("/api/task-system/statuses", "PATCH", { command }));
-    expect(routeMocks.application.updateStatusCatalogV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.updateStatusCatalogV3).toHaveBeenCalledWith(principal, {
       command
     });
 
     await getTaskStatuses(
       request("/api/task-system/statuses/tasks", "POST", { taskIds: [taskId] })
     );
-    expect(routeMocks.application.getTaskStatusesV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.getTaskStatusesV3).toHaveBeenCalledWith(principal, {
       taskIds: [taskId]
     });
 
@@ -437,7 +441,7 @@ describe("advanced task-system routes", () => {
       }),
       { params: Promise.resolve({ taskId }) }
     );
-    expect(routeMocks.application.assignTaskStatusV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.assignTaskStatusV3).toHaveBeenCalledWith(principal, {
       taskId,
       statusId: labelId,
       expectedTaskVersion: 2

@@ -131,9 +131,10 @@ Settings entry in authenticated header actions.
 
 ## Task status workflows
 
-Status is an opt-in property for tasks assigned to an enabled List. Braindump
-tasks and tasks on a List where Status is disabled do not expose it. The default
-global workflow is **New** in blue,
+Status is opt-in separately for tasks without a List and for tasks assigned to
+each enabled List. Both scopes start disabled. Braindump and other global tasks
+expose Status only when global-task statuses are enabled; tasks on a List expose
+it only when that List enables Status. The default global workflow is **New** in blue,
 **To Do** in Stone, **Doing** in amber, and **Done** in green. Keep every name
 visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
@@ -157,8 +158,9 @@ effective catalog's defaults without adding a capture or confirmation step.
 Recurring tasks continue through their recurrence-aware completion transition.
 
 Global status configuration lives in canonical `/settings/statuses` after
-Planning. The page edits the ordered global vocabulary first, then lets an
-active List enable Status and either inherit it or use a custom copy. The
+Planning. The page edits the ordered global vocabulary, lets the owner enable
+it for tasks without a List with separate optional default assignment, then
+lets an active List enable Status and either inherit it or use a custom copy. The
 Status-set selector labels its List group and shows each List's normal color
 and icon. Drag reorders values; the trailing ellipsis menu contains Move up,
 Move down, and Delete. List customization stays on that Settings page; do not

@@ -333,8 +333,8 @@ export function StatusSettingsSection({
       const command = body as
         | { kind: "set_list_mode"; inherited: boolean; listId: string }
         | {
-            kind: "set_list_settings";
-            listId: string;
+            kind: "set_scope_settings";
+            listId: string | null;
             enabled: boolean;
             assignByDefault: boolean;
           }
@@ -349,7 +349,7 @@ export function StatusSettingsSection({
           statuses: command.inherited ? globalCatalog.statuses : draft
         };
       }
-      if (command.kind === "set_list_settings") {
+      if (command.kind === "set_scope_settings") {
         return {
           ...catalog,
           listId: command.listId,
@@ -403,26 +403,31 @@ export function StatusSettingsSection({
     }
   }
 
-  async function setListSettings(enabled: boolean, assignByDefault: boolean) {
-    if (!selectedList || disabled) return;
+  async function setScopeSettings(enabled: boolean, assignByDefault: boolean) {
+    if (disabled) return;
     setPending(true);
     setError(null);
     setMessage(null);
     try {
       const next = await patchCatalog({
-        kind: "set_list_settings",
+        kind: "set_scope_settings",
         idempotencyKey: crypto.randomUUID(),
-        listId: selectedList.id,
+        listId: selectedList?.id ?? null,
         enabled,
         assignByDefault: enabled && assignByDefault,
         expectedVersion: catalog.version
       });
       setCatalog(next);
       setDraft(next.statuses);
+      if (!selectedList) setGlobalCatalog(next);
       setMessage(
-        enabled
-          ? `Statuses enabled for ${selectedList.name}.`
-          : `Statuses disabled for ${selectedList.name}.`
+        selectedList
+          ? enabled
+            ? `Statuses enabled for ${selectedList.name}.`
+            : `Statuses disabled for ${selectedList.name}.`
+          : enabled
+            ? "Statuses enabled for global tasks."
+            : "Statuses disabled for global tasks."
       );
     } catch (saveError) {
       setError(
@@ -507,7 +512,8 @@ export function StatusSettingsSection({
       <div>
         <h2 className="text-base font-semibold">Statuses</h2>
         <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Shape a reusable workflow, then enable it only for the Lists where Status is useful.
+          Shape a reusable workflow, then enable it for global tasks or the Lists where Status is
+          useful.
         </p>
       </div>
 
@@ -562,38 +568,42 @@ export function StatusSettingsSection({
         </Select>
       </label>
 
-      {selectedList ? (
-        <div className="mt-4 space-y-3 rounded-lg border bg-background/85 p-4">
-          <label className="flex items-start gap-3">
-            <Checkbox
-              checked={catalog.enabled}
-              disabled={disabled}
-              onCheckedChange={(checked) =>
-                void setListSettings(checked, checked && catalog.assignByDefault)
-              }
-            />
-            <span>
-              <span className="block text-sm font-medium">Enable statuses for this List</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Tasks outside enabled Lists do not show or receive a Status.
-              </span>
+      <div className="mt-4 space-y-3 rounded-lg border bg-background/85 p-4">
+        <label className="flex items-start gap-3">
+          <Checkbox
+            checked={catalog.enabled}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              void setScopeSettings(checked, checked && catalog.assignByDefault)
+            }
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {selectedList ? "Enable statuses for this List" : "Enable statuses for global tasks"}
             </span>
-          </label>
-          <label className="flex items-start gap-3">
-            <Checkbox
-              checked={catalog.assignByDefault}
-              disabled={disabled || !catalog.enabled}
-              onCheckedChange={(checked) => void setListSettings(true, checked)}
-            />
-            <span>
-              <span className="block text-sm font-medium">
-                Assign the default status automatically
-              </span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                Off by default. Otherwise tasks stay unassigned until you choose a Status.
-              </span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              {selectedList
+                ? "Tasks on this List can show and receive a Status."
+                : "Tasks without a List can show and receive a Status."}
             </span>
-          </label>
+          </span>
+        </label>
+        <label className="flex items-start gap-3">
+          <Checkbox
+            checked={catalog.assignByDefault}
+            disabled={disabled || !catalog.enabled}
+            onCheckedChange={(checked) => void setScopeSettings(true, checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              Assign the default status automatically
+            </span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              Off by default. Otherwise tasks stay unassigned until you choose a Status.
+            </span>
+          </span>
+        </label>
+        {selectedList ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
             <div>
               <p className="text-sm font-medium">Workflow source</p>
@@ -612,8 +622,8 @@ export function StatusSettingsSection({
               {catalog.inherited ? "Use custom statuses" : "Use global statuses"}
             </Button>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       <div
         className={cn("mt-5 space-y-2", loading && "animate-pulse opacity-60")}
