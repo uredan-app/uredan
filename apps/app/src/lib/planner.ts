@@ -108,6 +108,7 @@ export function plannerRecurrencePreviewTemplate(series: {
 
 export interface PlannerTask {
   id: string;
+  parentTaskId?: string;
   title: string;
   notes?: string;
   plannedMinutes?: number;
@@ -127,6 +128,7 @@ export interface PlannerTask {
   checklistProgress?: { completed: number; total: number } | null;
   checklistItems?: Array<{
     id: string;
+    taskId?: string | null;
     title: string;
     completed: boolean;
     version: number;
@@ -232,6 +234,7 @@ export function taskGroup(task: PlannerTask): string {
 }
 
 export function taskProjectionGroups(task: PlannerTask): string[] {
+  if (task.parentTaskId && !task.plannedDate && !task.backlogWeekStart) return [];
   return [taskGroup(task)];
 }
 

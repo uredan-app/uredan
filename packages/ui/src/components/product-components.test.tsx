@@ -713,6 +713,19 @@ describe("shared product components", () => {
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Repeat control<"));
   });
 
+  it("renders an accessible collapsed checklist disclosure when inline content is supplied", () => {
+    const html = renderToStaticMarkup(
+      <TaskCard
+        task={{ ...task, checklistProgress: { completed: 1, total: 2 } }}
+        checklistExpandedContent={<div>Checklist editor</div>}
+      />
+    );
+
+    expect(html).toContain(`aria-label="Expand checklist for ${task.title}: 1 of 2 complete"`);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain("Checklist editor");
+  });
+
   it("renders a reminder summary without hiding its timezone or delivery state", () => {
     const scheduled = renderToStaticMarkup(
       <TaskCard

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const routeMocks = vi.hoisted(() => {
   const application = {
     applyChecklist: vi.fn(),
+    applyChecklistTasks: vi.fn(),
     applyLabel: vi.fn(),
     applyListLabel: vi.fn(),
     applyRecurrence: vi.fn(),
@@ -19,6 +20,7 @@ const routeMocks = vi.hoisted(() => {
     createRecurrence: vi.fn(),
     dismissReminder: vi.fn(),
     getChecklist: vi.fn(),
+    getChecklistTasks: vi.fn(),
     getImportStatus: vi.fn(),
     getRecurrence: vi.fn(),
     getReminder: vi.fn(),
@@ -75,6 +77,10 @@ import {
   PATCH as applyChecklist,
   POST as convertChecklistItemToTask
 } from "./tasks/[taskId]/checklist/route";
+import {
+  GET as getChecklistTasks,
+  PATCH as applyChecklistTasks
+} from "./tasks/[taskId]/checklist-tasks/route";
 import { GET as getTaskLabels, PUT as assignLabels } from "./tasks/[taskId]/labels/route";
 import {
   GET as getTaskListLabels,
@@ -231,6 +237,25 @@ describe("advanced task-system routes", () => {
       taskId,
       expectedTaskVersion: 2,
       command: { kind: "add_many" }
+    });
+
+    await getChecklistTasks(
+      request(`/api/task-system/tasks/${taskId}/checklist-tasks`),
+      routeContext
+    );
+    await applyChecklistTasks(
+      request(`/api/task-system/tasks/${taskId}/checklist-tasks`, "PATCH", {
+        taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        expectedTaskVersion: 3,
+        command: { kind: "reorder", itemId: labelId }
+      }),
+      routeContext
+    );
+    expect(routeMocks.application.getChecklistTasks).toHaveBeenCalledWith(principal, { taskId });
+    expect(routeMocks.application.applyChecklistTasks).toHaveBeenCalledWith(principal, {
+      taskId,
+      expectedTaskVersion: 3,
+      command: { kind: "reorder", itemId: labelId }
     });
 
     await convertChecklistItemToTask(

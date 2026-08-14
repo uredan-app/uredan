@@ -8,7 +8,7 @@ import {
   Repeat2Icon,
   RotateCcwIcon
 } from "lucide-react";
-import type * as React from "react";
+import * as React from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -92,6 +92,7 @@ export type TaskCardProps = {
   listControl?: React.ReactNode;
   recurrenceControl?: React.ReactNode;
   checklistControl?: React.ReactNode;
+  checklistExpandedContent?: React.ReactNode;
   planningControl?: React.ReactNode;
   showPlannedStart?: boolean;
   deemphasized?: boolean;
@@ -288,6 +289,7 @@ function TaskCard({
   listControl,
   recurrenceControl,
   checklistControl,
+  checklistExpandedContent,
   planningControl,
   showPlannedStart = false,
   deemphasized = false,
@@ -295,6 +297,8 @@ function TaskCard({
   readOnly = false,
   className
 }: TaskCardProps) {
+  const checklistRegionId = React.useId();
+  const [checklistExpanded, setChecklistExpanded] = React.useState(false);
   const recurrenceLabel =
     task.recurrenceStatus === "paused"
       ? "Repeating task, paused"
@@ -566,7 +570,22 @@ function TaskCard({
                 </span>
               </span>
             ) : null}
-            {task.checklistProgress && checklistControl ? (
+            {task.checklistProgress && checklistExpandedContent ? (
+              <span data-task-card-property-control="checklist" className="inline-flex">
+                <button
+                  type="button"
+                  aria-expanded={checklistExpanded}
+                  aria-controls={checklistRegionId}
+                  aria-label={`${checklistExpanded ? "Collapse" : "Expand"} checklist for ${task.title}: ${task.checklistProgress.completed} of ${task.checklistProgress.total} complete`}
+                  data-task-checklist-trigger
+                  className="inline-flex h-11 min-w-11 items-center gap-1 rounded-md px-2 text-[0.6875rem] text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:min-w-0"
+                  onClick={() => setChecklistExpanded((current) => !current)}
+                >
+                  <ListChecksIcon className="size-3" aria-hidden="true" />
+                  {task.checklistProgress.completed}/{task.checklistProgress.total}
+                </button>
+              </span>
+            ) : task.checklistProgress && checklistControl ? (
               <span data-task-card-property-control="checklist" className="inline-flex">
                 {checklistControl}
               </span>
@@ -626,6 +645,18 @@ function TaskCard({
         }
         planningControl={planningControl}
       />
+      {checklistExpanded && checklistExpandedContent ? (
+        <div
+          id={checklistRegionId}
+          role="region"
+          data-task-checklist-expanded
+          data-no-task-card-details
+          aria-label={`Checklist for ${task.title}`}
+          className="mx-1 mb-2 mt-1 rounded-lg border border-border bg-background p-3"
+        >
+          {checklistExpandedContent}
+        </div>
+      ) : null}
     </article>
   );
 }

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createMutationReceiptRepository,
   createProfileRepository,
+  createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRepository,
@@ -201,6 +202,68 @@ describePostgres("personal task system foundation with disposable PostgreSQL", (
       currentVersion: cleared.version,
       expectedVersion: due.version
     });
+  });
+
+  it("keeps unplaced checklist tasks inline and admits them after explicit planning", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const checklistRepository = createTaskChecklistRepository(harness.database);
+    const parent = await taskRepository.create(ownerId, {
+      title: "Prepare launch",
+      plannedDate: null
+    });
+    const child = await taskRepository.create(ownerId, {
+      title: "Draft announcement",
+      plannedDate: null
+    });
+    await checklistRepository.replace(ownerId, parent.id, {
+      expectedTaskVersion: parent.version,
+      expectedItemVersions: {},
+      items: [
+        {
+          id: child.id,
+          linkedTaskId: child.id,
+          title: child.title,
+          completed: false,
+          version: 1
+        }
+      ]
+    });
+
+    expect(
+      (
+        await taskRepository.getPlannerRange(ownerId, {
+          startDate: "2026-08-10",
+          days: 7
+        })
+      ).map(({ id }) => id)
+    ).toEqual([parent.id]);
+    expect(
+      (
+        await taskRepository.queryLibraryPage(ownerId, {
+          view: "all",
+          query: "Draft announcement",
+          labelMatch: "any",
+          sort: "default",
+          today: "2026-08-10",
+          limit: 50
+        })
+      ).tasks.map(({ id }) => id)
+    ).toEqual([parent.id]);
+
+    await taskRepository.move(
+      ownerId,
+      child.id,
+      { plannedDate: "2026-08-11", backlogWeekStart: null },
+      { expectedVersion: child.version }
+    );
+    expect(
+      (
+        await taskRepository.getPlannerRange(ownerId, {
+          startDate: "2026-08-10",
+          days: 7
+        })
+      ).map(({ id }) => id)
+    ).toEqual(expect.arrayContaining([parent.id, child.id]));
   });
 
   it("rolls completion back when its transactional follow-up fails", async () => {

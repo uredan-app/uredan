@@ -158,7 +158,6 @@ import {
   SidePanel,
   LabelColorIcon,
   TaskCard,
-  TaskChecklistPopover,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDetailsDialog,
@@ -1373,6 +1372,12 @@ export function PlannerClient({
     focusTaskInspectorClose();
   }
 
+  function mergeInspectedTaskResult(task: PlannerTask) {
+    const current = inspectedTaskRef.current;
+    if (current?.id === task.id) setInspectedTask({ ...current, ...task });
+    if (task.parentTaskId) setInspectedTaskViewGroup(taskGroup(task));
+  }
+
   function dismissInspector(restoreFocus = true) {
     const currentInspector = inspectedTaskRef.current;
     const taskId = currentInspector?.id;
@@ -2517,22 +2522,28 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(taskId);
-        if (usesReplica) {
+        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
+        if (usesReplica && !persistedTask.parentTaskId) {
           await currentReplica().patch(persistedTaskId, toReplicaTaskPatch(values));
           return undefined;
         }
-        const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
-        return mutations?.onUpdateTask
-          ? mutations.onUpdateTask(persistedTaskId, values)
-          : usesLiveMutationTransport
-            ? patchTask(persistedTask, {
-                action: "update",
-                values
-              })
-            : undefined;
+        if (mutations?.onUpdateTask) return mutations.onUpdateTask(persistedTaskId, values);
+        if (persistedTask.parentTaskId) {
+          return mode === "mock"
+            ? {
+                ...persistedTask,
+                ...toOptimisticTaskUpdate(values),
+                version: (persistedTask.version ?? 0) + 1
+              }
+            : patchTask(persistedTask, { action: "update", values });
+        }
+        return usesLiveMutationTransport
+          ? patchTask(persistedTask, { action: "update", values })
+          : undefined;
       });
       confirmMutation(mutationId, saved ? [saved] : []);
-      if (usesReplica) void syncReplica();
+      if (saved) mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setActionAnnouncement(`Saved changes to ${values.title ?? selectedTask.title}.`);
     } catch (error) {
       failMutation(mutationId);
@@ -2563,8 +2574,10 @@ export function PlannerClient({
       >
     ) => {
       setMutationState((current) => mergePlannerTaskMetadata(current, taskId, values));
+      const current = inspectedTaskRef.current;
+      if (current?.id === taskId) setInspectedTask({ ...current, ...values });
     },
-    [setMutationState]
+    [setInspectedTask, setMutationState]
   );
 
   const mergeChecklistCreatedTask = useCallback(
@@ -2582,24 +2595,19 @@ export function PlannerClient({
     const progress = task.checklistProgress;
     if (!progress) return null;
     return (
-      <TaskChecklistPopover
-        taskTitle={task.title}
-        completed={progress.completed}
-        total={progress.total}
-      >
-        <TaskAdvancedProperties
-          task={task}
-          today={today}
-          timeZone={user.timeZone}
-          mode={mode}
-          readOnly={disabled}
-          online={mode === "mock" || offlineQuickAdd.online}
-          display="checklist"
-          prepareTask={prepareTaskForCanonicalMutation}
-          onTaskCreated={mergeChecklistCreatedTask}
-          onTaskMetadataChange={updateAdvancedTaskMetadata}
-        />
-      </TaskChecklistPopover>
+      <TaskAdvancedProperties
+        task={task}
+        today={today}
+        timeZone={user.timeZone}
+        mode={mode}
+        readOnly={disabled}
+        online={mode === "mock" || offlineQuickAdd.online}
+        display="checklist"
+        prepareTask={prepareTaskForCanonicalMutation}
+        onTaskCreated={mergeChecklistCreatedTask}
+        onOpenTask={(child) => openInspectTask(child, taskGroup(task))}
+        onTaskMetadataChange={updateAdvancedTaskMetadata}
+      />
     );
   }
 
@@ -2650,7 +2658,7 @@ export function PlannerClient({
     try {
       const savedTasks = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        if (usesReplica && !selectedTask.recurrenceStatus) {
+        if (usesReplica && !selectedTask.parentTaskId && !selectedTask.recurrenceStatus) {
           await currentReplica().setCompletion(persistedTaskId, completed);
           return [];
         }
@@ -2662,6 +2670,18 @@ export function PlannerClient({
         if (mutations?.onUpdateTask) {
           const saved = await mutations.onUpdateTask(persistedTaskId, { completed });
           return saved ? [saved] : [];
+        }
+        if (persistedTask.parentTaskId) {
+          return mode === "mock"
+            ? [
+                {
+                  ...persistedTask,
+                  completed,
+                  completedAt: completed ? new Date().toISOString() : null,
+                  version: (persistedTask.version ?? 0) + 1
+                }
+              ]
+            : [await patchTask(persistedTask, { action: "complete", completed })];
         }
         if (!usesLiveMutationTransport) return [];
         let completionTask = persistedTask;
@@ -2683,7 +2703,9 @@ export function PlannerClient({
         ];
       });
       confirmMutation(mutationId, savedTasks);
-      if (usesReplica) void syncReplica();
+      const savedTask = savedTasks.find(({ id }) => id === selectedTask.id);
+      if (savedTask) mergeInspectedTaskResult(savedTask);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setNotice(null);
       setActionAnnouncement(
         generatedNextOccurrence
@@ -2742,33 +2764,48 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
-        if (usesReplica) {
+        if (usesReplica && !selectedTask.parentTaskId) {
           return currentReplica().patch(persistedTaskId, {
             dueDate,
             dueTime: normalizedDueTime
           });
         }
-        const persistedTask = await synchronizeCanonicalTask({
-          ...selectedTask,
-          id: persistedTaskId
-        });
-        return mutations?.onSetTaskDue
-          ? mutations.onSetTaskDue(persistedTaskId, dueDate, normalizedDueTime)
-          : usesLiveMutationTransport
-            ? patchTask(
+        const persistedTask = selectedTask.parentTaskId
+          ? { ...selectedTask, id: persistedTaskId }
+          : await synchronizeCanonicalTask({
+              ...selectedTask,
+              id: persistedTaskId
+            });
+        if (mutations?.onSetTaskDue) {
+          return mutations.onSetTaskDue(persistedTaskId, dueDate, normalizedDueTime);
+        }
+        if (persistedTask.parentTaskId) {
+          return mode === "mock"
+            ? {
+                ...persistedTask,
+                dueDate,
+                dueTime: normalizedDueTime,
+                version: (persistedTask.version ?? 0) + 1
+              }
+            : patchTask(
                 persistedTask,
                 dueDate
-                  ? {
-                      action: "set_due",
-                      dueDate,
-                      dueTime: normalizedDueTime
-                    }
+                  ? { action: "set_due", dueDate, dueTime: normalizedDueTime }
                   : { action: "clear_due" }
-              )
-            : undefined;
+              );
+        }
+        return usesLiveMutationTransport
+          ? patchTask(
+              persistedTask,
+              dueDate
+                ? { action: "set_due", dueDate, dueTime: normalizedDueTime }
+                : { action: "clear_due" }
+            )
+          : undefined;
       });
       confirmMutation(mutationId, saved ? [saved] : []);
-      if (usesReplica) void syncReplica();
+      if (saved) mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setActionAnnouncement(
         dueDate
           ? `Due date set for ${selectedTask.title}.`
@@ -2816,11 +2853,15 @@ export function PlannerClient({
             version: (selectedTask.version ?? 0) + 1
           };
         }
-        const canonical = usesReplica ? await synchronizeCanonicalTask(selectedTask) : selectedTask;
+        const canonical =
+          usesReplica && !selectedTask.parentTaskId
+            ? await synchronizeCanonicalTask(selectedTask)
+            : selectedTask;
         return assignCanonicalTaskStatus(canonical, status);
       });
       confirmMutation(mutationId, [saved]);
-      if (mode === "live" && usesReplica) void syncReplica();
+      mergeInspectedTaskResult(saved);
+      if (mode === "live" && usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setActionAnnouncement(`${selectedTask.title} moved to ${status.name}.`);
     } catch (error) {
       failMutation(mutationId);
@@ -2931,10 +2972,12 @@ export function PlannerClient({
             labels: optimisticLabels
           };
         }
-        const persistedTask = await synchronizeCanonicalTask({
-          ...selectedTask,
-          id: persistedTaskId
-        });
+        const persistedTask = selectedTask.parentTaskId
+          ? { ...selectedTask, id: persistedTaskId }
+          : await synchronizeCanonicalTask({
+              ...selectedTask,
+              id: persistedTaskId
+            });
         if (mode !== "live") {
           return {
             ...persistedTask,
@@ -2966,7 +3009,8 @@ export function PlannerClient({
         };
       });
       confirmMutation(mutationId, [saved]);
-      if (usesReplica) void syncReplica();
+      mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
       setActionAnnouncement(
         `${selected ? "Applied" : "Removed"} ${label.name} ${selected ? "to" : "from"} ${selectedTask.title}.`
       );
@@ -3061,7 +3105,7 @@ export function PlannerClient({
       };
     }
 
-    if (usesReplica) {
+    if (usesReplica && !selectedTask.parentTaskId) {
       const saved = await currentReplica().setLabels(
         persistedTaskId,
         nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
@@ -3074,10 +3118,12 @@ export function PlannerClient({
         labels: nextLabels.map(({ name }) => name)
       };
     }
-    const persistedTask = await synchronizeCanonicalTask({
-      ...selectedTask,
-      id: persistedTaskId
-    });
+    const persistedTask = selectedTask.parentTaskId
+      ? { ...selectedTask, id: persistedTaskId }
+      : await synchronizeCanonicalTask({
+          ...selectedTask,
+          id: persistedTaskId
+        });
     const payload = await readJson<{
       taskId: string;
       taskVersion: number;
@@ -3628,6 +3674,9 @@ export function PlannerClient({
 
       const sourceGroup = taskGroup(selectedTask);
       const previous = groupsRef.current;
+      const taskIsLoaded = flattenTaskGroups(previous).some(
+        (candidate) => candidate.id === selectedTask.id
+      );
       const destinationTasks = (previous[destinationGroup] ?? []).filter(
         (candidate) => candidate.id !== selectedTask.id
       );
@@ -3639,6 +3688,30 @@ export function PlannerClient({
               planningIncrementMinutes
             })
           : destinationTasks.length;
+      if (selectedTask.parentTaskId && !taskIsLoaded) {
+        const placement = placementForGroup(destinationGroup);
+        const saved =
+          mode === "live"
+            ? await patchTask(selectedTask, { action: "move", values: placement })
+            : {
+                ...selectedTask,
+                ...placement,
+                sortKey: (destinationTasks.at(-1)?.sortKey ?? 0) + 1024,
+                version: (selectedTask.version ?? 0) + 1
+              };
+        setMutationState((current) => ({
+          ...current,
+          authoritative: applyPlannerChange(current.authoritative, {
+            kind: "create",
+            task: saved
+          })
+        }));
+        mergeInspectedTaskResult(saved);
+        setActionAnnouncement(
+          `Moved ${selectedTask.title} to ${taskGroupLabel(destinationGroup, "planning")}.`
+        );
+        return;
+      }
       const finalGroups = normalizeMovedGroups(
         placeTaskBlockInGroup(previous, [selectedTask.id], destinationGroup, destinationIndex)
       );
@@ -4405,14 +4478,30 @@ export function PlannerClient({
     setTimelinePendingTaskIds((current) => new Set(current).add(taskId));
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
-        if (usesReplica) {
+        if (usesReplica && !selectedTask.parentTaskId) {
           return currentReplica().patch(taskId, { plannedStartMinutes });
         }
-        if (!usesLiveMutationTransport) return { ...selectedTask, plannedStartMinutes };
+        if (selectedTask.parentTaskId) {
+          return mode === "mock"
+            ? {
+                ...selectedTask,
+                plannedStartMinutes,
+                version: (selectedTask.version ?? 0) + 1
+              }
+            : patchTimelineStart(currentTask(selectedTask), plannedStartMinutes);
+        }
+        if (!usesLiveMutationTransport) {
+          return {
+            ...selectedTask,
+            plannedStartMinutes,
+            version: (selectedTask.version ?? 0) + 1
+          };
+        }
         return patchTimelineStart(currentTask(selectedTask), plannedStartMinutes);
       });
       confirmMutation(mutationId, saved ? [saved] : []);
-      if (usesReplica) void syncReplica();
+      if (saved) mergeInspectedTaskResult(saved);
+      if (usesReplica && !selectedTask.parentTaskId) void syncReplica();
       if (!options.inlineFailure) {
         setActionAnnouncement(
           plannedStartMinutes === null
@@ -5393,6 +5482,7 @@ export function PlannerClient({
               onSetLabels={setInspectorTaskLabels}
               onAdvancedMetadataChange={updateAdvancedTaskMetadata}
               onTaskCreated={mergeChecklistCreatedTask}
+              onOpenTask={openInspectTask}
               onToggleComplete={(task, origin) =>
                 toggleTask(task, {
                   celebrationOrigin: origin,

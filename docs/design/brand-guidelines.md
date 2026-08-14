@@ -222,6 +222,13 @@ palette, sync gradients, celebratory recurrence motion, or notification
 illustrations. The logo masters and time-adaptive identity remain unchanged;
 label tokens never appear in the logo.
 
+Canonical checklist tasks and expandable parent cards accepted by
+[ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md) add no
+brand token, hierarchy color, gradient, or elevated nested-card treatment.
+Use the ordinary task-card surface, Stone hierarchy, and one restrained
+separation cue. The inherited List name and structural nesting communicate
+context without color-only meaning.
+
 List-scoped labels accepted by
 [ADR 0026](../adr/0026-list-scoped-task-labels.md) use the same named tag glyph,
 eight-token allowlist, text hierarchy, and contrast rules as global labels.

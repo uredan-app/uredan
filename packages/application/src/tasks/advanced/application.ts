@@ -6,7 +6,12 @@ import {
   advancedCapabilitySchemasById,
   type AdvancedTaskMutationCapabilityId
 } from "./capability-schemas";
-import type { ChecklistCommand, ChecklistItem, ChecklistUndoToken } from "./checklists";
+import type {
+  ChecklistCommand,
+  ChecklistItem,
+  ChecklistTaskItem,
+  ChecklistUndoToken
+} from "./checklists";
 import type { ImportBatchState, ImportPreview } from "./imports";
 import type {
   Label,
@@ -75,6 +80,14 @@ export type AdvancedTaskApplicationPort = {
     taskVersion: number;
     items: ChecklistItem[];
   }>;
+  getChecklistTasks(
+    ownerId: string,
+    taskId: string
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    items: ChecklistTaskItem[];
+  }>;
   applyChecklist(
     ownerId: string,
     input: {
@@ -86,6 +99,19 @@ export type AdvancedTaskApplicationPort = {
     taskId: string;
     taskVersion: number;
     items: ChecklistItem[];
+    undo: ChecklistUndoToken | null;
+  }>;
+  applyChecklistTasks(
+    ownerId: string,
+    input: {
+      taskId: string;
+      expectedTaskVersion: number;
+      command: ChecklistCommand;
+    }
+  ): Promise<{
+    taskId: string;
+    taskVersion: number;
+    items: ChecklistTaskItem[];
     undo: ChecklistUndoToken | null;
   }>;
   convertChecklistItemToTask(
@@ -428,6 +454,13 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
       }));
     },
 
+    getChecklistTasks(principal: ApplicationPrincipal, input: unknown) {
+      return read("checklists.get_v2", principal, input, async (port, ownerId, { taskId }) => ({
+        ...(await port.getChecklistTasks(ownerId, taskId)),
+        undo: null
+      }));
+    },
+
     applyChecklist(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "checklists.apply",
@@ -435,6 +468,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ command }) => command.idempotencyKey,
         (port, ownerId, parsed) => port.applyChecklist(ownerId, parsed)
+      );
+    },
+
+    applyChecklistTasks(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "checklists.apply_v2",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        (port, ownerId, parsed) => port.applyChecklistTasks(ownerId, parsed)
       );
     },
 

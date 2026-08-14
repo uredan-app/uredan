@@ -145,7 +145,7 @@ describe("planner view helpers", () => {
     ).toBe("New");
   });
 
-  it("projects every task into exactly one Planner placement", () => {
+  it("projects ordinary tasks once and linked children only after planning", () => {
     const [planned] = createDemoTasks("2026-07-27");
     expect(planned).toBeDefined();
     const unassigned = { ...planned!, listId: null };
@@ -161,6 +161,15 @@ describe("planner view helpers", () => {
       backlogWeekStart: null
     };
     expect(taskProjectionGroups(unplannedInAList)).toEqual([BRAINDUMP_GROUP]);
+
+    const unplannedChecklistTask = {
+      ...unplannedInAList,
+      parentTaskId: "parent-task"
+    };
+    expect(taskProjectionGroups(unplannedChecklistTask)).toEqual([]);
+    expect(taskProjectionGroups({ ...unplannedChecklistTask, plannedDate: "2026-07-28" })).toEqual([
+      "2026-07-28"
+    ]);
   });
 
   it("moves a task to a day without changing other tasks", () => {

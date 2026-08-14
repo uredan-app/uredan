@@ -119,6 +119,7 @@ type TaskAdvancedPropertiesProps = {
   ) => Promise<PlannerTask>;
   onSuggestLabels?: () => Promise<readonly string[]>;
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
+  onOpenTask?: (task: PlannerTask) => void | Promise<void>;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -371,6 +372,7 @@ function TaskAdvancedProperties({
   onSetLabels,
   onSuggestLabels,
   onTaskCreated,
+  onOpenTask,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const initialLabelOptionsById = new Map(labelOptions?.map((label) => [label.id, label]));
@@ -572,7 +574,7 @@ function TaskAdvancedProperties({
     try {
       if (section === "checklist") {
         const payload = await readJson<ChecklistPayload>(
-          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`, {
+          await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks`, {
             cache: "no-store"
           })
         );
@@ -653,44 +655,56 @@ function TaskAdvancedProperties({
         });
 
     void ensureTaskPrepared()
-      .then(() =>
-        Promise.allSettled([
+      .then(() => {
+        const checklistRequest = () =>
           request<ChecklistPayload>(
             "checklist",
-            `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
+            `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks`,
             (payload) => {
               commitChecklist(payload.items, payload.taskVersion);
             }
-          ),
+          );
+        const reminderRequest = () =>
           request<{ reminder: ReminderPayload | null }>(
             "reminder",
             `/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`,
             ({ reminder: nextReminder }) => commitReminder(nextReminder)
-          ),
+          );
+        const recurrenceRequest = () =>
           request<OptionalRecurrencePayload>(
             "recurrence",
             `/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`,
             ({ series, futureDates }) => commitRecurrence(series, futureDates)
-          ),
-          ...(labelOptions === undefined
-            ? [
-                request<{ labels: LabelPayload[] }>(
-                  "labels",
-                  "/api/task-system/labels",
-                  (payload) => setLabels(payload.labels)
-                ),
-                request<TaskLabelsPayload>(
-                  "labels",
-                  `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
-                  (payload) => {
-                    savedTaskLabelsRef.current = payload.labels;
-                    commitTaskLabels(payload.labels, payload.taskVersion);
-                  }
-                )
-              ]
-            : [])
-        ])
-      )
+          );
+        const pendingRequests: Promise<void>[] =
+          display === "checklist"
+            ? [checklistRequest()]
+            : display === "recurrence"
+              ? [recurrenceRequest()]
+              : [
+                  checklistRequest(),
+                  reminderRequest(),
+                  recurrenceRequest(),
+                  ...(labelOptions === undefined
+                    ? [
+                        request<{ labels: LabelPayload[] }>(
+                          "labels",
+                          "/api/task-system/labels",
+                          (payload) => setLabels(payload.labels)
+                        ),
+                        request<TaskLabelsPayload>(
+                          "labels",
+                          `/api/task-system/tasks/${encodeURIComponent(task.id)}/labels`,
+                          (payload) => {
+                            savedTaskLabelsRef.current = payload.labels;
+                            commitTaskLabels(payload.labels, payload.taskVersion);
+                          }
+                        )
+                      ]
+                    : [])
+                ];
+        return Promise.allSettled(pendingRequests);
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         const message = errorMessage(error, "The task is still being prepared.");
@@ -709,6 +723,7 @@ function TaskAdvancedProperties({
     commitRecurrence,
     commitReminder,
     commitTaskLabels,
+    display,
     ensureTaskPrepared,
     labelOptions,
     mode,
@@ -718,7 +733,7 @@ function TaskAdvancedProperties({
   ]);
 
   useEffect(() => {
-    if (mode === "mock") return;
+    if (mode === "mock" || display !== "all") return;
     const controller = new AbortController();
     void fetch("/api/push-subscriptions", {
       cache: "no-store",
@@ -735,7 +750,7 @@ function TaskAdvancedProperties({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [mode]);
+  }, [display, mode]);
 
   async function applyChecklist(command: Record<string, unknown>) {
     if (!beginSectionMutation("checklist")) return;
@@ -747,6 +762,7 @@ function TaskAdvancedProperties({
         if (kind === "add_many") {
           const newItems = (command.items as Array<{ id: string; title: string }>).map((item) => ({
             ...item,
+            taskId: item.id,
             completed: false,
             version: 1
           }));
@@ -795,7 +811,7 @@ function TaskAdvancedProperties({
       }
 
       const payload = await readJson<ChecklistPayload>(
-        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`, {
+        await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -864,6 +880,38 @@ function TaskAdvancedProperties({
       idempotencyKey: createUuid(),
       targetIndex
     });
+  }
+
+  async function openChecklistTask(item: TaskChecklistItem) {
+    if (!item.taskId || !onOpenTask) return;
+    if (mode === "mock") {
+      await onOpenTask({
+        id: item.taskId,
+        parentTaskId: task.id,
+        title: item.title,
+        priority: "none",
+        plannedDate: null,
+        backlogWeekStart: null,
+        completed: item.completed,
+        completedAt: null,
+        rolloverCount: 0,
+        sortKey: task.sortKey,
+        version: item.version,
+        listId: task.listId ?? null,
+        organizationSortKey: task.organizationSortKey ?? task.sortKey,
+        dueDate: null,
+        dueTime: null,
+        checklistProgress: null,
+        checklistItems: []
+      });
+      return;
+    }
+    const payload = await readJson<{ task: TaskSystemTaskPayload }>(
+      await fetch(`/api/task-system/tasks/${encodeURIComponent(item.taskId)}`, {
+        cache: "no-store"
+      })
+    );
+    await onOpenTask(taskSystemTaskToPlannerTask(payload.task));
   }
 
   async function convertChecklistItem(item: TaskChecklistItem) {
@@ -1713,7 +1761,7 @@ function TaskAdvancedProperties({
     return <div data-task-recurrence-card-editor>{recurrenceControl}</div>;
   }
 
-  const checklistControl = (
+  const checklistControl = task.parentTaskId ? null : (
     <TaskChecklist
       items={checklist}
       loading={loading.checklist}
@@ -1727,6 +1775,7 @@ function TaskAdvancedProperties({
       onRename={renameChecklistItem}
       onDelete={deleteChecklistItem}
       onMove={moveChecklistItem}
+      onOpenTask={onOpenTask ? openChecklistTask : undefined}
       onConvert={onTaskCreated ? convertChecklistItem : undefined}
       onCopy={copyChecklist}
       onUndo={restoreChecklistItem}
@@ -1760,7 +1809,7 @@ function TaskAdvancedProperties({
           onCreate={createAndApplyLabel}
         />
       </div>
-      {recurrenceControl}
+      {task.parentTaskId ? null : recurrenceControl}
       <TaskReminderControl
         key={`reminder:${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
         reminder={visibleReminder}

@@ -7,6 +7,7 @@ import {
   EllipsisIcon,
   GripVerticalIcon,
   ListChecksIcon,
+  PanelRightOpenIcon,
   PlusIcon,
   Trash2Icon,
   XIcon
@@ -47,6 +48,7 @@ import { Textarea } from "./textarea";
 
 export type TaskChecklistItem = {
   id: string;
+  taskId?: string | null;
   title: string;
   completed: boolean;
   version: number;
@@ -65,6 +67,7 @@ export type TaskChecklistProps = {
   onRename: (item: TaskChecklistItem, title: string) => void | Promise<void>;
   onDelete: (item: TaskChecklistItem) => void | Promise<void>;
   onMove: (item: TaskChecklistItem, targetIndex: number) => void | Promise<void>;
+  onOpenTask?: (item: TaskChecklistItem) => void | Promise<void>;
   onConvert?: (item: TaskChecklistItem) => void | Promise<void>;
   onCopy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
@@ -89,6 +92,7 @@ type ChecklistRowProps = {
   onRename: TaskChecklistProps["onRename"];
   onDelete: TaskChecklistProps["onDelete"];
   onMove: TaskChecklistProps["onMove"];
+  onOpenTask?: TaskChecklistProps["onOpenTask"];
   onConvert?: TaskChecklistProps["onConvert"];
   instructionsId: string;
   onActionComplete: (message: string, removedIndex?: number) => void;
@@ -103,6 +107,7 @@ function ChecklistRow({
   onRename,
   onDelete,
   onMove,
+  onOpenTask,
   onConvert,
   instructionsId,
   onActionComplete
@@ -172,6 +177,7 @@ function ChecklistRow({
     <li
       ref={ref}
       data-checklist-item-id={item.id}
+      data-task-id={item.taskId ?? undefined}
       data-dragging={isDragging || undefined}
       data-dropping={isDropping || undefined}
       className={cn(
@@ -224,7 +230,18 @@ function ChecklistRow({
           <span className="sr-only">More actions for {item.title}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {onConvert ? (
+          {item.taskId && onOpenTask ? (
+            <DropdownMenuItem
+              onClick={() => {
+                void Promise.resolve(onOpenTask(item))
+                  .then(() => onActionComplete(`Opened task details for ${item.title}.`))
+                  .catch(() => undefined);
+              }}
+            >
+              <PanelRightOpenIcon aria-hidden="true" />
+              Open task details
+            </DropdownMenuItem>
+          ) : onConvert ? (
             <DropdownMenuItem
               onClick={() => {
                 void Promise.resolve(onConvert(item))
@@ -290,6 +307,7 @@ function TaskChecklist({
   onRename,
   onDelete,
   onMove,
+  onOpenTask,
   onConvert,
   onCopy,
   onUndo,
@@ -467,6 +485,7 @@ function TaskChecklist({
                 onRename={onRename}
                 onDelete={onDelete}
                 onMove={onMove}
+                onOpenTask={onOpenTask}
                 onConvert={onConvert}
                 onActionComplete={actionComplete}
               />

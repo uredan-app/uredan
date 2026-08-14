@@ -1062,6 +1062,26 @@
       "exemption": null
     },
     {
+      "id": "checklists.get_v2",
+      "description": "Read one task's ordered checklist-task links and legacy compatibility rows.",
+      "application": "checklists.get_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "checklists.get_v2.input.v1",
+      "outputSchema": "checklists.get_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist-tasks/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_tasks_get",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
       "id": "checklists.apply",
       "description": "Apply one bounded, versioned checklist command to a task.",
       "application": "checklists.apply",
@@ -1077,6 +1097,26 @@
       },
       "mcp": {
         "tool": "tasks_checklist_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "checklists.apply_v2",
+      "description": "Apply one bounded checklist-task command while preserving canonical child-task authority.",
+      "application": "checklists.apply_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "checklists.apply_v2.input.v1",
+      "outputSchema": "checklists.apply_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/checklist-tasks/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_tasks_apply",
         "scope": "tasks:write"
       },
       "exemption": null

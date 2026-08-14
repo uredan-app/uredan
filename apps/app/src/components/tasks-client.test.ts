@@ -9,6 +9,7 @@ import {
   exactLabelVersions,
   exactListVersions,
   exactTaskVersions,
+  filterMockTasks,
   parseHiddenSmartViews,
   serializeHiddenSmartViews,
   loadEveryTaskPage,
@@ -193,6 +194,29 @@ function task(id: string, overrides: Partial<PlannerTask> = {}): PlannerTask {
 }
 
 describe("Task Library lifecycle helpers", () => {
+  it("keeps unplanned checklist tasks under their parent and admits planned children", () => {
+    const filters = {
+      priorities: [],
+      listIds: [],
+      placement: "any" as const,
+      due: "any" as const,
+      plannedDate: null,
+      dueDate: null,
+      completion: "active" as const,
+      labelIds: [],
+      labelMatch: "any" as const,
+      sort: "default" as const
+    };
+    const children = [
+      task("unplanned-child", { parentTaskId: "parent" }),
+      task("planned-child", { parentTaskId: "parent", plannedDate: "2026-08-15" })
+    ];
+
+    expect(filterMockTasks(children, "all", "", "2026-08-14", filters).map(({ id }) => id)).toEqual(
+      ["planned-child"]
+    );
+  });
+
   it("waits for a pending local move before preparing a recurring completion", async () => {
     const original = task(firstLabelId, {
       plannedDate: "2026-08-11",
