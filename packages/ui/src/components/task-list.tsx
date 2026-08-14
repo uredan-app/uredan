@@ -11,7 +11,7 @@ function TaskList({ as = "div", children, className, ...props }: TaskListProps) 
   const Component: ElementType = as;
 
   return (
-    <Component data-slot="task-list" className={cn("grid min-w-0 gap-1.5", className)} {...props}>
+    <Component data-slot="task-list" className={cn("grid min-w-0 gap-1", className)} {...props}>
       {children}
     </Component>
   );

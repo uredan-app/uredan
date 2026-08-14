@@ -267,6 +267,12 @@ describe("shared product components", () => {
     expect(html).toContain("0/2");
     expect(html).toContain("Focus");
     expect(html).toContain("bg-muted/35");
+    const previewMarkup = html.slice(html.indexOf('data-slot="planned-repeat-preview"'));
+    expect(previewMarkup.indexOf(">45m<")).toBeLessThan(
+      previewMarkup.indexOf(">Prepare weekly review</span>")
+    );
+    expect(previewMarkup).toContain('data-slot="task-card-time-row"');
+    expect(previewMarkup).not.toContain("lucide-clock-3");
     expect(html).not.toContain("data-task-completion");
   });
 
@@ -366,7 +372,7 @@ describe("shared product components", () => {
     );
 
     expect(html).toContain('data-slot="task-list"');
-    expect(html).toContain("gap-1.5");
+    expect(html).toContain('data-slot="task-list" class="grid min-w-0 gap-1"');
   });
 
   it("calculates the exact trial countdown and expiry", () => {
@@ -453,8 +459,9 @@ describe("shared product components", () => {
     expect(html.indexOf(`Complete: ${task.title}`)).toBeLessThan(html.indexOf(">Plan<"));
     expect(html).not.toContain(`Reorder ${task.title}`);
     expect(html).toContain("px-2 py-0");
-    expect(html).toContain("px-1 text-left");
-    expect(html).toContain("pb-2 pt-0.5 sm:pb-1");
+    expect(html).toContain("px-1 pb-0 text-left");
+    expect(html).toContain("px-1 pb-0");
+    expect(html).toContain("pt-0");
     expect(html).toContain('data-slot="task-card-time-row"');
     expect(html).not.toContain("flex-col justify-center");
   });

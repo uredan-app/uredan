@@ -3388,17 +3388,15 @@ test("keeps assigned duration and scheduled time in one leading row", async ({
   expect(durationOnlyTitleBox).not.toBeNull();
   expect(durationOnlyBox).not.toBeNull();
   expect(durationOnlyValueBox).not.toBeNull();
-  expect(Math.abs(durationOnlyBox!.x - durationOnlyTitleBox!.x)).toBeLessThanOrEqual(8);
+  expect(Math.abs(durationOnlyBox!.x - durationOnlyTitleBox!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(durationOnlyValueBox!.x - durationOnlyTitleBox!.x)).toBeLessThanOrEqual(1);
   expect(durationOnlyBox!.y + durationOnlyBox!.height).toBeLessThanOrEqual(durationOnlyTitleBox!.y);
   expect(
-    Math.abs(
-      durationOnlyValueBox!.y -
-        durationOnlyBox!.y -
-        (durationOnlyBox!.y +
-          durationOnlyBox!.height -
-          (durationOnlyValueBox!.y + durationOnlyValueBox!.height))
-    )
-  ).toBeLessThanOrEqual(1);
+    durationOnlyTitleBox!.y - (durationOnlyValueBox!.y + durationOnlyValueBox!.height)
+  ).toBeGreaterThanOrEqual(0);
+  expect(
+    durationOnlyTitleBox!.y - (durationOnlyValueBox!.y + durationOnlyValueBox!.height)
+  ).toBeLessThanOrEqual(11);
   expect(durationOnlyBox!.height).toBe(isCompactLayout(page) ? 44 : 32);
   await durationOnly.click();
   await expect(page.getByRole("dialog", { name: "Planned time" })).toBeVisible();
@@ -3425,19 +3423,34 @@ test("keeps assigned duration and scheduled time in one leading row", async ({
   const scheduledDuration = scheduledCard.getByRole("button", {
     name: `Planned time for ${scheduledTitle}: 45 minutes`
   });
+  const scheduledTimeValue = scheduledTime.locator("span");
+  const scheduledDurationValue = scheduledDuration.locator("span");
   const separator = scheduledCard.locator('[data-slot="task-card-time-separator"]');
   const scheduledTaskTitle = scheduledCard.locator('[data-slot="task-card-title"]');
-  const [scheduledTimeBox, separatorBox, scheduledDurationBox, scheduledTitleBox] =
-    await Promise.all(
-      [scheduledTime, separator, scheduledDuration, scheduledTaskTitle].map((locator) =>
-        locator.boundingBox()
-      )
-    );
+  const [
+    scheduledTimeBox,
+    scheduledTimeValueBox,
+    separatorBox,
+    scheduledDurationBox,
+    scheduledDurationValueBox,
+    scheduledTitleBox
+  ] = await Promise.all(
+    [
+      scheduledTime,
+      scheduledTimeValue,
+      separator,
+      scheduledDuration,
+      scheduledDurationValue,
+      scheduledTaskTitle
+    ].map((locator) => locator.boundingBox())
+  );
 
   await expect(separator).toHaveText("·");
   await expect(scheduledDuration.locator("svg")).toHaveCount(0);
   expect(scheduledTimeBox!.x).toBeLessThan(separatorBox!.x);
   expect(separatorBox!.x).toBeLessThan(scheduledDurationBox!.x);
+  expect(Math.abs(scheduledTimeValueBox!.x - scheduledTitleBox!.x)).toBeLessThanOrEqual(1);
+  expect(scheduledDurationValueBox!.x).toBeGreaterThan(scheduledTimeValueBox!.x);
   expect(scheduledTimeBox!.y + scheduledTimeBox!.height).toBeLessThanOrEqual(scheduledTitleBox!.y);
   expect(scheduledDurationBox!.y + scheduledDurationBox!.height).toBeLessThanOrEqual(
     scheduledTitleBox!.y
@@ -3499,26 +3512,22 @@ test("edits compact task properties without badges or task details", async ({ pa
     readLayout(actionRow)
   ]);
   expect(titleLayout.whiteSpace).not.toBe("nowrap");
-  expect(detailsLayout.paddingTop).toBe(2);
-  expect(detailsLayout.paddingBottom).toBe(isCompactLayout(page) ? 8 : 4);
-  expect(durationLayout.x).toBeLessThanOrEqual(detailsLayout.x + 8);
+  expect(detailsLayout.paddingTop).toBe(0);
+  expect(detailsLayout.paddingBottom).toBe(0);
+  expect(durationLayout.x).toBeGreaterThanOrEqual(detailsLayout.x);
+  expect(Math.abs(durationValueLayout.x - titleLayout.x)).toBeLessThanOrEqual(1);
   expect(durationLayout.y + durationLayout.height).toBeLessThanOrEqual(titleLayout.y);
   expect(
     titleLayout.y - (durationValueLayout.y + durationValueLayout.height)
   ).toBeGreaterThanOrEqual(0);
-  expect(
-    Math.abs(
-      durationValueLayout.y -
-        durationLayout.y -
-        (durationLayout.y +
-          durationLayout.height -
-          (durationValueLayout.y + durationValueLayout.height))
-    )
-  ).toBeLessThanOrEqual(1);
+  expect(titleLayout.y - (durationValueLayout.y + durationValueLayout.height)).toBeLessThanOrEqual(
+    11
+  );
   await expect(timeRow).toBeVisible();
   await expect(duration.locator("svg")).toHaveCount(0);
   expect(completionLayout.height).toBeLessThanOrEqual(isCompactLayout(page) ? 44 : 32);
   expect(Math.abs(completionLayout.y - actionLayout.y)).toBeLessThanOrEqual(1);
+  expect(completionLayout.y - (detailsLayout.y + detailsLayout.height)).toBeLessThanOrEqual(1);
   expect(cardLayout.scrollWidth).toBeLessThanOrEqual(cardLayout.clientWidth);
   await duration.click();
   await page

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { EllipsisIcon } from "lucide-react";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { TaskCard } from "./task-card";
+import { PlannedRepeatTaskCard, TaskCard } from "./task-card";
 import { TaskChecklist, TaskChecklistPopover } from "./task-checklist";
 import { TaskListIcon } from "./task-list-icon";
 import { Button } from "./button";
@@ -125,15 +125,10 @@ export const FixedStart: Story = {
     await expect(duration.getBoundingClientRect().top).toBeLessThan(
       title.getBoundingClientRect().top
     );
-    for (const [button, value] of [
-      [timeTrigger, timeValue],
-      [duration, durationValue]
-    ] as const) {
-      const buttonBounds = button.getBoundingClientRect();
-      const valueBounds = value.getBoundingClientRect();
-      await expect(
-        Math.abs(valueBounds.top - buttonBounds.top - (buttonBounds.bottom - valueBounds.bottom))
-      ).toBeLessThanOrEqual(1);
+    for (const value of [timeValue, durationValue]) {
+      const visualGap = title.getBoundingClientRect().top - value.getBoundingClientRect().bottom;
+      await expect(visualGap).toBeGreaterThanOrEqual(0);
+      await expect(visualGap).toBeLessThanOrEqual(6);
     }
     await userEvent.click(timeTrigger);
     await expect(within(canvasElement.ownerDocument.body).getByLabelText("Time")).toHaveValue(
@@ -166,20 +161,62 @@ export const DurationOnlyTimingRow: Story = {
     await expect(timeRow).toBeVisible();
     await expect(duration.querySelector("svg")).toBeNull();
     await expect(duration.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    const durationBounds = duration.getBoundingClientRect();
-    const valueBounds = durationValue.getBoundingClientRect();
-    await expect(
-      Math.abs(valueBounds.top - durationBounds.top - (durationBounds.bottom - valueBounds.bottom))
-    ).toBeLessThanOrEqual(1);
     await expect(
       Math.abs(duration.getBoundingClientRect().x - title.getBoundingClientRect().x)
-    ).toBeLessThanOrEqual(8);
+    ).toBeLessThanOrEqual(1);
     await expect(durationValue.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       title.getBoundingClientRect().top
     );
     await expect(title.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       durationValue.getBoundingClientRect().bottom
     );
+  }
+};
+
+export const PassivePlannedRepeat: Story = {
+  render: () => (
+    <PlannedRepeatTaskCard
+      preview={{
+        key: "weekly-review:2026-08-17",
+        title: "Prepare the weekly review with a deliberately long title that wraps",
+        notes: "Bring the metrics and decisions",
+        plannedMinutes: 45,
+        priority: "high",
+        listName: "Work",
+        listIcon: "briefcase",
+        labels: [
+          { name: "Focus", colorToken: "blue" },
+          { name: "Review", colorToken: "violet" }
+        ],
+        checklistTotal: 3,
+        reminderLabel: "Aug 17 · 09:00",
+        reminderTimeZone: "Europe/Zagreb"
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const preview = canvas.getByRole("note", {
+      name: /Prepare the weekly review.*Planned repeat.*45 minutes.*High priority.*List Work/
+    });
+    const duration = canvas.getByText("45m");
+    const title = canvas.getByText(
+      "Prepare the weekly review with a deliberately long title that wraps"
+    );
+    const notes = canvas.getByText("Bring the metrics and decisions");
+    const repeat = canvas.getByTitle("Planned repeat");
+
+    await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
+    await expect(preview.querySelector(".lucide-clock-3")).toBeNull();
+    await expect(
+      Math.abs(duration.getBoundingClientRect().left - title.getBoundingClientRect().left)
+    ).toBeLessThanOrEqual(1);
+    await expect(
+      title.getBoundingClientRect().top - duration.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(6);
+    await expect(
+      repeat.getBoundingClientRect().top - notes.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(10);
   }
 };
 
@@ -807,26 +844,21 @@ export const NarrowLongTitle: Story = {
     const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
     const titleStyle = getComputedStyle(title);
     const detailsStyle = getComputedStyle(details);
-    const [detailsBox, durationBox, completionBox, actionRowBox] = [
-      details,
-      duration,
-      completion,
-      actionRow
-    ].map((element) => element.getBoundingClientRect());
+    const [durationBox, completionBox, actionRowBox] = [duration, completion, actionRow].map(
+      (element) => element.getBoundingClientRect()
+    );
 
     await expect(titleStyle.whiteSpace).not.toBe("nowrap");
     await expect(title.scrollHeight).toBeGreaterThan(20);
-    await expect(detailsStyle.paddingTop).toBe("2px");
-    await expect(detailsStyle.paddingBottom).toBe("4px");
-    await expect(durationBox.left).toBeLessThanOrEqual(detailsBox.left + 8);
+    await expect(detailsStyle.paddingTop).toBe("0px");
+    await expect(detailsStyle.paddingBottom).toBe("0px");
+    await expect(
+      Math.abs(durationValue.getBoundingClientRect().left - title.getBoundingClientRect().left)
+    ).toBeLessThanOrEqual(1);
     await expect(durationBox.bottom).toBeLessThanOrEqual(title.getBoundingClientRect().top);
     await expect(
-      Math.abs(
-        durationValue.getBoundingClientRect().top -
-          durationBox.top -
-          (durationBox.bottom - durationValue.getBoundingClientRect().bottom)
-      )
-    ).toBeLessThanOrEqual(1);
+      title.getBoundingClientRect().top - durationValue.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(6);
     await expect(completionBox.height).toBeLessThanOrEqual(44);
     await expect(Math.abs(completionBox.top - actionRowBox.top)).toBeLessThanOrEqual(1);
     await expect(actions.firstElementChild).toBe(completion);

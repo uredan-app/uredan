@@ -46,7 +46,7 @@ export const Default: Story = {
     const taskList = canvasElement.querySelector<HTMLElement>('[data-slot="task-list"]');
     await expect(taskList).toBeVisible();
     await expect(taskList?.querySelectorAll('[data-slot="task-card"]')).toHaveLength(2);
-    await waitFor(() => expect(getComputedStyle(taskList!).rowGap).toBe("6px"));
+    await waitFor(() => expect(getComputedStyle(taskList!).rowGap).toBe("4px"));
   }
 };
 
