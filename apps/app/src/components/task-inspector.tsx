@@ -1,6 +1,7 @@
 "use client";
 
 import { errorMessage } from "@/lib/error-message";
+import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import {
   BRAINDUMP_GROUP,
   effectivePlannerTaskStatus,
@@ -50,6 +51,7 @@ import {
   ArrowLeftIcon,
   CheckIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FileIcon,
   LoaderCircleIcon,
   PaperclipIcon,
@@ -225,6 +227,8 @@ function TaskInspector({
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionPending, setCompletionPending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [codexPending, setCodexPending] = useState(false);
+  const [codexError, setCodexError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deletePendingRef = useRef(false);
   const [attachments, setAttachments] = useState<ClientTaskAttachmentItem[]>([]);
@@ -795,6 +799,19 @@ function TaskInspector({
     blurOnEnter(event);
   }
 
+  async function openInCodex() {
+    if (codexPending) return;
+    setCodexPending(true);
+    setCodexError(null);
+    try {
+      await openCodexTaskHandoff(task);
+    } catch {
+      setCodexError("The task could not be opened in Codex. Try again.");
+    } finally {
+      setCodexPending(false);
+    }
+  }
+
   const status = readOnly
     ? "Read only"
     : completionPending
@@ -819,17 +836,54 @@ function TaskInspector({
       aria-labelledby={inspectorTitleId}
       className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background"
     >
-      <header className="flex min-h-16 items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <h2 id={inspectorTitleId} className="text-sm font-semibold">
-          Task details
-        </h2>
-        <Button data-task-inspector-close type="button" size="sm" variant="ghost" onClick={onClose}>
-          <ArrowLeftIcon className="md:hidden" aria-hidden="true" />
-          <XIcon className="hidden md:block" aria-hidden="true" />
-          <span className="md:hidden">Back</span>
-          <span className="hidden md:inline">Close</span>
-        </Button>
-      </header>
+      <div className="border-b border-border">
+        <header className="flex min-h-16 items-center justify-between gap-3 px-4 py-3">
+          <h2 id={inspectorTitleId} className="text-sm font-semibold">
+            Task details
+          </h2>
+          <div className="flex items-center gap-1">
+            <Button
+              data-task-inspector-open-codex
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label="Open in Codex"
+              aria-busy={codexPending || undefined}
+              disabled={codexPending}
+              onClick={() => void openInCodex()}
+            >
+              {codexPending ? (
+                <LoaderCircleIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ExternalLinkIcon aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {codexPending ? "Preparing…" : "Open in Codex"}
+              </span>
+            </Button>
+            <Button
+              data-task-inspector-close
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={onClose}
+            >
+              <ArrowLeftIcon className="md:hidden" aria-hidden="true" />
+              <XIcon className="hidden md:block" aria-hidden="true" />
+              <span className="md:hidden">Back</span>
+              <span className="hidden md:inline">Close</span>
+            </Button>
+          </div>
+        </header>
+        {codexError ? (
+          <div className="px-4 pb-3">
+            <InlineError className="text-xs">{codexError}</InlineError>
+          </div>
+        ) : null}
+      </div>
 
       <div
         data-task-inspector-scroll

@@ -93,6 +93,26 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain(`maxLength="4000"`);
   });
 
+  it("places Open in Codex in the header before the close action", () => {
+    const html = renderInspector(false);
+    const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+    const codexIndex = header.indexOf("data-task-inspector-open-codex");
+    const closeIndex = header.indexOf("data-task-inspector-close");
+
+    expect(codexIndex).toBeGreaterThan(-1);
+    expect(codexIndex).toBeLessThan(closeIndex);
+    expect(header).toContain('aria-label="Open in Codex"');
+    expect(header).toContain("Open in Codex");
+  });
+
+  it("keeps Open in Codex available when task details are read only", () => {
+    const html = renderInspector(false, task, true);
+    const codexButton = html.match(/<button[^>]*data-task-inspector-open-codex[^>]*>/)?.[0];
+
+    expect(codexButton).toBeDefined();
+    expect(codexButton).not.toMatch(/\sdisabled(?:=|\s|>)/);
+  });
+
   it("explains and links the source of a Google Calendar task", () => {
     const html = renderInspector(false, {
       ...task,

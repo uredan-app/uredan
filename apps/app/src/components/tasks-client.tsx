@@ -36,7 +36,7 @@ import {
 } from "@/lib/task-system-client";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask, type ClientTaskAttachment } from "@/lib/task-attachments-client";
-import { codexTaskDeepLink } from "@/lib/codex-task-deep-link";
+import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
 import { visibleTaskIds } from "@/lib/task-selection";
@@ -2740,6 +2740,14 @@ export function TasksClient({
     }
   }
 
+  async function openTaskInCodex(task: PlannerTask) {
+    try {
+      await openCodexTaskHandoff(task);
+    } catch {
+      setStatusMessage("The task could not be opened in Codex. Try again.");
+    }
+  }
+
   function openGroupingDialog() {
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length < 2) return;
@@ -5278,7 +5286,7 @@ export function TasksClient({
           disabled: contextMutationDisabled || mode === "mock" || !offlineQuickAdd.online,
           onSelect: openGroupingDialog
         }}
-        openInCodexHref={codexTaskDeepLink(task)}
+        onOpenInCodex={() => openTaskInCodex(task)}
         onOpenDetails={() => handleTaskActivation(task)}
         onToggleCompletion={toggleSelectedTasksCompletion}
         onCopy={copySelectedTasks}

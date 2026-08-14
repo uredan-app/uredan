@@ -90,7 +90,6 @@ import {
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
-import { codexTaskDeepLink } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import {
   duplicateIncompleteChecklistItems,
@@ -651,6 +650,7 @@ export type SortableTaskProps = {
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
+  onOpenInCodex: (task: PlannerTask) => void | Promise<void>;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
   onDuplicate: (task: PlannerTask) => void | Promise<void>;
   duplicateDisabled: boolean;
@@ -713,6 +713,7 @@ export function SortableTask({
   onToggle,
   onEdit,
   onContextMenuOpen,
+  onOpenInCodex,
   onCopySelection,
   onDuplicate,
   duplicateDisabled,
@@ -1015,7 +1016,7 @@ export function SortableTask({
           mutationDisabled={readOnly}
           duplicate={{ disabled: duplicateDisabled, onSelect: () => onDuplicate(task) }}
           group={{ disabled: groupingDisabled, onSelect: onGroupSelection }}
-          openInCodexHref={codexTaskDeepLink(task)}
+          onOpenInCodex={() => onOpenInCodex(task)}
           onOpenDetails={() => onEdit(task)}
           onToggleCompletion={onToggleSelectionCompletion}
           onCopy={onCopySelection}

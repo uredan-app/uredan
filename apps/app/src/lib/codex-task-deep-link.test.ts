@@ -1,40 +1,118 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { codexTaskDeepLink, codexTaskPrompt } from "./codex-task-deep-link";
+import { codexTaskDeepLink, codexTaskPrompt, openCodexTaskHandoff } from "./codex-task-deep-link";
+import { tasksAsMarkdown } from "./task-copy";
 
 describe("Codex task handoff", () => {
   it("prefills a bounded prompt with the task title and trimmed notes", () => {
     expect(
       codexTaskPrompt({
+        id: "task-open-in-codex",
         title: "  Add Open in Codex & verify it  ",
-        notes: "  Keep the prompt local.\r\nDo not submit it automatically.  "
+        notes: "  Keep the prompt local.\r\nDo not submit it automatically.  ",
+        completed: false
       })
     ).toBe(
-      "Work on this Uredan task:\n\n" +
-        "Add Open in Codex & verify it\n\n" +
-        "Keep the prompt local.\nDo not submit it automatically."
+      "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: task-open-in-codex\n\n" +
+        "- [ ] Add Open in Codex & verify it\n" +
+        "    Keep the prompt local.\n" +
+        "    Do not submit it automatically."
     );
   });
 
   it("omits an empty notes section", () => {
-    expect(codexTaskPrompt({ title: "Review launch notes", notes: " \n " })).toBe(
-      "Work on this Uredan task:\n\nReview launch notes"
+    expect(
+      codexTaskPrompt({
+        id: "task-review-launch",
+        title: "Review launch notes",
+        notes: " \n ",
+        completed: false
+      })
+    ).toBe(
+      "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: task-review-launch\n\n- [ ] Review launch notes"
     );
   });
 
   it("encodes prompt content and matches the canonical repository by origin", () => {
     const link = codexTaskDeepLink({
+      id: "task-redirect",
       title: "Fix redirect? owner=R&D",
-      notes: "Check /sign-in #callback"
+      notes: "Check /sign-in #callback",
+      completed: false
     });
     const parsed = new URL(link);
 
     expect(parsed.protocol).toBe("codex:");
     expect(parsed.hostname).toBe("new");
     expect(parsed.searchParams.get("prompt")).toBe(
-      "Work on this Uredan task:\n\nFix redirect? owner=R&D\n\nCheck /sign-in #callback"
+      "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: task-redirect\n\n" +
+        "- [ ] Fix redirect? owner=R&D\n" +
+        "    Check /sign-in #callback"
     );
     expect(parsed.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
     expect(link).not.toContain("/Users/");
+  });
+
+  it("loads checklist items and forwards the exact Copy as Markdown task block", async () => {
+    const navigate = vi.fn();
+    const task = {
+      id: "task-with-checklist",
+      title: "Prepare agenda",
+      notes: "Confirm the attendees.",
+      completed: false,
+      checklistProgress: { completed: 1, total: 2 }
+    };
+    const checklistItems = [
+      { title: "Draft outline", completed: true },
+      { title: "Share preview", completed: false }
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ items: checklistItems }))
+    );
+
+    try {
+      await openCodexTaskHandoff(task, navigate);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(navigate).toHaveBeenCalledOnce();
+    const link = new URL(navigate.mock.calls[0]?.[0] ?? "");
+    const prompt = link.searchParams.get("prompt") ?? "";
+    expect(prompt).toBe(
+      "Work on this Uredan task. Use the task ID to reference it through Uredan if needed.\n\n" +
+        "Uredan task ID: task-with-checklist\n\n" +
+        tasksAsMarkdown([{ ...task, checklistItems }])
+    );
+  });
+
+  it("does not open Codex when checklist preparation fails", async () => {
+    const navigate = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 }))
+    );
+
+    try {
+      await expect(
+        openCodexTaskHandoff(
+          {
+            id: "task-with-checklist",
+            title: "Prepare agenda",
+            completed: false,
+            checklistProgress: { completed: 0, total: 1 }
+          },
+          navigate
+        )
+      ).rejects.toThrow("The checklist could not be loaded.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
