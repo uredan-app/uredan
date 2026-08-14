@@ -1,10 +1,7 @@
 "use client";
 
 import type { BillingMode } from "@/lib/billing-mode";
-import {
-  AUTHENTICATED_PRODUCT_IDENTITY_ID,
-  ProductShellActions
-} from "@/components/authenticated-product-shell";
+import { ProductShellActions } from "@/components/authenticated-product-shell";
 import {
   RouteQuickAdd,
   type RouteQuickAddOfflineQueueState,
@@ -39,7 +36,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DismissibleAlphaBanner,
   DialogTrigger,
   InlineError,
   Input,
@@ -48,14 +44,6 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
   notifications,
   type PricingPlan,
   type PricingPlanKey,
@@ -63,26 +51,18 @@ import {
   cn
 } from "@uredan/ui";
 import {
-  BellIcon,
-  BlocksIcon,
   CheckIcon,
   CircleUserRoundIcon,
   Clock3Icon,
-  CreditCardIcon,
   ExternalLinkIcon,
   Globe2Icon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
-  PaletteIcon,
-  ShieldCheckIcon,
   SunIcon,
-  Trash2Icon,
-  UserRoundCogIcon,
-  WorkflowIcon
+  Trash2Icon
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   useCallback,
@@ -111,11 +91,7 @@ import {
 } from "./calendar-integrations-controller";
 import { McpAccessController, type McpAccessControllerProps } from "./mcp-access-controller";
 import { activateSettingsSessionForMcpResume, mcpResumeRelayPath } from "./mcp-resume";
-import {
-  settingsSectionLabels,
-  settingsSectionPath,
-  type SettingsSectionId
-} from "./settings-sections";
+import { settingsSectionPath, type SettingsSectionId } from "./settings-sections";
 
 const plans: PricingPlan[] = [
   {
@@ -216,28 +192,6 @@ const visualThemeOptions: {
   { value: "time", label: "Time of day", description: "Hues follow your local day" }
 ];
 
-const settingsSectionDefinitions = [
-  { id: "profile", label: settingsSectionLabels.profile, icon: CircleUserRoundIcon },
-  { id: "planning", label: settingsSectionLabels.planning, icon: Clock3Icon },
-  { id: "statuses", label: settingsSectionLabels.statuses, icon: WorkflowIcon },
-  { id: "appearance", label: settingsSectionLabels.appearance, icon: PaletteIcon },
-  { id: "notifications", label: settingsSectionLabels.notifications, icon: BellIcon },
-  {
-    id: "integrations",
-    label: settingsSectionLabels.integrations,
-    icon: BlocksIcon,
-    requiresCalendar: true
-  },
-  { id: "subscription", label: settingsSectionLabels.subscription, icon: CreditCardIcon },
-  {
-    id: "ai-access",
-    label: settingsSectionLabels["ai-access"],
-    icon: ShieldCheckIcon,
-    requiresMcp: true
-  },
-  { id: "account", label: settingsSectionLabels.account, icon: UserRoundCogIcon }
-] as const;
-
 function canonicalBrowserTimezone(timezone: string): string {
   try {
     return new Intl.DateTimeFormat("en", { timeZone: timezone }).resolvedOptions().timeZone;
@@ -301,21 +255,12 @@ export function SettingsClient({
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
-  const router = useRouter();
-  const hasMcpAccess = Boolean(mcpAccess);
-  const hasCalendarAccess = Boolean(calendarAccess);
-  const visibleSettingsSections = settingsSectionDefinitions.filter(
-    (section) =>
-      (!("requiresMcp" in section) || !section.requiresMcp || hasMcpAccess) &&
-      (!("requiresCalendar" in section) || !section.requiresCalendar || hasCalendarAccess)
-  );
   const colorModeRadioName = useId();
   const colorModeDescriptionId = useId();
   const visualThemeRadioName = useId();
   const visualThemeDescriptionId = useId();
   const themeRuntime = useThemeRuntime();
   const completionCelebration = useCompletionCelebrationPreference();
-  const appearancePhase = themeRuntime.phase;
   const [checkoutPlan, setCheckoutPlan] = useState<PricingPlanKey | null>(null);
   const [portalPending, setPortalPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -750,14 +695,7 @@ export function SettingsClient({
   }
 
   return (
-    <main
-      className="uredan-app-canvas min-h-[calc(100dvh-4rem-env(safe-area-inset-top))]"
-      data-uredan-theme-scope
-      data-settings-section={activeSection}
-      data-color-mode={appearanceSelection.colorMode}
-      data-visual-theme={appearanceSelection.visualTheme}
-      data-logo-phase={appearancePhase}
-    >
+    <>
       <ThemePreferenceSync appearance={appearance} timeZone={timezone} />
       <ProductShellActions>
         <>
@@ -778,713 +716,619 @@ export function SettingsClient({
         </>
       </ProductShellActions>
 
-      <DismissibleAlphaBanner
-        className="border-t-0"
-        focusTargetId={AUTHENTICATED_PRODUCT_IDENTITY_ID}
-      />
-
-      <div className="mx-auto w-full max-w-6xl pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-8 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(2.5rem,env(safe-area-inset-bottom))]">
-        <header>
-          <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Manage your profile, planning preferences, appearance, integrations, plan, and Uredan
-            account.
-          </p>
-        </header>
-
-        {sessionError ? (
-          <div
-            role="alert"
-            className="mt-6 rounded-lg border border-error-border bg-error-surface px-4 py-3 text-sm text-error-foreground"
-          >
-            {sessionError}
-          </div>
-        ) : null}
-
-        <div className="mt-6 lg:hidden">
-          <Select
-            value={activeSection}
-            onValueChange={(value) => {
-              if (value) router.push(settingsSectionPath(value as SettingsSectionId));
-            }}
-          >
-            <SelectTrigger className="w-full" aria-label="Settings section">
-              <SelectValue>{settingsSectionLabels[activeSection]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent align="start">
-              {visibleSettingsSections.map((section) => (
-                <SelectItem key={section.id} value={section.id}>
-                  {section.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {sessionError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-error-border bg-error-surface px-4 py-3 text-sm text-error-foreground"
+        >
+          {sessionError}
         </div>
+      ) : null}
 
-        <div className="mt-6 grid min-w-0 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <Sidebar
-            aria-label="Settings sections"
-            className="hidden self-start lg:sticky lg:top-24 lg:block"
-          >
-            <SidebarContent>
-              <SidebarGroup>
-                <SidebarGroupLabel>Settings</SidebarGroupLabel>
-                <SidebarMenu>
-                  {visibleSettingsSections.map((section) => {
-                    const Icon = section.icon;
-                    const active = section.id === activeSection;
-                    return (
-                      <SidebarMenuItem key={section.id}>
-                        <SidebarMenuButton
-                          render={
-                            <Link
-                              href={settingsSectionPath(section.id)}
-                              aria-current={active ? "page" : undefined}
-                            />
-                          }
-                          isActive={active}
-                        >
-                          <Icon aria-hidden="true" />
-                          <span>{section.label}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroup>
-            </SidebarContent>
-          </Sidebar>
-
-          <div className="min-w-0 space-y-6">
-            {activeSection === "profile" ? (
-              <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
-                <h2 className="text-base font-semibold">Profile</h2>
-                <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-muted-foreground">Name</dt>
-                    <dd className="mt-1 font-medium">{user.name}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Email</dt>
-                    <dd className="mt-1 font-medium">{user.email}</dd>
-                  </div>
-                </dl>
-                <div className="mt-5 border-t pt-5">
-                  <form onSubmit={submitTimezone} className="max-w-xl">
-                    <div className="flex items-center gap-2">
-                      <Globe2Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <label htmlFor="profile-timezone" className="text-sm font-medium">
-                        Time zone
-                      </label>
-                    </div>
-                    <p
-                      id="profile-timezone-description"
-                      className="mt-1 text-sm text-muted-foreground"
-                    >
-                      Controls planner dates, rollover, reminders, recurring schedules, and the
-                      time-based logo. Changing it preserves saved wall-clock dates and times in the
-                      new zone, so their absolute schedule and delivery instants can shift. Use an
-                      IANA name such as Europe/Zagreb.
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Current: <span className="font-mono">{savedTimezone}</span>
-                      {savedTimezoneOffset ? ` (${savedTimezoneOffset})` : null}
-                    </p>
-                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                      <Input
-                        id="profile-timezone"
-                        value={timezoneInput}
-                        onChange={(event) => {
-                          setTimezoneInput(event.currentTarget.value);
-                          setTimezoneError(null);
-                          setTimezoneMessage(null);
-                        }}
-                        aria-describedby={[
-                          "profile-timezone-description",
-                          timezoneError ? "profile-timezone-error" : null,
-                          timezoneMessage ? "profile-timezone-status" : null
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        aria-invalid={Boolean(timezoneError)}
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        maxLength={100}
-                        disabled={preferencePending}
-                        className="font-mono"
-                      />
-                      <Button
-                        type="submit"
-                        disabled={
-                          preferencePending ||
-                          !timezoneInput.trim() ||
-                          timezoneInput.trim() === savedTimezone
-                        }
-                      >
-                        {timezonePending ? "Saving…" : "Save time zone"}
-                      </Button>
-                    </div>
-                    {timezoneError ? (
-                      <p
-                        id="profile-timezone-error"
-                        className="mt-2 text-sm text-error-foreground"
-                        role="alert"
-                      >
-                        {timezoneError}
-                      </p>
-                    ) : null}
-                    {timezoneMessage ? (
-                      <p
-                        id="profile-timezone-status"
-                        className="mt-2 text-sm text-muted-foreground"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {timezoneMessage}
-                      </p>
-                    ) : null}
-                  </form>
-                </div>
-              </section>
-            ) : null}
-
-            {activeSection === "planning" ? (
-              <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
-                <h2 className="text-base font-semibold">Planning</h2>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Set the hours and rounding Uredan uses to arrange tasks in Timeline.
-                </p>
-                <div className="mt-5">
-                  <form onSubmit={saveWorkingHours} className="max-w-xl">
-                    <div className="flex items-center gap-2">
-                      <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <span className="text-sm font-medium">Working hours</span>
-                    </div>
-                    <p
-                      id="profile-working-hours-description"
-                      className="mt-1 text-sm text-muted-foreground"
-                    >
-                      Highlights your normal day in Timeline. Tasks can still be planned outside
-                      this window.
-                    </p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                      <label className="text-sm">
-                        <span className="mb-1 block text-muted-foreground">Start</span>
-                        <Input
-                          type="time"
-                          step={900}
-                          value={workingStart}
-                          disabled={preferencePending}
-                          aria-describedby="profile-working-hours-description"
-                          onChange={(event) => {
-                            setWorkingStart(event.currentTarget.value);
-                            setWorkingHoursError(null);
-                            setWorkingHoursMessage(null);
-                          }}
-                        />
-                      </label>
-                      <label className="text-sm">
-                        <span className="mb-1 block text-muted-foreground">End</span>
-                        <Input
-                          type="time"
-                          step={900}
-                          value={workingEnd}
-                          disabled={preferencePending}
-                          aria-describedby="profile-working-hours-description"
-                          onChange={(event) => {
-                            setWorkingEnd(event.currentTarget.value);
-                            setWorkingHoursError(null);
-                            setWorkingHoursMessage(null);
-                          }}
-                        />
-                      </label>
-                      <Button
-                        type="submit"
-                        disabled={
-                          preferencePending ||
-                          (workingStart === minutesToTime(savedWorkingHours.startMinutes) &&
-                            workingEnd === minutesToTime(savedWorkingHours.endMinutes))
-                        }
-                      >
-                        {workingHoursPending ? "Saving…" : "Save hours"}
-                      </Button>
-                    </div>
-                    {workingHoursError ? (
-                      <p className="mt-2 text-sm text-error-foreground" role="alert">
-                        {workingHoursError}
-                      </p>
-                    ) : null}
-                    {workingHoursMessage ? (
-                      <p
-                        className="mt-2 text-sm text-muted-foreground"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {workingHoursMessage}
-                      </p>
-                    ) : null}
-                  </form>
-
-                  <form onSubmit={savePlanningIncrement} className="mt-5 max-w-xl border-t pt-5">
-                    <div className="flex items-center gap-2">
-                      <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-                      <span className="text-sm font-medium">Planning increment</span>
-                    </div>
-                    <p
-                      id="profile-planning-increment-description"
-                      className="mt-1 text-sm text-muted-foreground"
-                    >
-                      Sets the rounding used when moving or resizing tasks in Plan. Five minutes
-                      keeps the day compact by default.
-                    </p>
-                    <div className="mt-3 flex flex-wrap items-end gap-3">
-                      <label className="text-sm">
-                        <span className="mb-1 block text-muted-foreground">Round to</span>
-                        <Select
-                          value={planningIncrement}
-                          disabled={preferencePending}
-                          onValueChange={(value) => {
-                            setPlanningIncrement(Number(value) as 5 | 10 | 15 | 30 | 60);
-                            setPlanningIncrementError(null);
-                            setPlanningIncrementMessage(null);
-                          }}
-                        >
-                          <SelectTrigger
-                            className="h-10 min-w-40"
-                            aria-label="Planning increment"
-                            aria-describedby="profile-planning-increment-description"
-                          >
-                            <span className="flex items-center gap-2">
-                              <Clock3Icon aria-hidden="true" />
-                              {planningIncrement === 60 ? "1 hour" : `${planningIncrement} minutes`}
-                            </span>
-                          </SelectTrigger>
-                          <SelectContent align="start">
-                            {[5, 10, 15, 30, 60].map((minutes) => (
-                              <SelectItem key={minutes} value={minutes}>
-                                <span className="flex items-center gap-2">
-                                  <Clock3Icon aria-hidden="true" />
-                                  {minutes === 60 ? "1 hour" : `${minutes} minutes`}
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </label>
-                      <Button
-                        type="submit"
-                        disabled={preferencePending || planningIncrement === savedPlanningIncrement}
-                      >
-                        {planningIncrementPending ? "Saving…" : "Save increment"}
-                      </Button>
-                    </div>
-                    {planningIncrementError ? (
-                      <p className="mt-2 text-sm text-error-foreground" role="alert">
-                        {planningIncrementError}
-                      </p>
-                    ) : null}
-                    {planningIncrementMessage ? (
-                      <p
-                        className="mt-2 text-sm text-muted-foreground"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        {planningIncrementMessage}
-                      </p>
-                    ) : null}
-                  </form>
-
-                  {timezoneMismatch && browserTimezone ? (
-                    <aside className="mt-4 rounded-lg border bg-muted/70 p-4 text-sm text-foreground">
-                      <p className="font-medium">Your device time zone differs</p>
-                      <p className="mt-1 leading-6">
-                        This device reports <span className="font-mono">{browserTimezone}</span>,
-                        while Uredan uses <span className="font-mono">{savedTimezone}</span>. Your
-                        saved setting stays in place unless you choose to update it.
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={preferencePending}
-                          onClick={() => void saveTimezone(browserTimezone)}
-                        >
-                          Use device time zone
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={preferencePending}
-                          onClick={() => setMismatchDismissed(true)}
-                        >
-                          Keep saved time zone
-                        </Button>
-                      </div>
-                    </aside>
-                  ) : null}
-                </div>
-              </section>
-            ) : null}
-
-            {activeSection === "statuses" && statusSettings ? (
-              <StatusSettingsSection
-                initialCatalog={statusSettings.catalog}
-                lists={statusSettings.lists}
-                readOnly={statusSettings.readOnly}
-                mock={statusSettings.mock}
-              />
-            ) : null}
-
-            {activeSection === "appearance" ? (
-              <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
-                <div>
-                  <h2 className="text-base font-semibold">Appearance</h2>
-                  <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                    Choose the surface brightness and a calm background atmosphere. Task cards and
-                    controls stay neutral and readable.
-                  </p>
-                </div>
-
-                <fieldset className="mt-5" aria-busy={preferencePending}>
-                  <legend className="text-sm font-medium">Color mode</legend>
-                  <p id={colorModeDescriptionId} className="mt-1 text-sm text-muted-foreground">
-                    System follows this device and updates automatically.
-                  </p>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                    {colorModeOptions.map((option) => {
-                      const Icon = option.icon;
-                      const selected = appearanceSelection.colorMode === option.value;
-                      return (
-                        <label
-                          key={option.value}
-                          className={cn(
-                            "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors motion-reduce:transition-none",
-                            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
-                            selected
-                              ? "border-primary ring-1 ring-primary"
-                              : "hover:border-foreground/25 hover:bg-accent",
-                            preferencePending && "cursor-wait opacity-60"
-                          )}
-                        >
-                          <input
-                            className="sr-only"
-                            type="radio"
-                            name={colorModeRadioName}
-                            value={option.value}
-                            checked={selected}
-                            disabled={preferencePending && !selected}
-                            aria-describedby={colorModeDescriptionId}
-                            onChange={() => void saveAppearance("colorMode", option.value)}
-                          />
-                          <Icon className="size-4 shrink-0" aria-hidden="true" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium">{option.label}</span>
-                            <span className="block text-xs text-muted-foreground">
-                              {option.description}
-                            </span>
-                          </span>
-                          {selected ? (
-                            <CheckIcon className="size-4 shrink-0" aria-hidden="true" />
-                          ) : null}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <fieldset className="mt-6 border-t pt-5" aria-busy={preferencePending}>
-                  <legend className="text-sm font-medium">Theme</legend>
-                  <p id={visualThemeDescriptionId} className="mt-1 text-sm text-muted-foreground">
-                    Ambient color appears behind Uredan surfaces. Time of day uses your saved time
-                    zone.
-                  </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {visualThemeOptions.map((option) => {
-                      const selected = appearanceSelection.visualTheme === option.value;
-                      return (
-                        <label
-                          key={option.value}
-                          className={cn(
-                            "cursor-pointer rounded-xl border bg-background/85 p-3 outline-none transition-colors motion-reduce:transition-none",
-                            "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
-                            selected
-                              ? "border-primary ring-1 ring-primary"
-                              : "hover:border-foreground/25 hover:bg-accent",
-                            preferencePending && "cursor-wait opacity-60"
-                          )}
-                        >
-                          <input
-                            className="sr-only"
-                            type="radio"
-                            name={visualThemeRadioName}
-                            value={option.value}
-                            checked={selected}
-                            disabled={preferencePending && !selected}
-                            aria-describedby={visualThemeDescriptionId}
-                            onChange={() => void saveAppearance("visualTheme", option.value)}
-                          />
-                          <span
-                            className="uredan-theme-swatch block h-16 rounded-lg border"
-                            data-theme-swatch={option.value}
-                            aria-hidden="true"
-                          />
-                          <span className="mt-3 flex min-h-10 items-start gap-2">
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-medium">{option.label}</span>
-                              <span className="block text-xs text-muted-foreground">
-                                {option.description}
-                              </span>
-                            </span>
-                            {selected ? (
-                              <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                            ) : null}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <fieldset className="mt-6 border-t pt-5">
-                  <legend className="text-sm font-medium">Task completion</legend>
-                  <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
-                    <Checkbox
-                      checked={completionCelebration}
-                      onCheckedChange={(checked) => setCompletionCelebrationEnabled(checked)}
-                      aria-describedby="task-completion-confetti-description"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">
-                        Task completion confetti on this device
-                      </span>
-                      <span
-                        id="task-completion-confetti-description"
-                        className="mt-0.5 block text-xs leading-5 text-muted-foreground"
-                      >
-                        Show a brief confetti burst from the completed task. Reduced-motion settings
-                        always suppress the effect.
-                      </span>
-                    </span>
-                  </label>
-                </fieldset>
-
-                {appearanceError ? (
-                  <p className="mt-4 text-sm text-error-foreground" role="alert">
-                    {appearanceError} Your previous appearance has been restored.
-                  </p>
-                ) : null}
+      {activeSection === "profile" ? (
+        <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <h2 className="text-base font-semibold">Profile</h2>
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Name</dt>
+              <dd className="mt-1 font-medium">{user.name}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Email</dt>
+              <dd className="mt-1 font-medium">{user.email}</dd>
+            </div>
+          </dl>
+          <div className="mt-5 border-t pt-5">
+            <form onSubmit={submitTimezone} className="max-w-xl">
+              <div className="flex items-center gap-2">
+                <Globe2Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <label htmlFor="profile-timezone" className="text-sm font-medium">
+                  Time zone
+                </label>
+              </div>
+              <p id="profile-timezone-description" className="mt-1 text-sm text-muted-foreground">
+                Controls planner dates, rollover, reminders, recurring schedules, and the time-based
+                logo. Changing it preserves saved wall-clock dates and times in the new zone, so
+                their absolute schedule and delivery instants can shift. Use an IANA name such as
+                Europe/Zagreb.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Current: <span className="font-mono">{savedTimezone}</span>
+                {savedTimezoneOffset ? ` (${savedTimezoneOffset})` : null}
+              </p>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="profile-timezone"
+                  value={timezoneInput}
+                  onChange={(event) => {
+                    setTimezoneInput(event.currentTarget.value);
+                    setTimezoneError(null);
+                    setTimezoneMessage(null);
+                  }}
+                  aria-describedby={[
+                    "profile-timezone-description",
+                    timezoneError ? "profile-timezone-error" : null,
+                    timezoneMessage ? "profile-timezone-status" : null
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  aria-invalid={Boolean(timezoneError)}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={100}
+                  disabled={preferencePending}
+                  className="font-mono"
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    preferencePending ||
+                    !timezoneInput.trim() ||
+                    timezoneInput.trim() === savedTimezone
+                  }
+                >
+                  {timezonePending ? "Saving…" : "Save time zone"}
+                </Button>
+              </div>
+              {timezoneError ? (
                 <p
-                  className="mt-4 min-h-5 text-sm text-muted-foreground"
+                  id="profile-timezone-error"
+                  className="mt-2 text-sm text-error-foreground"
+                  role="alert"
+                >
+                  {timezoneError}
+                </p>
+              ) : null}
+              {timezoneMessage ? (
+                <p
+                  id="profile-timezone-status"
+                  className="mt-2 text-sm text-muted-foreground"
                   role="status"
                   aria-live="polite"
-                  aria-atomic="true"
                 >
-                  {appearancePending ? "Saving appearance…" : appearanceMessage}
+                  {timezoneMessage}
                 </p>
-              </section>
-            ) : null}
+              ) : null}
+            </form>
+          </div>
+        </section>
+      ) : null}
 
-            <Dialog
-              open={signOutWarningOpen}
-              onOpenChange={(open) => {
-                if (!signOutPending) {
-                  setSignOutWarningOpen(open);
-                  if (!open) setOfflineCopyError(null);
-                }
-              }}
-              dismissible={!signOutPending}
-            >
-              <DialogContent
-                role="alertdialog"
-                closeButtonDisabled={signOutPending}
-                className="max-w-md"
+      {activeSection === "planning" ? (
+        <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <h2 className="text-base font-semibold">Planning</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Set the hours and rounding Uredan uses to arrange tasks in Timeline.
+          </p>
+          <div className="mt-5">
+            <form onSubmit={saveWorkingHours} className="max-w-xl">
+              <div className="flex items-center gap-2">
+                <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Working hours</span>
+              </div>
+              <p
+                id="profile-working-hours-description"
+                className="mt-1 text-sm text-muted-foreground"
               >
-                <DialogHeader>
-                  <DialogTitle>{signOutWarning.title}</DialogTitle>
-                  <DialogDescription>{signOutWarning.description}</DialogDescription>
-                </DialogHeader>
-                {offlineCopyError ? <InlineError>{offlineCopyError}</InlineError> : null}
-                <DialogFooter>
+                Highlights your normal day in Timeline. Tasks can still be planned outside this
+                window.
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">Start</span>
+                  <Input
+                    type="time"
+                    step={900}
+                    value={workingStart}
+                    disabled={preferencePending}
+                    aria-describedby="profile-working-hours-description"
+                    onChange={(event) => {
+                      setWorkingStart(event.currentTarget.value);
+                      setWorkingHoursError(null);
+                      setWorkingHoursMessage(null);
+                    }}
+                  />
+                </label>
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">End</span>
+                  <Input
+                    type="time"
+                    step={900}
+                    value={workingEnd}
+                    disabled={preferencePending}
+                    aria-describedby="profile-working-hours-description"
+                    onChange={(event) => {
+                      setWorkingEnd(event.currentTarget.value);
+                      setWorkingHoursError(null);
+                      setWorkingHoursMessage(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  disabled={
+                    preferencePending ||
+                    (workingStart === minutesToTime(savedWorkingHours.startMinutes) &&
+                      workingEnd === minutesToTime(savedWorkingHours.endMinutes))
+                  }
+                >
+                  {workingHoursPending ? "Saving…" : "Save hours"}
+                </Button>
+              </div>
+              {workingHoursError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {workingHoursError}
+                </p>
+              ) : null}
+              {workingHoursMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {workingHoursMessage}
+                </p>
+              ) : null}
+            </form>
+
+            <form onSubmit={savePlanningIncrement} className="mt-5 max-w-xl border-t pt-5">
+              <div className="flex items-center gap-2">
+                <Clock3Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Planning increment</span>
+              </div>
+              <p
+                id="profile-planning-increment-description"
+                className="mt-1 text-sm text-muted-foreground"
+              >
+                Sets the rounding used when moving or resizing tasks in Plan. Five minutes keeps the
+                day compact by default.
+              </p>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">Round to</span>
+                  <Select
+                    value={planningIncrement}
+                    disabled={preferencePending}
+                    onValueChange={(value) => {
+                      setPlanningIncrement(Number(value) as 5 | 10 | 15 | 30 | 60);
+                      setPlanningIncrementError(null);
+                      setPlanningIncrementMessage(null);
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-10 min-w-40"
+                      aria-label="Planning increment"
+                      aria-describedby="profile-planning-increment-description"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Clock3Icon aria-hidden="true" />
+                        {planningIncrement === 60 ? "1 hour" : `${planningIncrement} minutes`}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {[5, 10, 15, 30, 60].map((minutes) => (
+                        <SelectItem key={minutes} value={minutes}>
+                          <span className="flex items-center gap-2">
+                            <Clock3Icon aria-hidden="true" />
+                            {minutes === 60 ? "1 hour" : `${minutes} minutes`}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <Button
+                  type="submit"
+                  disabled={preferencePending || planningIncrement === savedPlanningIncrement}
+                >
+                  {planningIncrementPending ? "Saving…" : "Save increment"}
+                </Button>
+              </div>
+              {planningIncrementError ? (
+                <p className="mt-2 text-sm text-error-foreground" role="alert">
+                  {planningIncrementError}
+                </p>
+              ) : null}
+              {planningIncrementMessage ? (
+                <p className="mt-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                  {planningIncrementMessage}
+                </p>
+              ) : null}
+            </form>
+
+            {timezoneMismatch && browserTimezone ? (
+              <aside className="mt-4 rounded-lg border bg-muted/70 p-4 text-sm text-foreground">
+                <p className="font-medium">Your device time zone differs</p>
+                <p className="mt-1 leading-6">
+                  This device reports <span className="font-mono">{browserTimezone}</span>, while
+                  Uredan uses <span className="font-mono">{savedTimezone}</span>. Your saved setting
+                  stays in place unless you choose to update it.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     type="button"
-                    variant="ghost"
-                    disabled={signOutPending}
-                    onClick={() => setSignOutWarningOpen(false)}
+                    size="sm"
+                    disabled={preferencePending}
+                    onClick={() => void saveTimezone(browserTimezone)}
                   >
-                    Stay signed in
+                    Use device time zone
                   </Button>
-                  {offlineQueueState.captureCount > 0 ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={signOutPending}
-                      onClick={() => void copyOfflineTitles()}
-                    >
-                      Copy all titles
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={preferencePending}
+                    onClick={() => setMismatchDismissed(true)}
+                  >
+                    Keep saved time zone
+                  </Button>
+                </div>
+              </aside>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {activeSection === "statuses" && statusSettings ? (
+        <StatusSettingsSection
+          initialCatalog={statusSettings.catalog}
+          lists={statusSettings.lists}
+          readOnly={statusSettings.readOnly}
+          mock={statusSettings.mock}
+        />
+      ) : null}
+
+      {activeSection === "appearance" ? (
+        <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <div>
+            <h2 className="text-base font-semibold">Appearance</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Choose the surface brightness and a calm background atmosphere. Task cards and
+              controls stay neutral and readable.
+            </p>
+          </div>
+
+          <fieldset className="mt-5" aria-busy={preferencePending}>
+            <legend className="text-sm font-medium">Color mode</legend>
+            <p id={colorModeDescriptionId} className="mt-1 text-sm text-muted-foreground">
+              System follows this device and updates automatically.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {colorModeOptions.map((option) => {
+                const Icon = option.icon;
+                const selected = appearanceSelection.colorMode === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors motion-reduce:transition-none",
+                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+                      selected
+                        ? "border-primary ring-1 ring-primary"
+                        : "hover:border-foreground/25 hover:bg-accent",
+                      preferencePending && "cursor-wait opacity-60"
+                    )}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name={colorModeRadioName}
+                      value={option.value}
+                      checked={selected}
+                      disabled={preferencePending && !selected}
+                      aria-describedby={colorModeDescriptionId}
+                      onChange={() => void saveAppearance("colorMode", option.value)}
+                    />
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{option.label}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                    {selected ? <CheckIcon className="size-4 shrink-0" aria-hidden="true" /> : null}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5" aria-busy={preferencePending}>
+            <legend className="text-sm font-medium">Theme</legend>
+            <p id={visualThemeDescriptionId} className="mt-1 text-sm text-muted-foreground">
+              Ambient color appears behind Uredan surfaces. Time of day uses your saved time zone.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {visualThemeOptions.map((option) => {
+                const selected = appearanceSelection.visualTheme === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "cursor-pointer rounded-xl border bg-background/85 p-3 outline-none transition-colors motion-reduce:transition-none",
+                      "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background",
+                      selected
+                        ? "border-primary ring-1 ring-primary"
+                        : "hover:border-foreground/25 hover:bg-accent",
+                      preferencePending && "cursor-wait opacity-60"
+                    )}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name={visualThemeRadioName}
+                      value={option.value}
+                      checked={selected}
+                      disabled={preferencePending && !selected}
+                      aria-describedby={visualThemeDescriptionId}
+                      onChange={() => void saveAppearance("visualTheme", option.value)}
+                    />
+                    <span
+                      className="uredan-theme-swatch block h-16 rounded-lg border"
+                      data-theme-swatch={option.value}
+                      aria-hidden="true"
+                    />
+                    <span className="mt-3 flex min-h-10 items-start gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </span>
+                      {selected ? (
+                        <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="mt-6 border-t pt-5">
+            <legend className="text-sm font-medium">Task completion</legend>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-background/85 px-4 py-3 outline-none transition-colors hover:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background motion-reduce:transition-none">
+              <Checkbox
+                checked={completionCelebration}
+                onCheckedChange={(checked) => setCompletionCelebrationEnabled(checked)}
+                aria-describedby="task-completion-confetti-description"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  Task completion confetti on this device
+                </span>
+                <span
+                  id="task-completion-confetti-description"
+                  className="mt-0.5 block text-xs leading-5 text-muted-foreground"
+                >
+                  Show a brief confetti burst from the completed task. Reduced-motion settings
+                  always suppress the effect.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+
+          {appearanceError ? (
+            <p className="mt-4 text-sm text-error-foreground" role="alert">
+              {appearanceError} Your previous appearance has been restored.
+            </p>
+          ) : null}
+          <p
+            className="mt-4 min-h-5 text-sm text-muted-foreground"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {appearancePending ? "Saving appearance…" : appearanceMessage}
+          </p>
+        </section>
+      ) : null}
+
+      <Dialog
+        open={signOutWarningOpen}
+        onOpenChange={(open) => {
+          if (!signOutPending) {
+            setSignOutWarningOpen(open);
+            if (!open) setOfflineCopyError(null);
+          }
+        }}
+        dismissible={!signOutPending}
+      >
+        <DialogContent role="alertdialog" closeButtonDisabled={signOutPending} className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{signOutWarning.title}</DialogTitle>
+            <DialogDescription>{signOutWarning.description}</DialogDescription>
+          </DialogHeader>
+          {offlineCopyError ? <InlineError>{offlineCopyError}</InlineError> : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={signOutPending}
+              onClick={() => setSignOutWarningOpen(false)}
+            >
+              Stay signed in
+            </Button>
+            {offlineQueueState.captureCount > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={signOutPending}
+                onClick={() => void copyOfflineTitles()}
+              >
+                Copy all titles
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={signOutPending}
+              onClick={() => {
+                setSignOutWarningOpen(false);
+                void completeSignOut(true);
+              }}
+            >
+              {signOutPending ? "Signing out…" : "Sign out anyway"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {activeSection === "notifications" ? (
+        <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <NotificationSettings readOnly={!quickAdd.canWrite} />
+        </section>
+      ) : null}
+
+      {activeSection === "integrations" && calendarAccess ? (
+        <div className="[&>section]:mt-0">
+          <CalendarIntegrationsController
+            {...calendarAccess}
+            timeZone={savedTimezone}
+            replicaOwnerId={user.id}
+            replicaSessionBinding={replicaSessionBinding}
+          />
+        </div>
+      ) : null}
+
+      {activeSection === "subscription" ? (
+        <section>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Subscription</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {subscription.plan
+                  ? `Current plan: ${subscription.plan === "annual_eur" ? "Annual" : "Weekly"}`
+                  : billingUnavailable
+                    ? "Free alpha access stays active until subscriptions launch."
+                    : "Choose a plan after your no-card trial."}
+              </p>
+            </div>
+            {subscription.hasBillingAccount ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={portalPending || billingUnavailable}
+                onClick={() => void openPortal()}
+              >
+                <ExternalLinkIcon />
+                {portalPending
+                  ? "Opening…"
+                  : billingUnavailable
+                    ? "Billing unavailable"
+                    : "Manage billing"}
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {plans.map((plan) => (
+              <PricingCard
+                key={plan.key}
+                plan={plan}
+                selected={subscription.plan === plan.key}
+                loading={checkoutPlan === plan.key}
+                disabled={
+                  billingUnavailable || checkoutPlan !== null || subscription.plan === plan.key
+                }
+                onSelect={(key) => void startCheckout(key)}
+              />
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {billingMode === "mock"
+              ? "Demo billing is enabled; no payment will be created."
+              : billingUnavailable
+                ? "Subscriptions are not available during alpha. No payment can be created."
+                : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
+          </p>
+        </section>
+      ) : null}
+
+      {activeSection === "ai-access" && mcpAccess ? (
+        <div className="[&>section]:mt-0">
+          <McpAccessController {...mcpAccess} timeZone={savedTimezone} />
+        </div>
+      ) : null}
+
+      {activeSection === "account" ? (
+        <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
+          <h2 className="text-base font-semibold">Account</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Manage this signed-in session or permanently remove your Uredan account.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-5"
+            disabled={signOutPending}
+            onClick={requestSignOut}
+          >
+            <LogOutIcon />
+            Sign out
+          </Button>
+
+          <div className="mt-6 border-t border-error-border pt-6">
+            <h3 className="text-base font-semibold text-error-foreground">Delete account</h3>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              This permanently removes your planner data. An active Stripe subscription is canceled
+              before your account is deleted.
+            </p>
+            <Dialog
+              open={deleteDialogOpen}
+              onOpenChange={handleDeleteDialogOpenChange}
+              dismissible={!deleting}
+            >
+              <DialogTrigger className={cn(buttonVariants({ variant: "destructive" }), "mt-5")}>
+                <Trash2Icon />
+                Delete my account
+              </DialogTrigger>
+              <DialogContent closeButtonDisabled={deleting}>
+                <DialogHeader>
+                  <DialogTitle>Delete your Uredan account?</DialogTitle>
+                  <DialogDescription>
+                    Your tasks and profile will be permanently removed. This cannot be undone.
+                  </DialogDescription>
+                </DialogHeader>
+                {deleteError ? <InlineError>{deleteError}</InlineError> : null}
+                <DialogFooter>
+                  <DialogClose
+                    disabled={deleting}
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Keep account
+                  </DialogClose>
                   <Button
                     type="button"
                     variant="destructive"
-                    disabled={signOutPending}
-                    onClick={() => {
-                      setSignOutWarningOpen(false);
-                      void completeSignOut(true);
-                    }}
+                    disabled={deleting}
+                    onClick={() => void deleteAccount()}
                   >
-                    {signOutPending ? "Signing out…" : "Sign out anyway"}
+                    {deleting ? "Deleting…" : "Delete permanently"}
                   </Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-
-            {activeSection === "notifications" ? (
-              <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
-                <NotificationSettings readOnly={!quickAdd.canWrite} />
-              </section>
-            ) : null}
-
-            {activeSection === "integrations" && calendarAccess ? (
-              <div className="[&>section]:mt-0">
-                <CalendarIntegrationsController
-                  {...calendarAccess}
-                  timeZone={savedTimezone}
-                  replicaOwnerId={user.id}
-                  replicaSessionBinding={replicaSessionBinding}
-                />
-              </div>
-            ) : null}
-
-            {activeSection === "subscription" ? (
-              <section>
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-semibold">Subscription</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {subscription.plan
-                        ? `Current plan: ${subscription.plan === "annual_eur" ? "Annual" : "Weekly"}`
-                        : billingUnavailable
-                          ? "Free alpha access stays active until subscriptions launch."
-                          : "Choose a plan after your no-card trial."}
-                    </p>
-                  </div>
-                  {subscription.hasBillingAccount ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={portalPending || billingUnavailable}
-                      onClick={() => void openPortal()}
-                    >
-                      <ExternalLinkIcon />
-                      {portalPending
-                        ? "Opening…"
-                        : billingUnavailable
-                          ? "Billing unavailable"
-                          : "Manage billing"}
-                    </Button>
-                  ) : null}
-                </div>
-
-                <div className="mt-5 grid gap-4 md:grid-cols-2">
-                  {plans.map((plan) => (
-                    <PricingCard
-                      key={plan.key}
-                      plan={plan}
-                      selected={subscription.plan === plan.key}
-                      loading={checkoutPlan === plan.key}
-                      disabled={
-                        billingUnavailable ||
-                        checkoutPlan !== null ||
-                        subscription.plan === plan.key
-                      }
-                      onSelect={(key) => void startCheckout(key)}
-                    />
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {billingMode === "mock"
-                    ? "Demo billing is enabled; no payment will be created."
-                    : billingUnavailable
-                      ? "Subscriptions are not available during alpha. No payment can be created."
-                      : "Secure checkout and tax handling are provided by Stripe Managed Payments."}
-                </p>
-              </section>
-            ) : null}
-
-            {activeSection === "ai-access" && mcpAccess ? (
-              <div className="[&>section]:mt-0">
-                <McpAccessController {...mcpAccess} timeZone={savedTimezone} />
-              </div>
-            ) : null}
-
-            {activeSection === "account" ? (
-              <section className="rounded-xl border bg-card/95 p-5 text-card-foreground backdrop-blur-sm sm:p-6">
-                <h2 className="text-base font-semibold">Account</h2>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Manage this signed-in session or permanently remove your Uredan account.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-5"
-                  disabled={signOutPending}
-                  onClick={requestSignOut}
-                >
-                  <LogOutIcon />
-                  Sign out
-                </Button>
-
-                <div className="mt-6 border-t border-error-border pt-6">
-                  <h3 className="text-base font-semibold text-error-foreground">Delete account</h3>
-                  <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                    This permanently removes your planner data. An active Stripe subscription is
-                    canceled before your account is deleted.
-                  </p>
-                  <Dialog
-                    open={deleteDialogOpen}
-                    onOpenChange={handleDeleteDialogOpenChange}
-                    dismissible={!deleting}
-                  >
-                    <DialogTrigger
-                      className={cn(buttonVariants({ variant: "destructive" }), "mt-5")}
-                    >
-                      <Trash2Icon />
-                      Delete my account
-                    </DialogTrigger>
-                    <DialogContent closeButtonDisabled={deleting}>
-                      <DialogHeader>
-                        <DialogTitle>Delete your Uredan account?</DialogTitle>
-                        <DialogDescription>
-                          Your tasks and profile will be permanently removed. This cannot be undone.
-                        </DialogDescription>
-                      </DialogHeader>
-                      {deleteError ? <InlineError>{deleteError}</InlineError> : null}
-                      <DialogFooter>
-                        <DialogClose
-                          disabled={deleting}
-                          className={buttonVariants({ variant: "outline" })}
-                        >
-                          Keep account
-                        </DialogClose>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          disabled={deleting}
-                          onClick={() => void deleteAccount()}
-                        >
-                          {deleting ? "Deleting…" : "Delete permanently"}
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-                </div>
-              </section>
-            ) : null}
           </div>
-        </div>
-      </div>
-    </main>
+        </section>
+      ) : null}
+    </>
   );
 }

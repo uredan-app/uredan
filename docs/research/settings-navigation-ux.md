@@ -2,7 +2,7 @@
 
 Status: implementation brief
 
-Reviewed: 2026-08-09
+Reviewed: 2026-08-14
 
 Decisions:
 [ADR 0011](../adr/0011-appearance-modes-and-ambient-themes.md),
@@ -17,8 +17,8 @@ the same authenticated navigation used by Planner and Tasks, and open one
 focused settings page at a time. Settings entry is occasional, while movement
 between settings pages becomes more useful as each area expands. Success means
 the shared logo, Braindump control, Planner and Tasks links, New task action,
-account state, and mobile navigation remain stable while the selected Settings
-page changes.
+account state, mobile navigation, Settings heading, and responsive Settings
+navigation remain stable while only the selected section content changes.
 
 The canonical pages are Profile, Planning, Appearance, Notifications,
 Subscription, optional AI access, and Account. `/settings` remains a compatible
@@ -38,7 +38,12 @@ The corrected journey is **account control -> Profile settings -> choose a
 Settings page -> use that page's controls**. Opening a named page adds one
 navigation action only when the desired page is not Profile; direct links enter
 that page without the extra action. Preference save flows keep their current
-step count. Adjacent regression surfaces are shared Planner/Tasks navigation,
+step count. A 2026-08-14 regression placed the Settings heading, sidebar or
+selector, section content, and full-page loading fallback in each route page;
+ordinary section navigation therefore replaced the complete Settings subtree.
+The shared `/settings` layout now owns the heading and responsive navigation,
+while the route child owns only section content and its bounded skeleton.
+Adjacent regression surfaces are shared Planner/Tasks navigation,
 desktop Braindump state, mobile Braindump/Planner/Tasks order, Quick Add,
 alpha-notice focus return, preference pending/error states, MCP resume,
 sign-out recovery, delete confirmation, themes, safe areas, and 375 px
@@ -76,6 +81,11 @@ overflow.
    and use canonical `/settings/<section>` routes with one visible section per
    page. Selected because it preserves product navigation while giving every
    settings area independent room to grow.
+5. Keep the Settings heading and section navigation inside every section page.
+   Rejected after direct inspection because it remounts stable navigation and
+   lets the route fallback replace the complete Settings surface. The nested
+   `/settings` layout is the least disruptive correction: canonical URLs and
+   section data loading remain unchanged while stable local chrome persists.
 
 ## Recommended integration and before/after steps
 
@@ -84,6 +94,9 @@ overflow.
   selector -> a canonical Settings page.
 - Desktop Settings navigation uses normal links in the existing shadcn sidebar.
   The active page has visible selected styling and `aria-current="page"`.
+- The persistent Settings page heading already names the desktop surface, so
+  the sidebar starts directly with its links and does not repeat a `Settings`
+  group label.
 - Mobile/tablet uses the existing labelled Settings selector. Choosing a value
   performs normal route navigation and leaves the bottom product navigation
   unchanged.
@@ -107,10 +120,10 @@ overflow.
   selection navigates to the chosen route. Native browser Back/Forward restores
   the previous Settings page. Route transitions do not force focus into the
   page content.
-- **Loading/empty:** the Settings loading boundary preserves sidebar and content
-  geometry while the shared shell remains the sole navigation owner. Optional
-  AI access is absent from the menu when disabled; a stale direct AI access URL
-  returns to Profile.
+- **Loading/empty:** the Settings heading and responsive navigation remain
+  mounted; only the section content column shows a quiet bounded skeleton.
+  Optional AI access is absent from the menu when disabled; a stale direct AI
+  access URL returns to Profile.
 - **Pending/disabled/read-only:** each page retains the current pending and
   read-only behavior of its controls. Navigation remains available while a
   request is pending.
@@ -129,6 +142,9 @@ overflow.
 
 - Assert `/settings` redirects to Profile and every menu entry changes the URL
   and renders only its owning section.
+- Mark the mounted Settings layout before section navigation and assert the same
+  instance, page heading, and desktop sidebar remain after the route changes;
+  assert the desktop sidebar has no redundant group label.
 - Verify direct and Back/Forward navigation for Profile, Planning, Appearance,
   Notifications, Subscription, AI access when enabled, and Account.
 - Verify the Settings header is the shared shell, includes the desktop
