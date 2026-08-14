@@ -235,6 +235,29 @@ export function taskProjectionGroups(task: PlannerTask): string[] {
   return [taskGroup(task)];
 }
 
+export function orderScheduledTasksChronologically(tasks: readonly PlannerTask[]): PlannerTask[] {
+  const scheduledByLifecycle = new Map<boolean, PlannerTask[]>();
+
+  for (const task of tasks) {
+    if (task.plannedStartMinutes == null) continue;
+    const scheduled = scheduledByLifecycle.get(task.completed) ?? [];
+    scheduled.push(task);
+    scheduledByLifecycle.set(task.completed, scheduled);
+  }
+
+  for (const scheduled of scheduledByLifecycle.values()) {
+    scheduled.sort((left, right) => left.plannedStartMinutes! - right.plannedStartMinutes!);
+  }
+
+  const nextScheduledIndex = new Map<boolean, number>();
+  return tasks.map((task) => {
+    if (task.plannedStartMinutes == null) return task;
+    const index = nextScheduledIndex.get(task.completed) ?? 0;
+    nextScheduledIndex.set(task.completed, index + 1);
+    return scheduledByLifecycle.get(task.completed)?.[index] ?? task;
+  });
+}
+
 export function groupTasks(
   tasks: PlannerTask[],
   dateRange: string[]
@@ -256,10 +279,13 @@ export function groupTasks(
     }
   }
 
-  for (const group of Object.values(groups)) {
+  for (const [groupName, group] of Object.entries(groups)) {
     group.sort((left, right) => {
       return left.sortKey - right.sortKey;
     });
+    if (groupName !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(groupName)) {
+      groups[groupName] = orderScheduledTasksChronologically(group);
+    }
   }
 
   return groups;

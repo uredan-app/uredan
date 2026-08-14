@@ -155,6 +155,24 @@ async function nonInteractiveTaskCardPoint(
   return point;
 }
 
+async function schedulePlanTaskAt(page: Page, taskId: string, minutes: number): Promise<void> {
+  const planList = page.locator("[data-day-plan-task-list]");
+  const task = planList.locator(`[data-task-id="${taskId}"]`);
+  const start = await nonInteractiveTaskCardPoint(page, task);
+  const target = page.locator(`[data-timeline-drop-slot="2026-07-27:${minutes}"]`);
+  const targetBox = await target.boundingBox();
+  expect(targetBox).not.toBeNull();
+
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 12, start.y + 8, { steps: 3 });
+  await page.mouse.move(targetBox!.x + targetBox!.width / 2, targetBox!.y + targetBox!.height / 2, {
+    steps: 16
+  });
+  await expect(target).toHaveAttribute("data-drop-target", "true");
+  await page.mouse.up();
+}
+
 async function swipe(locator: Locator, deltaX: number, deltaY = 0): Promise<void> {
   const start = { x: 240, y: 320 };
   await locator.dispatchEvent("pointerdown", {
@@ -1079,6 +1097,50 @@ test("reorders full Plan task cards and drops one onto a snapped scheduled start
     planList.locator('[data-task-id="demo-review"] [data-task-card-start-time="11:30"]')
   ).toBeVisible();
   await expectNoAxeViolations(page, "main");
+});
+
+test("keeps scheduled task cards in chronological order", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers scheduled-time ordering and the ordinary day rail."
+  );
+  await page.clock.install({ time: new Date("2026-07-27T10:02:00.000Z") });
+  await gotoPlanner(page);
+  await dayPlanButton(page).click();
+
+  await schedulePlanTaskAt(page, "demo-focus", 780);
+  await expect(
+    page.getByRole("button", { name: /Shape the day before it shapes you, scheduled at 13:00/ })
+  ).toBeVisible();
+  const reviewBlock = page.getByRole("button", { name: /Review launch notes, automatic at 13:45/ });
+  await reviewBlock.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    page.getByRole("button", { name: /Review launch notes, scheduled at 13:40/ })
+  ).toBeFocused();
+
+  const reviewCard = page
+    .locator("[data-day-plan-task-list]")
+    .locator('[data-task-id="demo-review"]');
+  await reviewCard
+    .getByRole("button", { name: "Scheduled time for Review launch notes: 13:40" })
+    .click();
+  const scheduledTimeEditor = page.getByRole("dialog", { name: "Scheduled time" });
+  await scheduledTimeEditor.getByLabel("Time").fill("11:00");
+  await scheduledTimeEditor.getByRole("button", { name: "Save" }).click();
+
+  const planTasks = page
+    .locator("[data-day-plan-task-list]")
+    .locator('[data-task-id]:not([aria-hidden="true"])');
+  await expect(planTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(planTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const dayTasks = page.locator(
+    '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(dayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(dayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
 });
 
 test("toggles the selected-day timeline beside the desktop planner and preserves focus", async ({
