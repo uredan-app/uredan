@@ -135,7 +135,7 @@ export const UnavailablePlannedTime: Story = {
 
 export const PlannedRepeatPreviews: Story = {
   args: {
-    tasks: [],
+    tasks: [tasks[0]!],
     emptyTitle: "A clear day",
     plannedRepeatPreviews: [
       {
@@ -165,12 +165,18 @@ export const PlannedRepeatPreviews: Story = {
     await expect(preview).toBeVisible();
     await expect(preview).not.toHaveAttribute("tabindex");
     await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
+    const taskList = preview.closest<HTMLElement>('[data-slot="task-list"]')!;
+    const canonicalTask = taskList.querySelector<HTMLElement>('[data-slot="task-card"]')!;
+    await expect(getComputedStyle(taskList).rowGap).toBe("4px");
+    await expect(
+      preview.getBoundingClientRect().top - canonicalTask.getBoundingClientRect().bottom
+    ).toBe(4);
     await expect(canvas.getByTitle("Planned repeat")).toBeVisible();
     await expect(canvas.queryByText("Planned repeat")).not.toBeInTheDocument();
     await expect(canvas.queryByText("A clear day")).not.toBeInTheDocument();
-    await expect(canvas.getByLabelText("45 minutes remaining planned time")).toHaveTextContent(
-      "45m"
-    );
+    await expect(
+      canvas.getByLabelText("1 hour 30 minutes remaining planned time")
+    ).toHaveTextContent("1h 30m");
     firePointerSwipe(preview, { x: 260, y: 220 }, { x: 180, y: 220 });
     await expect(args.onSwipeNext).toHaveBeenCalledTimes(1);
   }

@@ -635,14 +635,93 @@ Authenticated navigation and Tasks:
   keyboard and no-pointer equivalent. Mobile keeps the labelled selector and
   must not depend on drag.
 
+### Compact task-card rhythm UX impact
+
+#### User outcome and frequency
+
+People should scan a planned day as one compact sequence: time, title, then the
+task actions and metadata that belong to that title. This affects every Planner
+visit and every future planned-repeat projection. Success means timing values,
+the title, and the action row read as one unit, while adjacent task surfaces use
+one quiet compact gap.
+
+#### Existing journey and regression surface
+
+The journey remains open Planner, read a title, and use the same inline
+property, completion, details, drag, or keyboard controls. A planned-repeat
+projection remains passive and non-focusable. The standard-flow step delta is
+zero. The regression surface is long and attachment-backed titles; duration-only
+and scheduled-time rows; wrapped property actions; active, completed, read-only,
+and future-repeat surfaces; desktop pointer and keyboard use; 375 px touch use;
+and drag insertion spacing.
+
+#### Current pattern evidence
+
+The shared task-card anatomy already places timing above the title and the
+completion action first below it. The accepted recurrence pattern requires a
+future projection to use the same compact surface and metadata hierarchy while
+remaining distinct through a dashed border and repeat glyph. The current
+implementation keeps a full control-height pocket around timing and duplicates
+the future projection's title, duration, and metadata layout, allowing those
+surfaces to drift. This is a narrow correction to those accepted patterns, so
+external workflow research would not change the information hierarchy or
+interaction choice.
+
+#### Options and rejected alternatives
+
+1. Keep separate canonical and future-repeat markup and tune both by eye.
+   Rejected because spacing and duration placement can diverge again.
+2. Render a future projection as a canonical interactive `TaskCard`. Rejected
+   because a projection has no task ID, controls, details, focus stop, drag, or
+   mutation path.
+3. Share the passive card anatomy and timing row while supplying canonical or
+   future-repeat actions separately. Selected because both surfaces retain the
+   same hierarchy without giving a projection false affordances.
+
+#### Recommended integration and before/after steps
+
+Use one shared card layout for timing, title, and the following action row.
+Align the leading scheduled-time or duration text with the title's leading
+edge. Remove redundant title-to-row padding while preserving each control's
+effective target. Place future-repeat duration in that same leading timing row,
+without a clock icon, and keep its repeat glyph and passive metadata in the
+shared action row. Use one 4 px inactive gap between every canonical task and
+future-repeat surface; drag insertion may expand it only while targeted. No
+action, destination, focus transition, or completion step changes.
+
+#### State, responsive, accessibility, and data contract
+
+- At 375 px, interactive timing and task actions retain at least 44 px effective
+  targets; compact desktop controls retain their existing 32 px target tier.
+- Long titles and action metadata wrap without clipping or horizontal overflow.
+  Keyboard order, focus rings, popover focus return, pointer drag boundaries,
+  touch movement, reduced motion, and read-only behavior do not change.
+- Future-repeat surfaces keep `role="note"`, their complete accessible summary,
+  dashed distinction, and no interactive descendant or task identity.
+- Loading, empty, error, disabled, optimistic rollback, destructive, ownership,
+  persistence, browser route, capability, and MCP behavior do not change.
+
+#### Verification plan
+
+- In shared stories, measure leading timing/title alignment, title-to-action
+  rhythm, 44 px mobile targets, 32 px desktop controls, long-title wrapping,
+  and a future repeat with duration and complete metadata.
+- Assert canonical and future-repeat surfaces share the 4 px `TaskList` rhythm,
+  including the boundary between the final canonical task and first preview.
+- Re-run focused Planner browser coverage at 375 px and 1280 px for duration
+  editing, scheduled time, action wrapping, passive recurrence projections,
+  and horizontal overflow, followed by UI tests, Storybook accessibility,
+  formatting, lint, typecheck, and relevant builds.
+
 Task stacks:
 
-- Use the shared `TaskList` layout wherever canonical task cards are stacked
-  vertically, including Planner days, Braindump, Plan, and Tasks results.
-  Keep one compact 6 px card gap across these projections; composers, section
-  headings, empty states, and load/retry controls remain outside the task
-  stack and retain the 8 px layout rhythm. Drag insertion targets may expand
-  the shared gap but must return to the same compact rhythm when inactive.
+- Use the shared `TaskList` layout wherever canonical task cards or passive
+  future-repeat projections are stacked vertically, including Planner days,
+  Braindump, Plan, and Tasks results. Keep one compact 4 px card gap across
+  these projections; composers, section headings, empty states, and load/retry
+  controls remain outside the task stack and retain the 8 px layout rhythm.
+  Drag insertion targets may expand the shared gap but must return to the same
+  compact rhythm when inactive.
 
 Week and day labels:
 
