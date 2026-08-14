@@ -37,6 +37,11 @@ reviewed 375 px and 1280 px viewports. Unit tests, Storybook-only files, applica
 explicit `*-server` helpers do not independently trigger generic browser smoke. Classification
 fails open for an empty diff or changes to CI and root task configuration.
 
+The dense Planner drag Long Tasks probe is a hardware-timing benchmark, so it does not run in the
+ordinary shared-runner smoke. It remains in the complete manual browser matrix and can be targeted
+with `pnpm --filter @uredan/app test:e2e:performance`. Deterministic drag collision unit coverage
+and the stable functional browser smoke remain pull-request gates.
+
 Affected app and website builds normally run as exact-head Vercel Previews. The required GitHub job
 waits for the corresponding `Vercel – uredan-app` or `Vercel – uredan-web` status. A discovered
 Preview failure fails CI. If an expected status does not appear, GitHub builds only the affected

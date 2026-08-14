@@ -200,6 +200,24 @@ try {
   violations.push(`${pullRequestWorkflowPath}: pull-request validation workflow is required.`);
 }
 
+try {
+  const appPackage = JSON.parse(await readFile(join(root, "apps/app/package.json"), "utf8"));
+  const smokeCommand = appPackage.scripts?.["test:e2e:smoke"] ?? "";
+  const performanceCommand = appPackage.scripts?.["test:e2e:performance"] ?? "";
+  if (smokeCommand.includes("keeps dense-list pointer dragging")) {
+    violations.push(
+      "apps/app/package.json: shared-runner smoke must exclude the hardware-sensitive dense-drag timing probe."
+    );
+  }
+  if (!performanceCommand.includes("keeps dense-list pointer dragging")) {
+    violations.push(
+      "apps/app/package.json: dense-drag timing coverage must remain directly runnable and part of the full browser matrix."
+    );
+  }
+} catch {
+  violations.push("apps/app/package.json: browser validation scripts are required.");
+}
+
 const fullCiWorkflowPath = ".github/workflows/ci-full.yml";
 try {
   const workflow = await readFile(join(root, fullCiWorkflowPath), "utf8");

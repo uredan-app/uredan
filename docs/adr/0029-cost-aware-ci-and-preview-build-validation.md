@@ -98,6 +98,10 @@ remain setup-free apart from checkout in the classifier.
 - Test selection and caching never apply to the opt-in PostgreSQL suites.
   Database integration always executes against newly prepared disposable
   databases when the classifier marks that lane required.
+- Wall-clock browser performance probes do not gate ordinary pull requests on
+  variable shared-runner hardware. They remain directly runnable and in the
+  complete manual browser matrix, while deterministic interaction smoke and
+  collision-unit coverage remain merge-blocking.
 - Vercel absorbs normal app and website Preview builds after its Git integration
   is healthy; GitHub remains a safe automatic fallback rather than a second
   mandatory build provider.

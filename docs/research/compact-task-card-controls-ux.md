@@ -1257,6 +1257,14 @@ manager instead of rediscovering it through the document.
   Storybook checks/build, the app build, and focused desktop/mobile Planner
   browser suites.
 
+CI revalidation on 2026-08-14 found the unchanged wall-clock Long Tasks probe
+alternating between success and repeated 1.1-1.4 second failures on standard
+shared runners. It remains directly runnable and part of the complete manual
+browser matrix, but is excluded from ordinary pull-request smoke. Deterministic
+collision-unit coverage and stable functional pointer checks remain
+merge-blocking; no product interaction or accepted performance implementation
+changed.
+
 ## Narrow follow-up: legible completed-task treatment
 
 Reviewed: 2026-08-10
