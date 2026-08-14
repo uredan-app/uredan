@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-13
-- Amended: 2026-08-13 (List enablement and opt-in default assignment)
+- Amended: 2026-08-14 (global-task enablement and opt-in default assignment)
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -47,15 +47,17 @@ write a Complete status while bypassing a required recurrence transition.
 
 Global status configuration lives in the canonical authenticated
 `/settings/statuses` section and provides the reusable vocabulary. Status is
-enabled per active List and is disabled by default. Braindump tasks and tasks
-without a List do not expose Status. Enabling Status for a List uses the global
-catalog unless the owner separately enables custom statuses. The initial custom
+enabled independently for tasks without a List and for each active List; every
+scope is disabled by default. Enabling global-task Status applies the global
+catalog to Braindump and other unlisted tasks. Enabling Status for a List uses
+the global catalog unless the owner separately enables custom statuses. The initial custom
 workflow is a copy of the current global workflow with List-owned identities.
 Later global changes do not rewrite it. Returning a List to global inheritance
 deactivates rather than deletes its private catalog, so re-enabling restores its
 definitions and per-task selections.
 
-Automatic assignment is a separate List setting and is off by default. With it
+Automatic assignment is a separate setting for the global-task scope and each
+List, and is off by default. With it
 off, eligible tasks show **Add status** and remain unassigned until the owner
 chooses a value. With it on, active and completed tasks without an explicit
 selection resolve to the applicable non-complete or complete default. Changing
@@ -63,7 +65,7 @@ this setting does not backfill stored task selections.
 
 Task selections are stored per task and catalog. Moving a task therefore
 changes the effective workflow without deleting its prior global or List-local
-selection. A disabled List or missing assignment resolves to no Status unless
+selection. A disabled scope or missing assignment resolves to no Status unless
 automatic assignment is enabled. A removed or lifecycle-incompatible selection
 for a task that already has Status resolves to the applicable default. Removing
 a definition with stored selections is rejected until those tasks are
@@ -89,10 +91,11 @@ Move up, Move down, and Delete commands live in the row's trailing ellipsis
 menu instead of occupying the primary editor surface.
 
 Provider-neutral versioned `statuses.*` capabilities own global/List catalog
-reads, catalog updates, List enablement and automatic-assignment settings,
+reads, catalog updates, scope enablement and automatic-assignment settings,
 task-status reads, and assignments. Browser and MCP adapters use the same
 strict schemas and `tasks:read` or `tasks:write` scopes. The nullable opt-in
-contract ships as v2 rather than widening v1 schemas. The server derives the
+List-only opt-in contract ships as v2 rather than widening v1 schemas; v3 adds
+global-task scope settings without widening v2. The server derives the
 owner from its validated principal and validates exact task/catalog versions,
 List ownership, entitlement, and idempotency at every mutation.
 
@@ -107,8 +110,9 @@ available to a forward fix.
 
 - Uredan gains a customizable progress vocabulary without adding a board,
   project hierarchy, capture step, or second completion truth.
-- List-level enablement keeps Status out of ordinary capture until it is useful;
-  global inheritance and custom List workflows remain isolated and reversible.
+- Independent global-task and List enablement keeps Status out of ordinary
+  capture until it is useful; global inheritance and custom List workflows
+  remain isolated and reversible.
 - Completion and Status changes must share lifecycle, recurrence, reminder,
   version, optimistic rollback, and projection coverage.
 - Catalog changes can affect the text and color shown across many tasks, so

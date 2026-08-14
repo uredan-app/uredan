@@ -109,4 +109,30 @@ describe("task status contracts", () => {
       }).success
     ).toBe(true);
   });
+
+  it("allows v3 global-task enablement without widening the v2 contract", () => {
+    const catalog = {
+      id: "55555555-5555-4555-8555-555555555555",
+      listId: null,
+      inherited: false,
+      enabled: true,
+      assignByDefault: false,
+      version: 2,
+      privateVersion: 2,
+      statuses: taskAdvancedStatuses.taskStatusDraftsSchema.parse(statuses)
+    };
+
+    expect(taskAdvancedStatuses.taskStatusCatalogV3Schema.safeParse(catalog).success).toBe(true);
+    expect(taskAdvancedStatuses.taskStatusCatalogV2Schema.safeParse(catalog).success).toBe(false);
+    expect(
+      taskAdvancedStatuses.taskStatusCatalogCommandV3Schema.safeParse({
+        kind: "set_scope_settings",
+        idempotencyKey: "global-status-settings-1",
+        listId: null,
+        enabled: true,
+        assignByDefault: true,
+        expectedVersion: 2
+      }).success
+    ).toBe(true);
+  });
 });

@@ -35,10 +35,13 @@ import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
   taskStatusCatalogCommandSchema,
   taskStatusCatalogCommandV2Schema,
+  taskStatusCatalogCommandV3Schema,
   taskStatusCatalogSchema,
   taskStatusCatalogV2Schema,
+  taskStatusCatalogV3Schema,
   taskStatusSelectionSchema,
-  taskStatusSelectionV2Schema
+  taskStatusSelectionV2Schema,
+  taskStatusSelectionV3Schema
 } from "./statuses";
 import {
   advancedEntityIdSchema,
@@ -555,6 +558,16 @@ const getTaskStatusesV2OutputSchema = z
 const assignTaskStatusV2OutputSchema = z
   .object({ selection: taskStatusSelectionV2Schema })
   .strict();
+const listStatusesV3OutputSchema = z.object({ catalog: taskStatusCatalogV3Schema }).strict();
+const updateStatusCatalogV3InputSchema = z
+  .object({ command: taskStatusCatalogCommandV3Schema })
+  .strict();
+const getTaskStatusesV3OutputSchema = z
+  .object({ selections: z.array(taskStatusSelectionV3Schema).max(10_000) })
+  .strict();
+const assignTaskStatusV3OutputSchema = z
+  .object({ selection: taskStatusSelectionV3Schema })
+  .strict();
 
 export const advancedCapabilitySchemasById = {
   "recurrence.get": {
@@ -685,6 +698,22 @@ export const advancedCapabilitySchemasById = {
     input: assignTaskStatusInputSchema,
     output: assignTaskStatusV2OutputSchema
   },
+  "statuses.list_v3": {
+    input: listStatusesInputSchema,
+    output: listStatusesV3OutputSchema
+  },
+  "statuses.update_v3": {
+    input: updateStatusCatalogV3InputSchema,
+    output: listStatusesV3OutputSchema
+  },
+  "statuses.get_for_tasks_v3": {
+    input: getTaskStatusesInputSchema,
+    output: getTaskStatusesV3OutputSchema
+  },
+  "statuses.assign_v3": {
+    input: assignTaskStatusInputSchema,
+    output: assignTaskStatusV3OutputSchema
+  },
   "saved_views.list": {
     input: listSavedViewsInputSchema,
     output: listSavedViewsOutputSchema
@@ -728,6 +757,8 @@ export type AdvancedTaskReadCapabilityId =
   | "statuses.get_for_tasks"
   | "statuses.list_v2"
   | "statuses.get_for_tasks_v2"
+  | "statuses.list_v3"
+  | "statuses.get_for_tasks_v3"
   | "saved_views.list"
   | "imports.status";
 export type AdvancedTaskMutationCapabilityId = Exclude<

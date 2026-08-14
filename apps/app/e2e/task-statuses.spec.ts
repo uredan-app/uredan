@@ -43,6 +43,19 @@ test("edits global statuses and enables a custom List workflow in Settings", asy
   await page.getByLabel("Name for Doing").fill("In progress");
   await page.getByRole("button", { name: "Save statuses" }).click();
   await expect(page.getByText("Global statuses saved.", { exact: true })).toBeVisible();
+  const globalEnablement = page.getByRole("checkbox", {
+    name: "Enable statuses for global tasks"
+  });
+  const globalDefaultAssignment = page.getByRole("checkbox", {
+    name: "Assign the default status automatically"
+  });
+  await expect(globalEnablement).not.toBeChecked();
+  await expect(globalDefaultAssignment).toBeDisabled();
+  await globalEnablement.click();
+  await expect(page.getByText("Statuses enabled for global tasks.", { exact: true })).toBeVisible();
+  await expect(globalDefaultAssignment).toBeEnabled();
+  await globalDefaultAssignment.click();
+  await expect(globalDefaultAssignment).toBeChecked();
 
   await page.getByLabel("Status set").click();
   await expect(page.getByText("Lists", { exact: true })).toBeVisible();

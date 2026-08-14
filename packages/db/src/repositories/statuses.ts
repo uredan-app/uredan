@@ -153,6 +153,8 @@ async function createDefaultGlobalCatalog<TQueryResult extends PgQueryResultHKT>
       ownerId,
       listId: null,
       inherited: false,
+      enabled: false,
+      assignByDefault: false,
       version: 1,
       createdAt: now,
       updatedAt: now
@@ -214,8 +216,8 @@ async function effectiveCatalog<TQueryResult extends PgQueryResultHKT>(
       privateCatalog: global,
       definitions: await listDefinitions(database, ownerId, global.id),
       inherited: false,
-      enabled: false,
-      assignByDefault: false
+      enabled: global.enabled ?? false,
+      assignByDefault: global.assignByDefault ?? false
     };
   }
   await requireOwnedList(database, ownerId, listId);
@@ -520,12 +522,50 @@ export function createTaskStatusRepository<
 
     async setListSettings(
       ownerId: string,
-      listId: string,
+      listId: string | null,
       settings: { enabled: boolean; assignByDefault: boolean },
       expectedVersion: number
     ) {
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
+        if (listId === null) {
+          const catalog = await requireGlobalCatalog(transaction, ownerId);
+          if (catalog.version !== expectedVersion) {
+            throw new AdvancedEntityVersionConflictError(
+              "status catalog",
+              expectedVersion,
+              catalog.version
+            );
+          }
+          const now = new Date();
+          const [updated] = await transaction
+            .update(taskStatusCatalogs)
+            .set({
+              enabled: settings.enabled,
+              assignByDefault: settings.enabled && settings.assignByDefault,
+              version: sql`${taskStatusCatalogs.version} + 1`,
+              updatedAt: now
+            })
+            .where(
+              and(
+                eq(taskStatusCatalogs.ownerId, ownerId),
+                eq(taskStatusCatalogs.id, catalog.id),
+                eq(taskStatusCatalogs.version, expectedVersion)
+              )
+            )
+            .returning();
+          if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
+          return {
+            id: updated.id,
+            listId: null,
+            inherited: false,
+            enabled: updated.enabled ?? false,
+            assignByDefault: updated.assignByDefault ?? false,
+            version: updated.version,
+            privateVersion: updated.version,
+            statuses: await listDefinitions(transaction, ownerId, updated.id)
+          };
+        }
         await requireOwnedList(transaction, ownerId, listId, true);
         const global = await requireGlobalCatalog(transaction, ownerId);
         let catalog = await loadOwnCatalog(transaction, ownerId, listId, true);
@@ -645,7 +685,7 @@ export function createTaskStatusRepository<
         for (const taskId of taskIds) {
           const task = tasksById.get(taskId)!;
           const effective = effectiveByList.get(task.listId ?? "")!;
-          if (task.listId === null || !effective.enabled) continue;
+          if (!effective.enabled) continue;
           const stored = selectionsByTaskCatalog.get(`${task.id}:${effective.catalog.id}`);
           const completed = task.completedAt !== null;
           const selectedId =
@@ -695,8 +735,8 @@ export function createTaskStatusRepository<
         }
         const listId = await taskListId(transaction, ownerId, taskId);
         const effective = await effectiveCatalog(transaction, ownerId, listId);
-        if (listId === null || !effective.enabled) {
-          throw new AdvancedEntityConflictError("Statuses are not enabled for this task's List.");
+        if (!effective.enabled) {
+          throw new AdvancedEntityConflictError("Statuses are not enabled for this task.");
         }
         const status = effective.definitions.find(({ id }) => id === statusId);
         if (!status) throw new AdvancedEntityNotFoundError("status");

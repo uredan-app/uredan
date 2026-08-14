@@ -11,7 +11,7 @@ export async function GET(request: Request): Promise<Response> {
     const browser = await getReadableAdvancedBrowserTaskApplication(request.headers);
     const rawListId = new URL(request.url).searchParams.get("listId");
     const listId = rawListId === null ? null : z.uuid().parse(rawListId);
-    const result = await browser.application.listStatusesV2(browser.principal, { listId });
+    const result = await browser.application.listStatusesV3(browser.principal, { listId });
     return Response.json(result);
   } catch (error) {
     return advancedTaskSystemRouteError(error);
@@ -21,7 +21,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function PATCH(request: Request): Promise<Response> {
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
-    const result = await browser.application.updateStatusCatalogV2(
+    const result = await browser.application.updateStatusCatalogV3(
       browser.principal,
       await readAdvancedTaskJsonObject(request)
     );

@@ -11,7 +11,7 @@ export async function PUT(request: Request, context: RouteContext): Promise<Resp
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
     const { taskId } = await context.params;
-    const result = await browser.application.assignTaskStatusV2(browser.principal, {
+    const result = await browser.application.assignTaskStatusV3(browser.principal, {
       ...(await readAdvancedTaskJsonObject(request)),
       taskId: parseAdvancedTaskRouteId(taskId)
     });

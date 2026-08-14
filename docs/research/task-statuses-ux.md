@@ -390,3 +390,80 @@ is off; once assigned, they continue using the catalog's lifecycle defaults.
   hidden Status on disabled/no-List tasks.
 - Run the complete required repository gates and inspect desktop, mobile,
   dark, keyboard-only, touch, offline, read-only, and 200% zoom states.
+
+## Global-task enablement amendment
+
+Reviewed: 2026-08-14
+
+### User outcome and frequency
+
+An owner can make the same optional Status property available to Braindump and
+other tasks without a List, with independent control over automatic default
+assignment. This is occasional Settings configuration; assigning or changing a
+global task's Status remains the existing frequent two-action picker flow.
+
+### Existing journey and regression surface
+
+The existing `/settings/statuses` global selection already owns the vocabulary,
+while its enablement controls appear only after selecting a List. The narrow
+extension keeps the same destination and standard task flow, adding zero steps
+for owners who leave global-task statuses disabled. The regression surface is
+global catalog editing, Braindump and planned unlisted task projection,
+completion/reopening, moving between global and List scopes, read-only/offline
+display, optimistic rollback, owner isolation, and browser/MCP compatibility.
+
+### Current pattern evidence
+
+The List enablement and assignment controls, task-card/details picker, desktop
+context submenu, and global workflow editor accepted above were revalidated in
+the current code and tests on 2026-08-14. This request applies the exact existing
+scope pattern to the already-defined global catalog, so additional competitor
+research would not change its insertion point, hierarchy, or interaction model.
+
+### Options and rejected alternatives
+
+1. Make global-task Status permanently active. Rejected because it removes the
+   opt-in behavior and silently changes ordinary Braindump capture.
+2. Require assigning a task to a List. Rejected because global tasks are an
+   intentional organization state, not an incomplete task.
+3. Add the existing enablement and default-assignment controls to the selected
+   global status set. Selected because it preserves one Settings surface and
+   the same reversible scope model without another destination or modal.
+
+### Recommended integration and before/after steps
+
+When **Global statuses** is selected, Settings shows **Enable statuses for
+global tasks** and the existing **Assign the default status automatically**
+checkbox. Both start off. Enabling the first makes the picker available on
+tasks without a List; enabling the second resolves unassigned active/completed
+tasks to the appropriate global default without backfilling stored selections.
+The global vocabulary remains editable whether or not the property is enabled.
+
+### State, responsive, accessibility, and data contract
+
+- The controls reuse the existing responsive checkbox card, keyboard order,
+  visible labels, 44 px touch behavior, loading/pending disablement, inline
+  error, read-only state, and reduced-motion behavior. No destructive state or
+  new focus transition is introduced.
+- Disablement is direct and reversible: global selections remain dormant and
+  return when re-enabled. Moving a task resolves the destination scope without
+  deleting a selection in either catalog.
+- The existing nullable database columns already support global settings, so no
+  migration or backfill is required. Server reads and writes remain owner- and
+  version-scoped, and automatic assignment remains server-authoritative.
+- v3 `statuses.*` capabilities admit enabled global catalogs and unlisted task
+  selections. v1 and v2 retain their prior strict behavior; browser routes and
+  MCP tools move together to v3 with `tasks:read`/`tasks:write` scopes.
+
+### Verification plan
+
+- Contract tests prove v3 accepts global enablement while v2 continues to
+  reject it; registry, browser-route, and MCP dispatch cover all v3 operations.
+- Database tests cover default-off global tasks, manual assignment, automatic
+  default resolution, owner isolation, disable/re-enable restoration, and
+  transitions between global and List scopes.
+- Settings interaction coverage exercises both global checkboxes, pending and
+  read-only disabling, the unchanged List controls, desktop and 375 px layout,
+  pointer, touch, and keyboard use.
+- Planner/Tasks coverage verifies visible unassigned and assigned global-task
+  Status, completion/reopening, rollback, and unchanged behavior when disabled.

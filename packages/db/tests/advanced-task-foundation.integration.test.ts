@@ -431,6 +431,52 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
         .then(({ statuses }) => statuses.map(({ name }) => name))
     ).resolves.toEqual(["New", "To Do", "Doing", "Done"]);
 
+    const globalTask = await taskRepository.create(ownerId, { title: "Plan without a List" });
+    await expect(statusRepository.getForTasks(ownerId, [globalTask.id])).resolves.toEqual([]);
+    const enabledGlobal = await statusRepository.setListSettings(
+      ownerId,
+      null,
+      { enabled: true, assignByDefault: false },
+      global.version
+    );
+    expect(enabledGlobal).toEqual(
+      expect.objectContaining({ listId: null, enabled: true, assignByDefault: false })
+    );
+    await expect(statusRepository.getForTasks(ownerId, [globalTask.id])).resolves.toEqual([
+      expect.objectContaining({ taskId: globalTask.id, status: null })
+    ]);
+    const globalNew = enabledGlobal.statuses.find(({ name }) => name === "New")!;
+    await statusRepository.assign(ownerId, globalTask.id, globalNew.id, globalTask.version);
+    await expect(statusRepository.getForTasks(ownerId, [globalTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "New" }) })
+    ]);
+    const disabledGlobal = await statusRepository.setListSettings(
+      ownerId,
+      null,
+      { enabled: false, assignByDefault: false },
+      enabledGlobal.version
+    );
+    await expect(statusRepository.getForTasks(ownerId, [globalTask.id])).resolves.toEqual([]);
+    const automaticGlobal = await statusRepository.setListSettings(
+      ownerId,
+      null,
+      { enabled: true, assignByDefault: true },
+      disabledGlobal.version
+    );
+    expect(automaticGlobal.assignByDefault).toBe(true);
+    await expect(statusRepository.getForTasks(ownerId, [globalTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "New" }) })
+    ]);
+    const automaticGlobalTask = await taskRepository.create(ownerId, {
+      title: "Start with the global default"
+    });
+    await expect(statusRepository.getForTasks(ownerId, [automaticGlobalTask.id])).resolves.toEqual([
+      expect.objectContaining({ status: expect.objectContaining({ name: "New" }) })
+    ]);
+    await expect(statusRepository.listCatalog(otherOwnerId)).resolves.toEqual(
+      expect.objectContaining({ enabled: false, assignByDefault: false })
+    );
+
     const list = await listRepository.create(ownerId, { name: "Client work" });
     const initialListCatalog = await statusRepository.listCatalog(ownerId, list.id);
     expect(initialListCatalog).toEqual(

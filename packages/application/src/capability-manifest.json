@@ -1662,6 +1662,86 @@
       "exemption": null
     },
     {
+      "id": "statuses.list_v3",
+      "description": "Read global-task or List status settings and the effective catalog.",
+      "application": "statuses.list_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "statuses.list_v3.input.v3",
+      "outputSchema": "statuses.list_v3.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/statuses/route.ts",
+        "operation": "GET"
+      },
+      "mcp": {
+        "tool": "statuses_list_v3",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "statuses.update_v3",
+      "description": "Configure global-task or List status enablement, default assignment, inheritance, or catalog values.",
+      "application": "statuses.update_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "statuses.update_v3.input.v3",
+      "outputSchema": "statuses.update_v3.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/statuses/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "statuses_update_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "statuses.get_for_tasks_v3",
+      "description": "Resolve nullable Status selections for tasks in any enabled scope.",
+      "application": "statuses.get_for_tasks_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "read",
+      "inputSchema": "statuses.get_for_tasks_v3.input.v3",
+      "outputSchema": "statuses.get_for_tasks_v3.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/statuses/tasks/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "statuses_get_for_tasks_v3",
+        "scope": "tasks:read"
+      },
+      "exemption": null
+    },
+    {
+      "id": "statuses.assign_v3",
+      "description": "Assign a Status in an enabled global-task or List scope while preserving canonical lifecycle semantics.",
+      "application": "statuses.assign_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "statuses.assign_v3.input.v3",
+      "outputSchema": "statuses.assign_v3.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "statuses_assign_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "calendar.events.list",
       "description": "List privacy-minimal read-only external calendar events in a bounded local-date window.",
       "application": "calendar.events.list",
