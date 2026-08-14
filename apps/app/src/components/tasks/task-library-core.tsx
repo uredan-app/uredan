@@ -360,6 +360,7 @@ export type TasksClientProps = {
   timeZone: string;
   mode: "mock" | "live";
   entitlement: EntitlementView;
+  user: { id: string; name: string | null; email: string };
   offlineReplicaOwnerId?: string | null;
   offlineReplicaSessionBinding?: string | null;
   offlineRestore?: boolean;
@@ -468,7 +469,8 @@ export const TASKS_NOTIFICATION_IDS = [
   "tasks-list-remove-undo",
   "tasks-label-undo",
   "tasks-saved-view-undo",
-  "tasks-unavailable-filters"
+  "tasks-unavailable-filters",
+  "tasks-sign-out"
 ] as const;
 
 export function parseHiddenSmartViews(value: string | null): Set<PredefinedSmartViewId> {

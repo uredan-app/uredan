@@ -1564,5 +1564,5 @@ test("keeps mobile navigation ordered and highlights Tasks", async ({ page }, te
   await expect(tasksItem).toHaveAttribute("aria-current", "page");
   await expect(tasksItem).toHaveClass(/bg-accent/);
   await expect(navigation.getByRole("link", { name: "Account" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open account settings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Open account menu for/ })).toBeVisible();
 });

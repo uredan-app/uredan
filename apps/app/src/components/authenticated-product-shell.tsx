@@ -2,8 +2,27 @@
 
 import { useDesktopBraindumpCollapsed } from "@/lib/desktop-braindump-visibility";
 import { Logo, resolveThemeLogoAppearance } from "@uredan/brand";
-import { BraindumpToggle, buttonVariants, cn } from "@uredan/ui";
-import { CalendarDaysIcon, InboxIcon, ListTodoIcon } from "lucide-react";
+import {
+  BraindumpToggle,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  buttonVariants,
+  cn
+} from "@uredan/ui";
+import {
+  CalendarDaysIcon,
+  CreditCardIcon,
+  InboxIcon,
+  ListTodoIcon,
+  LogOutIcon,
+  PlusIcon,
+  SettingsIcon
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -27,6 +46,37 @@ const PRODUCT_SHELL_ACTIONS_ID = "uredan-product-shell-actions";
 
 type MobilePlannerView = "braindump" | "planner";
 
+type ProductShellQuickAddAction = {
+  pathname: string;
+  disabled: boolean;
+  expanded: boolean;
+  shortcutReady: boolean;
+  activate(trigger: HTMLButtonElement): void;
+};
+
+type ProductShellAccountAction = {
+  pathname: string;
+  name: string | null;
+  email: string;
+  openBilling(): void;
+  openSettings(): void;
+  signOut(): void;
+};
+
+export type ProductShellQuickAddRegistration = Pick<
+  ProductShellQuickAddAction,
+  "disabled" | "expanded" | "shortcutReady"
+> & {
+  enabled?: boolean;
+  onActivate(trigger: HTMLButtonElement): void;
+};
+
+export type ProductShellAccountRegistration = Pick<ProductShellAccountAction, "name" | "email"> & {
+  onOpenBilling(): void;
+  onOpenSettings(): void;
+  onSignOut(): void;
+};
+
 type AuthenticatedProductShellValue = {
   braindumpCollapsed: boolean;
   setBraindumpCollapsed(value: boolean): void;
@@ -36,6 +86,8 @@ type AuthenticatedProductShellValue = {
   setMobilePlannerView(value: MobilePlannerView): void;
   setMobileNavigationHidden(value: boolean): void;
   setBraindumpCount(value: number): void;
+  registerQuickAddAction(value: ProductShellQuickAddAction): void;
+  registerAccountAction(value: ProductShellAccountAction): void;
 };
 
 const AuthenticatedProductShellContext = createContext<AuthenticatedProductShellValue | null>(null);
@@ -88,6 +140,75 @@ export function useAuthenticatedProductShell(): AuthenticatedProductShellValue {
   return value;
 }
 
+export function useProductShellQuickAdd({
+  enabled = true,
+  disabled,
+  expanded,
+  shortcutReady,
+  onActivate
+}: ProductShellQuickAddRegistration): void {
+  const { registerQuickAddAction } = useAuthenticatedProductShell();
+  const pathname = usePathname();
+  const registrationRef = useRef<ProductShellQuickAddRegistration>({
+    enabled,
+    disabled,
+    expanded,
+    shortcutReady,
+    onActivate
+  });
+  registrationRef.current = { enabled, disabled, expanded, shortcutReady, onActivate };
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    registerQuickAddAction({
+      pathname,
+      disabled,
+      expanded,
+      shortcutReady,
+      activate: (trigger) => registrationRef.current.onActivate(trigger)
+    });
+  }, [disabled, enabled, expanded, pathname, registerQuickAddAction, shortcutReady]);
+}
+
+export function useProductShellAccount({
+  name,
+  email,
+  onOpenBilling,
+  onOpenSettings,
+  onSignOut
+}: ProductShellAccountRegistration): void {
+  const { registerAccountAction } = useAuthenticatedProductShell();
+  const pathname = usePathname();
+  const registrationRef = useRef<ProductShellAccountRegistration>({
+    name,
+    email,
+    onOpenBilling,
+    onOpenSettings,
+    onSignOut
+  });
+  registrationRef.current = { name, email, onOpenBilling, onOpenSettings, onSignOut };
+
+  useLayoutEffect(() => {
+    registerAccountAction({
+      pathname,
+      name,
+      email,
+      openBilling: () => registrationRef.current.onOpenBilling(),
+      openSettings: () => registrationRef.current.onOpenSettings(),
+      signOut: () => registrationRef.current.onSignOut()
+    });
+  }, [email, name, pathname, registerAccountAction]);
+}
+
+function accountInitials(name: string | null, email: string): string {
+  const source = name?.trim() || email.split("@")[0] || "U";
+  return source
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+}
+
 function ProductPathObserver({ onPathname }: { onPathname(pathname: string): void }) {
   const pathname = usePathname();
 
@@ -110,6 +231,8 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
   const mobilePlannerViewTouchedRef = useRef(false);
   const [mobileNavigationHidden, setMobileNavigationHidden] = useState(false);
   const [braindumpCount, setBraindumpCount] = useState(0);
+  const [quickAddAction, setQuickAddAction] = useState<ProductShellQuickAddAction | null>(null);
+  const [accountAction, setAccountAction] = useState<ProductShellAccountAction | null>(null);
   const braindumpToggleRef = useRef<HTMLButtonElement>(null);
   const focusBraindumpToggle = useCallback(
     () => requestAnimationFrame(() => braindumpToggleRef.current?.focus()),
@@ -126,6 +249,12 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
     }
     setMobilePlannerViewValue(value);
   }, []);
+  const registerQuickAddAction = useCallback((value: ProductShellQuickAddAction) => {
+    setQuickAddAction(value);
+  }, []);
+  const registerAccountAction = useCallback((value: ProductShellAccountAction) => {
+    setAccountAction(value);
+  }, []);
   const context = useMemo<AuthenticatedProductShellValue>(
     () => ({
       braindumpCollapsed,
@@ -135,18 +264,24 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
       initializeMobilePlannerView,
       setMobilePlannerView,
       setMobileNavigationHidden,
-      setBraindumpCount
+      setBraindumpCount,
+      registerQuickAddAction,
+      registerAccountAction
     }),
     [
       braindumpCollapsed,
       focusBraindumpToggle,
       initializeMobilePlannerView,
       mobilePlannerView,
+      registerAccountAction,
+      registerQuickAddAction,
       setBraindumpCollapsed,
       setMobilePlannerView
     ]
   );
   const activeMobileDestination = settingsPath ? null : tasksPath ? "tasks" : mobilePlannerView;
+  const quickAddActionCurrent = quickAddAction?.pathname === pathname;
+  const accountActionCurrent = accountAction?.pathname === pathname;
 
   return (
     <AuthenticatedProductShellContext.Provider value={context}>
@@ -230,10 +365,66 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
               id={PRODUCT_SHELL_CENTER_ID}
               className="flex min-w-0 flex-1 items-center justify-center gap-1 lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2"
             />
-            <div
-              id={PRODUCT_SHELL_ACTIONS_ID}
-              className="ml-auto flex shrink-0 items-center gap-3"
-            />
+            <div className="ml-auto flex shrink-0 items-center gap-3">
+              <div id={PRODUCT_SHELL_ACTIONS_ID} className="contents" />
+              {quickAddAction ? (
+                <Button
+                  data-product-shell-new-task-trigger
+                  data-quick-add-trigger
+                  data-task-library-add-control={tasksPath ? "true" : undefined}
+                  data-quick-add-shortcut-ready={quickAddAction.shortcutReady ? "true" : "false"}
+                  type="button"
+                  size="sm"
+                  disabled={!quickAddActionCurrent || quickAddAction.disabled}
+                  aria-expanded={quickAddAction.expanded}
+                  aria-keyshortcuts="Q"
+                  className="hidden sm:inline-flex"
+                  onClick={(event) => {
+                    if (quickAddActionCurrent) quickAddAction.activate(event.currentTarget);
+                  }}
+                >
+                  <PlusIcon aria-hidden="true" />
+                  New task
+                  <span className="text-[0.625rem] opacity-70">Q</span>
+                </Button>
+              ) : null}
+              {accountAction ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    data-product-shell-account-trigger
+                    disabled={!accountActionCurrent}
+                    className="grid size-9 place-content-center rounded-full border border-border bg-muted text-xs font-semibold outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`Open account menu for ${accountAction.email}`}
+                  >
+                    {accountInitials(accountAction.name, accountAction.email)}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel>
+                      <span className="block max-w-52 truncate text-foreground">
+                        {accountAction.name || "Your account"}
+                      </span>
+                      <span className="block max-w-52 truncate font-normal">
+                        {accountAction.email}
+                      </span>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={accountAction.openBilling}>
+                      <CreditCardIcon />
+                      Plans and billing
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={accountAction.openSettings}>
+                      <SettingsIcon />
+                      Settings
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={accountAction.signOut}>
+                      <LogOutIcon />
+                      Sign out
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </div>
           </div>
         </header>
       ) : null}

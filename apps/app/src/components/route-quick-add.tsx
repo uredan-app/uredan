@@ -1,5 +1,6 @@
 "use client";
 
+import { useProductShellQuickAdd } from "@/components/authenticated-product-shell";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
@@ -39,6 +40,7 @@ export type RouteQuickAddProps = {
   className?: string;
   mobileTriggerClassName?: string;
   portalMobileTrigger?: boolean;
+  productShellDesktopTrigger?: boolean;
   onOfflineQueueStateChange?: (state: RouteQuickAddOfflineQueueState) => void;
 };
 
@@ -82,6 +84,7 @@ export function RouteQuickAdd({
   className,
   mobileTriggerClassName,
   portalMobileTrigger = false,
+  productShellDesktopTrigger = false,
   onOfflineQueueStateChange
 }: RouteQuickAddProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -144,6 +147,17 @@ export function RouteQuickAdd({
     ownerId: offlineReplicaOwnerId,
     sessionBinding: offlineReplicaSessionBinding,
     enabled: offlineQuickAdd.initialized
+  });
+
+  useProductShellQuickAdd({
+    enabled: productShellDesktopTrigger,
+    disabled: readOnly,
+    expanded: open,
+    shortcutReady: keyboardShortcutReady,
+    onActivate: (trigger) => {
+      triggerRef.current = trigger;
+      setOpen((current) => !current);
+    }
   });
 
   useResourceLifetime(offlineReplica, (replica) => replica.close());
@@ -448,25 +462,27 @@ export function RouteQuickAdd({
             className="max-w-32 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
           />
         ) : null}
-        <Button
-          ref={triggerRef}
-          type="button"
-          size="sm"
-          disabled={readOnly}
-          aria-expanded={open}
-          aria-keyshortcuts="Q"
-          data-quick-add-trigger
-          data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
-          className="hidden sm:inline-flex"
-          onClick={(event) => {
-            triggerRef.current = event.currentTarget;
-            setOpen((current) => !current);
-          }}
-        >
-          <PlusIcon aria-hidden="true" />
-          New task
-          <span className="hidden text-[0.625rem] opacity-70 sm:inline">Q</span>
-        </Button>
+        {!productShellDesktopTrigger ? (
+          <Button
+            ref={triggerRef}
+            type="button"
+            size="sm"
+            disabled={readOnly}
+            aria-expanded={open}
+            aria-keyshortcuts="Q"
+            data-quick-add-trigger
+            data-quick-add-shortcut-ready={keyboardShortcutReady ? "true" : "false"}
+            className="hidden sm:inline-flex"
+            onClick={(event) => {
+              triggerRef.current = event.currentTarget;
+              setOpen((current) => !current);
+            }}
+          >
+            <PlusIcon aria-hidden="true" />
+            New task
+            <span className="hidden text-[0.625rem] opacity-70 sm:inline">Q</span>
+          </Button>
+        ) : null}
       </div>
 
       {portalMobileTrigger

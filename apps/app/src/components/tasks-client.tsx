@@ -3,7 +3,9 @@
 import {
   AUTHENTICATED_PRODUCT_IDENTITY_ID,
   ProductShellActions,
-  useAuthenticatedProductShell
+  useAuthenticatedProductShell,
+  useProductShellAccount,
+  useProductShellQuickAdd
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
@@ -48,7 +50,11 @@ import {
   withoutTaskInspectorHistory
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
-import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
+import {
+  createPlannerReplica,
+  recoverPlannerReplicaSession,
+  type PlannerReplica
+} from "@/lib/planner-replica";
 import {
   createPlannerMutationQueue,
   mergePlannerReplicaSnapshotTask
@@ -156,7 +162,6 @@ import {
   CalendarClockIcon,
   CalendarDaysIcon,
   CalendarMinusIcon,
-  CircleUserRoundIcon,
   InboxIcon,
   ArchiveIcon,
   ArrowDownIcon,
@@ -199,6 +204,7 @@ import type { UpdateTaskInput } from "./planner-types";
 import { ListLabelManager, type ListLabelManagerLabel } from "./list-label-manager";
 import { TaskAdvancedProperties } from "./task-advanced-properties";
 import { TaskInspector } from "./task-inspector";
+import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { useTaskClientSelection } from "./task-client/use-task-client-selection";
 import {
   blurTaskInspectorFocus,
@@ -310,6 +316,7 @@ export function TasksClient({
   timeZone,
   mode,
   entitlement,
+  user,
   offlineReplicaOwnerId,
   offlineReplicaSessionBinding,
   offlineRestore = false
@@ -469,6 +476,10 @@ export function TasksClient({
   const [taskViewLoadResolved, setTaskViewLoadResolved] = useState(mode === "mock");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
+  const [signOutRecoveryOpen, setSignOutRecoveryOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutPendingCount, setSignOutPendingCount] = useState(0);
+  const [signOutConflictCount, setSignOutConflictCount] = useState(0);
   const {
     labelColorOpen,
     labelColorToken,
@@ -956,6 +967,22 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  useProductShellQuickAdd({
+    disabled: quickAddReadOnly,
+    expanded: quickAddOpen,
+    shortcutReady: true,
+    onActivate: (trigger) => {
+      quickAddTriggerRef.current = trigger;
+      setQuickAddOpen((current) => !current);
+    }
+  });
+  useProductShellAccount({
+    name: user.name,
+    email: user.email,
+    onOpenBilling: () => router.push("/settings/subscription"),
+    onOpenSettings: () => router.push("/settings/profile"),
+    onSignOut: () => void signOut()
+  });
   const offlineCaptureError = offlineCaptureEnabled
     ? (offlineQuickAdd.storageError ?? offlineQuickAdd.lastError)
     : null;
@@ -1738,6 +1765,10 @@ export function TasksClient({
         return;
       }
       event.preventDefault();
+      quickAddTriggerRef.current =
+        Array.from(document.querySelectorAll<HTMLButtonElement>("[data-quick-add-trigger]")).find(
+          (trigger) => trigger.getClientRects().length > 0
+        ) ?? null;
       setQuickAddOpen(true);
     }
     document.addEventListener("keydown", onKeyDown);
@@ -4265,6 +4296,51 @@ export function TasksClient({
     }
   }
 
+  async function signOut(discardPending = false) {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutRecoveryOpen(false);
+    let localReplicaPurged = false;
+    try {
+      if (mode === "live") {
+        const result = await quickAddReplica.prepareForSessionEnd({ discardPending });
+        if (result.status === "blocked") {
+          setSignOutPendingCount(result.pendingCount);
+          setSignOutConflictCount(result.conflictCount);
+          setSignOutRecoveryOpen(true);
+          return;
+        }
+        localReplicaPurged = result.hadReplica || result.fenced;
+      }
+      const response = await fetch("/api/auth/sign-out", { method: "POST" });
+      if (!response.ok) throw new Error("Sign out failed.");
+      window.location.assign("/");
+    } catch {
+      let sessionRecovered = false;
+      if (localReplicaPurged && offlineReplicaSessionBinding) {
+        try {
+          await recoverPlannerReplicaSession(user.id, offlineReplicaSessionBinding);
+          sessionRecovered = true;
+        } catch {
+          // The session remains fenced until the current account can be verified again.
+        }
+      }
+      showTasksNotification(() => {
+        notifications.error("Sign out could not be completed", {
+          id: "tasks-sign-out",
+          description: !localReplicaPurged
+            ? "Your local planner was kept. Please try again."
+            : sessionRecovered
+              ? "This device’s saved planner was cleared. Reload online to restore your server data, then try again."
+              : "Sign-out could not be confirmed, so this device’s saved planner remains cleared. Reconnect and try again.",
+          duration: localReplicaPurged ? Number.POSITIVE_INFINITY : undefined
+        });
+      });
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   async function updateInspectedTask(
     task: PlannerTask,
     values: UpdateTaskInput,
@@ -6219,28 +6295,6 @@ export function TasksClient({
               className="max-w-32 shrink-0 overflow-hidden px-2 max-sm:text-[0px] sm:max-w-none"
             />
           ) : null}
-          <Button
-            ref={quickAddTriggerRef}
-            data-task-library-add-control
-            type="button"
-            size="sm"
-            disabled={quickAddReadOnly}
-            aria-expanded={quickAddOpen}
-            aria-keyshortcuts="Q"
-            onClick={() => setQuickAddOpen((current) => !current)}
-          >
-            <PlusIcon />
-            New task
-            <span className="hidden text-[0.625rem] opacity-70 sm:inline">Q</span>
-          </Button>
-          <Link
-            href="/settings/profile"
-            aria-label="Open account settings"
-            title="Open account settings"
-            className={buttonVariants({ variant: "ghost", size: "icon" })}
-          >
-            <CircleUserRoundIcon />
-          </Link>
         </>
       </ProductShellActions>
 
@@ -6278,6 +6332,16 @@ export function TasksClient({
           />
         </QuickAddPopup>
       ) : null}
+
+      <PlannerSignOutDialog
+        open={signOutRecoveryOpen}
+        pendingCount={signOutPendingCount}
+        conflictCount={signOutConflictCount}
+        signingOut={signingOut}
+        error={null}
+        onOpenChange={setSignOutRecoveryOpen}
+        onDiscardAndSignOut={() => void signOut(true)}
+      />
 
       {listRenameOpen && selectedList ? (
         <form

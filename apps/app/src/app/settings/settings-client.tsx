@@ -1,7 +1,10 @@
 "use client";
 
 import type { BillingMode } from "@/lib/billing-mode";
-import { ProductShellActions } from "@/components/authenticated-product-shell";
+import {
+  ProductShellActions,
+  useProductShellAccount
+} from "@/components/authenticated-product-shell";
 import {
   RouteQuickAdd,
   type RouteQuickAddOfflineQueueState,
@@ -52,7 +55,6 @@ import {
 } from "@uredan/ui";
 import {
   CheckIcon,
-  CircleUserRoundIcon,
   Clock3Icon,
   ExternalLinkIcon,
   Globe2Icon,
@@ -62,7 +64,7 @@ import {
   SunIcon,
   Trash2Icon
 } from "lucide-react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   useCallback,
@@ -255,6 +257,7 @@ export function SettingsClient({
   mcpAccess,
   quickAdd
 }: SettingsClientProps) {
+  const router = useRouter();
   const colorModeRadioName = useId();
   const colorModeDescriptionId = useId();
   const visualThemeRadioName = useId();
@@ -325,6 +328,14 @@ export function SettingsClient({
   const handleOfflineQueueStateChange = useCallback((state: RouteQuickAddOfflineQueueState) => {
     setOfflineQueueState(state);
   }, []);
+
+  useProductShellAccount({
+    name: user.name,
+    email: user.email,
+    onOpenBilling: () => router.push(settingsSectionPath("subscription")),
+    onOpenSettings: () => router.push(settingsSectionPath("profile")),
+    onSignOut: requestSignOut
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -698,22 +709,13 @@ export function SettingsClient({
     <>
       <ThemePreferenceSync appearance={appearance} timeZone={timezone} />
       <ProductShellActions>
-        <>
-          <RouteQuickAdd
-            {...quickAdd}
-            mobileTriggerClassName="bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"
-            portalMobileTrigger
-            onOfflineQueueStateChange={handleOfflineQueueStateChange}
-          />
-          <Link
-            href={settingsSectionPath("profile")}
-            aria-label="Account settings"
-            aria-current="page"
-            className={buttonVariants({ variant: "secondary", size: "icon" })}
-          >
-            <CircleUserRoundIcon aria-hidden="true" />
-          </Link>
-        </>
+        <RouteQuickAdd
+          {...quickAdd}
+          mobileTriggerClassName="bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"
+          portalMobileTrigger
+          productShellDesktopTrigger
+          onOfflineQueueStateChange={handleOfflineQueueStateChange}
+        />
       </ProductShellActions>
 
       {sessionError ? (

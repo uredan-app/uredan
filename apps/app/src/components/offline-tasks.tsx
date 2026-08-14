@@ -55,6 +55,11 @@ export function OfflineTasks() {
       timeZone={bootstrap.user.timeZone}
       mode={bootstrap.mode}
       entitlement={entitlement}
+      user={{
+        id: bootstrap.user.id,
+        name: bootstrap.user.name,
+        email: bootstrap.user.email
+      }}
       offlineReplicaOwnerId={ownerId}
       offlineRestore
     />
