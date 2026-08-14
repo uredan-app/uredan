@@ -109,11 +109,19 @@ vendor submission, later updates, and the additional release blockers.
 Neon Auth remains the Uredan login authority. WorkOS Standalone Connect handles
 third-party OAuth. The server validates token signature, exact issuer and
 resource audience, expiry, client identity, scopes, and provider-active state.
-It accepts a valid namespaced Uredan owner claim when present; otherwise, only
-after JWT and introspection agreement, it resolves the WorkOS token subject
-through the server-authenticated User Management API to the external owner ID
-assigned from the validated Neon session. A valid owner-scoped local grant is
-still required before constructing an application principal.
+When the verified token and introspection response do not expose a Uredan
+capability scope, the server resolves exactly one active WorkOS authorized
+application using the verified subject, client ID, and resource and admits only
+its allowlisted granted scopes. It accepts a valid namespaced Uredan owner claim
+when present; otherwise, only after JWT and introspection agreement, it resolves
+the WorkOS token subject through the server-authenticated User Management API to
+the external owner ID assigned from the validated Neon session. A valid
+owner-scoped local grant is still required before constructing an application
+principal.
+
+Protected-resource metadata includes `offline_access` so compatible clients can
+receive and store a refresh token. This standard OAuth scope never becomes an
+Uredan capability or application permission.
 
 `calendar:read` and `calendar:write` must be added to the isolated WorkOS
 resource before Calendar MCP rollout. Existing grants do not receive them

@@ -131,6 +131,18 @@ describe("MCP bearer verification", () => {
     );
   });
 
+  it("retains only scopes asserted by both the token and introspection", async () => {
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      introspect: vi.fn(async () =>
+        introspection({ scope: "tasks:read preferences:read calendar:read" })
+      ),
+      verifyJwt: vi.fn(async () => payload({ scope: "tasks:read tasks:write" }))
+    });
+
+    expect(result.scopes).toEqual(["tasks:read"]);
+  });
+
   it("retains the least-privilege calendar read scope", async () => {
     const store = grantStore();
     const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
@@ -146,12 +158,67 @@ describe("MCP bearer verification", () => {
     );
   });
 
-  it("rejects a token without any Uredan capability scope", async () => {
+  it("resolves omitted Uredan scope claims from the exact provider authorization", async () => {
+    const resolveAuthorization = vi.fn(async () => ({
+      ownerId,
+      scopes: ["openid", "tasks:read", "offline_access", "tasks:read"]
+    }));
+    const result = await verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+      grantStore: grantStore(),
+      introspect: vi.fn(async () => introspection()),
+      resolveAuthorization,
+      verifyJwt: vi.fn(async () =>
+        payload({
+          scope: "openid profile offline_access email",
+          "urn:uredan:owner_id": undefined
+        })
+      )
+    });
+
+    expect(resolveAuthorization).toHaveBeenCalledWith({
+      clientId: "client_123",
+      providerUserId: "user_workos"
+    });
+    expect(result).toMatchObject({ ownerId, scopes: ["tasks:read"] });
+  });
+
+  it("rejects a provider authorization without any Uredan capability scope", async () => {
     await expect(
       verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
         grantStore: grantStore(),
         introspect: vi.fn(async () => introspection()),
+        resolveAuthorization: vi.fn(async () => ({
+          ownerId,
+          scopes: ["openid", "profile", "offline_access", "email"]
+        })),
         verifyJwt: vi.fn(async () => payload({ scope: "openid profile offline_access email" }))
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
+  it("rejects a provider authorization that disagrees with the token owner claim", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        introspect: vi.fn(async () => introspection()),
+        resolveAuthorization: vi.fn(async () => ({
+          ownerId: "71de2008-c053-40c2-8543-993544f0c588",
+          scopes: ["tasks:read"]
+        })),
+        verifyJwt: vi.fn(async () => payload({ scope: "openid offline_access" }))
+      })
+    ).rejects.toBeInstanceOf(McpAuthenticationError);
+  });
+
+  it("fails closed when provider authorization lookup is unavailable", async () => {
+    await expect(
+      verifyWorkosMcpToken("signed.jwt.value", workosConfig, {
+        grantStore: grantStore(),
+        introspect: vi.fn(async () => introspection()),
+        resolveAuthorization: vi.fn(async () => {
+          throw new Error("provider unavailable");
+        }),
+        verifyJwt: vi.fn(async () => payload({ scope: "openid offline_access" }))
       })
     ).rejects.toBeInstanceOf(McpAuthenticationError);
   });

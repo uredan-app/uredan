@@ -17,12 +17,14 @@ export const uredanMcpScopes = [
   "preferences:write"
 ] as const;
 
+export const uredanMcpAuthorizationScopes = ["offline_access", ...uredanMcpScopes] as const;
+
 export function protectedResourceMetadata(config: WorkosMcpConfig): ProtectedResourceMetadata {
   return {
     authorization_servers: [config.authKitDomain],
     bearer_methods_supported: ["header"],
     resource: config.resourceUrl,
-    scopes_supported: [...uredanMcpScopes]
+    scopes_supported: [...uredanMcpAuthorizationScopes]
   };
 }
 
