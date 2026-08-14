@@ -57,6 +57,27 @@ describe("Planner selected-task placement", () => {
       )
     ).toBe(groups);
   });
+
+  it("does not let a drag invert scheduled-time order", () => {
+    const later = {
+      ...task("11111111-1111-4111-8111-111111111111", "13:00", "2026-08-11"),
+      plannedStartMinutes: 780
+    };
+    const flexible = task("22222222-2222-4222-8222-222222222222", "Flexible", "2026-08-11");
+    const earlier = {
+      ...task("33333333-3333-4333-8333-333333333333", "11:00", "2026-08-11"),
+      plannedStartMinutes: 660
+    };
+
+    const moved = placeTaskBlockInGroup(
+      { "2026-08-11": [later, flexible, earlier] },
+      [earlier.id],
+      "2026-08-11",
+      3
+    );
+
+    expect(moved["2026-08-11"]?.map(({ id }) => id)).toEqual([earlier.id, flexible.id, later.id]);
+  });
 });
 
 describe("Planner task context labels", () => {

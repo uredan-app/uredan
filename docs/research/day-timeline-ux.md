@@ -1118,3 +1118,84 @@ conflict handling.
 - Inspect tomorrow movement and the resulting Timeline at desktop and mobile,
   then run required format, architecture, MCP, lint, type, unit, build, and
   focused Playwright gates.
+
+## Chronological scheduled-task ordering amendment
+
+Reviewed: 2026-08-14
+
+### User outcome and frequency
+
+A user scanning any planned day always sees an 11:00 scheduled task before a
+13:00 scheduled task. This applies on every Planner, Plan, and Timeline render
+and after every start-time edit or task move. Success means scheduled work is
+chronological without turning flexible work into a time-sorted list.
+
+### Existing journey and regression surface
+
+The journey remains open Planner -> scan or reorder the day -> optionally set
+or edit a scheduled start. The standard-flow step delta is zero. The current
+day rail and focused Plan list allow manual ordering, while scheduled time is
+edited inline, in task details, or by direct Timeline movement. The regression
+surface is initial range and replica loading, active and completed sections,
+scheduled-time edits, same-time tasks, single and selected-task drag, keyboard
+Move, cross-day placement, optimistic reconciliation and rollback, Plan and
+Timeline parity, read-only rendering, desktop, and 375 px mobile.
+
+### Current pattern evidence
+
+ADR 0022 and this document already establish scheduled starts as deliberate,
+server-authoritative planning metadata and preserve flexible work in manual
+order. The supplied current-product capture demonstrates the narrow defect: a
+13:00 card appears above an 11:00 card. This amendment changes only the relative
+projection of scheduled tasks inside the accepted day list, so the existing
+Sunsama and Todoist evidence remains applicable and another competitor review
+would not change the interaction choice.
+
+### Options and rejected alternatives
+
+1. Sort the complete day by scheduled time. Rejected because flexible tasks
+   have no clock value and would lose their intentional manual positions.
+2. Remove movement from scheduled cards. Rejected because they still need
+   accessible cross-day placement and movement across flexible work.
+3. Sort only scheduled tasks as one separate leading group. Rejected because it
+   would push flexible work away from its existing slots.
+4. Keep flexible slots unchanged and replace only scheduled slots with the
+   scheduled subsequence sorted earliest to latest. Chosen because it satisfies
+   chronological scanning with the smallest change to the manual plan.
+
+### Recommended integration and before/after steps
+
+Initial load, local replica hydration, and server refresh normalize each active
+and completed day section before rendering. Changing a start time recomputes the
+same order optimistically; failure restores the prior start and order. Pointer
+or keyboard movement can relocate a scheduled task across flexible slots, but
+normalization prevents it from crossing another scheduled task incorrectly.
+Equal starts keep their prior relative order. There is no new control,
+confirmation, cancellation, focus transition, or persistence step.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, mobile, pointer, touch, keyboard, focus, and reduced-motion behavior
+  retain the existing card and Move controls. Drag announcements report the
+  effective normalized position.
+- Loading, empty, disabled, and read-only surfaces use the same derived order.
+  A failed optimistic start or reorder restores only that mutation while newer
+  work remains applied. There is no destructive state.
+- Active and completed sections normalize independently because the interface
+  already renders them as separate lifecycle groups. Equal times are stable and
+  untimed tasks keep their slots and relative order.
+- `planned_start_minutes`, task versions, manual sort keys, ownership,
+  entitlement, offline outbox, browser routes, MCP tools, and schemas do not
+  change. The chronological projection derives from already-authoritative
+  fields at every client materialization boundary.
+
+### Verification plan
+
+- Unit-test 13:00 before 11:00, flexible slots, equal times, separate active and
+  completed sections, initial grouping, optimistic time edits, and drag
+  normalization.
+- End-to-end schedule two tasks in reverse clock order, verify 11:00 before
+  13:00 in Plan and the ordinary day rail, and retain existing keyboard,
+  touch, read-only, rollback, and focus coverage.
+- Run format, architecture, MCP, lint, typecheck, app tests, the focused desktop
+  Planner journey, and the relevant application build.

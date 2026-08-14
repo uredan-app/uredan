@@ -278,6 +278,36 @@ describe("planner optimistic mutation ledger", () => {
     ]);
   });
 
+  it("reorders scheduled tasks immediately after an optimistic time change", () => {
+    let state = createPlannerMutationState(
+      [
+        { ...task("scheduled-13", dates[0]!), plannedStartMinutes: 780 },
+        {
+          ...task("scheduled-15", dates[0]!),
+          sortKey: 2048,
+          plannedStartMinutes: 900
+        },
+        { ...task("flexible", dates[0]!), sortKey: 3072, plannedStartMinutes: null }
+      ],
+      dates
+    );
+    state = beginPlannerMutation(state, {
+      id: 1,
+      keys: [plannerTaskKey("scheduled-15")],
+      change: {
+        kind: "update",
+        taskId: "scheduled-15",
+        values: { plannedStartMinutes: 660 }
+      }
+    });
+
+    expect(materializePlannerMutations(state)[dates[0]!]!.map(({ id }) => id)).toEqual([
+      "scheduled-15",
+      "scheduled-13",
+      "flexible"
+    ]);
+  });
+
   it("keeps in-flight mutations when a range response arrives", () => {
     let state = createPlannerMutationState(
       [task("one", dates[0]!), task("outside", "2026-08-10")],

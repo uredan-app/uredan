@@ -22,6 +22,7 @@ import {
   getPlannerWeekLabel,
   getPlannerWeekStart,
   isWeeklyBacklogGroup,
+  orderScheduledTasksChronologically,
   placementForGroup,
   PLANNER_WINDOW_DAYS,
   taskGroup,
@@ -877,7 +878,7 @@ export function placeTaskBlockInGroup(
     ...orderedTasks.map((task) => ({ ...task, ...placementForGroup(destinationGroup) })),
     ...destination.slice(insertionIndex)
   ];
-  return next;
+  return normalizeMovedGroups(next);
 }
 
 export function moveTaskGroupBlock(
@@ -959,11 +960,14 @@ export function removeDates(current: ReadonlySet<string>, dates: string[]): Read
 export function toReorderLists(groups: TaskGroups, groupNames: string[]): PlannerReorderList[] {
   return Array.from(new Set(groupNames)).map((group) => {
     const placement = placementForGroup(group);
+    const groupTasks = groups[group] ?? [];
+    const orderedTasks =
+      group === BRAINDUMP_GROUP || isWeeklyBacklogGroup(group)
+        ? groupTasks
+        : orderScheduledTasksChronologically(groupTasks);
     return {
       ...placement,
-      taskIds: (groups[group] ?? [])
-        .filter((task) => taskGroup(task) === group)
-        .map((task) => task.id)
+      taskIds: orderedTasks.filter((task) => taskGroup(task) === group).map((task) => task.id)
     };
   });
 }
@@ -980,7 +984,10 @@ export function normalizeMovedGroups(
 
       return [
         group,
-        tasks.map((task, index) =>
+        (group === BRAINDUMP_GROUP || isWeeklyBacklogGroup(group)
+          ? tasks
+          : orderScheduledTasksChronologically(tasks)
+        ).map((task, index) =>
           dimension === "organization"
             ? {
                 ...task,

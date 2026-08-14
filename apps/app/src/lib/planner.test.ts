@@ -12,6 +12,7 @@ import {
   getPlannerWeekStart,
   groupTasks,
   moveTaskToGroup,
+  orderScheduledTasksChronologically,
   PLANNER_WINDOW_DAYS,
   taskGroup,
   taskProjectionGroups,
@@ -77,6 +78,55 @@ describe("planner view helpers", () => {
       plannedDate: null,
       backlogWeekStart: "2026-07-27"
     });
+  });
+
+  it("orders scheduled tasks chronologically without moving flexible task slots", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    const ordered = orderScheduledTasksChronologically([
+      { ...base, id: "scheduled-13", plannedStartMinutes: 780 },
+      { ...base, id: "scheduled-11", plannedStartMinutes: 660 },
+      { ...base, id: "flexible-one", plannedStartMinutes: null },
+      { ...base, id: "scheduled-22", plannedStartMinutes: 1320 },
+      { ...base, id: "flexible-two", plannedStartMinutes: null }
+    ]);
+
+    expect(ordered.map(({ id }) => id)).toEqual([
+      "scheduled-11",
+      "scheduled-13",
+      "flexible-one",
+      "scheduled-22",
+      "flexible-two"
+    ]);
+  });
+
+  it("keeps equal scheduled times stable and separates active from completed order", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    const ordered = orderScheduledTasksChronologically([
+      { ...base, id: "active-first", plannedStartMinutes: 660 },
+      { ...base, id: "completed-late", plannedStartMinutes: 780, completed: true },
+      { ...base, id: "active-second", plannedStartMinutes: 660 },
+      { ...base, id: "completed-early", plannedStartMinutes: 600, completed: true }
+    ]);
+
+    expect(ordered.map(({ id }) => id)).toEqual([
+      "active-first",
+      "completed-early",
+      "active-second",
+      "completed-late"
+    ]);
+  });
+
+  it("applies scheduled-time order when grouping a planned day", () => {
+    const base = createDemoTasks("2026-07-27")[0]!;
+    const groups = groupTasks(
+      [
+        { ...base, id: "scheduled-13", sortKey: 1024, plannedStartMinutes: 780 },
+        { ...base, id: "scheduled-11", sortKey: 2048, plannedStartMinutes: 660 }
+      ],
+      ["2026-07-27"]
+    );
+
+    expect(groups["2026-07-27"]?.map(({ id }) => id)).toEqual(["scheduled-11", "scheduled-13"]);
   });
 
   it("keeps completion and Status as one lifecycle truth", () => {

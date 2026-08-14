@@ -3,6 +3,7 @@ import {
   flattenTaskGroups,
   groupTasks,
   isWeeklyBacklogGroup,
+  orderScheduledTasksChronologically,
   placementForGroup,
   taskGroup,
   taskProjectionGroups,
@@ -48,14 +49,23 @@ function groupForPlacement(plannedDate: string | null, backlogWeekStart: string 
 
 function normalizeGroups(groups: PlannerTaskGroups): PlannerTaskGroups {
   return Object.fromEntries(
-    Object.entries(groups).map(([group, tasks]) => [
-      group,
-      tasks.map((task, index) => ({
+    Object.entries(groups).map(([group, tasks]) => {
+      const placedTasks = tasks.map((task) => ({
         ...task,
-        ...placementForGroup(group),
-        sortKey: (index + 1) * 1024
-      }))
-    ])
+        ...placementForGroup(group)
+      }));
+      const orderedTasks =
+        group === BRAINDUMP_GROUP || isWeeklyBacklogGroup(group)
+          ? placedTasks
+          : orderScheduledTasksChronologically(placedTasks);
+      return [
+        group,
+        orderedTasks.map((task, index) => ({
+          ...task,
+          sortKey: (index + 1) * 1024
+        }))
+      ];
+    })
   );
 }
 

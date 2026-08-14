@@ -407,8 +407,13 @@ Desktop planner:
   time scale. Zoom changes only pixels per hour in bounded steps, preserves the
   visible time anchor, and leaves planning increments, working hours, task
   duration, due time, and saved placement unchanged.
-- Plan lays active tasks out in their current list order. The left list reuses
-  the same complete task-card controls, context menu, selection, details, and
+- Plan lays active tasks out in their effective day order. Flexible tasks keep
+  their manual slots and relative order, while the scheduled-task subsequence
+  always occupies its existing scheduled slots from earliest to latest. A
+  pointer or keyboard reorder may move flexible work or move a scheduled task
+  across flexible slots, but it cannot invert two scheduled starts. Equal
+  starts retain their prior relative order. The left list reuses the same
+  complete task-card controls, context menu, selection, details, and
   pointer/keyboard reorder contract as the day rail. A task card may be dragged
   onto the scale to save a specific start; keyboard users can focus the same
   automatic Timeline block and move it with the existing arrow commands. For
@@ -416,11 +421,10 @@ Desktop planner:
   up to the saved planning increment; other days begin at working-hours start.
   A deliberately moved block becomes scheduled and retains its exact time even
   when it is earlier than now; flexible tasks flow around scheduled blocks.
-  Preserve the complete task-list sequence while deriving automatic starts:
-  after a scheduled task is encountered in list order, the next automatic task
-  begins no earlier than that scheduled block's end. A later list item must not
-  appear earlier on the scale merely because open time exists before the
-  scheduled block.
+  Preserve that effective day sequence while deriving automatic starts: after
+  a scheduled task is encountered, the next automatic task begins no earlier
+  than that scheduled block's end. A later item must not appear earlier on the
+  scale merely because open time exists before the scheduled block.
   When **Move to tomorrow** changes that list order, insert the moved task or
   selected block before the first scheduled boundary where all of its estimated
   durations fit from working-hours start; otherwise continue after that

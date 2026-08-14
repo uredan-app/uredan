@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-06
-- Amended: 2026-08-13 (calendar Busy-time constraints and tomorrow insertion)
+- Amended: 2026-08-14 (chronological scheduled-task order)
 - Partially superseded by:
   [ADR 0027](./0027-read-only-calendar-integrations.md)
 - Extends: [ADR 0012](./0012-mcp-first-application-access.md),
@@ -36,6 +36,12 @@ Accept one in-context **Plan** mode for a selected planned day.
   projected as a static history block ending at its recorded completion time,
   but that block is derived from the existing duration estimate and is not an
   actual-time record.
+- Within each active or completed day section, scheduled tasks are always
+  projected chronologically. Flexible tasks retain their manual slots and
+  relative order; the scheduled-task subsequence replaces only the existing
+  scheduled slots from earliest to latest, with equal starts stable. Pointer,
+  touch, keyboard, browser, or MCP reordering cannot make a later scheduled
+  task appear before an earlier one in Planner or Plan.
 - The existing `planned_minutes` estimate determines the timeline block length.
   An unset estimate uses a 30-minute visual planning block without persisting a
   fabricated estimate. Direct resize updates the same duration value.
@@ -95,10 +101,11 @@ Accept one in-context **Plan** mode for a selected planned day.
   supports Up/Down by one increment and Shift+Up/Down by one hour. Dragging a
   flexible task persists that start and fixes it. Clearing a fixed start returns
   the task to automatic placement.
-- The focused Plan surface uses the canonical task cards in current list order,
-  including their details and property actions, context menu, selection, and
-  pointer/keyboard reorder behavior. Dropping one of those cards onto the scale
-  persists the snapped start without changing its list order, deadline, or List
+- The focused Plan surface uses the canonical task cards in effective day
+  order, including their details and property actions, context menu, selection,
+  and pointer/keyboard reorder behavior. Dropping one of those cards onto the
+  scale persists the snapped start and immediately recomputes the chronological
+  scheduled subsequence without changing flexible-task order, deadline, or List
   membership. The scale block's existing keyboard movement remains the
   non-pointer scheduling path.
 - A task block's bottom resize handle changes `planned_minutes` in the saved
@@ -142,6 +149,11 @@ optimize list order, or change duration.
 - Fixed overlaps remain visible in deterministic side-by-side lanes with an
   accessible conflict description. Flexible tasks never overlap a fixed block;
   later flexible tasks reflow deterministically.
+- Chronological scheduled-task order is derived from the existing fixed-start
+  and manual-order fields on initial load, optimistic edits, explicit reorder,
+  reconciliation, and rollback. It changes no schema or transport shape;
+  existing browser and MCP timeline/reorder capabilities remain the shared
+  owner-scoped mutation boundary.
 - Rollback disables Plan while additive preference columns remain for a forward
   fix. No destructive migration is required.
 
