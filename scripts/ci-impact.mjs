@@ -26,7 +26,13 @@ const STORYBOOK_PATHS = [
   /\.stories\.[cm]?[jt]sx?$/
 ];
 
-const BROWSER_PATHS = [/^apps\/(?:app|web)\//, /^packages\/(?:brand|ui)\//];
+const BROWSER_RUNTIME_PATHS = [/^apps\/(?:app|web)\//, /^packages\/(?:brand|ui)\//];
+
+const APP_SERVER_ONLY_PATHS = [
+  /^apps\/app\/src\/app\/api\//,
+  /^apps\/app\/src\/lib\/task-server\//,
+  /^apps\/app\/src\/lib\/.*-server\.[cm]?[jt]sx?$/
+];
 
 const APP_PREVIEW_PATHS = [
   /^apps\/app\//,
@@ -42,6 +48,21 @@ function matchesAny(path, patterns) {
 
 function isDocumentationOnly(path) {
   return path.endsWith(".md") || path.startsWith("docs/");
+}
+
+function isUnitOrStoryPath(path) {
+  return (
+    path.startsWith("apps/storybook/") ||
+    /(?:^|\/)(?:__tests__|__screenshots__)\//.test(path) ||
+    /\.(?:spec|stories|test)\.[cm]?[jt]sx?$/.test(path)
+  );
+}
+
+function isBrowserRelevant(path) {
+  if (path.startsWith("apps/app/e2e/")) return true;
+  if (isUnitOrStoryPath(path)) return false;
+  if (matchesAny(path, APP_SERVER_ONLY_PATHS)) return false;
+  return matchesAny(path, BROWSER_RUNTIME_PATHS);
 }
 
 function isReleaseNeutral(path) {
@@ -65,7 +86,7 @@ export function classifyCiImpact(paths) {
     app:
       runAll ||
       normalized.some((path) => !isReleaseNeutral(path) && matchesAny(path, APP_PREVIEW_PATHS)),
-    browser: runAll || normalized.some((path) => matchesAny(path, BROWSER_PATHS)),
+    browser: runAll || normalized.some((path) => isBrowserRelevant(path)),
     code: runAll || normalized.some((path) => !isDocumentationOnly(path)),
     database: runAll || normalized.some((path) => matchesAny(path, DATABASE_PATHS)),
     release: normalized.length === 0 || normalized.some((path) => !isReleaseNeutral(path)),

@@ -116,12 +116,21 @@ test("settings navigation opens one canonical section page at a time", async ({
 
   await page.goto(`${APP_URL}/settings`);
   await expect(page).toHaveURL(/\/settings\/profile$/);
-  await expect(page.locator("main:visible")).toHaveAttribute("data-settings-section", "profile");
+  const settingsLayout = page.locator("[data-settings-layout]");
+  await expect(settingsLayout).toHaveAttribute("data-settings-section", "profile");
+  await expect(settingsLayout).toHaveAttribute("data-settings-ready", "true");
+  const settingsLayoutHandle = await settingsLayout.elementHandle();
+  expect(settingsLayoutHandle).not.toBeNull();
+  const authenticatedShell = page.locator("[data-authenticated-product-shell]");
+  const authenticatedShellHandle = await authenticatedShell.elementHandle();
+  expect(authenticatedShellHandle).not.toBeNull();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Planning" })).toHaveCount(0);
 
   if (page.viewportSize()!.width >= 1024) {
     const sections = page.getByRole("complementary", { name: "Settings sections" });
+    await expect(sections.locator('[data-slot="sidebar-group-label"]')).toHaveCount(0);
     await expect(sections.getByRole("link", { name: "Planning" })).toHaveAttribute(
       "href",
       "/settings/planning"
@@ -133,7 +142,21 @@ test("settings navigation opens one canonical section page at a time", async ({
   }
 
   await expect(page).toHaveURL(/\/settings\/planning$/);
-  await expect(page.locator("main:visible")).toHaveAttribute("data-settings-section", "planning");
+  await expect(settingsLayout).toHaveAttribute("data-settings-section", "planning");
+  expect(
+    await authenticatedShellHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-authenticated-product-shell]")
+    )
+  ).toBe(true);
+  expect(
+    await settingsLayoutHandle!.evaluate(
+      (element) =>
+        element.isConnected && element === document.querySelector("[data-settings-layout]")
+    )
+  ).toBe(true);
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: "Planning" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toHaveCount(0);
   await expect(page.locator("[data-quick-add-trigger]:visible")).toHaveCount(1);

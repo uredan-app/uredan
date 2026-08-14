@@ -124,10 +124,14 @@ Integrations, Subscription, optional AI access, and Account. Place Integrations
 after Notifications and before Subscription. `/settings` redirects to Profile.
 At wide widths, the shadcn/Base UI Settings sidebar links between those routes
 and marks the current page. At narrower widths, use the compact labelled
-Settings selector for the same route navigation. Render only the selected
-page's content so each settings area has room to expand. Keep Settings out of
-the three-item Braindump, Planner, Tasks mobile navigation; Account remains the
-Settings entry in authenticated header actions.
+Settings selector for the same route navigation. A shared `/settings` route
+layout owns the Settings heading, selector, and sidebar so they remain mounted
+while only the selected section content and its loading state change. Do not
+repeat a `Settings` group label inside the desktop sidebar when the persistent
+page heading already names the surface. Render only the selected page's content
+so each settings area has room to expand. Keep Settings out of the three-item
+Braindump, Planner, Tasks mobile navigation; Account remains the Settings entry
+in authenticated header actions.
 
 ## Task status workflows
 
