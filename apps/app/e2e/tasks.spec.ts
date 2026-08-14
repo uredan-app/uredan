@@ -816,6 +816,13 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   const singleMenu = page.getByRole("menu", {
     name: "Actions for Book the dentist appointment"
   });
+  const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
+  await expect(openInCodex).toHaveAttribute("href", /^codex:\/\/new\?/);
+  const codexLink = new URL((await openInCodex.getAttribute("href")) ?? "");
+  expect(codexLink.searchParams.get("prompt")).toContain(
+    "Work on this Uredan task:\n\nBook the dentist appointment"
+  );
+  expect(codexLink.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -886,7 +893,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   ).toBeChecked();
 
   await second.click({ button: "right" });
-  const menu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  const menu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
   await expect(menu.getByText("2 tasks selected")).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Plan", "Due date"]) {
     await expect(menu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
@@ -899,7 +906,7 @@ test("activates Tasks batch selection from native modifiers and right-click", as
   expect(copied).toContain("    Choose the one outcome that would make today feel complete.");
 
   await second.click({ button: "right" });
-  const propertyMenu = page.getByRole("menu", { name: "Actions for 2 selected tasks" });
+  const propertyMenu = page.getByRole("menu", { name: "Actions for 2 tasks selected" });
   await propertyMenu.getByRole("menuitem", { name: "Priority", exact: true }).hover();
   await page
     .getByRole("menu", { name: "Priority", exact: true })
@@ -1329,7 +1336,7 @@ test("creates and restores a label that belongs only to the task's List", async 
     });
     await task.click({ button: "right" });
     await page
-      .getByRole("menu", { name: "Actions for 2 selected tasks" })
+      .getByRole("menu", { name: "Actions for 2 tasks selected" })
       .getByRole("menuitem", { name: "Label", exact: true })
       .hover();
     const labelMenu = page.getByRole("menu", { name: "Label", exact: true });

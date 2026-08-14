@@ -7,6 +7,7 @@ import {
   CheckIcon,
   CopyIcon,
   CopyPlusIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   FlagIcon,
   FolderInputIcon,
@@ -42,6 +43,7 @@ export type TaskActionsContextMenuContentProps = {
   mutationDisabled: boolean;
   duplicate: TaskMenuAction;
   group: TaskMenuAction;
+  openInCodexHref: string;
   onOpenDetails: () => void;
   onToggleCompletion: () => void | Promise<void>;
   onCopy: (format: "markdown" | "plain") => void | Promise<void>;
@@ -55,6 +57,7 @@ export function TaskActionsContextMenuContent({
   mutationDisabled,
   duplicate,
   group,
+  openInCodexHref,
   onOpenDetails,
   onToggleCompletion,
   onCopy,
@@ -79,6 +82,9 @@ export function TaskActionsContextMenuContent({
           >
             Duplicate task
             <ContextMenuShortcut keys={["shift", "D"]} />
+          </ContextMenuItem>
+          <ContextMenuItem icon={<ExternalLinkIcon />} render={<a href={openInCodexHref} />}>
+            Open in Codex
           </ContextMenuItem>
         </>
       ) : (
