@@ -4,7 +4,9 @@ import {
   AUTHENTICATED_PRODUCT_IDENTITY_ID,
   ProductShellActions,
   ProductShellCenter,
-  useAuthenticatedProductShell
+  useAuthenticatedProductShell,
+  useProductShellAccount,
+  useProductShellQuickAdd
 } from "@/components/authenticated-product-shell";
 import {
   BRAINDUMP_GROUP,
@@ -314,7 +316,6 @@ import {
   plannedRepeatTimeBreakdownItem,
   restoreFocusAfterPendingAction,
   restoreFocusAfterNotificationDismissal,
-  initials,
   taskGroupLabel,
   createTaskDayOptions,
   createTaskId,
@@ -3980,7 +3981,22 @@ export function PlannerClient({
   }
 
   const weekLabel = getPlannerWeekLabel(startDate, today);
-  const userInitials = initials(user.name, user.email);
+  useProductShellQuickAdd({
+    disabled: quickAddReadOnly,
+    expanded: quickAddOpen,
+    shortcutReady: true,
+    onActivate: (trigger) => {
+      quickAddTriggerRef.current = trigger;
+      setQuickAddOpen(true);
+    }
+  });
+  useProductShellAccount({
+    name: user.name ?? null,
+    email: user.email,
+    onOpenBilling: openPricing,
+    onOpenSettings: openSettings,
+    onSignOut: () => void signOut()
+  });
   const braindumpTasks = groups[BRAINDUMP_GROUP] ?? [];
   const activeBraindumpTasks = braindumpTasks.filter((task) => !task.completed);
   const completedBraindumpTasks =
@@ -4719,13 +4735,9 @@ export function PlannerClient({
           onCopyOfflineItem={(title) => void copyOfflineCapture(title)}
           onDeleteOfflineItem={(itemId) => void deleteOfflineCapture(itemId)}
           onNextWeek={() => shiftWeek(1)}
-          onOpenPricing={openPricing}
-          onOpenQuickAdd={() => setQuickAddOpen(true)}
-          onOpenSettings={openSettings}
           onPreviousWeek={() => shiftWeek(-1)}
           onRetryOfflineItem={(itemId) => void retryOfflineCapture(itemId)}
           onReturnToToday={returnToToday}
-          onSignOut={() => void signOut()}
           onToggleTimeline={() => {
             setShowWeeklyBacklog(false);
             setTimelinePanelOpen((current) => {
@@ -4735,12 +4747,8 @@ export function PlannerClient({
             });
           }}
           plannerMode={plannerMode}
-          quickAddReadOnly={quickAddReadOnly}
-          quickAddTriggerRef={quickAddTriggerRef}
           timelinePanelOpen={timelinePanelOpen}
           timelinePanelToggleRef={timelinePanelToggleRef}
-          user={user}
-          userInitials={userInitials}
           weekLabel={weekLabel}
         />
 

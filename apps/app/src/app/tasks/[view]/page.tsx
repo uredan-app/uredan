@@ -226,6 +226,11 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       timeZone={payload.timezone}
       mode={payload.mode}
       entitlement={payload.entitlement}
+      user={{
+        id: payload.user.id,
+        name: payload.user.name ?? payload.user.email,
+        email: payload.user.email
+      }}
       offlineReplicaOwnerId={payload.mode === "live" ? payload.user.id : null}
       offlineReplicaSessionBinding={
         payload.mode === "live"

@@ -10,6 +10,126 @@ Decisions:
 [ADR 0022](../adr/0022-day-timeline-planning.md), and
 [ADR 0025](../adr/0025-unified-local-first-authenticated-shell.md)
 
+## Persistent global header actions follow-up
+
+Reviewed: 2026-08-14
+
+### User outcome and frequency
+
+The authenticated header's **New task** and account controls remain the same
+controls while a signed-in user moves among Planner, Tasks, and Settings. These
+are global, frequent entry points rather than page content. Success means both
+controls keep their DOM identity through product-route navigation, every route
+opens its existing Quick Add behavior from the shared trigger, and the account
+control consistently exposes the established initials menu instead of changing
+to a generic profile icon.
+
+### Existing journey and regression surface
+
+The root authenticated shell currently owns the header and an empty actions
+target, while Planner, Tasks, and Settings each portal different action markup
+into that target. Route replacement therefore removes one page's controls
+before the next page supplies replacements. Planner renders the established
+initials account menu, while Tasks and Settings render a direct profile-icon
+link. The standard journeys remain **New task -> Quick Add** and **account
+control -> account action** with a zero-step delta. The regression surface is
+Quick Add anchoring and focus return, the `Q` shortcut, read-only disabling,
+offline status, Planner-only Timeline controls, account-menu keyboard use,
+sign-out recovery, desktop transitions, mobile capture, and Settings section
+navigation.
+
+The supplied production capture at `/settings/profile` was inspected at desktop
+width together with the current shell, route clients, and desktop/mobile
+Playwright coverage. Existing 375 px behavior already uses the accepted
+floating add action above bottom navigation; this follow-up does not relocate
+that touch-specific presentation.
+
+### Current pattern evidence
+
+- ADR 0013 and the existing global Quick Add brief define New task and `Q` as
+  alternate invokers for one authenticated-shell command from every product
+  route.
+- ADR 0025 requires stable authenticated navigation that does not flash or
+  remount during product-route changes; route-owned controls belong only in
+  route-owned slots.
+- The accepted Settings brief already requires the shared logo, New task action,
+  and account state to remain stable while only Settings content changes.
+- Planner already provides the established initials account menu and complete
+  keyboard/focus behavior using the shared Base UI dropdown primitives.
+
+This is a narrow correction to those exact accepted patterns. Additional
+competitor research would not change ownership, information hierarchy, or the
+interaction choice.
+
+### Options and rejected alternatives
+
+1. Keep three page-owned action portals and align only their styling. Rejected
+   because visually equal replacements would still unmount and flash during
+   navigation.
+2. Add a Settings-specific profile menu or copied header. Rejected because it
+   duplicates global navigation and can drift again.
+3. Let the root authenticated shell own the stable New task button and initials
+   account menu while route clients register only current behavior and
+   route-specific adjacent controls. Selected because it removes the remount,
+   preserves contextual Quick Add and sign-out authority, and adds no surface
+   or step.
+
+### Recommended integration and before/after steps
+
+The authenticated shell renders New task and the initials account-menu trigger
+after its route-owned action slot. Planner may continue to supply Timeline and
+offline status there; Tasks and Settings may supply their existing offline
+status. Each mounted route registers Quick Add open/disabled/expanded state,
+the authenticated name and email, and its existing billing, Settings, and
+sign-out callbacks. Registration updates behavior without replacing the root
+controls. Quick Add receives the persistent root trigger as its anchor and
+focus-return target.
+
+Before and after action counts are unchanged: activate New task, then submit;
+or open the account menu, then choose an action. Planner, Tasks, and Settings
+navigation adds no loading step or focus transition.
+
+### State, responsive, accessibility, and data contract
+
+- **Desktop:** New task and the initials account trigger stay mounted through
+  Planner, Tasks, and Settings transitions. Route-only actions may change in
+  the adjacent slot without replacing them.
+- **Mobile/touch:** the account trigger remains in the shared header. Existing
+  route Quick Add touch controls, 44 px targets, safe-area clearance, and
+  Planner Plan adjacency remain unchanged.
+- **Keyboard/focus:** New task keeps `aria-keyshortcuts="Q"` and
+  `aria-expanded`; Quick Add returns focus to that same root button. The Base UI
+  account menu retains roving focus, Escape dismissal, and trigger focus
+  return.
+- **Loading/empty:** the root controls are not replaced by route loading
+  boundaries. Optional route data retains its existing loading treatment.
+- **Disabled/read-only:** the stable New task control reflects the mounted
+  route's server-authoritative write entitlement. Navigation and the account
+  menu remain available.
+- **Error/rollback/offline/destructive:** Quick Add, offline capture, sign-out
+  warning and recovery, checkout, and account deletion keep their current
+  owning flows. This change introduces no new mutation or destructive action.
+- **Reduced motion:** no transition or animation is added.
+- **Data/MCP:** this is presentation ownership only. Task creation, session,
+  ownership, entitlement, billing, persistence, browser routes, and MCP
+  contracts do not change.
+
+### Verification plan
+
+- Hold references to the root New task and account triggers, navigate Planner
+  -> Tasks -> Settings, and assert both remain connected and are still the
+  current controls.
+- Open and close Quick Add from the shared trigger on all three routes; verify
+  the same anchor, Title focus, Escape/close focus return, `Q`, and read-only
+  disabling.
+- Open the account menu on Planner, Tasks, and Settings; verify initials,
+  keyboard navigation, Escape focus return, Settings entry, billing entry, and
+  each route's existing sign-out recovery.
+- Re-run Planner-only Timeline/offline status, Settings section persistence,
+  desktop and 375 px layout, safe-area, accessibility, and no-overflow coverage,
+  followed by the repository format, architecture, MCP, lint, type, test, and
+  build gates.
+
 ## User outcome and frequency
 
 A signed-in user can enter Settings through the existing account control, keep

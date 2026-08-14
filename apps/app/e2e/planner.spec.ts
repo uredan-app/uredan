@@ -2477,6 +2477,73 @@ test("supports the account menu by keyboard and discloses the read-only contract
   await expect(pricing).toContainText("your tasks stay safe if access becomes read-only");
 });
 
+test("keeps New task and the account menu mounted across product routes", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference verifies persistent authenticated header actions."
+  );
+  await gotoPlanner(page);
+
+  const newTask = page.getByRole("button", { name: "New task" });
+  const accountMenu = page.getByRole("button", { name: /Open account menu for/ });
+  const newTaskHandle = await newTask.elementHandle();
+  const accountMenuHandle = await accountMenu.elementHandle();
+  expect(newTaskHandle).not.toBeNull();
+  expect(accountMenuHandle).not.toBeNull();
+
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await expect(page).toHaveURL(/\/tasks\/today$/);
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  expect(
+    await newTaskHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-new-task-trigger]")
+    )
+  ).toBe(true);
+  expect(
+    await accountMenuHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-account-trigger]")
+    )
+  ).toBe(true);
+
+  await newTask.click();
+  const tasksQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(tasksQuickAdd).toBeVisible();
+  await tasksQuickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  await expect(newTask).toBeFocused();
+
+  await accountMenu.click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  expect(
+    await newTaskHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-new-task-trigger]")
+    )
+  ).toBe(true);
+  expect(
+    await accountMenuHandle!.evaluate(
+      (element) =>
+        element.isConnected &&
+        element === document.querySelector("[data-product-shell-account-trigger]")
+    )
+  ).toBe(true);
+
+  await newTask.click();
+  const settingsQuickAdd = page.getByRole("dialog", { name: "Quick Add" });
+  await expect(settingsQuickAdd).toBeVisible();
+  await settingsQuickAdd.getByRole("button", { name: "Close Quick Add" }).click();
+  await expect(newTask).toBeFocused();
+});
+
 test("keeps checkout failure visible above the open pricing dialog", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",
