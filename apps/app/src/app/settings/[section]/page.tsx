@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 
-import SettingsLoading from "../loading";
 import { SettingsRoutePage } from "../settings-page";
 import {
   isSettingsSectionId,
@@ -26,11 +24,7 @@ export async function generateMetadata({ params }: SettingsSectionPageProps): Pr
 }
 
 export default function SettingsSectionPage(props: SettingsSectionPageProps) {
-  return (
-    <Suspense fallback={<SettingsLoading />}>
-      <SettingsSectionPageContent {...props} />
-    </Suspense>
-  );
+  return <SettingsSectionPageContent {...props} />;
 }
 
 async function SettingsSectionPageContent({ params, searchParams }: SettingsSectionPageProps) {
