@@ -277,14 +277,7 @@ test("uses native desktop selection and copies the task context as Markdown", as
   ).toEqual(beforeContextOrder);
   await expect(singleMenu.getByRole("menuitem", { name: "Open details" })).toBeVisible();
   const openInCodex = singleMenu.getByRole("menuitem", { name: "Open in Codex" });
-  await expect(openInCodex).toHaveAttribute("href", /^codex:\/\/new\?/);
-  const codexLink = new URL((await openInCodex.getAttribute("href")) ?? "");
-  expect(codexLink.searchParams.get("prompt")).toBe(
-    "Work on this Uredan task:\n\n" +
-      "Shape the day before it shapes you\n\n" +
-      "Choose the one outcome that would make today feel complete."
-  );
-  expect(codexLink.searchParams.get("originUrl")).toBe("https://github.com/uredan-app/uredan.git");
+  await expect(openInCodex).toBeVisible();
   for (const property of ["List", "Label", "Priority", "Status", "Plan", "Due date"]) {
     await expect(singleMenu.getByRole("menuitem", { name: property, exact: true })).toBeVisible();
   }
@@ -342,9 +335,12 @@ test("uses native desktop selection and copies the task context as Markdown", as
   await expect(secondTask.getByRole("article")).not.toHaveAttribute("data-selected");
 
   await firstDetails.click();
-  await expect(
-    page.getByRole("dialog", { name: "Task details for Shape the day before it shapes you" })
-  ).toBeVisible();
+  const taskDetailsDialog = page.getByRole("dialog", {
+    name: "Task details for Shape the day before it shapes you"
+  });
+  await expect(taskDetailsDialog).toBeVisible();
+  await expect(taskDetailsDialog.getByRole("button", { name: "Open in Codex" })).toBeVisible();
+  await expectNoDocumentOverflow(page);
 });
 
 test("sets task status from the desktop Planner context menu", async ({ page }, testInfo) => {

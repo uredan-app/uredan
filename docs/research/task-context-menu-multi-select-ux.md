@@ -741,3 +741,101 @@ nor claims that work started.
 - Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
   Storybook interaction/accessibility coverage, the app build, and focused
   Planner/Tasks Playwright coverage.
+
+## 2026-08-14 task-details Markdown handoff amendment
+
+### User outcome and frequency
+
+A user already reviewing one task can continue it in Codex without closing
+details and finding the task's desktop context menu. The handoff remains an
+occasional explicit action. Success means the task-details header opens a new
+local Codex composer containing the Uredan task ID and the exact task Markdown
+that **Copy as Markdown** would produce, including notes and checklist state.
+
+### Existing journey and regression surface
+
+The current task-details header contains **Task details** plus Close on desktop
+or Back on mobile. Reaching the accepted Codex handoff from details therefore
+requires closing the dialog, finding the originating card, right-clicking, and
+choosing **Open in Codex**. The amended path is **open details -> Open in Codex
+-> review and send in Codex**, removing the close, refind, and context-menu
+steps. Ordinary details editing, Close/Back, context-menu handoff, Markdown
+copy, and every task mutation keep their current step count.
+
+The regression surface is header wrapping at 375 px and 200% zoom, Close/Back
+order and focus, checklist loading and failure, read-only/offline inspection,
+completed checklist state, Markdown notes and line endings, custom-protocol
+navigation, modal history, desktop context-menu parity, and accidental prompt
+submission. The mock product was inspected at 1280 x 800 and 375 x 812 before
+implementation. The centered desktop and full-screen mobile dialogs rendered
+without horizontal overflow; the header exposed only its title and Close/Back.
+
+### Current pattern evidence
+
+The accepted context-menu handoff above and the task-details dialog in ADR 0018
+already establish the external action, Markdown export, modal focus, and
+responsive header patterns. Official OpenAI documentation was revalidated on
+2026-08-14: `codex://new` accepts encoded `prompt` and `originUrl` values,
+places the prompt in a new local composer, and does not send it automatically.
+This amendment reuses those exact patterns, so another competitor comparison
+would not change the insertion point.
+
+### Options and rejected alternatives
+
+1. Keep the context-menu action only. Rejected because it makes a user leave the
+   focused task and refind its card before continuing the same work.
+2. Add **Open in Codex** to every task card. Rejected because the occasional
+   external handoff would compete with daily task controls.
+3. Put the action in a new task-details overflow menu. Rejected because the
+   explicit handoff would become less discoverable and adds an unnecessary
+   menu step.
+4. Add the action to the existing details-header action group, immediately
+   before Close/Back. Selected because it preserves context, adds no surface,
+   and remains available on desktop and mobile without a long-press gesture.
+
+### Recommended integration and before/after steps
+
+The header groups a quiet **Open in Codex** action before Close/Back. It shows
+the visible text where space permits and uses the same labelled external-link
+icon as a compact 44 px control at narrow widths. Activation prepares the task
+through the shared Markdown export loader, so projected checklist items are
+loaded before the deep link is built. The prompt contains a short handoff
+instruction, `Uredan task ID: <id>`, and the serializer's complete Markdown
+task block. The existing desktop single-task context menu uses the same
+preparation path; multi-selection retains Markdown copy without gaining Codex.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop and mobile keep the same header hierarchy and safe-area behavior.
+  At 375 px and 200% zoom, the compact icon form prevents horizontal overflow.
+- Keyboard order is Open in Codex then Close/Back. The action exposes the full
+  accessible name and hover explanation, retains focus while preparing, and
+  reports `aria-busy` without making the dialog itself busy.
+- Loading applies only when checklist content must be resolved. An empty or
+  already loaded checklist opens without an extra UI state. Failure opens no
+  partial prompt, keeps details open, and shows one inline retryable error.
+- Read-only remains available because the handoff mutates no Uredan data.
+  Offline tasks without unresolved checklist content still work; unavailable
+  checklist context fails truthfully instead of silently omitting items.
+- Close/Back, browser history, focus return, reduced motion, destructive task
+  behavior, task rollback, and every server-authoritative mutation are
+  unchanged.
+- The explicit action transfers task ID, title, notes, completion, and checklist
+  text only to the local Codex composer. Uredan stores or logs no prompt, local
+  path, Codex thread, token, owner ID, attachment content, or calendar URL.
+  This remains a presentation exemption with no schema, route, capability, MCP,
+  ownership, entitlement, billing, or audit change.
+
+### Verification plan
+
+- Unit-test one shared task Markdown source for notes, completed state, loaded
+  and projected checklists, task ID, line-ending normalization, and encoded
+  `originUrl` output.
+- Static/Storybook-test task-details header action order, compact mobile label,
+  pending/error/read-only states, focus semantics, and unchanged Close/Back.
+- Browser-test Planner and Tasks details at 1280 px and 375 px for the header
+  action, no overflow, complete decoded prompt, and focus/history regression;
+  retain context-menu and multi-selection coverage.
+- Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
+  Storybook interaction/accessibility coverage, app build, and affected
+  Planner/Tasks Playwright tests.

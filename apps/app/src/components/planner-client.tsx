@@ -86,6 +86,7 @@ import {
 } from "@/lib/planner-range-pagination";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
+import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { isTextEditingTarget, visibleTaskIds } from "@/lib/task-selection";
 import {
@@ -1452,6 +1453,14 @@ export function PlannerClient({
       );
     } catch {
       setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  async function openTaskInCodex(task: PlannerTask) {
+    try {
+      await openCodexTaskHandoff(task);
+    } catch {
+      setActionAnnouncement("The task could not be opened in Codex. Try again.");
     }
   }
 
@@ -4194,6 +4203,7 @@ export function PlannerClient({
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
       onEdit: (selectedTask, event) => handleTaskActivation(selectedTask, group, event),
       onContextMenuOpen: handleTaskContextMenuOpen,
+      onOpenInCodex: openTaskInCodex,
       onCopySelection: copySelectedTasks,
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || quickAddOffline || placementControlsDisabled,

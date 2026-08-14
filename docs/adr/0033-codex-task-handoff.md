@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
+- Amended: 2026-08-14
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -11,9 +12,9 @@
 
 Uredan's product contract excludes a general in-product AI assistant and keeps
 provider-neutral MCP as the application boundary for authenticated task
-capabilities. The product direction now includes one smaller desktop workflow:
-continue an individual task in the local Codex app from the task's existing
-context menu.
+capabilities. The product direction now includes one smaller explicit workflow:
+continue an individual task in the local Codex app from either the task's
+existing desktop context menu or the focused task-details header.
 
 This is not an automatic delegation or a new task capability. Codex deep links
 prefill a composer without sending it. Uredan cannot discover a user's absolute
@@ -25,20 +26,25 @@ regression plan are recorded in
 ## Decision
 
 Uredan accepts one provider-specific, presentation-only action named **Open in
-Codex** in the existing desktop single-task context menu.
+Codex** in the existing desktop single-task context menu and task-details
+header. The details-header action is available at every viewport; narrow
+layouts may use the labelled external-link icon without visible button text.
 
-Activating it opens a `codex://new` URL whose encoded prompt contains a bounded
-handoff instruction, the selected task's title, and its notes when present. The
-link includes the canonical Uredan Git remote through Codex's `originUrl`
-parameter so Codex can match a local checkout without Uredan storing or
-guessing an absolute filesystem path. It does not include credentials, owner
-IDs, attachment contents, calendar source URLs, task history, or hidden
-metadata.
+Activating it prepares the selected task through the same Markdown formatter as
+**Copy as Markdown**, including completion state, notes, and nested checklist
+items. The encoded prompt contains that Markdown, a bounded handoff instruction,
+and the explicit Uredan task ID so Codex can reference the canonical task when
+needed. It opens a `codex://new` URL with the canonical Uredan Git remote through
+Codex's `originUrl` parameter so Codex can match a local checkout without Uredan
+storing or guessing an absolute filesystem path. It does not include
+credentials, owner IDs, attachment contents, calendar source URLs, task
+history, or other hidden metadata.
 
 Codex presents the prompt in a new local chat composer. The user reviews and
 submits it there. Uredan does not automatically send content, create or track a
-Codex thread, infer completion, or mutate the task. Multi-selection and mobile
-do not gain the action.
+Codex thread, infer completion, or mutate the task. Multi-selection does not
+gain the action; mobile reaches it only through the explicit task-details
+header rather than a long-press menu.
 
 The action is an allowed presentation integration rather than an authenticated
 user-data or workflow capability. It therefore adds no application schema,
@@ -50,8 +56,9 @@ through which an AI client may read or mutate canonical Uredan data.
 
 - A user can explicitly continue one code-oriented task in Codex without a new
   Uredan destination, modal, setting, or persistent card control.
-- Task title and notes cross into the local Codex composer only after the user
-  chooses the action, and they are not submitted automatically.
+- The task ID and task Markdown, including notes and checklist items, cross into
+  the local Codex composer only after the user chooses the action, and they are
+  not submitted automatically.
 - Workspace matching depends on the local Codex app already knowing a checkout
   with the canonical Uredan Git remote. Uredan does not collect a local path or
   claim a match when none exists.

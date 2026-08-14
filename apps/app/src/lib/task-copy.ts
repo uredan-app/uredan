@@ -44,42 +44,43 @@ export function tasksAsPlainText(tasks: readonly CopyableTask[]): string {
   return tasks.map((task) => task.title.replaceAll("\n", " ").trim()).join("\n");
 }
 
+export async function loadTaskChecklists(tasks: readonly CopyableTask[]): Promise<CopyableTask[]> {
+  return Promise.all(
+    tasks.map(async (task): Promise<CopyableTask> => {
+      if (task.checklistItems !== undefined || !task.checklistProgress?.total) return task;
+      const response = await fetch(
+        `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
+        { cache: "no-store" }
+      );
+      if (!response.ok) throw new Error("The checklist could not be loaded.");
+      const payload = (await response.json()) as { items?: unknown };
+      if (!Array.isArray(payload.items)) {
+        throw new Error("The checklist could not be loaded.");
+      }
+      const checklistItems = payload.items.map((item) => {
+        if (
+          typeof item !== "object" ||
+          item === null ||
+          typeof (item as { title?: unknown }).title !== "string" ||
+          typeof (item as { completed?: unknown }).completed !== "boolean"
+        ) {
+          throw new Error("The checklist could not be loaded.");
+        }
+        return {
+          title: (item as { title: string }).title,
+          completed: (item as { completed: boolean }).completed
+        };
+      });
+      return { ...task, checklistItems };
+    })
+  );
+}
+
 export async function copyTasksToClipboard(
   tasks: readonly CopyableTask[],
   format: "markdown" | "plain"
 ): Promise<void> {
-  const tasksWithChecklists =
-    format === "markdown"
-      ? await Promise.all(
-          tasks.map(async (task): Promise<CopyableTask> => {
-            if (task.checklistItems !== undefined || !task.checklistProgress?.total) return task;
-            const response = await fetch(
-              `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist`,
-              { cache: "no-store" }
-            );
-            if (!response.ok) throw new Error("The checklist could not be loaded for copying.");
-            const payload = (await response.json()) as { items?: unknown };
-            if (!Array.isArray(payload.items)) {
-              throw new Error("The checklist could not be loaded for copying.");
-            }
-            const checklistItems = payload.items.map((item) => {
-              if (
-                typeof item !== "object" ||
-                item === null ||
-                typeof (item as { title?: unknown }).title !== "string" ||
-                typeof (item as { completed?: unknown }).completed !== "boolean"
-              ) {
-                throw new Error("The checklist could not be loaded for copying.");
-              }
-              return {
-                title: (item as { title: string }).title,
-                completed: (item as { completed: boolean }).completed
-              };
-            });
-            return { ...task, checklistItems };
-          })
-        )
-      : tasks;
+  const tasksWithChecklists = format === "markdown" ? await loadTaskChecklists(tasks) : tasks;
   const text =
     format === "markdown"
       ? tasksAsMarkdown(tasksWithChecklists)

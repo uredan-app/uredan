@@ -28,8 +28,7 @@ const meta = {
     mutationDisabled: false,
     duplicate: { onSelect: fn() },
     group: { onSelect: fn() },
-    openInCodexHref:
-      "codex://new?prompt=Work%20on%20this%20Uredan%20task%3A%20Prepare%20weekly%20review&originUrl=https%3A%2F%2Fgithub.com%2Furedan-app%2Furedan.git",
+    onOpenInCodex: fn(),
     onOpenDetails: fn(),
     onToggleCompletion: fn(),
     onCopy: fn(),
@@ -89,10 +88,13 @@ export const SingleTask: Story = {
       clientY: bounds.y + bounds.height / 2
     });
 
-    await expect(await body.findByRole("menuitem", { name: "Open in Codex" })).toHaveAttribute(
-      "href",
-      args.openInCodexHref
-    );
+    await userEvent.click(await body.findByRole("menuitem", { name: "Open in Codex" }));
+    await waitFor(() => expect(args.onOpenInCodex).toHaveBeenCalled());
+
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
 
     await userEvent.click(await body.findByRole("menuitem", { name: "Duplicate task" }));
     await waitFor(() => expect(args.duplicate.onSelect).toHaveBeenCalled());
