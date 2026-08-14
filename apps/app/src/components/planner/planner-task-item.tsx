@@ -355,6 +355,14 @@ export type PlanningInsertionSlotProps = {
   terminal?: boolean;
 };
 
+type PlanningTaskRowProps = {
+  group: string;
+  index: number;
+  disabled?: boolean;
+  terminalIndex?: number;
+  children: ReactNode;
+};
+
 export type TaskCardInsertionTargetsProps = {
   group: string;
   index: number;
@@ -455,9 +463,27 @@ export function PlanningInsertionSlot({
         "rounded-md bg-transparent transition-[margin,height,background-color] data-[drop-target]:bg-muted/50 motion-reduce:transition-none",
         terminal
           ? "-mt-5 mb-0 h-5 data-[drop-target]:mt-0 data-[drop-target]:h-20"
-          : "-my-0.5 h-0 data-[drop-target]:my-0 data-[drop-target]:h-20"
+          : "h-0 data-[drop-target]:h-20"
       )}
     />
+  );
+}
+
+export function PlanningTaskRow({
+  group,
+  index,
+  disabled = false,
+  terminalIndex,
+  children
+}: PlanningTaskRowProps) {
+  return (
+    <div data-slot="planner-task-row" className="grid min-w-0">
+      <PlanningInsertionSlot group={group} index={index} disabled={disabled} />
+      {children}
+      {terminalIndex === undefined ? null : (
+        <PlanningInsertionSlot group={group} index={terminalIndex} disabled={disabled} terminal />
+      )}
+    </div>
   );
 }
 

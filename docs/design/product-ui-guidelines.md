@@ -669,9 +669,12 @@ future projection to use the same compact surface and metadata hierarchy while
 remaining distinct through a dashed border and repeat glyph. The current
 implementation keeps a full control-height pocket around timing and duplicates
 the future projection's title, duration, and metadata layout, allowing those
-surfaces to drift. This is a narrow correction to those accepted patterns, so
-external workflow research would not change the information hierarchy or
-interaction choice.
+surfaces to drift. A later audit also found that an inactive zero-height Planner
+drag insertion target consumed an extra grid gap before the first canonical
+card, while a first future-repeat projection had no insertion target and kept
+the intended composer-to-list rhythm. These are narrow corrections to the same
+accepted pattern, so external workflow research would not change the
+information hierarchy or interaction choice.
 
 #### Options and rejected alternatives
 
@@ -693,7 +696,9 @@ effective target. Place future-repeat duration in that same leading timing row,
 without a clock icon, and keep its repeat glyph and passive metadata in the
 shared action row. Use one 4 px inactive gap between every canonical task and
 future-repeat surface; drag insertion may expand it only while targeted. No
-action, destination, focus transition, or completion step changes.
+inactive insertion target may add visible spacing before or between canonical
+cards. The composer remains outside the task stack with its separate 8 px gap.
+No action, destination, focus transition, or completion step changes.
 
 #### State, responsive, accessibility, and data contract
 
@@ -714,6 +719,9 @@ action, destination, focus transition, or completion step changes.
   and a future repeat with duration and complete metadata.
 - Assert canonical and future-repeat surfaces share the 4 px `TaskList` rhythm,
   including the boundary between the final canonical task and first preview.
+- Measure the composer-to-first-surface boundary for both a canonical card and
+  a future-repeat-only day at desktop and 375 px; both retain the 8 px outer
+  rhythm while inactive insertion targets consume no additional space.
 - Re-run focused Planner browser coverage at 375 px and 1280 px for duration
   editing, scheduled time, action wrapping, passive recurrence projections,
   and horizontal overflow, followed by UI tests, Storybook accessibility,

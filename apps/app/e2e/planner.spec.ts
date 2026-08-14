@@ -2828,6 +2828,78 @@ test("opening task details preserves the desktop horizontal day position", async
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(before);
 });
 
+test("keeps canonical and planned-repeat cards on the same composer spacing rhythm", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.route("**/api/calendar/events/v3?**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        projectionEpoch: "0:00000000-0000-4000-8000-000000000000",
+        events: []
+      })
+    });
+  });
+  await gotoPlanner(page);
+  await expect(page.getByText("Loading calendar events…")).toHaveCount(0);
+
+  const today = page.locator('[data-task-group="2026-07-27"]');
+  const canonicalGap = await today
+    .locator('[data-slot="day-column-content"]')
+    .evaluate((content) => {
+      const composer = content.querySelector<HTMLElement>('[data-slot="task-composer"]');
+      const card = content.querySelector<HTMLElement>('[data-slot="task-card"]');
+      if (!composer || !card) throw new Error("Today composer or task card is missing.");
+      return card.getBoundingClientRect().top - composer.getBoundingClientRect().bottom;
+    });
+  const canonicalCardGap = await today.locator('[data-slot="task-card"]').evaluateAll((cards) => {
+    const first = cards[0]?.getBoundingClientRect();
+    const second = cards[1]?.getBoundingClientRect();
+    if (!first || !second) throw new Error("Two Today task cards are required.");
+    return second.top - first.bottom;
+  });
+
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  await inspector.getByRole("button", { name: "Add repeat" }).click();
+  await inspector.getByRole("button", { name: "Add repeat", exact: true }).click();
+  await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
+
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+  }
+  const tomorrow = page.locator('[data-task-group="2026-07-28"]');
+  const canonicalToRepeatGap = await tomorrow
+    .locator('[data-slot="task-list"]')
+    .evaluate((taskList) => {
+      const card = taskList.querySelector<HTMLElement>('[data-slot="task-card"]');
+      const preview = taskList.querySelector<HTMLElement>('[data-slot="planned-repeat-preview"]');
+      if (!card || !preview) throw new Error("Tomorrow task card or repeat preview is missing.");
+      return preview.getBoundingClientRect().top - card.getBoundingClientRect().bottom;
+    });
+
+  if (isCompactLayout(page)) {
+    await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+  }
+  const wednesday = page.locator('[data-task-group="2026-07-29"]');
+  const plannedRepeatGap = await wednesday
+    .locator('[data-slot="day-column-content"]')
+    .evaluate((content) => {
+      const composer = content.querySelector<HTMLElement>('[data-slot="task-composer"]');
+      const preview = content.querySelector<HTMLElement>('[data-slot="planned-repeat-preview"]');
+      if (!composer || !preview)
+        throw new Error("Wednesday composer or repeat preview is missing.");
+      return preview.getBoundingClientRect().top - composer.getBoundingClientRect().bottom;
+    });
+
+  expect(canonicalGap).toBe(8);
+  expect(plannedRepeatGap).toBe(canonicalGap);
+  expect(canonicalCardGap).toBe(4);
+  expect(canonicalToRepeatGap).toBe(canonicalCardGap);
+});
+
 test("presents clear repeat defaults and explicit boundaries", async ({ page }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
