@@ -280,7 +280,6 @@ import {
   type PlannerPanOrigin,
   type InsertionTarget,
   type DropZoneProps,
-  type PlanningInsertionSlotProps,
   type TaskCardInsertionTargetsProps,
   type TimelineDropSlotProps,
   type SortableTaskProps,
@@ -353,7 +352,7 @@ import {
   reorderTaskLists,
   reorderTaskOrganization,
   DropZone,
-  PlanningInsertionSlot,
+  PlanningTaskRow,
   TaskCardInsertionTargets,
   TimelineDropSlot,
   TimelineDropTargets,
@@ -4227,27 +4226,24 @@ export function PlannerClient({
       ) : (
         <TaskList>
           {selectedPlanTaskEntries.map(({ task, index }, entryIndex) => (
-            <Fragment key={task.id}>
-              <PlanningInsertionSlot
-                group={selectedDate}
-                index={index}
-                disabled={placementControlsDisabled || !selectedPlannerGroupLoaded}
-              />
+            <PlanningTaskRow
+              key={task.id}
+              group={selectedDate}
+              index={index}
+              disabled={placementControlsDisabled || !selectedPlannerGroupLoaded}
+              terminalIndex={
+                entryIndex === selectedPlanTaskEntries.length - 1
+                  ? selectedPlanDayTasks.length
+                  : undefined
+              }
+            >
               <SortableTask
                 {...sortableTaskProps(task, selectedDate, index, {
                   readOnly: readOnly || !selectedPlannerGroupLoaded,
                   scheduledTime: true
                 })}
               />
-              {entryIndex === selectedPlanTaskEntries.length - 1 ? (
-                <PlanningInsertionSlot
-                  group={selectedDate}
-                  index={selectedPlanDayTasks.length}
-                  disabled={placementControlsDisabled || !selectedPlannerGroupLoaded}
-                  terminal
-                />
-              ) : null}
-            </Fragment>
+            </PlanningTaskRow>
           ))}
         </TaskList>
       )}
@@ -4438,24 +4434,21 @@ export function PlannerClient({
       braindumpTasks.findIndex((candidate) => candidate.id === plannerTask.id)
     );
     return (
-      <Fragment key={task.id}>
-        <PlanningInsertionSlot
-          group={BRAINDUMP_GROUP}
-          index={taskIndex}
-          disabled={placementControlsDisabled}
-        />
+      <PlanningTaskRow
+        key={task.id}
+        group={BRAINDUMP_GROUP}
+        index={taskIndex}
+        disabled={placementControlsDisabled}
+        terminalIndex={
+          !plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id
+            ? taskIndex + 1
+            : undefined
+        }
+      >
         <SortableTask
           {...sortableTaskProps(plannerTask, BRAINDUMP_GROUP, taskIndex, { readOnly })}
         />
-        {!plannerTask.completed && plannerTask.id === activeBraindumpTasks.at(-1)?.id ? (
-          <PlanningInsertionSlot
-            group={BRAINDUMP_GROUP}
-            index={taskIndex + 1}
-            disabled={placementControlsDisabled}
-            terminal
-          />
-        ) : null}
-      </Fragment>
+      </PlanningTaskRow>
     );
   };
   const braindumpTerminalIndex = activeBraindumpTasks.length
@@ -4612,26 +4605,19 @@ export function PlannerClient({
             composerListLabelsOffline={quickAddOffline}
             composerAttachmentsOffline={quickAddOffline}
             renderTask={(task, index) => (
-              <Fragment key={task.id}>
-                <PlanningInsertionSlot
-                  group={group}
-                  index={index}
-                  disabled={placementControlsDisabled || !loaded}
-                />
+              <PlanningTaskRow
+                key={task.id}
+                group={group}
+                index={index}
+                disabled={placementControlsDisabled || !loaded}
+                terminalIndex={index === tasks.length - 1 ? tasks.length : undefined}
+              >
                 <SortableTask
                   {...sortableTaskProps(task as PlannerTask, group, index, {
                     readOnly: readOnly || !loaded
                   })}
                 />
-                {index === tasks.length - 1 ? (
-                  <PlanningInsertionSlot
-                    group={group}
-                    index={tasks.length}
-                    disabled={placementControlsDisabled || !loaded}
-                    terminal
-                  />
-                ) : null}
-              </Fragment>
+              </PlanningTaskRow>
             )}
             className="h-full md:min-h-0"
           >
@@ -5199,12 +5185,15 @@ export function PlannerClient({
                               composerListLabelsOffline={quickAddOffline}
                               composerAttachmentsOffline={quickAddOffline}
                               renderTask={(task, index) => (
-                                <Fragment key={task.id}>
-                                  <PlanningInsertionSlot
-                                    group={date}
-                                    index={index}
-                                    disabled={placementControlsDisabled || !dateLoaded}
-                                  />
+                                <PlanningTaskRow
+                                  key={task.id}
+                                  group={date}
+                                  index={index}
+                                  disabled={placementControlsDisabled || !dateLoaded}
+                                  terminalIndex={
+                                    index === dayTasks.length - 1 ? dayTasks.length : undefined
+                                  }
+                                >
                                   <SortableTask
                                     {...sortableTaskProps(task as PlannerTask, date, index, {
                                       readOnly: readOnly || !dateLoaded,
@@ -5212,15 +5201,7 @@ export function PlannerClient({
                                       scheduledTime: true
                                     })}
                                   />
-                                  {index === dayTasks.length - 1 ? (
-                                    <PlanningInsertionSlot
-                                      group={date}
-                                      index={dayTasks.length}
-                                      disabled={placementControlsDisabled || !dateLoaded}
-                                      terminal
-                                    />
-                                  ) : null}
-                                </Fragment>
+                                </PlanningTaskRow>
                               )}
                               className="h-full md:min-h-0"
                             >
