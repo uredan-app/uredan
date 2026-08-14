@@ -67,7 +67,10 @@ export const Default: Story = {
     await expect(args.onToggle!.mock.calls[0]?.[0]).toEqual(task);
     await expect(args.onToggle!.mock.calls[0]?.[1]?.x).toBeGreaterThan(0);
     await expect(args.onToggle!.mock.calls[0]?.[1]?.y).toBeGreaterThan(0);
-    await expect(canvas.getByRole("img", { name: "High priority" })).toBeVisible();
+    const priority = canvas.getByRole("img", { name: "High priority" });
+    await expect(priority).toBeVisible();
+    await expect(priority).toHaveClass("lucide-flag-triangle-right", "text-error-foreground");
+    await expect(priority).not.toHaveClass("text-muted-foreground");
   }
 };
 

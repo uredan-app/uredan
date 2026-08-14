@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDownIcon, Clock3Icon, LoaderCircleIcon } from "lucide-react";
+import { ChevronDownIcon, Clock3Icon, FlagTriangleRightIcon, LoaderCircleIcon } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
@@ -29,11 +29,11 @@ const priorityLabels = Object.fromEntries(
   TASK_PRIORITY_OPTIONS.map(({ value, label }) => [value, label])
 ) as Record<TaskPriority, string>;
 
-const priorityDotClasses: Record<TaskPriority, string> = {
-  none: "border-2 border-current bg-background",
-  low: "border-info bg-info",
-  medium: "border-warning bg-warning",
-  high: "border-error-foreground bg-error-foreground"
+const priorityFlagClasses: Record<TaskPriority, string> = {
+  none: "text-current",
+  low: "text-info",
+  medium: "text-warning",
+  high: "text-error-foreground"
 };
 
 const durationPresets = [15, 30, 45, 60] as const;
@@ -77,17 +77,12 @@ function TaskPriorityIndicator({
   decorative = false
 }: TaskPriorityIndicatorProps) {
   return (
-    <span
+    <FlagTriangleRightIcon
       role={decorative ? undefined : "img"}
       aria-hidden={decorative || undefined}
       aria-label={decorative ? undefined : priorityLabels[priority]}
       data-task-priority={priority}
-      style={priority === "none" ? { borderColor: "currentColor" } : undefined}
-      className={cn(
-        "inline-block size-2.5 shrink-0 rounded-full border",
-        priorityDotClasses[priority],
-        className
-      )}
+      className={cn("size-4 shrink-0", className, priorityFlagClasses[priority])}
     />
   );
 }

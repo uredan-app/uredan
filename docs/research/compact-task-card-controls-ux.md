@@ -1347,6 +1347,83 @@ flow step delta: zero.
 - Re-run shared UI tests, accessibility, formatting, architecture, MCP parity,
   lint, typecheck, Storybook, the app build, and focused Planner browser checks.
 
+## Narrow follow-up: priority flag indicator
+
+Reviewed: 2026-08-14
+
+### User outcome and frequency
+
+People can recognize priority as an importance marker wherever task priority
+appears. Priority is scanned frequently and changed occasionally from task
+cards, details, capture, filters, menus, and planning summaries. Success means
+the existing circle is replaced consistently by the Lucide
+`FlagTriangleRight` icon while the current labels, colors, and picker behavior
+remain unchanged.
+
+### Existing journey and regression surface
+
+The shared `TaskPriorityIndicator`, its Storybook coverage, task-card tests,
+Planner and Tasks priority interactions, current product UI guidance, and ADRs
+0017, 0018, 0020, 0021, and 0029 were revalidated. Every production surface
+already consumes the shared indicator, so the standard flow remains open the
+existing priority picker and choose a named value. The step-count delta is
+zero. The regression surface is assigned and no-priority rendering, task cards,
+task details, Quick Add, inline composers, context menus, task filters, Timeline
+metadata, progress breakdowns, narrow layouts, dark mode, and read-only rows.
+
+### Current pattern evidence
+
+Uredan already requires Lucide for interface icons and requires priority to
+retain visible text or an accessible name instead of relying on color. The
+existing shared picker already owns pointer, touch, keyboard, focus return,
+pending, error, disabled, and rollback behavior. This follow-up changes only
+the indicator geometry within that exact accepted interaction, so external
+workflow research would not change the integration choice.
+
+### Options and rejected alternatives
+
+1. Replace circles independently at each call site. Rejected because task
+   cards, filters, menus, and summaries could drift in color or accessibility.
+2. Use a filled generic `Flag` or custom flag artwork. Rejected because the
+   requested `FlagTriangleRight` is available in the accepted Lucide set and
+   needs no new asset or icon policy.
+3. Replace the shared indicator with `FlagTriangleRight` and retain the existing
+   semantic priority colors and labels. Selected because it changes every
+   current surface consistently without adding a control or behavior branch.
+
+### Recommended integration and before/after steps
+
+The shared indicator renders one 16 px `FlagTriangleRight`. Low, medium, and
+high retain their existing information, warning, and high-priority colors; no
+priority uses the neutral current foreground without implying an assigned
+value. Picker options keep visible names, and icon-only triggers keep their
+complete accessible names and hover titles. Entry, selection, cancellation,
+Escape dismissal, and focus return are unchanged; standard-flow step delta is
+zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, focus, read-only, disabled,
+  loading, pending, error, and rollback states keep the existing shared control
+  geometry and behavior. The icon adds no animation, so reduced-motion behavior
+  is unchanged.
+- Empty/no-priority remains a neutral flag paired with visible or accessible
+  `No priority` text. Assigned priority remains named in every accessible label
+  or adjacent visible option, so color is never the only meaning.
+- There is no destructive or permission state. No task value, ownership,
+  entitlement, persistence, browser route, capability, schema, or MCP contract
+  changes.
+
+### Verification plan
+
+- Update the shared Storybook interaction to assert the no-priority flag and
+  semantic color classes for assigned flags while retaining accessible names.
+- Update static task-card coverage to assert the Lucide flag instead of circle
+  styling, then run the shared UI tests and Storybook interactions.
+- Re-run focused Planner and Tasks priority journeys, including 375 px and
+  desktop rendering, followed by formatting, architecture, MCP, lint,
+  typecheck, and the relevant build gates.
+
 ## Narrow follow-up: near-transparent completed-card surfaces
 
 Reviewed: 2026-08-11
