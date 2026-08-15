@@ -1,12 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 
 import { MarkdownEditor, type MarkdownEditorProps } from "./markdown-editor";
 
 function ControlledEditor(props: MarkdownEditorProps) {
   const [value, setValue] = useState(props.value);
-  return <MarkdownEditor {...props} value={value} onValueChange={setValue} />;
+  return (
+    <div>
+      <MarkdownEditor {...props} value={value} onValueChange={setValue} />
+      <output data-testid="markdown-value" className="sr-only">
+        {value}
+      </output>
+    </div>
+  );
 }
 
 const meta = {
@@ -31,15 +38,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const WriteAndPreview: Story = {
+export const DirectFormatting: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = canvas.getByRole("textbox");
+    const editor = await canvas.findByRole("textbox", { name: "Notes" });
     await userEvent.click(editor);
     await userEvent.keyboard("{Control>}a{/Control}");
-    await userEvent.click(canvas.getByRole("button", { name: "Bold" }));
-    await expect(editor).toHaveValue("**Remember the launch brief.**");
-    await userEvent.click(canvas.getByRole("button", { name: "Preview" }));
+    await userEvent.click(await canvas.findByRole("button", { name: /bold/i }));
+    await waitFor(() =>
+      expect(canvas.getByTestId("markdown-value")).toHaveTextContent(
+        "**Remember the launch brief.**"
+      )
+    );
     await expect(canvas.getByText("Remember the launch brief.").tagName).toBe("STRONG");
   }
 };
@@ -51,10 +61,28 @@ export const NarrowViewport: Story = {
       "## Next step\n\n- Review the plan\n- Open https://example.com/launch/readiness/checklist"
   },
   play: async ({ canvasElement }) => {
-    const toolbar = within(canvasElement).getByRole("toolbar", {
-      name: "Notes Markdown formatting"
+    const canvas = within(canvasElement);
+    const editor = await canvas.findByRole("textbox", { name: "Notes" });
+    await expect(editor.closest("[data-slot='markdown-editor']")?.scrollWidth).toBeLessThanOrEqual(
+      (editor.closest("[data-slot='markdown-editor']")?.clientWidth ?? 0) + 1
+    );
+  }
+};
+
+export const GitHubFlavoredBlocks: Story = {
+  args: {
+    value:
+      "## Launch readiness\n\n- [ ] Review the **plan**\n- [x] Link the [brief](https://example.com/brief)\n\n| Owner | Status |\n| --- | --- |\n| Ana | Ready |\n\n> Keep the handoff concise.\n\n---\n\n```ts\nconst ready = true;\n```"
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const checklistItem = await canvas.findByRole("checkbox", {
+      name: "Mark complete: Review the plan"
     });
-    await expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth + 1);
+    await userEvent.click(checklistItem);
+    await waitFor(() =>
+      expect(canvas.getByTestId("markdown-value")).toHaveTextContent("* [x] Review the **plan**")
+    );
   }
 };
 
@@ -64,6 +92,6 @@ export const ReadOnly: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("textbox")).not.toBeInTheDocument();
     await expect(canvas.getByRole("link", { name: "brief" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Write" })).toBeDisabled();
+    await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
   }
 };

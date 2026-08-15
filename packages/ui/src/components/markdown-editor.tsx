@@ -1,235 +1,351 @@
 "use client";
 
 import {
-  BoldIcon,
-  Code2Icon,
-  EyeIcon,
-  ItalicIcon,
-  LinkIcon,
-  ListIcon,
-  ListOrderedIcon,
-  PencilIcon,
-  QuoteIcon,
-  StrikethroughIcon
-} from "lucide-react";
+  BlockNoteSchema,
+  createHeadingBlockSpec,
+  defaultBlockSpecs,
+  defaultInlineContentSpecs,
+  defaultStyleSpecs
+} from "@blocknote/core";
+import { en } from "@blocknote/core/locales";
 import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type Ref,
+  BasicTextStyleButton,
+  CreateLinkButton,
+  FormattingToolbar,
+  FormattingToolbarController,
+  useCreateBlockNote
+} from "@blocknote/react";
+import { BlockNoteView } from "@blocknote/shadcn";
+import {
+  Component,
+  type ClipboardEventHandler,
+  type DragEventHandler,
+  type FocusEvent,
+  type ReactNode,
   useEffect,
-  useImperativeHandle,
   useRef,
   useState
 } from "react";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
 import { MarkdownContent } from "./markdown-content";
-import { Textarea, type TextareaProps } from "./textarea";
+import { Textarea } from "./textarea";
 
-type MarkdownEditorCommand =
-  "bold" | "italic" | "strike" | "link" | "bullet" | "ordered" | "quote" | "code";
+const markdownSchema = BlockNoteSchema.create({
+  blockSpecs: {
+    paragraph: defaultBlockSpecs.paragraph,
+    heading: createHeadingBlockSpec({ allowToggleHeadings: false }),
+    quote: defaultBlockSpecs.quote,
+    bulletListItem: defaultBlockSpecs.bulletListItem,
+    numberedListItem: defaultBlockSpecs.numberedListItem,
+    checkListItem: defaultBlockSpecs.checkListItem,
+    codeBlock: defaultBlockSpecs.codeBlock,
+    divider: defaultBlockSpecs.divider,
+    table: defaultBlockSpecs.table,
+    image: defaultBlockSpecs.image
+  },
+  inlineContentSpecs: defaultInlineContentSpecs,
+  styleSpecs: {
+    bold: defaultStyleSpecs.bold,
+    italic: defaultStyleSpecs.italic,
+    strike: defaultStyleSpecs.strike,
+    code: defaultStyleSpecs.code
+  }
+});
 
-export type MarkdownEditorProps = Omit<TextareaProps, "value" | "onChange"> & {
-  ref?: Ref<HTMLTextAreaElement>;
+export type MarkdownEditorProps = {
+  id?: string;
   value: string;
   onValueChange: (value: string) => void;
+  onBlur?: (value: string) => void;
+  onPaste?: ClipboardEventHandler<HTMLElement>;
+  onDragOver?: DragEventHandler<HTMLElement>;
+  onDrop?: DragEventHandler<HTMLElement>;
   label?: string;
+  placeholder?: string;
+  maxLength?: number;
+  disabled?: boolean;
+  className?: string;
 };
 
-const commandDetails: Array<{
-  command: MarkdownEditorCommand;
-  label: string;
-  icon: typeof BoldIcon;
-}> = [
-  { command: "bold", label: "Bold", icon: BoldIcon },
-  { command: "italic", label: "Italic", icon: ItalicIcon },
-  { command: "strike", label: "Strikethrough", icon: StrikethroughIcon },
-  { command: "link", label: "Link", icon: LinkIcon },
-  { command: "bullet", label: "Bulleted list", icon: ListIcon },
-  { command: "ordered", label: "Numbered list", icon: ListOrderedIcon },
-  { command: "quote", label: "Quote", icon: QuoteIcon },
-  { command: "code", label: "Code", icon: Code2Icon }
-];
-
-function transformMarkdownSelection(
-  value: string,
-  start: number,
-  end: number,
-  command: MarkdownEditorCommand
-): { value: string; start: number; end: number } {
-  const selected = value.slice(start, end);
-  const wrap = (before: string, after = before, placeholder = "text") => {
-    const content = selected || placeholder;
-    return {
-      value: `${value.slice(0, start)}${before}${content}${after}${value.slice(end)}`,
-      start: start + before.length,
-      end: start + before.length + content.length
-    };
-  };
-
-  if (command === "bold") return wrap("**");
-  if (command === "italic") return wrap("_");
-  if (command === "strike") return wrap("~~");
-  if (command === "code") {
-    return selected.includes("\n") ? wrap("```\n", "\n```", "code") : wrap("`", "`", "code");
-  }
-  if (command === "link") {
-    const label = selected || "link text";
-    const prefix = `[${label}](`;
-    const href = "https://";
-    return {
-      value: `${value.slice(0, start)}${prefix}${href})${value.slice(end)}`,
-      start: start + prefix.length,
-      end: start + prefix.length + href.length
-    };
-  }
-
-  const lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
-  const lineEndIndex = value.indexOf("\n", end);
-  const lineEnd = lineEndIndex === -1 ? value.length : lineEndIndex;
-  const lines = value.slice(lineStart, lineEnd).split("\n");
-  const marker = command === "bullet" ? "- " : command === "quote" ? "> " : null;
-  const transformed = lines.map((line, index) => `${marker ?? `${index + 1}. `}${line}`).join("\n");
-  return {
-    value: `${value.slice(0, lineStart)}${transformed}${value.slice(lineEnd)}`,
-    start: lineStart,
-    end: lineStart + transformed.length
-  };
+function normalizeMarkdownValue(value: string): string {
+  return value.trimEnd();
 }
 
-export function MarkdownEditor({
-  ref,
+function labelChecklistControls(container: HTMLElement) {
+  for (const checkbox of container.querySelectorAll<HTMLInputElement>(
+    '.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]'
+  )) {
+    const item = checkbox.closest<HTMLElement>(
+      '.bn-block-content[data-content-type="checkListItem"]'
+    );
+    const text = item?.querySelector<HTMLElement>(".bn-inline-content")?.textContent?.trim();
+    checkbox.setAttribute(
+      "aria-label",
+      `${checkbox.checked ? "Mark incomplete" : "Mark complete"}: ${text || "Checklist item"}`
+    );
+  }
+}
+
+function SourceFallback({
+  id,
   value,
   onValueChange,
+  onBlur,
+  onPaste,
+  onDragOver,
+  onDrop,
   label = "Notes",
-  disabled = false,
-  className,
-  onKeyDown,
-  ...textareaProps
+  placeholder,
+  maxLength,
+  className
 }: MarkdownEditorProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [mode, setMode] = useState<"write" | "preview">(() => (disabled ? "preview" : "write"));
-  useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement);
+  return (
+    <Textarea
+      id={id}
+      value={value}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      aria-label={id ? undefined : label}
+      onChange={(event) => onValueChange(event.currentTarget.value)}
+      onBlur={(event) => onBlur?.(event.currentTarget.value)}
+      onPaste={onPaste}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      className={cn("min-h-36 resize-y", className)}
+    />
+  );
+}
+
+function MarkdownFormattingToolbar() {
+  return (
+    <FormattingToolbar>
+      <BasicTextStyleButton basicTextStyle="bold" />
+      <BasicTextStyleButton basicTextStyle="italic" />
+      <BasicTextStyleButton basicTextStyle="strike" />
+      <BasicTextStyleButton basicTextStyle="code" />
+      <CreateLinkButton />
+    </FormattingToolbar>
+  );
+}
+
+function RichMarkdownEditor(props: MarkdownEditorProps) {
+  const {
+    id,
+    value,
+    onValueChange,
+    onBlur,
+    onPaste,
+    onDragOver,
+    onDrop,
+    label = "Notes",
+    placeholder = "Add notes",
+    maxLength,
+    className
+  } = props;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const acceptedValueRef = useRef(value);
+  const suppressChangeRef = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [limitExceeded, setLimitExceeded] = useState(false);
+  const editor = useCreateBlockNote(
+    {
+      schema: markdownSchema,
+      animations: false,
+      dictionary: {
+        ...en,
+        placeholders: { ...en.placeholders, default: placeholder }
+      },
+      domAttributes: {
+        editor: {
+          ...(id ? { id } : {}),
+          "aria-label": label,
+          "aria-multiline": "true"
+        }
+      },
+      links: {
+        HTMLAttributes: {
+          target: "_blank",
+          rel: "noopener noreferrer"
+        }
+      },
+      tables: { headers: true }
+    },
+    [id, label, placeholder]
+  );
 
   useEffect(() => {
-    if (disabled) setMode("preview");
-  }, [disabled]);
+    const initialValue = acceptedValueRef.current;
+    const blocks = editor.tryParseMarkdownToBlocks(initialValue);
+    suppressChangeRef.current = true;
+    editor.replaceBlocks(editor.document, blocks);
+    setReady(true);
+    const frame = requestAnimationFrame(() => {
+      suppressChangeRef.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor]);
 
-  function keepTextareaFocus(event: MouseEvent<HTMLButtonElement>) {
-    if (mode === "write") event.preventDefault();
-  }
+  useEffect(() => {
+    if (!ready || value === acceptedValueRef.current) return;
+    const blocks = editor.tryParseMarkdownToBlocks(value);
+    suppressChangeRef.current = true;
+    editor.replaceBlocks(editor.document, blocks);
+    acceptedValueRef.current = value;
+    setLimitExceeded(false);
+    const frame = requestAnimationFrame(() => {
+      suppressChangeRef.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, ready, value]);
 
-  function applyCommand(command: MarkdownEditorCommand) {
-    const textarea = textareaRef.current;
-    if (!textarea || disabled || mode !== "write") return;
-    const next = transformMarkdownSelection(
-      value,
-      textarea.selectionStart ?? value.length,
-      textarea.selectionEnd ?? value.length,
-      command
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!ready || !container) return;
+    labelChecklistControls(container);
+    const observer = new MutationObserver(() => labelChecklistControls(container));
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [ready]);
+
+  function restoreAcceptedValue() {
+    suppressChangeRef.current = true;
+    editor.replaceBlocks(
+      editor.document,
+      editor.tryParseMarkdownToBlocks(acceptedValueRef.current)
     );
-    onValueChange(next.value);
     requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.setSelectionRange(next.start, next.end);
+      suppressChangeRef.current = false;
+      editor.focus();
     });
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-      const key = event.key.toLocaleLowerCase("en");
-      const command = key === "b" ? "bold" : key === "i" ? "italic" : key === "k" ? "link" : null;
-      if (command) {
-        event.preventDefault();
-        applyCommand(command);
-        return;
-      }
+  function handleChange() {
+    if (suppressChangeRef.current) return;
+    if (containerRef.current) labelChecklistControls(containerRef.current);
+    const markdown = normalizeMarkdownValue(editor.blocksToMarkdownLossy(editor.document));
+    if (maxLength !== undefined && markdown.length > maxLength) {
+      setLimitExceeded(true);
+      restoreAcceptedValue();
+      return;
     }
-    onKeyDown?.(event);
+    setLimitExceeded(false);
+    acceptedValueRef.current = markdown;
+    onValueChange(markdown);
   }
 
-  return (
-    <div
-      data-slot="markdown-editor"
-      data-mode={mode}
-      className="rounded-lg border border-input bg-background"
-    >
-      <div className="flex flex-wrap items-center gap-0.5 border-b border-border p-1">
-        <div
-          role="toolbar"
-          aria-label={`${label} Markdown formatting`}
-          className="flex flex-wrap gap-0.5"
-        >
-          {commandDetails.map(({ command, label: commandLabel, icon: Icon }) => (
-            <Button
-              key={command}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={disabled || mode !== "write"}
-              aria-label={commandLabel}
-              onMouseDown={keepTextareaFocus}
-              onClick={() => applyCommand(command)}
-            >
-              <Icon aria-hidden="true" />
-            </Button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-0.5" aria-label={`${label} editor mode`}>
-          <Button
-            type="button"
-            variant={mode === "write" ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={mode === "write"}
-            disabled={disabled}
-            onClick={() => {
-              setMode("write");
-              requestAnimationFrame(() => textareaRef.current?.focus());
-            }}
-          >
-            <PencilIcon aria-hidden="true" />
-            Write
-          </Button>
-          <Button
-            type="button"
-            variant={mode === "preview" ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={mode === "preview"}
-            onClick={() => setMode("preview")}
-          >
-            <EyeIcon aria-hidden="true" />
-            Preview
-          </Button>
-        </div>
-      </div>
+  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+    const nextTarget = event.relatedTarget;
+    if (
+      nextTarget instanceof Element &&
+      (containerRef.current?.contains(nextTarget) || editor.isWithinEditor(nextTarget))
+    ) {
+      return;
+    }
+    const markdown = normalizeMarkdownValue(editor.blocksToMarkdownLossy(editor.document));
+    if (maxLength !== undefined && markdown.length > maxLength) {
+      setLimitExceeded(true);
+      restoreAcceptedValue();
+      onBlur?.(acceptedValueRef.current);
+      return;
+    }
+    setLimitExceeded(false);
+    if (markdown !== acceptedValueRef.current) {
+      acceptedValueRef.current = markdown;
+      onValueChange(markdown);
+    }
+    onBlur?.(markdown);
+  }
 
-      {mode === "write" && !disabled ? (
-        <Textarea
-          {...textareaProps}
-          ref={textareaRef}
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onValueChange(event.currentTarget.value)}
-          onKeyDown={handleKeyDown}
-          className={cn(
-            "min-h-36 resize-y rounded-none border-0 shadow-none focus-visible:border-transparent focus-visible:ring-0",
-            className
-          )}
-        />
-      ) : (
-        <div
-          data-slot="markdown-editor-preview"
-          className={cn(
-            "min-h-36 p-3",
-            !value && "grid place-items-center text-sm text-muted-foreground"
-          )}
+  if (!ready) return <SourceFallback {...props} />;
+
+  return (
+    <div>
+      <div
+        ref={containerRef}
+        data-slot="markdown-editor"
+        onBlur={handleBlur}
+        onPaste={onPaste}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        className={cn(
+          "overflow-hidden rounded-lg border border-input bg-background focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50",
+          className
+        )}
+      >
+        <BlockNoteView
+          editor={editor}
+          editable
+          onChange={handleChange}
+          formattingToolbar={false}
+          sideMenu={false}
+          className="uredan-markdown-editor min-h-36 bg-transparent text-foreground"
         >
-          {value ? <MarkdownContent>{value}</MarkdownContent> : "Nothing to preview yet."}
-        </div>
-      )}
+          <FormattingToolbarController formattingToolbar={MarkdownFormattingToolbar} />
+        </BlockNoteView>
+      </div>
+      {limitExceeded ? (
+        <p role="alert" className="mt-1 text-xs text-error-foreground">
+          Notes can contain up to {maxLength?.toLocaleString("en")} characters.
+        </p>
+      ) : null}
     </div>
   );
 }
 
-export { transformMarkdownSelection };
+type EditorErrorBoundaryProps = {
+  fallback: ReactNode;
+  resetKey: string;
+  children: ReactNode;
+};
+
+class EditorErrorBoundary extends Component<EditorErrorBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidUpdate(previousProps: EditorErrorBoundaryProps) {
+    if (this.state.failed && previousProps.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+export function MarkdownEditor(props: MarkdownEditorProps) {
+  const { value, disabled = false, className } = props;
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+
+  if (disabled) {
+    return (
+      <div
+        data-slot="markdown-editor-readonly"
+        className={cn(
+          "min-h-36 rounded-lg border border-input bg-background p-3",
+          !value && "grid place-items-center text-sm text-muted-foreground",
+          className
+        )}
+      >
+        {value ? <MarkdownContent>{value}</MarkdownContent> : "No notes."}
+      </div>
+    );
+  }
+
+  const fallback = <SourceFallback {...props} />;
+  if (!mounted) return fallback;
+
+  return (
+    <EditorErrorBoundary fallback={fallback} resetKey={`${props.id ?? "notes"}:${value}`}>
+      <RichMarkdownEditor {...props} />
+    </EditorErrorBoundary>
+  );
+}
+
+export { labelChecklistControls, markdownSchema, normalizeMarkdownValue };
