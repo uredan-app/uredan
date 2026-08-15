@@ -2,8 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./context-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu";
 import {
   TaskStatusContextMenu,
+  TaskStatusDropdownMenu,
   TaskStatusPicker,
   type TaskStatusOption
 } from "./task-status-picker";
@@ -188,6 +190,32 @@ export const ContextMenuPropertyDisabled: Story = {
       "data-disabled"
     );
     fireEvent.keyDown(canvasElement.ownerDocument.activeElement ?? trigger, { key: "Escape" });
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+  }
+};
+
+export const MobileDropdownProperty: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: (args) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="min-h-11 rounded-md px-3">Task actions</DropdownMenuTrigger>
+      <DropdownMenuContent aria-label="Mobile task actions">
+        <TaskStatusDropdownMenu
+          value={args.value}
+          options={args.options}
+          onSelect={args.onSelect}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Task actions" }));
+    await userEvent.click(await body.findByRole("menuitem", { name: "Status" }));
+    const statusMenu = within(await body.findByRole("menu", { name: "Status" }));
+    await userEvent.click(statusMenu.getByRole("menuitem", { name: "Doing" }));
+    await expect(args.onSelect).toHaveBeenCalledWith(statuses[2]);
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   }
 };

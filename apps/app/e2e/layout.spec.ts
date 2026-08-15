@@ -388,6 +388,7 @@ test("task date and details surfaces stay within every supported viewport", asyn
   await expectNoDocumentOverflow(page);
 
   await page.keyboard.press("Escape");
+  if (isCompactLayout(page)) await page.keyboard.press("Escape");
   const inspector = plannerTaskInspector(page);
   if (!(await inspector.isVisible())) {
     await plannerTaskDetails(

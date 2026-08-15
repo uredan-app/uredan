@@ -18,6 +18,7 @@ import {
   plannerTask,
   plannerTaskDate,
   plannerTaskDayPicker,
+  plannerTaskDayOption,
   plannerTaskDetails,
   plannerTaskInspector,
   runsInteractionChecks
@@ -411,6 +412,68 @@ test("sets task status from the desktop Planner context menu", async ({ page }, 
   await expect(plannerActionStatus(page)).toContainText(`${title} moved to Done.`);
 });
 
+test("opens the complete single-task menu from the mobile ellipsis", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One 375 px touch reference covers the mobile task-actions menu."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoPlanner(page);
+
+  const title = "Shape the day before it shapes you";
+  const task = plannerTask(page, "demo-focus", "2026-07-27");
+  const trigger = task.getByRole("button", { name: `More actions for ${title}` });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await expect(menu).toBeVisible();
+  for (const action of [
+    "Open details",
+    "Duplicate task",
+    "Open in Codex",
+    "Mark complete",
+    "Copy as Markdown",
+    "Copy as plain text",
+    "List",
+    "Label",
+    "Priority",
+    "Status",
+    "Plan",
+    "Due date"
+  ]) {
+    const item = menu.getByRole("menuitem", { name: action, exact: true });
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeVisible();
+  }
+  const rootItems = menu.getByRole("menuitem");
+  for (let index = 0; index < (await rootItems.count()); index += 1) {
+    await expect
+      .poll(async () => (await rootItems.nth(index).boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(44);
+  }
+
+  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "- [ ] Shape the day before it shapes you\n    Choose the one outcome that would make today feel complete."
+  );
+
+  await trigger.click();
+  await menu.getByRole("menuitem", { name: "Plan", exact: true }).click();
+  const planMenu = page.getByRole("menu", { name: "Set planned date" });
+  await expect(planMenu.getByRole("menuitem", { name: "Tomorrow" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await plannerTaskDetails(page, "demo-focus", title, "2026-07-27").click();
+  await expect(page.getByRole("dialog", { name: `Task details for ${title}` })).toBeVisible();
+  await expectNoDocumentOverflow(page);
+});
+
 test("clears a confirmed completion from desktop task selection", async ({ page }, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-desktop-1280",
@@ -696,7 +759,13 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(copyAsMarkdown.locator('[data-slot="context-menu-shortcut"]')).toHaveText(
     /^(?:Ctrl|⌘)C$/
   );
-  await expect(menu.getByRole("menuitem", { name: /Tomorrow/ })).toContainText("T");
+  await menu.getByRole("menuitem", { name: "Plan", exact: true }).hover();
+  await expect(
+    page
+      .getByRole("menu", { name: "Plan", exact: true })
+      .getByRole("menuitem", { name: /Tomorrow/ })
+  ).toContainText("T");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();
 
@@ -706,7 +775,9 @@ test("runs frequent actions and opens the full task menu from a focused card", a
   await expect(details).toBeFocused();
 
   await page.keyboard.press("Meta+c");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `- [ ] ${title}\n    Choose the one outcome that would make today feel complete.`
+  );
   await expect(plannerActionStatus(page)).toContainText("Copied 1 task as Markdown.");
 
   await page.keyboard.press("e");
@@ -1845,7 +1916,7 @@ test("keeps an empty following-week Backlog compact until it has a task", async 
 
   await openPlannerTaskPlanning(page, "demo-focus", title, group);
   const dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
+  await plannerTaskDayOption(page, "Remove from plan").click();
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", group)).toHaveCount(0);
   if (await plannerTaskInspector(page).isVisible()) {
@@ -3665,8 +3736,21 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   await gotoPlanner(page);
 
   const taskCard = plannerTask(page, "demo-focus", "2026-07-27");
-  await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
-  const dayPicker = plannerTaskDayPicker(page);
+  if (isCompactLayout(page)) {
+    await plannerTaskDetails(
+      page,
+      "demo-focus",
+      "Shape the day before it shapes you",
+      "2026-07-27"
+    ).click();
+    await expect(plannerTaskInspector(page)).toBeVisible();
+    await plannerTaskInspector(page)
+      .getByRole("button", { name: /^Change task date/ })
+      .click();
+  } else {
+    await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
+  }
+  const dayPicker = page.getByRole("dialog", { name: /^(Move task|Plan task)$/ });
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
   const calendar = dayPicker.getByRole("group", { name: "Choose a date" });
@@ -3679,7 +3763,9 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
     "Moved Shape the day before it shapes you to Thursday, August 20, 2026."
   );
   if (await plannerTaskInspector(page).isVisible()) {
-    await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
+    await plannerTaskInspector(page)
+      .getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" })
+      .click();
   }
   await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
 
@@ -3714,8 +3800,7 @@ test("keeps each weekly backlog isolated while preserving it across navigation",
 
   const title = "Shape the day before it shapes you";
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
-  const dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: "This week’s backlog" }).click();
+  await plannerTaskDayOption(page, "This week’s backlog").click();
   if (await plannerTaskInspector(page).isVisible()) {
     await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
   }
@@ -3775,7 +3860,7 @@ test("moves a task from its date popover without a success notification", async 
   const title = "Shape the day before it shapes you";
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-27");
   let dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
+  await plannerTaskDayOption(page, /Tomorrow/).click();
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-27")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(1);
@@ -3792,7 +3877,7 @@ test("moves a task from its date popover without a success notification", async 
   }
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-28");
   dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: "Remove from plan" }).click();
+  await plannerTaskDayOption(page, "Remove from plan").click();
   await expect(dayPicker).toBeHidden();
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toHaveCount(0);
   await expect(plannerTask(page, "demo-focus", "braindump")).toBeAttached();
@@ -3859,7 +3944,7 @@ test("does not publish a late planner failure after navigation", async ({ page }
   await expect(appNotification(page)).toHaveCount(0);
 });
 
-test("rolls back a failed date change and explains it inside the open popover", async ({
+test("rolls back a failed date change and explains it at the originating surface", async ({
   page
 }, testInfo) => {
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
@@ -3869,23 +3954,34 @@ test("rolls back a failed date change and explains it inside the open popover", 
   await openPlannerTaskPlanning(page, "demo-focus", title);
   const trigger = plannerTaskDate(page, "demo-focus", title);
   const dayPicker = plannerTaskDayPicker(page);
-  await dayPicker.getByRole("button", { name: /Tomorrow/ }).click();
+  await plannerTaskDayOption(page, /Tomorrow/).click();
 
-  await expect(dayPicker).toBeVisible();
-  await expect(dayPicker.getByRole("alert")).toHaveText(
-    "Task date could not be changed. Try again."
-  );
+  if (isCompactLayout(page)) {
+    await expect(dayPicker).toBeHidden();
+    await expect(appNotification(page, "Task wasn’t moved")).toContainText(
+      "The task was not moved"
+    );
+  } else {
+    await expect(dayPicker).toBeVisible();
+    await expect(dayPicker.getByRole("alert")).toHaveText(
+      "Task date could not be changed. Try again."
+    );
+  }
   await expect(
     page.locator('[data-task-group="2026-07-27"] [data-task-id="demo-focus"]')
   ).toHaveCount(1);
   await expect(
     page.locator('[data-task-group="2026-07-28"] [data-task-id="demo-focus"]')
   ).toHaveCount(0);
-  await expect(appNotification(page)).toHaveCount(0);
+  if (!isCompactLayout(page)) await expect(appNotification(page)).toHaveCount(0);
 
-  await page.keyboard.press("Escape");
-  await expect(dayPicker).toBeHidden();
-  await expect(trigger).toBeFocused();
+  if (isCompactLayout(page)) {
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  } else {
+    await page.keyboard.press("Escape");
+    await expect(dayPicker).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
 });
 
 test("keeps assigned duration and scheduled time in one leading row", async ({
@@ -4116,7 +4212,7 @@ test("edits compact task properties without badges or task details", async ({ pa
   await expect(labels).toBeFocused();
 
   const mobilePlanning = task.getByRole("button", {
-    name: `More actions for ${title}. Change planned date`
+    name: `More actions for ${title}`
   });
   if (isCompactLayout(page)) {
     await expect(mobilePlanning).toBeVisible();
@@ -4409,12 +4505,25 @@ test("disables every planner mutation in the read-only fixture", async ({ page }
   await expect(
     taskCard.getByRole("button", { name: "Complete: Shape the day before it shapes you" })
   ).toBeDisabled();
-  await expect(
-    taskCard.getByRole("button", {
-      name: "More actions for Shape the day before it shapes you. Change planned date",
-      exact: true
-    })
-  ).toHaveCount(0);
+  const readOnlyActions = taskCard.getByRole("button", {
+    name: "More actions for Shape the day before it shapes you",
+    exact: true
+  });
+  if (isCompactLayout(page)) {
+    await expect(readOnlyActions).toBeVisible();
+    await readOnlyActions.click();
+    const readOnlyMenu = page.getByRole("menu", {
+      name: "Actions for Shape the day before it shapes you"
+    });
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
+    await expect(readOnlyMenu.getByRole("menuitem", { name: "Mark complete" })).toHaveAttribute(
+      "data-disabled"
+    );
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(readOnlyActions).toHaveCount(0);
+  }
   await expect(taskCard.getByRole("img", { name: "High priority" })).toBeVisible();
   await expect(
     taskCard.getByRole("button", {
@@ -5189,7 +5298,7 @@ test("provides one-day mobile navigation below the desktop breakpoint", async ({
   const mobileTask = plannerTask(page, "demo-focus", "2026-07-27");
   await expect(
     mobileTask.getByRole("button", {
-      name: "More actions for Shape the day before it shapes you. Change planned date"
+      name: "More actions for Shape the day before it shapes you"
     })
   ).toBeVisible();
   await plannerTaskDetails(

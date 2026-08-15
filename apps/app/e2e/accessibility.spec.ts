@@ -5,6 +5,7 @@ import {
   expectNoAxeViolations,
   gotoPlanner,
   gotoWebsite,
+  isCompactLayout,
   openPlannerTaskPlanning,
   plannerTaskDayPicker,
   plannerTaskDetails,
@@ -40,9 +41,15 @@ test("planner, date popover, and modal task details have no WCAG A/AA violations
   await expect(dayPicker).toBeVisible();
   await expect(dayPicker).not.toHaveAttribute("aria-modal", "true");
   await expect(dayPicker).toHaveCSS("opacity", "1");
-  await expectNoAxeViolations(page, '[data-slot="popover-content"]');
+  await expectNoAxeViolations(
+    page,
+    isCompactLayout(page)
+      ? '[data-slot="dropdown-menu-sub-content"]'
+      : '[data-slot="popover-content"]'
+  );
   await page.keyboard.press("Escape");
   await expect(dayPicker).toBeHidden();
+  if (isCompactLayout(page)) await page.keyboard.press("Escape");
 
   const inspector = plannerTaskInspector(page);
   if (!(await inspector.isVisible())) {

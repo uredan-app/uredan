@@ -8,14 +8,25 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger
 } from "./context-menu";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator
+} from "./dropdown-menu";
 import { LabelColorIcon } from "./task-label-picker";
 import {
   TaskActionsContextMenuContent,
+  TaskActionsDropdownMenu,
   TaskDueContextMenuSubmenu,
+  TaskDueDropdownMenuSubmenu,
   TaskLabelContextMenuSubmenu,
+  TaskLabelDropdownMenuSubmenu,
   TaskListContextMenuSubmenu,
+  TaskListDropdownMenuSubmenu,
   TaskPlanContextMenuSubmenu,
-  TaskPriorityContextMenuSubmenu
+  TaskPlanDropdownMenuSubmenu,
+  TaskPriorityContextMenuSubmenu,
+  TaskPriorityDropdownMenuSubmenu
 } from "./task-context-menu-actions";
 
 const meta = {
@@ -49,6 +60,7 @@ const dueOptions = [
   { value: null, label: "No due date" },
   { value: "2026-08-14", label: "Tomorrow" }
 ];
+const moveMobileTask = fn();
 
 export const SingleTask: Story = {
   render: (args) => (
@@ -154,5 +166,126 @@ export const MultipleReadOnlyTasks: Story = {
     const menu = await body.findByRole("menu");
     await waitFor(() => expect(menu).toBeVisible());
     await expect(body.queryByRole("menuitem", { name: "Open in Codex" })).not.toBeInTheDocument();
+  }
+};
+
+export const MobileSingleTask: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: (args) => (
+    <TaskActionsDropdownMenu
+      taskTitle={args.taskTitle}
+      completed={false}
+      mutationDisabled={false}
+      duplicate={args.duplicate}
+      onOpenInCodex={args.onOpenInCodex}
+      onOpenDetails={args.onOpenDetails}
+      onToggleCompletion={args.onToggleCompletion}
+      onCopy={args.onCopy}
+    >
+      <TaskListDropdownMenuSubmenu
+        options={[{ id: "work", name: "Work", icon: "briefcase", colorToken: "blue" }]}
+        onSelect={fn()}
+      />
+      <TaskLabelDropdownMenuSubmenu>
+        <DropdownMenuLabel>Global labels</DropdownMenuLabel>
+        <DropdownMenuCheckboxItem checked icon={<LabelColorIcon colorToken="violet" />}>
+          Deep work
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Work labels</DropdownMenuLabel>
+        <DropdownMenuCheckboxItem icon={<LabelColorIcon colorToken="amber" />}>
+          Review
+        </DropdownMenuCheckboxItem>
+      </TaskLabelDropdownMenuSubmenu>
+      <TaskPriorityDropdownMenuSubmenu onSelect={fn()} />
+      <TaskPlanDropdownMenuSubmenu options={planOptions} onSelect={moveMobileTask} />
+      <TaskDueDropdownMenuSubmenu options={dueOptions} onSelect={fn()} />
+    </TaskActionsDropdownMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "More actions for Prepare weekly review" });
+
+    await userEvent.click(trigger);
+    const rootMenu = await body.findByRole("menu", {
+      name: "Actions for Prepare weekly review"
+    });
+    for (const action of [
+      "Open details",
+      "Duplicate task",
+      "Open in Codex",
+      "Mark complete",
+      "Copy as Markdown",
+      "Copy as plain text",
+      "List",
+      "Label",
+      "Priority",
+      "Plan",
+      "Due date"
+    ]) {
+      await expect(within(rootMenu).getByRole("menuitem", { name: action })).toBeInTheDocument();
+    }
+    for (const item of within(rootMenu).getAllByRole("menuitem")) {
+      await waitFor(() => expect(item.getBoundingClientRect().height).toBeGreaterThanOrEqual(44));
+    }
+    await expect(rootMenu).toHaveClass("motion-reduce:transition-none");
+
+    const planTrigger = within(rootMenu).getByRole("menuitem", { name: "Plan" });
+    planTrigger.scrollIntoView({ block: "nearest" });
+    await userEvent.click(planTrigger);
+    const planMenu = within(await body.findByRole("menu", { name: "Set planned date" }));
+    await userEvent.click(planMenu.getByRole("menuitem", { name: "Tomorrow" }));
+    await expect(moveMobileTask).toHaveBeenCalledWith("2026-08-14");
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+  }
+};
+
+export const MobileReadOnlyTask: Story = {
+  ...MobileSingleTask,
+  render: (args) => (
+    <TaskActionsDropdownMenu
+      taskTitle={args.taskTitle}
+      completed
+      mutationDisabled
+      duplicate={{ ...args.duplicate, disabled: true }}
+      onOpenInCodex={args.onOpenInCodex}
+      onOpenDetails={args.onOpenDetails}
+      onToggleCompletion={args.onToggleCompletion}
+      onCopy={args.onCopy}
+    >
+      <TaskListDropdownMenuSubmenu options={[]} disabled onSelect={fn()} />
+      <TaskLabelDropdownMenuSubmenu disabled>
+        <DropdownMenuLabel>No labels available</DropdownMenuLabel>
+      </TaskLabelDropdownMenuSubmenu>
+      <TaskPriorityDropdownMenuSubmenu disabled onSelect={fn()} />
+      <TaskPlanDropdownMenuSubmenu options={planOptions} disabled onSelect={fn()} />
+      <TaskDueDropdownMenuSubmenu options={dueOptions} disabled onSelect={fn()} />
+    </TaskActionsDropdownMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "More actions for Prepare weekly review" })
+    );
+    const menu = within(
+      await body.findByRole("menu", { name: "Actions for Prepare weekly review" })
+    );
+    await expect(menu.getByRole("menuitem", { name: "Open details" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Open in Codex" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Copy as Markdown" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "Duplicate task" })).toHaveAttribute(
+      "data-disabled"
+    );
+    await expect(menu.getByRole("menuitem", { name: "Reopen" })).toHaveAttribute("data-disabled");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   }
 };

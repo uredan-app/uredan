@@ -781,6 +781,67 @@ test("duplicates one task from the shared desktop task menu", async ({ page }, t
   await expect(page.getByRole("status").filter({ hasText: `Duplicated ${title}.` })).toBeVisible();
 });
 
+test("uses the complete task-actions menu from the mobile ellipsis", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-mobile-375",
+    "One 375 px touch reference covers Tasks menu parity."
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: APP_URL });
+  await gotoTasks(page);
+
+  const title = "Review launch notes";
+  const trigger = page.getByRole("button", { name: `More actions for ${title}` });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const menu = page.getByRole("menu", { name: `Actions for ${title}` });
+  for (const action of [
+    "Open details",
+    "Duplicate task",
+    "Open in Codex",
+    "Mark complete",
+    "Copy as Markdown",
+    "Copy as plain text",
+    "List",
+    "Label",
+    "Priority",
+    "Status",
+    "Plan",
+    "Due date"
+  ]) {
+    const item = menu.getByRole("menuitem", { name: action, exact: true });
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeVisible();
+  }
+  await expect(page.getByRole("checkbox", { name: `Select ${title}` })).toHaveCount(0);
+
+  await menu.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`- [ ] ${title}`);
+
+  await trigger.click();
+  await menu.getByRole("menuitem", { name: "Priority", exact: true }).click();
+  await page
+    .getByRole("menu", { name: "Set priority" })
+    .getByRole("menuitem", { name: "High priority" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: `Priority for ${title}: High priority` })
+  ).toBeVisible();
+
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: `View details for ${title}` }).click();
+  await expect(page.getByRole("dialog", { name: `Task details for ${title}` })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    .toBe(true);
+});
+
 test("activates Tasks batch selection from native modifiers and right-click", async ({
   page,
   context

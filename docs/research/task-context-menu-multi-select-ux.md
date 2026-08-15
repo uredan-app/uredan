@@ -839,3 +839,117 @@ preparation path; multi-selection retains Markdown copy without gaining Codex.
 - Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
   Storybook interaction/accessibility coverage, app build, and affected
   Planner/Tasks Playwright tests.
+
+## 2026-08-15 mobile task-actions parity amendment
+
+### User outcome and frequency
+
+A mobile user can open the visible task-card ellipsis and reach the same
+applicable single-task actions as the desktop context menu. This is a frequent
+planning entry point and an occasional details, duplicate, completion, copy,
+Codex, List, Label, Priority, Status, or Due date entry point. Success means a
+375 px user no longer has to open task details to find actions already grouped
+on desktop, while ordinary card taps and completion controls keep their current
+meaning.
+
+### Existing journey and regression surface
+
+Before this amendment, the mobile ellipsis opened only the planned-date picker:
+**ellipsis -> destination**. Desktop right-click opened the complete
+single-task menu, while mobile users reached other properties through visible
+card controls or task details. After this amendment, the path is **ellipsis ->
+action** and planned-date movement becomes **ellipsis -> Plan -> destination**.
+The requested parity therefore adds one tap to the existing mobile placement
+shortcut; the explicit product direction accepts that recurring step in order
+to make the ellipsis one predictable task-actions entry point.
+The desktop menu's bounded relative and Backlog destinations remain in Plan;
+an arbitrary calendar date remains available through Open details -> Plan for,
+the same complete labelled field used on desktop.
+
+The regression surface is Planner, Braindump, and Tasks task cards at 375 px;
+the existing desktop fine-pointer menu; normal card tap-to-details; completion;
+nested property catalogs; read-only and offline disabling; optimistic rollback;
+checklist Markdown loading; focus return; touch target size; viewport collision
+handling; long titles; reduced motion; and horizontal overflow. Trash rows,
+multi-selection, Timeline blocks, and future-repeat projections keep their
+existing action contracts.
+
+### Current pattern evidence
+
+The shared desktop single-task menu already defines action order, icons,
+property submenus, mutation disabling, and Planner/Tasks parity. The visible
+mobile ellipsis already occupies the final task-card action slot with a 44 px
+effective target. The current Base UI Menu primitive already supplies anchored
+button activation, keyboard roving focus, nested submenus, Escape dismissal,
+collision handling, and focus return. This is a narrow extension of those exact
+accepted Uredan patterns, so another competitor comparison would not change the
+entry point or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Keep the ellipsis placement-only and require task details for other actions.
+   Rejected because it leaves the requested desktop/mobile capability gap.
+2. Add a second permanent task-card action beside the placement ellipsis.
+   Rejected because it duplicates overflow ownership and crowds every mobile
+   card.
+3. Enable long-press context menus on touch. Rejected because the gesture is
+   hidden, conflicts with scrolling and held-touch movement, and would not be
+   the requested visible ellipsis path.
+4. Replace the placement-only popover with one anchored Base UI menu that
+   mirrors the desktop single-task action composition. Selected because it
+   reuses the existing control and vocabulary without adding a destination,
+   modal, or task capability.
+
+### Recommended integration and before/after steps
+
+The ellipsis opens a shared mobile dropdown labelled **Actions for _task_**.
+Its root order matches the desktop single-task menu: Open details, Duplicate
+task, Open in Codex, Mark complete/Reopen, copy actions, then the Properties
+group containing List, Label, Priority, applicable Status, Plan, and Due date.
+Property choices use nested submenus backed by the same options and callbacks
+as desktop. Mobile remains single-task only; it gains neither modifier
+multi-selection nor Group as checklist through this control.
+
+The button remains visible only below 768 px and replaces the old planning
+popover in the same final card slot. Desktop keeps right-click, focused-card
+shortcuts, and its existing menu unchanged. No long-press behavior is enabled.
+
+### State, responsive, accessibility, and data contract
+
+- The ellipsis keeps a complete accessible name and at least a 44 x 44 px touch
+  target. The menu and nested submenus are viewport-bounded, vertically
+  scrollable when needed, and use 44 px mobile rows. Long names truncate without
+  hiding their accessible text.
+- Touch activates the menu by ordinary tap. Keyboard Enter/Space opens it,
+  arrows traverse it, Right/Left enter and leave submenus, and Escape returns
+  focus to the exact ellipsis trigger. Reduced motion removes popup movement.
+- Open details, copy, and Open in Codex remain available in read-only state.
+  Mutating root items and property submenus use the same pending, entitlement,
+  offline, and catalog-specific disabled rules as desktop. Missing labels or
+  Status options disable or omit only that submenu.
+- Empty/loading task collections have no task trigger. Selecting an async
+  action closes the menu and relies on the existing local-first confirmation,
+  field error, notification, conflict refresh, and rollback path. No new busy
+  surface or global spinner is introduced.
+- The menu contains no Trash or permanent-delete action. Duplicate retains its
+  active-copy semantics; completion and every property mutation remain
+  server-authoritative and owner-scoped. Copy and Codex remain explicit
+  presentation actions.
+- No schema, route, application capability, MCP tool, scope, entitlement,
+  ownership, persistence, or audit contract changes.
+
+### Verification plan
+
+- Storybook-test the shared mobile menu at a narrow viewport for root action
+  parity, nested property navigation, 44 px targets, disabled/read-only state,
+  Escape focus return, and reduced motion.
+- Browser-test Planner and Tasks at 375 px for the ellipsis menu, root and
+  property action parity, touch activation, focus return, no horizontal
+  overflow, and unchanged ordinary card tap. Exercise one mutation and one copy
+  action through the mobile entry point.
+- Retain desktop Planner and Tasks right-click, multi-selection, shortcuts,
+  property submenu, duplicate, copy, and Codex coverage. Re-run read-only and
+  offline regression checks.
+- Run format, architecture, MCP, lint, typecheck, focused app/UI tests,
+  Storybook interaction/accessibility coverage and build, app build, and the
+  affected Planner/Tasks Playwright projects.

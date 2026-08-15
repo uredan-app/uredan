@@ -93,6 +93,7 @@ import {
   DialogTitle,
   DismissibleAlphaBanner,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -114,24 +115,31 @@ import {
   SelectValue,
   TaskCard,
   TaskActionsContextMenuContent,
+  TaskActionsDropdownMenu,
   TaskDayPicker,
   TaskDetailsDialog,
   TaskDueContextMenuSubmenu,
+  TaskDueDropdownMenuSubmenu,
   TaskDurationPicker,
   TaskGroupingDialog,
   LabelColorIcon,
   TaskLabelPickerPopover,
   TaskLabelContextMenuSubmenu,
+  TaskLabelDropdownMenuSubmenu,
   TaskListIcon,
   TaskListContextMenuSubmenu,
+  TaskListDropdownMenuSubmenu,
   TaskList,
   TaskPlanContextMenuSubmenu,
+  TaskPlanDropdownMenuSubmenu,
   TaskPriorityContextMenuSubmenu,
+  TaskPriorityDropdownMenuSubmenu,
   TaskPriorityIndicator,
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
   TaskStatusContextMenu,
+  TaskStatusDropdownMenu,
   TaskStatusPicker,
   TaskLibrary,
   TASK_LABEL_COLOR_NAMES,
@@ -2752,6 +2760,17 @@ export function TasksClient({
       );
     } catch {
       setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
+    }
+  }
+
+  async function copyTask(task: PlannerTask, format: "markdown" | "plain") {
+    try {
+      await copyTasksToClipboard([task], format);
+      setStatusMessage(
+        `Copied ${task.title} as ${format === "markdown" ? "Markdown" : "plain text"}.`
+      );
+    } catch {
+      setStatusMessage(`${task.title} could not be copied. Nothing was copied.`);
     }
   }
 
@@ -5444,6 +5463,107 @@ export function TasksClient({
     );
   }
 
+  function renderTaskDropdownMenu(
+    task: PlannerTask,
+    contextMutationDisabled: boolean,
+    viewScoped: boolean,
+    className?: string
+  ) {
+    const taskList = task.listId
+      ? activeLists.find((candidate) => candidate.id === task.listId)
+      : undefined;
+    const taskListLabels = taskList
+      ? activeListLabels.filter((label) => label.listId === taskList.id)
+      : [];
+    const labelsAvailable = activeLabels.length + taskListLabels.length > 0;
+    const labelsOffline = mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled;
+
+    const renderLabelChoice = (labelOption: TaskLibraryLabel) => (
+      <DropdownMenuCheckboxItem
+        key={labelOption.id}
+        checked={task.labelIds?.includes(labelOption.id) ?? false}
+        icon={<LabelColorIcon colorToken={labelOption.colorToken} />}
+        disabled={
+          contextMutationDisabled ||
+          metadataLoading ||
+          labelsOffline ||
+          (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+        }
+        onCheckedChange={(checked) => {
+          void toggleTaskCardLabel(task, labelOption, checked, viewScoped).catch(() => undefined);
+        }}
+      >
+        {labelOption.name}
+      </DropdownMenuCheckboxItem>
+    );
+
+    return (
+      <TaskActionsDropdownMenu
+        taskTitle={task.title}
+        completed={task.completed}
+        mutationDisabled={contextMutationDisabled}
+        duplicate={{
+          disabled: contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online),
+          onSelect: () => duplicateTask(task)
+        }}
+        onOpenInCodex={() => openTaskInCodex(task)}
+        onOpenDetails={() => handleTaskActivation(task)}
+        onToggleCompletion={async () => {
+          await mutateTask(task, "complete", { completed: !task.completed }, viewScoped);
+        }}
+        onCopy={(format) => copyTask(task, format)}
+        className={className}
+      >
+        <TaskListDropdownMenuSubmenu
+          options={activeLists}
+          disabled={contextMutationDisabled || Boolean(task.parentTaskId)}
+          onSelect={(listId) => assignInspectedTaskList(task, listId, viewScoped)}
+        />
+        <TaskLabelDropdownMenuSubmenu
+          disabled={contextMutationDisabled || metadataLoading || !labelsAvailable}
+        >
+          {activeLabels.length > 0 ? (
+            <>
+              <DropdownMenuLabel>Global labels</DropdownMenuLabel>
+              {activeLabels.map(renderLabelChoice)}
+            </>
+          ) : null}
+          {activeLabels.length > 0 && taskListLabels.length > 0 ? <DropdownMenuSeparator /> : null}
+          {taskList && taskListLabels.length > 0 ? (
+            <>
+              <DropdownMenuLabel className="max-w-72 truncate">
+                {taskList.name} labels
+              </DropdownMenuLabel>
+              {taskListLabels.map(renderLabelChoice)}
+            </>
+          ) : null}
+        </TaskLabelDropdownMenuSubmenu>
+        <TaskPriorityDropdownMenuSubmenu
+          disabled={contextMutationDisabled}
+          onSelect={(priority) => updateInspectedTask(task, { priority }, viewScoped)}
+        />
+        <TaskStatusDropdownMenu
+          value={effectivePlannerTaskStatus(task) ?? null}
+          options={task.statusOptions ?? []}
+          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          onSelect={(status) => setInspectedTaskStatus(task, status, viewScoped)}
+        />
+        <TaskPlanDropdownMenuSubmenu
+          options={planningOptions}
+          disabled={contextMutationDisabled}
+          onSelect={(destination) => moveInspectedTask(task, destination, viewScoped)}
+        />
+        <TaskDueDropdownMenuSubmenu
+          options={dueOptions}
+          disabled={contextMutationDisabled}
+          onSelect={(dueDate) =>
+            setInspectedTaskDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null, viewScoped)
+          }
+        />
+      </TaskActionsDropdownMenu>
+    );
+  }
+
   function renderDesktopBraindumpTask(task: TaskCardTask) {
     const plannerTask = task as PlannerTask;
     const due = taskDueLabel(plannerTask, today);
@@ -8012,25 +8132,14 @@ export function TasksClient({
                                         : undefined
                                     }
                                     planningControl={
-                                      taskCardReadOnly ? undefined : (
-                                        <TaskDayPicker
-                                          value={
-                                            task.plannedDate ??
-                                            (task.backlogWeekStart
-                                              ? `backlog:${task.backlogWeekStart}`
-                                              : null)
-                                          }
-                                          options={planningOptions}
-                                          trigger="icon"
-                                          triggerIcon={<EllipsisIcon aria-hidden="true" />}
-                                          triggerLabel={`More actions for ${task.title}. Change planned date`}
-                                          title="Plan task"
-                                          className="md:hidden"
-                                          onSelect={(destination) =>
-                                            moveInspectedTask(task, destination)
-                                          }
-                                        />
-                                      )
+                                      taskSelectionMode || selectedView === "trash"
+                                        ? undefined
+                                        : renderTaskDropdownMenu(
+                                            task,
+                                            contextMutationDisabled,
+                                            true,
+                                            "md:hidden"
+                                          )
                                     }
                                     onEdit={(_, event) => handleTaskActivation(task, event)}
                                     onToggle={(selectedTask) => {
