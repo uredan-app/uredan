@@ -2,7 +2,7 @@
 
 Status: implementation gate
 
-Reviewed: 2026-08-14
+Reviewed: 2026-08-15
 
 Decision: [ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md)
 
@@ -20,21 +20,22 @@ editing a child property, and scheduling a child are occasional. Entry remains
 the parent's checklist progress action and the Checklist section in task
 details. No destination, modal, setup step, or permanent navigation is added.
 
-Success means a user can expand the parent card, see and directly complete its
-children, open a child in the existing task-details surface, set independent
-properties, and find a scheduled child in Planner without losing its parent
-context.
+Success means a user can expand the parent card, recognize every linked child
+as a task card, directly complete and edit its ordinary task properties, open
+the existing task-details surface for the complete field set, and find a
+scheduled child in Planner without losing its parent context.
 
 Step deltas:
 
-| Journey                                        |                 Before |                            After | Delta |
-| ---------------------------------------------- | ---------------------: | -------------------------------: | ----: |
-| Complete the parent                            |                      1 |                                1 |     0 |
-| Inspect checklist progress                     |              1 popover |               1 inline expansion |     0 |
-| Complete a checklist task from the parent card |                      2 |                                2 |     0 |
-| Open a checklist task's full details           |            unavailable |                                2 |   new |
-| Schedule a checklist task                      | convert, then schedule |            expand, then schedule |    -1 |
-| Change parent List                             |                      1 | 1; children follow automatically |     0 |
+| Journey                                        |                  Before |                             After | Delta |
+| ---------------------------------------------- | ----------------------: | --------------------------------: | ----: |
+| Complete the parent                            |                       1 |                                 1 |     0 |
+| Inspect checklist progress                     |               1 popover |                1 inline expansion |     0 |
+| Complete a checklist task from the parent card |                       2 |                                 2 |     0 |
+| Open a checklist task's full details           |             unavailable |            expand, then open card |   new |
+| Edit a visible child property                  | convert, then edit task | expand, then use the card control |    -1 |
+| Schedule a checklist task                      |  convert, then schedule | expand, then use Plan on the card |    -1 |
+| Change parent List                             |                       1 |  1; children follow automatically |     0 |
 
 ## Existing journey and regression surface
 
@@ -115,17 +116,27 @@ no longer fits this task.
    and applicable List labels/status ambiguous. The parent List is inherited
    and read-only. Label assignments remain child-specific from the global and
    inherited-List catalogs; assigning a List still does not auto-apply labels.
+8. Keep title-only rows and put task properties behind **Open task details**.
+   Rejected after implementation review because the expanded result still reads
+   as a text checklist, hides the feature's defining capabilities, and adds a
+   details-dialog round trip to routine planning.
 
 ## Recommended integration and before/after steps
 
-The parent's existing checklist progress action becomes a disclosure with
-`aria-expanded`. Activating it expands a nested, flat child list directly below
-the parent card without opening a popover or task details. The parent card and
-expanded list remain one semantic group. Each expanded row keeps the existing
-direct completion, title, reorder, and remove interactions and adds **Open task
-details**. The details dialog provides planned time, priority, due, labels,
-reminder, notes, status, attachments, and scheduling. The inherited List is
-visible but not editable. Repeat and Checklist are absent.
+The parent's existing checklist progress action is a disclosure with
+`aria-expanded`. Activating it expands a nested, flat child-card list directly
+below the parent without opening a popover or task details. The parent card and
+expanded list remain one semantic group. Each linked child uses the shared
+compact `TaskCard` anatomy and its completion, duration, priority, status, due,
+Labels, reminder-summary, and details behavior. Its inherited List remains
+visible without an assignment control. Repeat and Checklist are absent.
+
+Checklist order continues to use the existing labelled drag handle, touch hold,
+keyboard pickup/drop announcements, and Move up/Move down menu actions. The
+card exposes the normal Plan picker because a drag gesture inside the nested
+list means checklist reorder; scheduled copies elsewhere in Planner retain the
+ordinary card-surface placement drag. Legacy unlinked rows keep their existing
+inline title editor and Convert to task action.
 
 Opening a child uses the existing details dialog and same-document history. A
 child scheduled for a day or Backlog also appears there as a normal task card.
@@ -138,21 +149,21 @@ task behavior remain unchanged in this increment.
 
 ## State, responsive, accessibility, and data contract
 
-| Concern            | Required behavior                                                                                                                                                                                               |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop            | Disclosure expands children below the parent without covering adjacent cards. Child controls retain compact 32 px geometry and the normal card rhythm.                                                          |
-| Mobile/touch       | The same inline expansion uses one indentation cue, no horizontal nesting or overflow, at least 44 px targets, and touch scrolling before drag activation.                                                      |
-| Keyboard           | Disclosure is a button with `aria-expanded`/`aria-controls`. Tab enters children in visible order. Escape from child details returns to the invoking child; collapse returns focus to the parent disclosure.    |
-| Focus              | Existing add and remove focus rules remain. The disclosure retains focus when toggled.                                                                                                                          |
-| Loading            | Preserve the parent card and progress while a bounded nested skeleton loads. No route spinner or layout replacement.                                                                                            |
-| Empty              | No disclosure is rendered for zero children. Details keeps one Add checklist task action.                                                                                                                       |
-| Error              | Failed expansion keeps the parent usable with inline Retry. Failed property/list/lifecycle changes roll back only the affected authoritative mutation.                                                          |
-| Disabled/read-only | Expansion and reading remain available. Child mutations are disabled with the same surface-level reason as ordinary tasks.                                                                                      |
-| Offline            | The cached parent and its progress remain visible. Loading or changing canonical children requires the server and shows the existing reconnect/error guidance; no optimistic offline child mutation is added.   |
-| Rollback           | Creation/linking and parent-List cascade use the existing owner-locked mutation boundary. No half-linked visible state is returned.                                                                             |
-| Destructive        | Removing a child moves it to recoverable Trash and removes the active link; the checklist Undo action restores both. Parent Trash behavior is unchanged.                                                        |
-| Reduced motion     | Expansion changes immediately under reduced motion; otherwise use only the existing 120 ms disclosure opacity/height treatment without layout springing.                                                        |
-| Recurrence         | A checklist task cannot own recurrence or a checklist. A recurring parent does not copy canonical child tasks into its next occurrence. Existing legacy title-only templates remain readable during transition. |
+| Concern            | Required behavior                                                                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop            | Disclosure expands children below the parent without covering adjacent cards. Linked children reuse compact task-card geometry, property controls, and one restrained Stone nesting cue.                              |
+| Mobile/touch       | The same inline expansion uses one indentation cue, no horizontal nesting or overflow, at least 44 px targets, and touch scrolling before the labelled reorder handle activates.                                      |
+| Keyboard           | Disclosure is a button with `aria-expanded`/`aria-controls`. Tab enters each card and property control in normal task-card order. Reorder uses the labelled handle; Escape from details returns to the invoking card. |
+| Focus              | Existing add and remove focus rules remain. The disclosure retains focus when toggled.                                                                                                                                |
+| Loading            | Preserve the parent card and progress while each linked card keeps its title in a bounded card-shaped loading surface. No route spinner or layout replacement.                                                        |
+| Empty              | No disclosure is rendered for zero children. Details keeps one Add checklist task action.                                                                                                                             |
+| Error              | Failed child-card metadata keeps its checklist title and an inline Retry. Failed property or lifecycle changes roll back only the affected card and keep its control reachable.                                       |
+| Disabled/read-only | Expansion and reading remain available. Child mutations are disabled with the same surface-level reason as ordinary tasks.                                                                                            |
+| Offline            | The cached parent and its progress remain visible. Loading or changing canonical children requires the server and shows the existing reconnect/error guidance; no optimistic offline child mutation is added.         |
+| Rollback           | Creation/linking and parent-List cascade use the existing owner-locked mutation boundary. No half-linked visible state is returned.                                                                                   |
+| Destructive        | Removing a child moves it to recoverable Trash and removes the active link; the checklist Undo action restores both. Parent Trash behavior is unchanged.                                                              |
+| Reduced motion     | Expansion changes immediately under reduced motion; otherwise use only the existing 120 ms disclosure opacity/height treatment without layout springing.                                                              |
+| Recurrence         | A checklist task cannot own recurrence or a checklist. A recurring parent does not copy canonical child tasks into its next occurrence. Existing legacy title-only templates remain readable during transition.       |
 
 The additive nullable child reference reuses the existing owner-scoped
 checklist row, stable order, and version. A child remains a row in
@@ -183,8 +194,9 @@ canonical from creation.
   projection, scheduled child query eligibility, transactional List cascade,
   reminder behavior, child remove/Undo, and expand-only migration/forward-fix
   behavior.
-- Shared stories cover collapsed, loading, expanded, long titles, completed,
-  read-only, error, 375 px, keyboard focus, touch targets, and reduced motion.
+- Shared stories cover collapsed, loading, expanded canonical task cards,
+  legacy rows, long titles, completed, read-only, error, 375 px, keyboard
+  focus, touch targets, and reduced motion.
 - End to end, create children, expand/collapse a parent, complete and edit one,
   assign priority/labels/duration/reminder, schedule it, verify its day
   projection, change the parent List, remove/Undo,

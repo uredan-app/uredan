@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { TaskCard } from "./task-card";
 import { TaskChecklist } from "./task-checklist";
 
 const items = [
@@ -57,8 +58,43 @@ export const CanonicalTaskItems: Story = {
   args: {
     items: items.map((item) => ({ ...item, taskId: `task-${item.id}` }))
   },
+  render: (args) => (
+    <TaskChecklist
+      {...args}
+      renderItem={(item, { reorderControl, actionsControl }) => (
+        <TaskCard
+          task={{
+            id: item.taskId!,
+            title: item.title,
+            plannedMinutes: item.id === "item-2" ? 30 : null,
+            priority: item.id === "item-2" ? "medium" : "none",
+            completed: item.completed,
+            rolloverCount: 0,
+            listName: "Planning",
+            labels: item.id === "item-2" ? ["Deep work"] : []
+          }}
+          className="border-border shadow-none"
+          onEdit={() => args.onOpenTask?.(item)}
+          onToggle={() => args.onToggle(item, !item.completed)}
+          planningControl={
+            <div className="flex items-center gap-0.5">
+              {reorderControl}
+              {actionsControl}
+            </div>
+          }
+        />
+      )}
+    />
+  ),
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("article")).toHaveLength(2);
+    await expect(canvas.queryByRole("textbox", { name: "Checklist item 2" })).toBeNull();
+    await expect(canvas.getByText("30m")).toBeVisible();
+    await expect(canvas.getByText("Deep work")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Complete: Share the notes" }));
+    await expect(args.onToggle).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, true);
+
     await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
     const menu = within(canvasElement.ownerDocument.body);
     await userEvent.click(await menu.findByRole("menuitem", { name: "Open task details" }));
@@ -66,6 +102,10 @@ export const CanonicalTaskItems: Story = {
       ...items[1],
       taskId: "task-item-2"
     });
+
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Move up" }));
+    await expect(args.onMove).toHaveBeenCalledWith({ ...items[1], taskId: "task-item-2" }, 0);
   }
 };
 

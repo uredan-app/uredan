@@ -1353,15 +1353,19 @@ priority, planned duration, placement, scheduled time, due date/time, labels,
 reminder, and attachments. They inherit the parent's List and applicable
 List-scoped label/status catalogs; List is visible but not independently
 editable. They cannot repeat or own another checklist. Parent completion never
-blocks on child state. Long titles wrap in full. Pointer and touch reorder use
-the labelled handle; a linked item's More menu keeps Open task details, Move
-up, Move down, and Delete together as the keyboard/no-drag path. Legacy rows
-retain Convert to task. Addition, completion, rename, reorder, delete, and Undo
-use the same focus and server-authoritative rollback rules as ordinary task
-fields. The Checklist header offers Copy before Add item, and task Markdown nests child
-titles and completion under the parent so exported context is not lost. The
-full relationship, projection, recurrence, lifecycle, and legacy-transition
-contract is recorded in
+blocks on child state. Long titles wrap in full. Expanded linked children reuse
+the ordinary compact task-card anatomy, direct property controls, details
+activation, accessible names, and touch targets. Their explicit Plan control
+avoids overloading checklist reorder: pointer, touch, and keyboard reorder use
+the labelled handle, while the More menu keeps Open task details, Move up, Move
+down, and Delete together as the keyboard/no-drag path. A scheduled projection
+elsewhere retains ordinary Planner card-surface drag behavior. Legacy rows
+retain their inline editor and Convert to task. Addition, completion, rename,
+reorder, delete, and Undo use the same focus and server-authoritative rollback
+rules as ordinary task fields. The Checklist header offers Copy before Add
+item, and task Markdown nests child titles and completion under the parent so
+exported context is not lost. The full relationship, projection, recurrence,
+lifecycle, and legacy-transition contract is recorded in
 [`checklist-task-cards-ux.md`](../research/checklist-task-cards-ux.md) and
 [ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md).
 

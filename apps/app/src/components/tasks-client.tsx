@@ -1168,6 +1168,7 @@ export function TasksClient({
   function renderTaskChecklistControl(task: PlannerTask, disabled: boolean) {
     const progress = task.checklistProgress;
     if (!progress) return null;
+    const list = activeLists.find((candidate) => candidate.id === task.listId) ?? null;
     return (
       <TaskAdvancedProperties
         task={task}
@@ -1177,8 +1178,14 @@ export function TasksClient({
         readOnly={disabled}
         online={mode === "mock" || offlineQuickAdd.online}
         display="checklist"
+        list={list}
+        planningOptions={planningOptions}
+        dueOptions={dueOptions}
+        aiSuggestionsEnabled={aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online}
+        labelOptions={allActiveLabels}
         onTaskCreated={mergeChecklistCreatedTask}
         onOpenTask={openTaskInspector}
+        onChecklistTaskChange={mergeTaskLocally}
         onTaskMetadataChange={updateTaskMetadata}
       />
     );

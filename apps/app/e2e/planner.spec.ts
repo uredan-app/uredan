@@ -3306,12 +3306,23 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   const expandedChecklist = parentCard.getByRole("region", {
     name: "Checklist for Shape the day before it shapes you"
   });
-  await expect(expandedChecklist.getByRole("textbox", { name: "Checklist item 1" })).toHaveValue(
-    "Draft the outline"
-  );
-  await expect(expandedChecklist.getByRole("textbox", { name: "Checklist item 2" })).toHaveValue(
-    "Share outline"
-  );
+  await expect(expandedChecklist.locator("[data-checklist-task-card]")).toHaveCount(2);
+  await expect(
+    expandedChecklist.getByRole("button", {
+      name: "View details for Draft the outline",
+      exact: true
+    })
+  ).toBeVisible();
+  await expect(
+    expandedChecklist.getByRole("button", {
+      name: "View details for Share outline",
+      exact: true
+    })
+  ).toBeVisible();
+  await expect(
+    expandedChecklist.getByRole("button", { name: "Reorder Share outline" })
+  ).toBeVisible();
+  await expect(expandedChecklist.getByRole("textbox", { name: /Checklist item/ })).toHaveCount(0);
   if (isCompactLayout(page)) {
     const disclosureBounds = await checklistTrigger.boundingBox();
     expect(disclosureBounds).not.toBeNull();
@@ -3350,6 +3361,53 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     .filter({ hasText: "Share outline" });
   const shareOutlineTaskId = await shareOutlineItem.getAttribute("data-task-id");
   expect(shareOutlineTaskId).not.toBeNull();
+
+  await shareOutlineItem
+    .getByRole("button", { name: "Planned time for Share outline: Not set" })
+    .click();
+  const childDuration = page.getByRole("dialog", { name: "Planned time" });
+  await childDuration.getByLabel("Minutes").fill("30");
+  await childDuration.getByRole("button", { name: "Save" }).click();
+  await expect(
+    shareOutlineItem.getByRole("button", {
+      name: "Planned time for Share outline: 30 minutes"
+    })
+  ).toBeVisible();
+
+  await shareOutlineItem
+    .getByRole("button", { name: "Priority for Share outline: No priority" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Priority" })
+    .getByRole("button", { name: "Medium priority" })
+    .click();
+  await expect(
+    shareOutlineItem.getByRole("button", {
+      name: "Priority for Share outline: Medium priority"
+    })
+  ).toBeVisible();
+
+  await shareOutlineItem
+    .getByRole("button", { name: "Labels for Share outline: No labels" })
+    .click();
+  await page.getByRole("checkbox", { name: "Apply Deep work" }).click();
+  await page.keyboard.press("Escape");
+  await expect(
+    shareOutlineItem.getByRole("button", { name: "Labels for Share outline: Deep work" })
+  ).toBeVisible();
+
+  await shareOutlineItem.getByRole("button", { name: "Plan Share outline" }).click();
+  await page
+    .getByRole("dialog", { name: "Plan task" })
+    .getByRole("button", { name: "Tomorrow" })
+    .click();
+  const scheduledChild = plannerTask(page, shareOutlineTaskId!, "2026-07-28");
+  if (isCompactLayout(page)) {
+    await expect(scheduledChild).toHaveCount(1);
+  } else {
+    await expect(scheduledChild).toBeVisible();
+  }
+
   await shareOutlineItem.getByRole("button", { name: "More actions for Share outline" }).click();
   await page.getByRole("menuitem", { name: "Open task details" }).click();
 
@@ -3366,45 +3424,20 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
   );
   await expect(childInspector.getByRole("button", { name: "Add repeat" })).toHaveCount(0);
 
-  await childInspector
-    .getByRole("button", { name: "Planned time for Share outline: Not set" })
-    .click();
-  const childDuration = page.getByRole("dialog", { name: "Planned time" });
-  await childDuration.getByLabel("Minutes").fill("30");
-  await childDuration.getByRole("button", { name: "Save" }).click();
   await expect(
     childInspector.getByRole("button", { name: "Planned time for Share outline: 30 minutes" })
   ).toBeVisible();
 
-  await childInspector
-    .getByRole("button", { name: "Priority for Share outline: No priority" })
-    .click();
-  await page
-    .getByRole("dialog", { name: "Priority" })
-    .getByRole("button", { name: "Medium priority" })
-    .click();
   await expect(
     childInspector.getByRole("button", { name: "Priority for Share outline: Medium priority" })
   ).toBeVisible();
 
-  await childInspector.getByRole("button", { name: "Labels for Share outline: No labels" }).click();
-  await expect(page.getByRole("checkbox", { name: "Apply Deep work" })).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  await childInspector.getByRole("button", { name: /^Change task date:/ }).click();
-  await page
-    .getByRole("dialog", { name: /^(Move task|Plan task)$/ })
-    .getByRole("button", { name: "Tomorrow" })
-    .click();
   await expect(
     childInspector.getByRole("button", { name: "Change task date: Tomorrow" })
   ).toBeVisible();
-  const scheduledChild = plannerTask(page, shareOutlineTaskId!, "2026-07-28");
-  if (isCompactLayout(page)) {
-    await expect(scheduledChild).toHaveCount(1);
-  } else {
-    await expect(scheduledChild).toBeVisible();
-  }
+  await expect(
+    childInspector.getByRole("button", { name: "Labels for Share outline: Deep work" })
+  ).toBeVisible();
 
   await childInspector.getByRole("button", { name: "Add reminder" }).click();
   await childInspector.getByLabel("Reminder date").fill("2099-07-28");
