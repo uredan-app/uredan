@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-10
+- Amended: 2026-08-15
 - Partially supersedes:
   [ADR 0013](./0013-personal-task-system-and-navigation.md),
   [ADR 0014](./0014-advanced-personal-task-workflows.md),
@@ -64,6 +65,14 @@ Due date nested submenus also used by multi-selection. Open details and
 Duplicate remain single-only; Group as checklist remains multi-only. Every
 mutation continues through the existing owner-scoped capability and preserves
 read-only, offline, rollback, and focus behavior.
+
+Below 768 px, the visible task-card ellipsis opens the same applicable
+single-task action composition through an anchored Base UI menu. It includes
+the single-task root actions and List, Label, Priority, applicable Status, Plan,
+and Due date submenus while omitting multi-selection-only actions. This replaces
+the placement-only ellipsis popover, so planning becomes ellipsis, Plan, then
+destination. Mobile does not enable long-press context menus or modifier
+selection.
 
 When Tasks selection mode is active, expose **Select all filtered tasks**.
 Unlike the desktop modifier shortcut's visible-row selection, this explicit

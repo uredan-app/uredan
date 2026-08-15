@@ -154,6 +154,7 @@ import {
   DialogHeader,
   DialogTitle,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -172,23 +173,30 @@ import {
   LabelColorIcon,
   TaskCard,
   TaskActionsContextMenuContent,
+  TaskActionsDropdownMenu,
   TaskCompletionCelebration,
   TaskDayPicker,
   TaskDurationPicker,
   TaskGroupingDialog,
   TaskLabelPickerPopover,
   TaskLabelContextMenuSubmenu,
+  TaskLabelDropdownMenuSubmenu,
   TaskList,
   TaskListContextMenuSubmenu,
+  TaskListDropdownMenuSubmenu,
   TaskListIcon,
   TaskPlanContextMenuSubmenu,
+  TaskPlanDropdownMenuSubmenu,
   TaskPriorityContextMenuSubmenu,
+  TaskPriorityDropdownMenuSubmenu,
   TaskPriorityPicker,
   TaskRecurrencePopover,
   TaskScheduledTimePicker,
   TaskStatusContextMenu,
+  TaskStatusDropdownMenu,
   TaskStatusPicker,
   TaskDueContextMenuSubmenu,
+  TaskDueDropdownMenuSubmenu,
   TrialBanner,
   buttonVariants,
   cn,
@@ -216,7 +224,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CreditCardIcon,
-  EllipsisIcon,
   InboxIcon,
   LogOutIcon,
   Maximize2Icon,
@@ -650,12 +657,14 @@ export type SortableTaskProps = {
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
   onContextMenuOpen: (task: PlannerTask) => void;
   onOpenInCodex: (task: PlannerTask) => void | Promise<void>;
+  onCopyTask: (task: PlannerTask, format: "markdown" | "plain") => void | Promise<void>;
   onCopySelection: (format: "markdown" | "plain") => void | Promise<void>;
   onDuplicate: (task: PlannerTask) => void | Promise<void>;
   duplicateDisabled: boolean;
   onGroupSelection: () => void;
   groupingDisabled: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
+  onToggleFromMenu: (task: PlannerTask) => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
   onAssignSelectionList: (listId: string | null) => void | Promise<void>;
   onToggleSelectionLabel: (label: TaskLabelOption, selected: boolean) => void | Promise<void>;
@@ -713,12 +722,14 @@ export function SortableTask({
   onEdit,
   onContextMenuOpen,
   onOpenInCodex,
+  onCopyTask,
   onCopySelection,
   onDuplicate,
   duplicateDisabled,
   onGroupSelection,
   groupingDisabled,
   onToggleSelectionCompletion,
+  onToggleFromMenu,
   onMoveSelection,
   onAssignSelectionList,
   onToggleSelectionLabel,
@@ -796,6 +807,11 @@ export function SortableTask({
   const { globalLabels: contextGlobalLabels, listLabels: contextListLabels } =
     taskContextLabelGroups(labelOptions, contextList?.id ?? null);
   const contextLabelCount = contextGlobalLabels.length + contextListLabels.length;
+  const { globalLabels: mobileGlobalLabels, listLabels: mobileListLabels } = taskContextLabelGroups(
+    resolvedLabelOptions,
+    list?.id ?? null
+  );
+  const mobileLabelCount = mobileGlobalLabels.length + mobileListLabels.length;
 
   return (
     <div
@@ -977,19 +993,101 @@ export function SortableTask({
               )
             }
             planningControl={
-              readOnly ? undefined : (
-                <TaskDayPicker
-                  value={taskGroup(task) === BRAINDUMP_GROUP ? null : taskGroup(task)}
+              <TaskActionsDropdownMenu
+                taskTitle={task.title}
+                completed={task.completed}
+                mutationDisabled={inlinePropertiesDisabled}
+                duplicate={{
+                  disabled: duplicateDisabled,
+                  onSelect: () => onDuplicate(task)
+                }}
+                onOpenInCodex={() => onOpenInCodex(task)}
+                onOpenDetails={() => onEdit(task)}
+                onToggleCompletion={() => onToggleFromMenu(task)}
+                onCopy={(format) => onCopyTask(task, format)}
+                className="md:hidden"
+              >
+                <TaskListDropdownMenuSubmenu
+                  options={listOptions}
+                  disabled={inlinePropertiesDisabled || Boolean(task.parentTaskId)}
+                  onSelect={(listId) => onAssignList(task, listId)}
+                />
+                <TaskLabelDropdownMenuSubmenu
+                  disabled={
+                    inlinePropertiesDisabled ||
+                    labelsLoading ||
+                    labelsOffline ||
+                    mobileLabelCount === 0
+                  }
+                >
+                  {mobileGlobalLabels.length > 0 ? (
+                    <DropdownMenuLabel>Global labels</DropdownMenuLabel>
+                  ) : null}
+                  {mobileGlobalLabels.map((labelOption) => (
+                    <DropdownMenuCheckboxItem
+                      key={labelOption.id}
+                      checked={task.labelIds?.includes(labelOption.id) ?? false}
+                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                      disabled={inlinePropertiesDisabled || labelsLoading || labelsOffline}
+                      onCheckedChange={(checked) => {
+                        void Promise.resolve(onToggleLabel(task, labelOption, checked)).catch(
+                          () => undefined
+                        );
+                      }}
+                    >
+                      {labelOption.name}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  {mobileGlobalLabels.length > 0 && mobileListLabels.length > 0 ? (
+                    <DropdownMenuSeparator />
+                  ) : null}
+                  {mobileListLabels.length > 0 ? (
+                    <DropdownMenuLabel>{list?.name} labels</DropdownMenuLabel>
+                  ) : null}
+                  {mobileListLabels.map((labelOption) => (
+                    <DropdownMenuCheckboxItem
+                      key={labelOption.id}
+                      checked={task.labelIds?.includes(labelOption.id) ?? false}
+                      icon={<LabelColorIcon colorToken={labelOption.colorToken ?? "stone"} />}
+                      disabled={
+                        inlinePropertiesDisabled ||
+                        labelsLoading ||
+                        labelsOffline ||
+                        listLabelsOffline
+                      }
+                      onCheckedChange={(checked) => {
+                        void Promise.resolve(onToggleLabel(task, labelOption, checked)).catch(
+                          () => undefined
+                        );
+                      }}
+                    >
+                      {labelOption.name}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </TaskLabelDropdownMenuSubmenu>
+                <TaskPriorityDropdownMenuSubmenu
+                  disabled={inlinePropertiesDisabled}
+                  onSelect={(priority) => onUpdate(task, { priority })}
+                />
+                <TaskStatusDropdownMenu
+                  value={projectedTask.status ?? null}
+                  options={task.statusOptions ?? []}
+                  disabled={inlinePropertiesDisabled || listLabelsOffline}
+                  onSelect={(status) => onSetStatus(task, status)}
+                />
+                <TaskPlanDropdownMenuSubmenu
                   options={dayOptions}
-                  trigger="icon"
-                  triggerIcon={<EllipsisIcon aria-hidden="true" />}
-                  triggerLabel={`More actions for ${task.title}. Change planned date`}
-                  title="Plan task"
                   disabled={inlinePropertiesDisabled || placementPending}
-                  className="md:hidden"
                   onSelect={(destination) => onMove(task, destination)}
                 />
-              )
+                <TaskDueDropdownMenuSubmenu
+                  options={dueOptions}
+                  disabled={inlinePropertiesDisabled}
+                  onSelect={(dueDate) =>
+                    onSetDue(task, dueDate, dueDate ? (task.dueTime ?? null) : null)
+                  }
+                />
+              </TaskActionsDropdownMenu>
             }
           />
           <button

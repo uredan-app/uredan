@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-14
-- Amended: 2026-08-14
+- Amended: 2026-08-15
 - Extends:
   [ADR 0012](./0012-mcp-first-application-access.md),
   [ADR 0013](./0013-personal-task-system-and-navigation.md), and
@@ -13,8 +13,9 @@
 Uredan's product contract excludes a general in-product AI assistant and keeps
 provider-neutral MCP as the application boundary for authenticated task
 capabilities. The product direction now includes one smaller explicit workflow:
-continue an individual task in the local Codex app from either the task's
-existing desktop context menu or the focused task-details header.
+continue an individual task in the local Codex app from the task's existing
+desktop context menu, visible mobile ellipsis menu, or focused task-details
+header.
 
 This is not an automatic delegation or a new task capability. Codex deep links
 prefill a composer without sending it. Uredan cannot discover a user's absolute
@@ -26,9 +27,10 @@ regression plan are recorded in
 ## Decision
 
 Uredan accepts one provider-specific, presentation-only action named **Open in
-Codex** in the existing desktop single-task context menu and task-details
-header. The details-header action is available at every viewport; narrow
-layouts may use the labelled external-link icon without visible button text.
+Codex** in the existing desktop single-task context menu, visible mobile
+ellipsis menu, and task-details header. The details-header action is available
+at every viewport; narrow layouts may use the labelled external-link icon
+without visible button text.
 
 Activating it prepares the selected task through the same Markdown formatter as
 **Copy as Markdown**, including completion state, notes, and nested checklist
@@ -43,8 +45,8 @@ history, or other hidden metadata.
 Codex presents the prompt in a new local chat composer. The user reviews and
 submits it there. Uredan does not automatically send content, create or track a
 Codex thread, infer completion, or mutate the task. Multi-selection does not
-gain the action; mobile reaches it only through the explicit task-details
-header rather than a long-press menu.
+gain the action. Mobile reaches it through either the visible task-card
+ellipsis or the explicit task-details header, never through a long-press menu.
 
 The action is an allowed presentation integration rather than an authenticated
 user-data or workflow capability. It therefore adds no application schema,

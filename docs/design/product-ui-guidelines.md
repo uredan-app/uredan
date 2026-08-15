@@ -262,12 +262,13 @@ visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
 **In progress**, and **Complete**, returns focus to its trigger, and uses the
 existing field-scoped pending, failure, read-only, and rollback behavior.
-The desktop single-task context menu repeats Status as a nested property
-submenu with the same category grouping, named color cues, lifecycle mutation,
-read-only/offline disabling, and focus-return behavior. Multi-task menus do not
-offer Status because selected tasks may resolve to different List-specific
-workflow catalogs. Mobile keeps the visible card and details pickers instead of
-gaining a long-press context menu.
+The desktop single-task context menu and visible mobile ellipsis menu repeat
+Status as a nested property submenu with the same category grouping, named
+color cues, lifecycle mutation, read-only/offline disabling, and focus-return
+behavior. Multi-task menus do not offer Status because selected tasks may
+resolve to different List-specific workflow catalogs. Mobile retains visible
+card and details pickers and uses the ellipsis for the same applicable
+single-task actions; it does not gain a long-press context menu.
 Automatic default assignment is a separate per-List option and remains off
 until the owner enables it; otherwise the property reads **Add status** until a
 value is chosen. Apply task choices optimistically and reconcile in the
@@ -1153,8 +1154,11 @@ same owner-scoped mutation path as the corresponding inline or explicit batch
 control.
 Clipboard actions are presentation-only. Mutating actions remain disabled for
 read-only rows and use the existing optimistic, server-authoritative task
-paths. Do not enable the context menu's long-press behavior below 768 px;
-mobile keeps the visible ellipsis and normal tap behavior. Context-menu
+paths. Do not enable the context menu's long-press behavior below 768 px. The
+visible mobile ellipsis opens an anchored single-task actions menu with the
+same root actions and applicable nested properties as the desktop single-task
+menu; mobile keeps ordinary tap behavior and does not gain modifier
+multi-selection. Context-menu
 selection disables inline property editing until selection is cleared, while
 keeping the same controls, padding, and control slots rendered. Dragging any
 selected Planner card or focusing its card-sized keyboard Move control treats
@@ -1286,8 +1290,9 @@ remains pending until server acknowledgement. Storage failure keeps the draft
 available for copy rather than claiming success.
 
 Every pointer drag action has a keyboard equivalent through the card-level Move
-control. On mobile, the task ellipsis exposes a compact non-drag destination
-list; on every viewport the labelled task-details field remains available:
+control. On mobile, the task ellipsis exposes the applicable single-task action
+menu; **Plan** contains the compact non-drag destination list. On every
+viewport the labelled task-details field remains available:
 
 - Move to Today or Tomorrow.
 - Move to the visible week's Backlog.
@@ -1337,10 +1342,11 @@ day and a swipe right returns one day; week boundaries retain the same selected
 weekday context by loading the adjacent calendar week.
 
 Task planning dates and weekly backlog keys are date-only values. The mobile
-ellipsis placement action and task-details placement field open an anchored
-popover with a short single-line destination list, a divider, and the explicit
-shared shadcn Calendar. Do not duplicate the visible week's seven days as
-verbose action rows above the calendar.
+ellipsis menu's **Plan** submenu exposes the same bounded relative and Backlog
+destinations as the desktop single-task menu. The task-details placement field
+opens an anchored popover with a short single-line destination list, a divider,
+and the explicit shared shadcn Calendar for any valid date. Do not duplicate
+the visible week's seven days as verbose action rows above the calendar.
 User-facing date inputs must compose that Calendar rather than use a native
 `input[type="date"]`, so keyboard, touch, focus, and visual behavior stay
 consistent across browsers. Selecting a destination commits immediately,
@@ -1406,6 +1412,8 @@ same Markdown task export as **Copy as Markdown**, adds the explicit Uredan task
 ID, and opens a reviewable unsent local composer through the accepted deep-link
 handoff in ADR 0033. At narrow widths it may show only the labelled external-link
 icon with the shared hover explanation while retaining a 44 px touch target.
+The same action is available from the visible mobile task ellipsis as part of
+single-task desktop/mobile action parity.
 Preparing checklist content may make only that action pending; failure keeps the
 dialog open, returns focus to the action, and reports one inline retryable error.
 The action remains presentation-only and never changes task state, logs the

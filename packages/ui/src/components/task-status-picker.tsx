@@ -12,6 +12,13 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger
 } from "./context-menu";
+import {
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger
+} from "./dropdown-menu";
 import { InlineError } from "./inline-error";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { TASK_LABEL_COLOR_CLASS_NAMES, type TaskLabelColorToken } from "./task-label-picker";
@@ -127,6 +134,61 @@ function TaskStatusContextMenu({
         })}
       </ContextMenuSubContent>
     </ContextMenuSub>
+  );
+}
+
+function TaskStatusDropdownMenu({
+  value,
+  options,
+  onSelect,
+  disabled = false
+}: TaskStatusContextMenuProps) {
+  const unavailable = disabled || options.length === 0;
+
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<CircleDotIcon />} disabled={unavailable}>
+        Status
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Status">
+        {statusCategories.map((category) => {
+          const statuses = options.filter((option) => option.category === category);
+          if (statuses.length === 0) return null;
+          return (
+            <div key={category} role="group" aria-label={categoryLabels[category]}>
+              <DropdownMenuLabel>{categoryLabels[category]}</DropdownMenuLabel>
+              {statuses.map((status) => (
+                <DropdownMenuItem
+                  key={status.id}
+                  icon={
+                    <CircleIcon
+                      className={cn(
+                        "fill-current stroke-current",
+                        TASK_LABEL_COLOR_CLASS_NAMES[status.colorToken]
+                      )}
+                    />
+                  }
+                  disabled={unavailable}
+                  aria-current={status.id === value?.id ? "true" : undefined}
+                  onClick={() => {
+                    void Promise.resolve(onSelect(status)).catch(() => undefined);
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{status.name}</span>
+                  {status.id === value?.id ? (
+                    <CheckIcon
+                      aria-hidden="true"
+                      data-task-status-current
+                      className="ml-auto size-4 shrink-0"
+                    />
+                  ) : null}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 
@@ -253,4 +315,4 @@ function TaskStatusPicker({
   );
 }
 
-export { TaskStatusContextMenu, TaskStatusIndicator, TaskStatusPicker };
+export { TaskStatusContextMenu, TaskStatusDropdownMenu, TaskStatusIndicator, TaskStatusPicker };

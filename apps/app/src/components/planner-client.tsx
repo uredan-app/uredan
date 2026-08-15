@@ -1476,6 +1476,17 @@ export function PlannerClient({
     }
   }
 
+  async function copyTask(task: PlannerTask, format: "markdown" | "plain") {
+    try {
+      await copyTasksToClipboard([task], format);
+      setActionAnnouncement(
+        `Copied ${task.title} as ${format === "markdown" ? "Markdown" : "plain text"}.`
+      );
+    } catch {
+      setActionAnnouncement(`${task.title} could not be copied. Nothing was copied.`);
+    }
+  }
+
   async function openTaskInCodex(task: PlannerTask) {
     try {
       await openCodexTaskHandoff(task);
@@ -4363,12 +4374,16 @@ export function PlannerClient({
       onEdit: (selectedTask, event) => handleTaskActivation(selectedTask, group, event),
       onContextMenuOpen: handleTaskContextMenuOpen,
       onOpenInCodex: openTaskInCodex,
+      onCopyTask: copyTask,
       onCopySelection: copySelectedTasks,
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || quickAddOffline || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
       groupingDisabled: readOnly || quickAddOffline || placementControlsDisabled,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
+      onToggleFromMenu: async (selectedTask) => {
+        await toggleTask(selectedTask);
+      },
       onMoveSelection: moveSelectedTasks,
       onAssignSelectionList: assignSelectedTasksToList,
       onToggleSelectionLabel: toggleLabelForSelectedTasks,

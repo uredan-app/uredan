@@ -8,6 +8,7 @@ import {
   CopyIcon,
   CopyPlusIcon,
   ExternalLinkIcon,
+  EllipsisIcon,
   FileTextIcon,
   FlagIcon,
   FolderInputIcon,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { buttonVariants } from "./button";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -26,15 +28,33 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger
 } from "./context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger
+} from "./dropdown-menu";
 import type { TaskDayOption } from "./task-day-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TASK_PRIORITY_OPTIONS, TaskPriorityIndicator } from "./task-property-controls";
 import type { TaskPriority } from "./task-card";
+import { cn } from "../lib/utils";
 
 type TaskMenuAction = {
   disabled?: boolean;
   onSelect: () => void | Promise<void>;
 };
+
+function runTaskMenuAction(action: () => void | Promise<void>) {
+  void Promise.resolve()
+    .then(action)
+    .catch(() => undefined);
+}
 
 export type TaskActionsContextMenuContentProps = {
   taskTitle: string;
@@ -115,6 +135,91 @@ export function TaskActionsContextMenuContent({
       <ContextMenuLabel>Properties</ContextMenuLabel>
       {children}
     </ContextMenuContent>
+  );
+}
+
+export type TaskActionsDropdownMenuProps = {
+  taskTitle: string;
+  completed: boolean;
+  mutationDisabled: boolean;
+  duplicate: TaskMenuAction;
+  onOpenInCodex: () => void | Promise<void>;
+  onOpenDetails: () => void;
+  onToggleCompletion: () => void | Promise<void>;
+  onCopy: (format: "markdown" | "plain") => void | Promise<void>;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  children: ReactNode;
+};
+
+export function TaskActionsDropdownMenu({
+  taskTitle,
+  completed,
+  mutationDisabled,
+  duplicate,
+  onOpenInCodex,
+  onOpenDetails,
+  onToggleCompletion,
+  onCopy,
+  onOpenChange,
+  className,
+  children
+}: TaskActionsDropdownMenuProps) {
+  return (
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger
+        aria-label={`More actions for ${taskTitle}`}
+        className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), className)}
+      >
+        <EllipsisIcon aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        aria-label={`Actions for ${taskTitle}`}
+        tabIndex={0}
+        className="max-h-[var(--available-height)] w-[min(18rem,calc(100vw-1rem))] overscroll-contain overflow-y-auto"
+      >
+        <DropdownMenuLabel className="max-w-72 truncate">{taskTitle}</DropdownMenuLabel>
+        <DropdownMenuItem icon={<FileTextIcon />} onClick={onOpenDetails}>
+          Open details
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon={<CopyPlusIcon />}
+          disabled={duplicate.disabled}
+          onClick={() => runTaskMenuAction(duplicate.onSelect)}
+        >
+          Duplicate task
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon={<ExternalLinkIcon />}
+          onClick={() => runTaskMenuAction(onOpenInCodex)}
+        >
+          Open in Codex
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon={<CheckIcon />}
+          disabled={mutationDisabled}
+          onClick={() => runTaskMenuAction(onToggleCompletion)}
+        >
+          {completed ? "Reopen" : "Mark complete"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon={<CopyIcon />}
+          onClick={() => runTaskMenuAction(() => onCopy("markdown"))}
+        >
+          Copy as Markdown
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon={<CopyIcon />}
+          onClick={() => runTaskMenuAction(() => onCopy("plain"))}
+        >
+          Copy as plain text
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Properties</DropdownMenuLabel>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -266,5 +371,147 @@ export function TaskDueContextMenuSubmenu({
         ))}
       </ContextMenuSubContent>
     </ContextMenuSub>
+  );
+}
+
+export function TaskListDropdownMenuSubmenu({
+  options,
+  disabled,
+  onSelect
+}: {
+  options: readonly TaskContextMenuListOption[];
+  disabled?: boolean;
+  onSelect: (listId: string | null) => void | Promise<void>;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<FolderInputIcon />} disabled={disabled}>
+        List
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Assign List">
+        <DropdownMenuItem
+          icon={<TaskListIcon variant="none" />}
+          disabled={disabled}
+          onClick={() => runTaskMenuAction(() => onSelect(null))}
+        >
+          No list
+        </DropdownMenuItem>
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.id}
+            icon={<TaskListIcon icon={option.icon} colorToken={option.colorToken} />}
+            disabled={disabled}
+            onClick={() => runTaskMenuAction(() => onSelect(option.id))}
+          >
+            {option.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+export function TaskLabelDropdownMenuSubmenu({
+  disabled,
+  children
+}: {
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<TagIcon />} disabled={disabled}>
+        Label
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Change labels">{children}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+export function TaskPriorityDropdownMenuSubmenu({
+  disabled,
+  onSelect
+}: {
+  disabled?: boolean;
+  onSelect: (priority: TaskPriority) => void | Promise<void>;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<FlagIcon />} disabled={disabled}>
+        Priority
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Set priority">
+        {TASK_PRIORITY_OPTIONS.map((option) => (
+          <DropdownMenuItem
+            key={option.value}
+            icon={<TaskPriorityIndicator priority={option.value} decorative />}
+            disabled={disabled}
+            onClick={() => runTaskMenuAction(() => onSelect(option.value))}
+          >
+            {option.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+export function TaskPlanDropdownMenuSubmenu({
+  options,
+  disabled,
+  onSelect
+}: {
+  options: readonly TaskDayOption[];
+  disabled?: boolean;
+  onSelect: (destination: string | null) => void | Promise<void>;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<CalendarDaysIcon />} disabled={disabled}>
+        Plan
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Set planned date">
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.value ?? "none"}
+            icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+            disabled={disabled}
+            onClick={() => runTaskMenuAction(() => onSelect(option.value))}
+          >
+            {option.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+export function TaskDueDropdownMenuSubmenu({
+  options,
+  disabled,
+  onSelect
+}: {
+  options: readonly TaskDayOption[];
+  disabled?: boolean;
+  onSelect: (dueDate: string | null) => void | Promise<void>;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={<CalendarClockIcon />} disabled={disabled}>
+        Due date
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label="Set due date">
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.value ?? "none"}
+            icon={option.value === null ? <CalendarMinusIcon /> : <CalendarClockIcon />}
+            disabled={disabled}
+            onClick={() => runTaskMenuAction(() => onSelect(option.value))}
+          >
+            {option.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }

@@ -39,8 +39,15 @@ test("honors reduced-motion preferences on app overlays and website actions", as
 
   const task = plannerTask(page, "demo-focus");
   await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
-  await expectReducedTransition(page.locator('[data-slot="popover-content"]'));
+  await expectReducedTransition(
+    page.locator(
+      isCompactLayout(page)
+        ? '[data-slot="dropdown-menu-sub-content"]'
+        : '[data-slot="popover-content"]'
+    )
+  );
   await page.keyboard.press("Escape");
+  if (isCompactLayout(page)) await page.keyboard.press("Escape");
   if (await plannerTaskInspector(page).isVisible()) {
     await plannerTaskInspector(page)
       .getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" })
@@ -142,7 +149,9 @@ test("matches the approved planner, date picker, task details, and website visua
   await openPlannerTaskPlanning(page, "demo-focus", "Shape the day before it shapes you");
   const dayPicker = plannerTaskDayPicker(page);
   await expect(dayPicker).toBeVisible();
-  await dayPicker.getByRole("group", { name: "Choose a date" }).scrollIntoViewIfNeeded();
+  if (!isCompactLayout(page)) {
+    await dayPicker.getByRole("group", { name: "Choose a date" }).scrollIntoViewIfNeeded();
+  }
   await expect(page).toHaveScreenshot("task-day-picker.png", denseOverlayScreenshotOptions);
   await page.keyboard.press("Escape");
 

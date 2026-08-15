@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { EllipsisIcon } from "lucide-react";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { PlannedRepeatTaskCard, TaskCard } from "./task-card";
@@ -11,6 +10,7 @@ import { TaskLabelPickerPopover } from "./task-label-picker";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
 import { TaskRecurrencePopover } from "./task-recurrence-control";
 import { TaskScheduledTimePicker } from "./task-scheduled-time-picker";
+import { TaskActionsDropdownMenu, TaskPlanDropdownMenuSubmenu } from "./task-context-menu-actions";
 
 const task = {
   id: "task-1",
@@ -807,23 +807,40 @@ export const MobileUnsetControlsStayVisible: Story = {
   }
 };
 
-export const MobilePlanningMenu: Story = {
+export const MobileActionsMenu: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {
     planningControl: (
-      <TaskDayPicker
-        value={null}
-        options={[
-          { value: "2026-08-01", label: "Today" },
-          { value: null, label: "No planned day" }
-        ]}
-        trigger="icon"
-        triggerIcon={<EllipsisIcon aria-hidden="true" />}
-        triggerLabel={`More actions for ${task.title}. Change planned date`}
-        title="Plan task"
-        onSelect={planTask}
-      />
+      <TaskActionsDropdownMenu
+        taskTitle={task.title}
+        completed={false}
+        mutationDisabled={false}
+        duplicate={{ onSelect: fn() }}
+        onOpenInCodex={fn()}
+        onOpenDetails={fn()}
+        onToggleCompletion={fn()}
+        onCopy={fn()}
+      >
+        <TaskPlanDropdownMenuSubmenu
+          options={[
+            { value: "2026-08-01", label: "Today" },
+            { value: null, label: "No planned day" }
+          ]}
+          onSelect={planTask}
+        />
+      </TaskActionsDropdownMenu>
     )
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: `More actions for ${task.title}` });
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await body.findByRole("menu", { name: `Actions for ${task.title}` });
+    await waitFor(() => expect(menu).toBeVisible());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
   }
 };
 
