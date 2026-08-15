@@ -100,6 +100,7 @@ import {
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
+import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import { millisecondsUntilNextDateInTimeZone } from "@/lib/zoned-date";
 import { useCompletionCelebrationPreference } from "@/lib/completion-celebration-preference";
 import { move } from "@dnd-kit/helpers";
@@ -131,6 +132,8 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
   DayColumn,
+  DAY_TASK_SORT_OPTIONS,
+  DayTaskSortMenu,
   DayTimeBreakdown,
   DayTimeline,
   DismissibleAlphaBanner,
@@ -184,6 +187,7 @@ import {
   type QuickAddOperationKeys,
   type QuickAddSubmitResult,
   type BraindumpCompletedStatus,
+  type DayTaskSortOption,
   type DayTimeBreakdownItem,
   type DayTimelineEvent,
   type TaskLabelOption,
@@ -493,6 +497,7 @@ export function PlannerClient({
   const [deletingTask, setDeletingTask] = useState(false);
   const placementPendingRef = useRef(false);
   const [placementPending, setPlacementPending] = useState(false);
+  const [sortingDay, setSortingDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { planningIncrementMinutes, workingHours } = usePlannerPreferences({
     mode,
@@ -615,6 +620,7 @@ export function PlannerClient({
         ]
       : []
   );
+  const [listOrderAvailable, setListOrderAvailable] = useState(mode === "mock");
   const [quickAddLabels, setQuickAddLabels] = useState<TaskLabelOption[]>([]);
   const [listScopedLabels, setListScopedLabels] = useState<TaskLabelOption[]>([]);
   const allTaskLabels = useMemo(
@@ -900,7 +906,7 @@ export function PlannerClient({
           }>;
         }>(response)
       )
-      .then(({ lists }) =>
+      .then(({ lists }) => {
         setQuickAddLists(
           lists
             .filter((list) => !list.archivedAt)
@@ -911,10 +917,12 @@ export function PlannerClient({
               colorToken: list.colorToken,
               version: list.version
             }))
-        )
-      )
+        );
+        setListOrderAvailable(true);
+      })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        setListOrderAvailable(false);
         setNotice("Lists could not be loaded for Quick Add. Default capture is still available.");
       });
     return () => controller.abort();
@@ -1888,6 +1896,7 @@ export function PlannerClient({
       dueTime: input.dueTime ?? null,
       completed: false,
       rolloverCount: 0,
+      createdAt: new Date().toISOString(),
       sortKey: firstDestinationTask ? firstDestinationTask.sortKey - 1024 : 1024,
       organizationSortKey:
         group === BRAINDUMP_GROUP
@@ -2192,6 +2201,7 @@ export function PlannerClient({
         dueTime: value.dueTime,
         completed: false,
         rolloverCount: 0,
+        createdAt: new Date().toISOString(),
         sortKey: firstPlanningTask ? firstPlanningTask.sortKey - 1024 : 1024,
         organizationSortKey:
           firstOrganizationTask?.organizationSortKey != null
@@ -3277,6 +3287,7 @@ export function PlannerClient({
       taskIds?: readonly string[];
       announceSuccess?: boolean;
       notifyFailure?: boolean;
+      failureTitle?: string;
     } = {}
   ): Promise<boolean> {
     if (!requireCompletePlannerRangeForPlacement()) return false;
@@ -3383,7 +3394,7 @@ export function PlannerClient({
         const conflictMessage = reconcileTaskSystemConflict(error, { contextual: true });
         if (options.notifyFailure !== false) {
           showPlannerNotification(() => {
-            notifications.error("Task wasn’t moved", {
+            notifications.error(options.failureTitle ?? "Task wasn’t moved", {
               id: "planner-task-placement",
               description: conflictMessage ?? failureDescription
             });
@@ -3393,6 +3404,47 @@ export function PlannerClient({
       }
     } finally {
       if (ownsPlacementLock) releasePlacementLock();
+    }
+  }
+
+  async function sortDayTasks(date: string, option: DayTaskSortOption): Promise<void> {
+    if (!ensureWritable()) return;
+    const currentTasks = groupsRef.current[date] ?? [];
+    if (!canSortUnscheduledDayTasks(currentTasks)) return;
+
+    const sortedTasks = sortUnscheduledDayTasks(
+      currentTasks,
+      option,
+      quickAddLists.map(({ id }) => id)
+    );
+    const label = DAY_TASK_SORT_OPTIONS.find((candidate) => candidate.value === option)!.label;
+    const accessibleDate = dateLabels[date] ?? date;
+    if (sortedTasks.every((task, index) => task.id === currentTasks[index]?.id)) {
+      setActionAnnouncement(`${accessibleDate} is already sorted by ${label.toLowerCase()}.`);
+      return;
+    }
+
+    setSortingDay(date);
+    try {
+      await persistReorder(
+        [
+          {
+            plannedDate: date,
+            backlogWeekStart: null,
+            taskIds: sortedTasks.map(({ id }) => id)
+          }
+        ],
+        `Sorted flexible tasks for ${accessibleDate} by ${label.toLowerCase()}.`,
+        "The previous day order was restored. Try again.",
+        {
+          taskIds: currentTasks
+            .filter((task) => task.plannedStartMinutes == null)
+            .map(({ id }) => id),
+          failureTitle: "Tasks weren’t sorted"
+        }
+      );
+    } finally {
+      setSortingDay(null);
     }
   }
 
@@ -5270,20 +5322,34 @@ export function PlannerClient({
                                   : null
                               }
                               headerAction={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  data-plan-day={date}
-                                  aria-label={`Plan ${dateLabels[date] ?? date}`}
-                                  title={`Plan ${dateLabels[date] ?? date}`}
-                                  className="h-8 gap-1.5 px-2 text-xs"
-                                  disabled={!dateLoaded}
-                                  onClick={() => openDayPlan(date)}
-                                >
-                                  <CalendarClockIcon className="size-3.5" aria-hidden="true" />
-                                  Plan
-                                </Button>
+                                <div className="flex items-center gap-1">
+                                  <DayTaskSortMenu
+                                    dateLabel={dateLabels[date] ?? date}
+                                    busy={sortingDay === date}
+                                    listSortAvailable={listOrderAvailable}
+                                    disabled={
+                                      readOnly ||
+                                      (placementControlsDisabled && sortingDay !== date) ||
+                                      !dateLoaded ||
+                                      !canSortUnscheduledDayTasks(dayTasks)
+                                    }
+                                    onSort={(option) => sortDayTasks(date, option)}
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    data-plan-day={date}
+                                    aria-label={`Plan ${dateLabels[date] ?? date}`}
+                                    title={`Plan ${dateLabels[date] ?? date}`}
+                                    className="h-8 gap-1.5 px-2 text-xs"
+                                    disabled={!dateLoaded}
+                                    onClick={() => openDayPlan(date)}
+                                  >
+                                    <CalendarClockIcon className="size-3.5" aria-hidden="true" />
+                                    Plan
+                                  </Button>
+                                </div>
                               }
                               isToday={date === today}
                               isPast={date < today}
@@ -5524,19 +5590,34 @@ export function PlannerClient({
             className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 flex items-center gap-2 md:hidden"
           >
             {plannerMode === "tasks" && mobileView === "planner" && !showWeeklyBacklog ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon"
-                data-plan-day={selectedDate}
-                aria-label={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
-                title={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
-                disabled={!selectedPlannerGroupLoaded}
-                onClick={() => openDayPlan(selectedDate)}
-                className="size-10 rounded-full border border-border shadow-md"
-              >
-                <CalendarClockIcon className="size-4" aria-hidden="true" />
-              </Button>
+              <>
+                <DayTaskSortMenu
+                  variant="mobile"
+                  dateLabel={dateLabels[selectedDate] ?? selectedDate}
+                  busy={sortingDay === selectedDate}
+                  listSortAvailable={listOrderAvailable}
+                  disabled={
+                    readOnly ||
+                    (placementControlsDisabled && sortingDay !== selectedDate) ||
+                    !selectedPlannerGroupLoaded ||
+                    !canSortUnscheduledDayTasks(groups[selectedDate] ?? [])
+                  }
+                  onSort={(option) => sortDayTasks(selectedDate, option)}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  data-plan-day={selectedDate}
+                  aria-label={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
+                  title={`Plan ${dateLabels[selectedDate] ?? selectedDate}`}
+                  disabled={!selectedPlannerGroupLoaded}
+                  onClick={() => openDayPlan(selectedDate)}
+                  className="size-10 rounded-full border border-border shadow-md"
+                >
+                  <CalendarClockIcon className="size-4" aria-hidden="true" />
+                </Button>
+              </>
             ) : null}
             <Button
               data-quick-add-trigger

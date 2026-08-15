@@ -62,6 +62,7 @@ function plannerTask(task: BrowserTaskPayload) {
     completed: task.completedAt !== null,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey,
+    createdAt: task.createdAt,
     version: task.version,
     listId: task.listId,
     organizationSortKey: task.organizationSortKey,

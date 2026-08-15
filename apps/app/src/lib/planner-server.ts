@@ -175,6 +175,7 @@ function serializeTask(
     completedAt: task.completedAt?.toISOString() ?? null,
     rolloverCount: task.rolloverCount,
     sortKey: task.sortKey,
+    createdAt: task.createdAt.toISOString(),
     version: task.version,
     listId: task.listId,
     organizationSortKey: task.organizationSortKey,

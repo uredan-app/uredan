@@ -84,7 +84,8 @@ export function legacyPlannerTask(task: Task): PlannerTask {
     backlogWeekStart: task.backlogWeekStart,
     completed: task.completedAt !== null,
     rolloverCount: task.rolloverCount,
-    sortKey: task.sortKey
+    sortKey: task.sortKey,
+    createdAt: task.createdAt.toISOString()
   };
 }
 

@@ -368,12 +368,13 @@ Desktop planner:
   keeps the day's canonical, reorderable task cards on the left and a
   vertically scrollable 24-hour scale on the right. It does not add a top-level
   destination or replace the continuous rail.
-- On desktop fine pointers, keep each day's **Plan** action visually quiet until
-  its day header is hovered or contains keyboard focus. The planned-time total
-  remains visible at the header's trailing edge. Place Plan immediately before
-  that total so hiding or revealing the action never offsets the total. Do not
-  remove Plan from the tab order; focusing the action reveals it. Coarse
-  pointers keep it visible because hover is unavailable.
+- On desktop fine pointers, keep each day's **Sort** and **Plan** actions
+  visually quiet until its day header is hovered or contains keyboard focus.
+  The planned-time total remains visible at the header's trailing edge. Place
+  Sort, then Plan, immediately before that total so hiding or revealing the
+  actions never offsets the total. Do not remove either action from the tab
+  order; focusing one reveals the action group. Coarse pointers keep it visible
+  because hover is unavailable.
 - Desktop task-list mode may toggle a bounded **Timeline** inspector at the
   right edge without replacing or nesting the continuous planner scroller. It
   follows the leading visible Planner day, using a small inward offset so a
@@ -524,6 +525,14 @@ Desktop planner:
   gutters. Keep movement one-to-one with the pointer and stop without inertia
   or snapping; trackpad, wheel, keyboard, and mobile touch navigation remain
   available through their existing paths.
+- Sort is a one-shot canonical reorder of one loaded day, not a persistent view
+  mode. Its anchored menu offers Priority, Shortest, Longest, Newest, Oldest,
+  and List. It sorts only flexible tasks within their active or completed group,
+  keeps scheduled tasks in their existing slots, preserves equal-value order,
+  and leaves unknown duration or creation metadata last. List sorting follows
+  the active List order supplied by Tasks, followed by unassigned or unavailable
+  Lists. A failed save restores the complete prior day order, and ordinary drag
+  reordering remains available after sorting.
 - The header remains visually light and shows the mark-only app identity,
   icon-labelled Planner and Tasks links, seven-day previous/next navigation
   centered in the viewport, a relative range label, and account controls. Do
@@ -535,13 +544,13 @@ Desktop planner:
 Mobile planner:
 
 - Under 768 px, show one selected day rather than compressed columns.
-- The selected day's contextual **Plan** action is a small circular floating
-  control immediately left of the existing Add circle. Do not reserve a second
-  header row above the list. Plan is absent for Backlog and Braindump because
-  neither represents a selected planned day. **Done** remains inside the
-  focused Timeline card. Plan keeps the existing date strip and bottom
-  navigation, owns vertical scrolling for its 24-hour scale, and introduces no
-  horizontal overflow.
+- The selected day's contextual **Sort** and **Plan** actions are small circular
+  floating controls immediately left of the existing Add circle, ordered Sort,
+  Plan, Add. Do not reserve a second header row above the list. Sort and Plan
+  are absent for Backlog and Braindump because neither represents a selected
+  planned day. **Done** remains inside the focused Timeline card. Plan keeps the
+  existing date strip and bottom navigation, owns vertical scrolling for its
+  24-hour scale, and introduces no horizontal overflow.
 - Keep the visible week's Backlog in a fixed segment beside an independently
   scrollable Monday-Sunday strip. On mobile Planner entry and after date
   navigation, bring the selected date into view without moving focus. Use no

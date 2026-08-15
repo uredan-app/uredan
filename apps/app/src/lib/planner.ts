@@ -120,6 +120,7 @@ export interface PlannerTask {
   completedAt?: string | null;
   rolloverCount: number;
   sortKey: number;
+  createdAt?: string;
   version?: number;
   listId?: string | null;
   organizationSortKey?: number;
@@ -347,7 +348,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
-      sortKey: 1024
+      sortKey: 1024,
+      createdAt: "2026-07-27T06:00:00.000Z"
     },
     {
       id: "demo-review",
@@ -359,7 +361,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: null,
       completed: false,
       rolloverCount: 1,
-      sortKey: 2048
+      sortKey: 2048,
+      createdAt: "2026-07-27T07:00:00.000Z"
     },
     {
       id: "demo-walk",
@@ -371,7 +374,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
-      sortKey: 1024
+      sortKey: 1024,
+      createdAt: "2026-07-27T08:00:00.000Z"
     },
     {
       id: "demo-week",
@@ -383,7 +387,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: getPlannerWeekStart(today),
       completed: false,
       rolloverCount: 0,
-      sortKey: 1024
+      sortKey: 1024,
+      createdAt: "2026-07-27T09:00:00.000Z"
     },
     {
       id: "demo-book",
@@ -394,7 +399,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
-      sortKey: 1024
+      sortKey: 1024,
+      createdAt: "2026-07-27T10:00:00.000Z"
     },
     {
       id: "demo-idea",
@@ -406,7 +412,8 @@ export function createDemoTasks(today: string): PlannerTask[] {
       backlogWeekStart: null,
       completed: false,
       rolloverCount: 0,
-      sortKey: 2048
+      sortKey: 2048,
+      createdAt: "2026-07-27T11:00:00.000Z"
     }
   ];
   return tasks.map((task) =>

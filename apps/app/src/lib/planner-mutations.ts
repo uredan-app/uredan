@@ -79,6 +79,7 @@ function replaceTask(
     .find((candidate) => candidate.id === taskId || candidate.id === task.id);
   const mergedTask: PlannerTask = {
     ...task,
+    createdAt: task.createdAt ?? previous?.createdAt,
     checklistProgress:
       task.checklistProgress === undefined ? previous?.checklistProgress : task.checklistProgress,
     labels: task.labels === undefined ? previous?.labels : task.labels,

@@ -32,6 +32,10 @@ function dayPlanButton(page: Page, date = "Monday, July 27, 2026"): Locator {
   return page.getByRole("button", { name: `Plan ${date}`, exact: true });
 }
 
+function daySortButton(page: Page, date = "Monday, July 27, 2026"): Locator {
+  return page.getByRole("button", { name: `Sort tasks for ${date}`, exact: true });
+}
+
 async function plannerDayInset(page: Page, date: string): Promise<number> {
   return page.evaluate((targetDate) => {
     const day = document.querySelector<HTMLElement>(`[data-task-group="${targetDate}"]`);
@@ -1350,45 +1354,67 @@ test("keeps the timeline inspector desktop-only while retaining zoom in mobile P
   await expectNoDocumentOverflow(page);
 });
 
-test("keeps mobile Plan beside Add only for a selected day", async ({ page }, testInfo) => {
+test("keeps mobile Sort and Plan beside Add only for a selected day", async ({
+  page
+}, testInfo) => {
   test.skip(
     testInfo.project.name !== "chromium-mobile-375",
     "One compact pointer reference covers contextual mobile action placement."
   );
-  await gotoPlanner(page);
+  await gotoPlanner(page, { failMutations: true });
 
   const actions = page.locator("[data-mobile-planner-actions]");
   const add = actions.getByRole("button", { name: "Create a task" });
+  const sort = daySortButton(page);
   const plan = dayPlanButton(page);
   const hiddenDayHeader = page.locator(
     '[data-task-group="2026-07-27"] [data-slot="day-column-header"]'
   );
+  await expect(sort).toBeVisible();
   await expect(plan).toBeVisible();
   await expect(add).toBeVisible();
-  const [planBox, addBox] = await Promise.all([plan.boundingBox(), add.boundingBox()]);
+  const [sortBox, planBox, addBox] = await Promise.all([
+    sort.boundingBox(),
+    plan.boundingBox(),
+    add.boundingBox()
+  ]);
+  expect(sortBox).not.toBeNull();
   expect(planBox).not.toBeNull();
   expect(addBox).not.toBeNull();
+  expect(sortBox!.x + sortBox!.width).toBeLessThanOrEqual(planBox!.x);
   expect(planBox!.x + planBox!.width).toBeLessThanOrEqual(addBox!.x);
   expect(planBox!.width).toBeLessThan(addBox!.width);
+  expect(
+    Math.abs(sortBox!.y + sortBox!.height / 2 - (addBox!.y + addBox!.height / 2))
+  ).toBeLessThan(1);
   expect(
     Math.abs(planBox!.y + planBox!.height / 2 - (addBox!.y + addBox!.height / 2))
   ).toBeLessThan(1);
   await expect(hiddenDayHeader).toBeHidden();
+  await sort.click();
+  await expect(
+    page.getByRole("menu", { name: "Sort tasks for Monday, July 27, 2026" })
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sort).toBeFocused();
 
   await page.getByRole("button", { name: "Weekly backlog for July 27, 2026" }).click();
+  await expect(daySortButton(page)).toHaveCount(0);
   await expect(dayPlanButton(page)).toHaveCount(0);
   await expect(add).toBeVisible();
 
   await page.getByRole("button", { name: "Monday, July 27, 2026" }).click();
+  await expect(daySortButton(page)).toBeVisible();
   await expect(dayPlanButton(page)).toBeVisible();
 
   await openBraindumpOnCompactLayout(page);
+  await expect(daySortButton(page)).toHaveCount(0);
   await expect(dayPlanButton(page)).toHaveCount(0);
   await expect(add).toBeVisible();
   await expectNoDocumentOverflow(page);
 });
 
-test("reveals the desktop Plan action on header hover and keyboard focus", async ({
+test("reveals the desktop Sort and Plan actions on header hover and keyboard focus", async ({
   page
 }, testInfo) => {
   test.skip(
@@ -1400,6 +1426,7 @@ test("reveals the desktop Plan action on header hover and keyboard focus", async
   const dayHeader = page.locator('[data-task-group="2026-07-27"] [data-slot="day-column-header"]');
   const planAction = dayHeader.locator('[data-slot="day-column-header-action"]');
   const plannedTime = dayHeader.locator('[data-slot="day-column-planned-time"]');
+  const sort = daySortButton(page);
   const plan = dayPlanButton(page);
   await expect(planAction).toHaveCSS("opacity", "0");
   const [hiddenPlanBox, restingTimeBox] = await Promise.all([
@@ -1418,6 +1445,16 @@ test("reveals the desktop Plan action on header hover and keyboard focus", async
   await page.mouse.move(0, 0);
   await expect(planAction).toHaveCSS("opacity", "0");
 
+  await sort.focus();
+  await expect(sort).toBeFocused();
+  await expect(planAction).toHaveCSS("opacity", "1");
+  await sort.click();
+  await expect(
+    page.getByRole("menu", { name: "Sort tasks for Monday, July 27, 2026" })
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sort).toBeFocused();
+
   await plan.focus();
   await expect(plan).toBeFocused();
   await expect(planAction).toHaveCSS("opacity", "1");
@@ -1428,6 +1465,75 @@ test("reveals the desktop Plan action on header hover and keyboard focus", async
   await done.click();
   await expect(plan).toBeFocused();
   await expect(planAction).toHaveCSS("opacity", "1");
+});
+
+test("sorts and persists only the flexible order for one day", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the canonical day-sort mutation and focus return."
+  );
+  await gotoPlanner(page);
+
+  const todayTasks = page.locator(
+    '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+
+  const sort = daySortButton(page);
+  await sort.focus();
+  await sort.click();
+  await page.getByRole("menuitem", { name: "Shortest" }).click();
+
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(plannerActionStatus(page)).toHaveText(
+    "Sorted flexible tasks for Monday, July 27, 2026 by shortest."
+  );
+  await expect(sort).toBeFocused();
+
+  await page.reload();
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+});
+
+test("rolls back a failed day sort as one reorder", async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers day-sort rollback and feedback."
+  );
+  let releaseFailure: () => void = () => {};
+  const failureGate = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  await page.route("**/api/task-system/planning/reorder", async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    await failureGate;
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Task reorder failed." })
+    });
+  });
+  await gotoPlanner(page, { failMutations: true });
+
+  const todayTasks = page.locator(
+    '[data-task-group="2026-07-27"] [data-task-id]:not([aria-hidden="true"])'
+  );
+  const sort = daySortButton(page);
+  await sort.focus();
+  await sort.click();
+  await page.getByRole("menuitem", { name: "Shortest" }).click();
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-review");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-focus");
+
+  releaseFailure();
+  await expect(todayTasks.nth(0)).toHaveAttribute("data-task-id", "demo-focus");
+  await expect(todayTasks.nth(1)).toHaveAttribute("data-task-id", "demo-review");
+  const notification = appNotification(page, /Tasks weren’t sorted/);
+  await expect(notification).toHaveCount(1);
+  await expect(notification).toContainText("The previous day order was restored. Try again.");
 });
 
 test("keeps the desktop Plan action visible when hover is unavailable", async ({
