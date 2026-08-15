@@ -298,7 +298,72 @@ describe("browser TaskApplication composition", () => {
     expect(replace).toHaveBeenCalledWith(ownerId, secondTaskId, {
       expectedTaskVersion: 7,
       expectedItemVersions: { [taskId]: 4 },
-      items: [expect.objectContaining({ id: taskId, title: "Updated child", version: 5 })]
+      items: [
+        {
+          id: taskId,
+          linkedTaskId: taskId,
+          title: "Updated child",
+          completed: false,
+          version: 5
+        }
+      ]
+    });
+  });
+
+  it("keeps checklist completion parity without leaking database row fields", async () => {
+    const completedAt = new Date("2026-08-10T08:00:00.000Z");
+    const setCompletion = vi.fn().mockResolvedValue(task({ completedAt, version: 3 }));
+    const replace = vi.fn().mockResolvedValue({ items: [], taskVersion: 8 });
+    const checklistItem = {
+      id: taskId,
+      ownerId,
+      taskId: secondTaskId,
+      linkedTaskId: taskId,
+      title: "Plan launch",
+      completed: false,
+      sortKey: 1,
+      version: 4,
+      createdAt: new Date("2026-08-01T08:00:00.000Z"),
+      updatedAt: new Date("2026-08-02T09:00:00.000Z")
+    };
+    const { context } = contextWith({
+      transactionTaskRepository: {
+        setCompletion,
+        getById: vi.fn(async (_ownerId: string, requestedTaskId: string) =>
+          requestedTaskId === secondTaskId ? task({ id: secondTaskId, version: 7 }) : task()
+        )
+      },
+      transactionChecklistRepository: {
+        getParentForLinkedTask: vi
+          .fn()
+          .mockResolvedValue({ parentTaskId: secondTaskId, itemId: taskId }),
+        listForTask: vi.fn().mockResolvedValue([checklistItem]),
+        replace
+      },
+      transactionRecurrenceRepository: { getOccurrenceByTask: vi.fn().mockResolvedValue(null) },
+      transactionReminderRepository: { getForTask: vi.fn().mockResolvedValue(null) }
+    });
+    const browser = createBrowserTaskApplication(context);
+
+    await browser.application.setCompleted(browser.principal, {
+      mutationId,
+      taskId,
+      expectedVersion: 2,
+      completed: true
+    });
+
+    expect(replace).toHaveBeenCalledWith(ownerId, secondTaskId, {
+      expectedTaskVersion: 7,
+      expectedItemVersions: { [taskId]: 4 },
+      items: [
+        {
+          id: taskId,
+          linkedTaskId: taskId,
+          title: "Plan launch",
+          completed: true,
+          version: 5
+        }
+      ]
     });
   });
 
