@@ -203,7 +203,7 @@ export const PassivePlannedRepeat: Story = {
         key: "weekly-review:2026-08-17",
         title: "Prepare the weekly review with a deliberately long title that wraps",
         notes:
-          "Bring the metrics, open questions, and decisions so the complete note wraps inside this narrow preview.",
+          "Bring the metrics, open questions, decisions, launch risks, unresolved dependencies, and next steps so this complete note extends beyond the two-line preview.",
         plannedMinutes: 45,
         priority: "high",
         listName: "Work",
@@ -228,6 +228,7 @@ export const PassivePlannedRepeat: Story = {
       "Prepare the weekly review with a deliberately long title that wraps"
     );
     const notes = preview.querySelector<HTMLElement>('[data-slot="task-card-notes"]')!;
+    const notesStyle = getComputedStyle(notes);
     const repeat = canvas.getByTitle("Planned repeat");
 
     await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
@@ -238,8 +239,11 @@ export const PassivePlannedRepeat: Story = {
     await expect(
       title.getBoundingClientRect().top - duration.getBoundingClientRect().bottom
     ).toBeLessThanOrEqual(6);
-    await expect(getComputedStyle(notes).whiteSpace).toBe("normal");
-    await expect(notes.scrollHeight).toBeGreaterThan(16);
+    await expect(notesStyle.whiteSpace).toBe("normal");
+    await expect(notesStyle.webkitLineClamp).toBe("2");
+    await expect(notesStyle.overflow).toBe("hidden");
+    await expect(notes.clientHeight).toBeLessThanOrEqual(33);
+    await expect(notes.scrollHeight).toBeGreaterThan(notes.clientHeight);
     await expect(
       repeat.getBoundingClientRect().top - notes.getBoundingClientRect().bottom
     ).toBeLessThanOrEqual(10);
@@ -861,7 +865,7 @@ export const NarrowLongTitle: Story = {
       ...task,
       title: "Prepare the unusually detailed weekly review with every open question and decision",
       notes:
-        "This should keep every visible part of the task readable by wrapping the note inside the card without page-level overflow.",
+        "This should keep the first two lines of the visible task note readable while longer context stays in task details without creating page-level overflow.",
       listName: "Work",
       dueLabel: "Tomorrow",
       checklistProgress: { completed: 2, total: 5 },
@@ -906,7 +910,10 @@ export const NarrowLongTitle: Story = {
     await expect(titleStyle.whiteSpace).not.toBe("nowrap");
     await expect(title.scrollHeight).toBeGreaterThan(20);
     await expect(notesStyle.whiteSpace).toBe("normal");
-    await expect(notes.scrollHeight).toBeGreaterThan(16);
+    await expect(notesStyle.webkitLineClamp).toBe("2");
+    await expect(notesStyle.overflow).toBe("hidden");
+    await expect(notes.clientHeight).toBeLessThanOrEqual(33);
+    await expect(notes.scrollHeight).toBeGreaterThan(notes.clientHeight);
     await expect(detailsStyle.paddingTop).toBe("0px");
     await expect(detailsStyle.paddingBottom).toBe("0px");
     await expect(

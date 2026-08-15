@@ -593,7 +593,7 @@ describe("shared product components", () => {
     expect(html).not.toContain("lucide-clock-3");
   });
 
-  it("lets long task titles and notes wrap without clipping", () => {
+  it("lets long task titles wrap and clamps notes to two lines", () => {
     const longTitle =
       "Prepare the unusually detailed weekly review with every open question and decision";
     const longNotes =
@@ -607,6 +607,7 @@ describe("shared product components", () => {
     expect(html).toContain('data-slot="task-card-title"');
     expect(html).toContain('data-slot="task-card-notes"');
     expect(html).toContain("whitespace-normal break-words");
+    expect(html).toContain("line-clamp-2");
     expect(html).not.toContain("block truncate text-[0.9375rem]");
     expect(html).not.toContain("block w-full truncate text-xs");
   });
