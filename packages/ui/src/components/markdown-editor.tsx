@@ -7,16 +7,33 @@ import {
   defaultInlineContentSpecs,
   defaultStyleSpecs
 } from "@blocknote/core";
+import { getDefaultSlashMenuItems } from "@blocknote/core/extensions";
 import { en } from "@blocknote/core/locales";
 import {
   BasicTextStyleButton,
   BlockNoteViewEditor,
   BlockTypeSelect,
+  blockTypeSelectItems,
   CreateLinkButton,
   FormattingToolbar,
-  useCreateBlockNote
+  useBlockNoteEditor,
+  useComponentsContext,
+  useCreateBlockNote,
+  useEditorState
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
+import {
+  ChevronDownIcon,
+  ImageIcon,
+  ListChecksIcon,
+  ListIcon,
+  ListOrderedIcon,
+  PlusIcon,
+  QuoteIcon,
+  SeparatorHorizontalIcon,
+  SquareCodeIcon,
+  Table2Icon
+} from "lucide-react";
 import {
   Component,
   type ClipboardEventHandler,
@@ -53,6 +70,26 @@ const markdownSchema = BlockNoteSchema.create({
     code: defaultStyleSpecs.code
   }
 });
+
+const markdownBlockTypeItems = [
+  ...blockTypeSelectItems(en),
+  {
+    name: en.slash_menu.code_block.title,
+    type: "codeBlock",
+    icon: SquareCodeIcon
+  }
+];
+
+type MarkdownTransformBlockType =
+  "bulletListItem" | "numberedListItem" | "checkListItem" | "quote" | "codeBlock";
+
+type InsertBlockKey = "table" | "divider" | "image";
+
+const insertBlockIcons: Record<InsertBlockKey, ReactNode> = {
+  table: <Table2Icon aria-hidden="true" />,
+  divider: <SeparatorHorizontalIcon aria-hidden="true" />,
+  image: <ImageIcon aria-hidden="true" />
+};
 
 export type MarkdownEditorProps = {
   id?: string;
@@ -131,15 +168,126 @@ function SourceFallback({
   );
 }
 
+function MarkdownBlockStyleButton({
+  type,
+  label,
+  icon
+}: {
+  type: MarkdownTransformBlockType;
+  label: string;
+  icon: ReactNode;
+}) {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor(markdownSchema);
+  const selectedBlocks = useEditorState({
+    editor,
+    selector: ({ editor }) =>
+      editor.getSelection()?.blocks || [editor.getTextCursorPosition().block]
+  });
+  const canTransform = selectedBlocks.every((block) => Array.isArray(block.content));
+  const isSelected = canTransform && selectedBlocks.every((block) => block.type === type);
+
+  function toggleBlockStyle() {
+    if (!canTransform) return;
+    const nextType = isSelected ? "paragraph" : type;
+    editor.focus();
+    editor.transact(() => {
+      for (const block of selectedBlocks) {
+        editor.updateBlock(block, { type: nextType } as never);
+      }
+    });
+  }
+
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      isSelected={isSelected}
+      isDisabled={!canTransform}
+      label={label}
+      mainTooltip={label}
+      onClick={toggleBlockStyle}
+      icon={icon}
+    />
+  );
+}
+
+function MarkdownInsertBlockMenu() {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor(markdownSchema);
+  const items = getDefaultSlashMenuItems(editor).filter((item) =>
+    (["table", "divider", "image"] as string[]).includes(item.key)
+  );
+
+  return (
+    <Components.Generic.Menu.Root position="bottom-start">
+      <Components.Generic.Menu.Trigger>
+        <Components.Generic.Menu.Button
+          className="bn-button uredan-markdown-editor-insert"
+          label="Insert block"
+          icon={<PlusIcon aria-hidden="true" />}
+        >
+          <span>Insert</span>
+          <ChevronDownIcon aria-hidden="true" />
+        </Components.Generic.Menu.Button>
+      </Components.Generic.Menu.Trigger>
+      <Components.Generic.Menu.Dropdown className="bn-menu-dropdown">
+        {items.map((item) => (
+          <Components.Generic.Menu.Item
+            key={item.key}
+            icon={insertBlockIcons[item.key as InsertBlockKey]}
+            onClick={item.onItemClick}
+          >
+            {item.title}
+          </Components.Generic.Menu.Item>
+        ))}
+      </Components.Generic.Menu.Dropdown>
+    </Components.Generic.Menu.Root>
+  );
+}
+
 function MarkdownFormattingToolbar() {
   return (
     <FormattingToolbar>
-      <BlockTypeSelect />
-      <BasicTextStyleButton basicTextStyle="bold" />
-      <BasicTextStyleButton basicTextStyle="italic" />
-      <BasicTextStyleButton basicTextStyle="strike" />
-      <BasicTextStyleButton basicTextStyle="code" />
-      <CreateLinkButton />
+      <div role="group" aria-label="Block type" className="uredan-markdown-toolbar-group">
+        <BlockTypeSelect items={markdownBlockTypeItems} />
+      </div>
+      <div role="group" aria-label="Text styles" className="uredan-markdown-toolbar-group">
+        <BasicTextStyleButton basicTextStyle="bold" />
+        <BasicTextStyleButton basicTextStyle="italic" />
+        <BasicTextStyleButton basicTextStyle="strike" />
+        <BasicTextStyleButton basicTextStyle="code" />
+        <CreateLinkButton />
+      </div>
+      <div role="group" aria-label="Block styles" className="uredan-markdown-toolbar-group">
+        <MarkdownBlockStyleButton
+          type="bulletListItem"
+          label="Bulleted list"
+          icon={<ListIcon aria-hidden="true" />}
+        />
+        <MarkdownBlockStyleButton
+          type="numberedListItem"
+          label="Numbered list"
+          icon={<ListOrderedIcon aria-hidden="true" />}
+        />
+        <MarkdownBlockStyleButton
+          type="checkListItem"
+          label="Checklist"
+          icon={<ListChecksIcon aria-hidden="true" />}
+        />
+        <MarkdownBlockStyleButton
+          type="quote"
+          label="Quote"
+          icon={<QuoteIcon aria-hidden="true" />}
+        />
+        <MarkdownBlockStyleButton
+          type="codeBlock"
+          label="Code block"
+          icon={<SquareCodeIcon aria-hidden="true" />}
+        />
+      </div>
+      <div role="group" aria-label="Insert blocks" className="uredan-markdown-toolbar-group">
+        <MarkdownInsertBlockMenu />
+      </div>
     </FormattingToolbar>
   );
 }

@@ -209,3 +209,86 @@ input an MCP client already supplies directly.
 - Inspect the completed Planner and task-details journey at desktop and 375 px,
   with keyboard-only capture and link activation, then run formatting,
   architecture, MCP, lint, typecheck, relevant tests, Storybook, and app build.
+
+## 2026-08-16 persistent toolbar refinement
+
+### User outcome and frequency
+
+People editing Notes can recognize the current block type without a form-field
+visual competing with the editor, apply the common Markdown block formats in
+one action, and insert the remaining portable block structures without
+remembering slash commands. Notes editing retains the same open, focus, type,
+and blur-to-save journey, so the standard-flow step delta remains zero.
+
+### Existing journey and regression surface
+
+The accepted persistent BlockNote toolbar was revalidated in its shared
+component, Storybook interactions, and installed `@blocknote/shadcn` adapter.
+BlockNote's block-type control intentionally reuses its generic select trigger,
+which keeps form-field height, padding, radius, and shadow after Uredan flattens
+the floating toolbar into a persistent inline surface. The current toolbar
+otherwise exposes block type, bold, italic, strikethrough, inline code, and
+link controls; lists and quotes remain inside the block selector, while table,
+divider, and image insertion remains discoverable only through `/`.
+
+This is a narrow refinement of the exact direct-formatting pattern already
+researched above, so another external product comparison would not change the
+entry point or information hierarchy. The regression surface is block-format
+selection, selection preservation, autosave on leaving the complete editor,
+menu Escape and focus return, 375 px wrapping, 44 px coarse-pointer targets,
+read-only suppression, fallback editing, and Markdown serialization.
+
+### Options and rejected alternatives
+
+1. Keep the generic BlockNote select unchanged. Rejected because it reads as a
+   separate form field among compact editing commands.
+2. Replace the selector with only icon buttons. Rejected because headings and
+   the current block type become harder to scan and the toolbar grows without
+   a stable text anchor.
+3. Keep a compact block selector, add one-click buttons for the common list,
+   quote, and code-block transformations, and group table, divider, and image
+   under one labelled Insert menu. Selected because it preserves the complete
+   portable Markdown contract while keeping less frequent insertion actions
+   progressively disclosed and avoiding redundant indentation controls.
+
+### Recommended integration and before/after steps
+
+Restyle only the Notes toolbar's block trigger as a 32 px desktop ghost control
+with no field border or shadow; coarse pointers retain a 44 px target. Keep the
+current block label and chevron, BlockNote option list, keyboard navigation,
+and focus treatment. Place inline styles and common block transformations in
+compact visual groups. Every control is borderless and shadowless at rest;
+hover and selected state use the shared accent surface, while keyboard focus
+retains the shared temporary focus ring. A labelled **Insert** menu contains
+**Table**, **Divider**, and **Image** and uses BlockNote's own insertion
+commands and editor portal so selection, Escape, and theme inheritance remain
+inside the editing surface. Do not expose indentation controls, underline,
+colors, alignment, toggles, arbitrary files, audio, or video.
+
+### State, responsive, accessibility, and data contract
+
+- The toolbar wraps by control group without horizontal overflow at 375 px;
+  desktop controls stay 32 px and coarse-pointer controls stay at least 44 px.
+- Every icon action has a BlockNote tooltip and accessible name. Toggle buttons
+  expose their selected state through semantics and the shared accent surface,
+  never a persistent outline.
+- The block selector and Insert menu keep arrow-key navigation, Enter, Escape,
+  portal theme inheritance, editor selection, and focus return. Leaving the
+  complete editor still invokes the existing blur save once.
+- Empty, loading, error, fallback, read-only, offline, rollback, destructive,
+  and reduced-motion behavior does not change. Read-only Notes render no
+  toolbar. No destructive action or animation is added.
+- Canonical storage remains the same Markdown string. No task schema,
+  ownership, entitlement, browser route, application capability, or MCP
+  contract changes.
+
+### Verification plan
+
+- Extend shared Storybook interaction coverage for a one-click block toggle,
+  the Insert menu, selector styling hooks, selected/disabled semantics, and
+  Markdown output.
+- Recheck wrapping and effective target sizes at 375 px, plus keyboard opening,
+  selection, Escape, focus return, and read-only suppression.
+- Visually inspect the shared editor in light and dark mode, then run focused
+  UI tests, Storybook, format, architecture, MCP, lint, typecheck, and the
+  relevant app build.
