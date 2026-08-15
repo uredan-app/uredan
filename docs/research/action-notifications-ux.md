@@ -301,6 +301,82 @@ Dark-mode, passive-error, reduced-motion, scoped-toaster, Planner Trash, and
 Calendar dismissal behavior retain their existing coverage. Inspect a rendered
 desktop and 375 px action notification before release.
 
+## Narrow follow-up: stable status-icon placement
+
+Reviewed: 2026-08-16
+
+### User outcome and frequency
+
+When a persistent sync failure offers Retry, the status icon, message, and
+action form one compact recovery surface instead of an icon appearing alone in
+an accidental third row. Action notifications are uncommon, but every error,
+information, warning, and success variant using the shared layout must remain
+immediately scannable. Success means the icon leads the title and description,
+while the action remains the trailing next step below that message.
+
+### Existing journey and regression surface
+
+The supplied sync-failure capture and the shared notification CSS were
+rechecked. The accepted journey remains failure notification, optional Retry
+or Review, and focus return, with a standard-flow step delta of zero. The
+current two-row grid places content and action explicitly but leaves Sonner's
+status icon to grid auto-placement, which creates an implicit third row after
+the footer action. The regression surface is every action-bearing semantic
+notification, one-line and wrapping copy, desktop and 375 px layouts, keyboard
+order, touch targets, Close and swipe dismissal, dark mode, scoped toasters,
+stacking, and reduced motion.
+
+### Current pattern evidence
+
+The accepted action-notification research and the 2026-08-12 bottom-aligned
+composition above still define this exact shared surface. The user-provided
+capture supplies current rendered evidence of the misplaced icon, while the
+existing Storybook interaction already verifies content-first/action-second
+row placement but does not assert icon geometry. This is a narrow layout
+correction to that accepted pattern, so additional external workflow research
+would not change the interaction or information hierarchy.
+
+### Options and rejected alternatives
+
+1. Hide semantic icons on notifications with actions. Rejected because status
+   must remain recognizable through icon, title, and text in addition to color.
+2. Put the icon in the footer beside Retry. Rejected because it would separate
+   status from the message and compete with the recovery action.
+3. Give the icon an explicit leading cell beside the first-row content and
+   keep the compact action trailing under the content. Selected because it
+   preserves reading order, the existing footer action, and semantic status.
+
+### Recommended integration and before/after steps
+
+Before, the title and description occupy row one, Retry occupies row two, and
+the unplaced icon falls into an implicit row three. After, the icon occupies a
+small leading column in row one, title and description occupy the flexible
+content column, and the action remains trailing-aligned in row two beneath the
+content. No producer, copy, duration, notification position, or recovery step
+changes.
+
+### State, responsive, accessibility, and data contract
+
+The leading icon never shrinks the flexible copy below its available width;
+long title and description text wrap without horizontal overflow. At touch
+widths the action remains at least 44 px high, while desktop keeps its compact
+height. Keyboard order remains notification, Close, then action; appearance
+does not move focus. Passive notifications without an action keep their
+existing flex layout. Loading, empty, disabled, read-only, rollback,
+destructive, safe-area, semantic color, reduced-motion, ownership,
+persistence, server-authority, browser, and MCP behavior do not change.
+
+### Verification plan
+
+- Add an error-with-Retry shared story that reproduces the supplied sync copy.
+- Assert at desktop and 375 px that icon and content share the first row, the
+  action remains in the second row beneath the content, all bounds stay inside
+  the notification, and the action keeps its desktop/mobile target size.
+- Retain keyboard Close/action focus and dismissal, passive-error, dark-mode,
+  reduced-motion, scoped-toaster, deduplication, and auto-dismiss coverage.
+- Inspect the rendered shared story, then run formatting, architecture, MCP,
+  lint, typecheck, shared UI tests, Storybook tests/build, and the app build.
+
 ## Narrow follow-up: quiet successful placement moves
 
 Reviewed: 2026-08-02

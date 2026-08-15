@@ -293,6 +293,26 @@ html[data-alpha-notice-dismissed="true"] [data-slot="alpha-banner"] {
   padding-inline: 0.625rem !important;
 }
 
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]):has([data-icon]) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]):has([data-icon]) [data-icon] {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+}
+
+.uredan-notification-toaster
+  [data-sonner-toast]:has([data-action]):has([data-icon])
+  [data-content] {
+  grid-column: 2;
+}
+
+.uredan-notification-toaster [data-sonner-toast]:has([data-action]):has([data-icon]) [data-action] {
+  grid-column: 2;
+}
+
 .uredan-notification-toaster [data-sonner-toast]:has([data-action]) [data-close-button] {
   top: -0.5rem !important;
   right: -0.5rem !important;
