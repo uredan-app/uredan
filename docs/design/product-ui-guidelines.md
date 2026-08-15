@@ -867,6 +867,72 @@ No action, destination, focus transition, or completion step changes.
   and horizontal overflow, followed by UI tests, Storybook accessibility,
   formatting, lint, typecheck, and relevant builds.
 
+### Task-card note wrapping UX impact
+
+#### User outcome and frequency
+
+People can read the title and visible note excerpt while scanning any task card,
+including narrow Planner columns and mobile layouts. This is part of every task
+scan. Success means both lines wrap inside the card instead of clipping at its
+edge or creating horizontal overflow.
+
+#### Existing journey and regression surface
+
+The journey remains open Planner or Tasks, scan a card, then use the same
+details, completion, property, drag, or keyboard controls. The standard-flow
+step delta is zero. The affected shared `TaskCard` also appears in Braindump,
+Plan, task-library results, and expanded checklist children; the same passive
+layout is used by planned-repeat previews. The regression surface is Markdown
+links and long tokens, attachment-backed cards, completed and read-only states,
+action-row wrapping, 375 px layouts, 200% zoom, and card-surface activation.
+
+#### Current pattern evidence
+
+The accepted compact task-card guidance already requires long titles and action
+metadata to wrap without horizontal overflow, and the shared Markdown renderer
+already bounds compact content and breaks long links. The current note wrapper
+instead applies a single-line truncation rule, so its behavior diverges from
+the accepted card contract. This is a narrow correction to that existing
+pattern; external workflow research would not change the insertion point or
+information hierarchy.
+
+#### Options and rejected alternatives
+
+1. Keep clipping note excerpts to one line. Rejected because the visible text
+   can end without an ellipsis and forces details to recover ordinary context.
+2. Hide notes from compact cards. Rejected because it removes existing scanning
+   context from every projection.
+3. Let title and note content wrap within the existing bounded text column.
+   Selected because it preserves the same content, controls, and activation
+   path while allowing the card to grow only when its text needs more space.
+
+#### Recommended integration and before/after steps
+
+Keep the existing title-first card anatomy and note position. Replace only the
+note excerpt's single-line truncation with normal whitespace and word breaking
+for canonical cards and passive planned-repeat previews. Scanning, opening
+details, and every mutation keep the same action count and focus behavior.
+
+#### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, touch, keyboard, focus, and reduced-motion behavior
+  do not change; long text grows vertically inside the card at every width.
+- Markdown links and unbroken tokens remain contained, while ordinary sentence
+  whitespace wraps naturally. Attachment thumbnails and action controls retain
+  their current space and effective touch targets.
+- Loading, empty, error, disabled, read-only, completed, rollback, destructive,
+  ownership, entitlement, persistence, browser route, capability, and MCP
+  behavior do not change.
+
+#### Verification plan
+
+- Extend the shared narrow-card and planned-repeat stories with multi-line note
+  assertions and host-level horizontal-overflow checks.
+- Retain static component coverage for the wrapping classes and rerun the
+  existing long-title Planner layout check at desktop and 375 px.
+- Run focused shared UI and Storybook tests plus formatting, architecture, MCP,
+  lint, typecheck, and relevant build gates.
+
 Task stacks:
 
 - Use the shared `TaskList` layout wherever canonical task cards or passive

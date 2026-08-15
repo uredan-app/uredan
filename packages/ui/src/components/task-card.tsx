@@ -330,7 +330,10 @@ function TaskCard({
         <MarkdownContent variant="title">{task.title}</MarkdownContent>
       </span>
       {task.notes ? (
-        <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
+        <span
+          data-slot="task-card-notes"
+          className="mt-0.5 block w-full min-w-0 whitespace-normal break-words text-xs leading-4 text-muted-foreground"
+        >
           <MarkdownContent variant="excerpt">{task.notes}</MarkdownContent>
         </span>
       ) : null}
@@ -693,7 +696,10 @@ function PlannedRepeatTaskCard({ preview }: { preview: PlannedRepeatPreview }) {
               {preview.title}
             </span>
             {preview.notes ? (
-              <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
+              <span
+                data-slot="task-card-notes"
+                className="mt-0.5 block w-full min-w-0 whitespace-normal break-words text-xs leading-4 text-muted-foreground"
+              >
                 {preview.notes}
               </span>
             ) : null}
