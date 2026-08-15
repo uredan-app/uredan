@@ -62,6 +62,9 @@ const dueOptions = [
 ];
 const moveMobileTask = fn();
 
+const singleTaskPlanSelect = fn();
+const customDatePlanSelect = fn();
+
 export const SingleTask: Story = {
   render: (args) => (
     <ContextMenu>
@@ -85,7 +88,7 @@ export const SingleTask: Story = {
           </ContextMenuCheckboxItem>
         </TaskLabelContextMenuSubmenu>
         <TaskPriorityContextMenuSubmenu onSelect={fn()} />
-        <TaskPlanContextMenuSubmenu options={planOptions} onSelect={fn()} />
+        <TaskPlanContextMenuSubmenu options={planOptions} onSelect={singleTaskPlanSelect} />
         <TaskDueContextMenuSubmenu options={dueOptions} onSelect={fn()} />
       </TaskActionsContextMenuContent>
     </ContextMenu>
@@ -127,6 +130,45 @@ export const SingleTask: Story = {
     await expect(labelMenu.getByRole("menuitemcheckbox", { name: "Review" })).toBeChecked();
     await userEvent.keyboard("{Escape}{Escape}");
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+  }
+};
+
+export const CustomPlannedDate: Story = {
+  render: (args) => (
+    <ContextMenu>
+      <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
+        Right-click task to plan
+      </ContextMenuTrigger>
+      <TaskActionsContextMenuContent {...args}>
+        <TaskPlanContextMenuSubmenu options={planOptions} onSelect={customDatePlanSelect} />
+      </TaskActionsContextMenuContent>
+    </ContextMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByText("Right-click task to plan");
+    const bounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    const planTrigger = await body.findByRole("menuitem", { name: "Plan" });
+    planTrigger.focus();
+    fireEvent.keyDown(planTrigger, { key: "ArrowRight" });
+    const planMenu = within(await body.findByRole("menu", { name: "Plan" }));
+    await userEvent.click(planMenu.getByRole("menuitem", { name: "Choose a date…" }));
+
+    const datePicker = await body.findByRole("dialog", { name: "Choose a planned date" });
+    const calendar = within(datePicker).getByRole("group", { name: "Choose a date" });
+    await userEvent.click(
+      within(calendar).getByRole("button", {
+        name: /Wednesday, August 19/
+      })
+    );
+    await expect(customDatePlanSelect).toHaveBeenCalledWith("2026-08-19");
+    await waitFor(() => expect(datePicker).not.toBeInTheDocument());
   }
 };
 
@@ -238,6 +280,27 @@ export const MobileSingleTask: Story = {
     await userEvent.click(planMenu.getByRole("menuitem", { name: "Tomorrow" }));
     await expect(moveMobileTask).toHaveBeenCalledWith("2026-08-14");
     await waitFor(() => expect(body.queryByRole("menu")).not.toBeInTheDocument());
+
+    await userEvent.click(trigger);
+    const reopenedMenu = within(
+      await body.findByRole("menu", { name: "Actions for Prepare weekly review" })
+    );
+    const reopenedPlanTrigger = reopenedMenu.getByRole("menuitem", { name: "Plan" });
+    reopenedPlanTrigger.scrollIntoView({ block: "nearest" });
+    await userEvent.click(reopenedPlanTrigger);
+    const reopenedPlanMenu = within(await body.findByRole("menu", { name: "Set planned date" }));
+    await userEvent.click(reopenedPlanMenu.getByRole("menuitem", { name: "Choose a date…" }));
+
+    const datePicker = await body.findByRole("dialog", { name: "Choose a planned date" });
+    const calendar = within(datePicker).getByRole("group", { name: "Choose a date" });
+    await userEvent.click(
+      within(calendar).getByRole("button", {
+        name: /Wednesday, August 19/
+      })
+    );
+    await expect(moveMobileTask).toHaveBeenLastCalledWith("2026-08-19");
+    await waitFor(() => expect(datePicker).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     trigger.focus();
     await userEvent.keyboard("{Enter}");

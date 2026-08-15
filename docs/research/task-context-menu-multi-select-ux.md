@@ -2,6 +2,114 @@
 
 Reviewed: 2026-08-06
 
+## 2026-08-15 custom planned-date follow-up
+
+### User outcome and frequency
+
+A user can choose any valid planned date from the desktop context menu or the
+mobile task-actions menu, instead of leaving that menu and finding the task
+card's separate planning control. This is an occasional extension of the
+existing Plan submenu for both one task and a selected group. Success means the
+direct Today, Tomorrow, and Backlog choices remain one menu choice away, while
+**Choose a date...** opens the same calendar-backed, date-only planning control
+used by task cards.
+
+### Existing journey and regression surface
+
+The current custom-date journey is task card planning control -> calendar ->
+date. The desktop context-menu and mobile task-actions journeys stop at Plan ->
+one of the short listed destinations, so neither can represent an arbitrary
+date. The extensions become right-click task -> Plan -> Choose a date... ->
+date and task ellipsis -> Plan -> Choose a date... -> date. They add no step to
+the standard shortcut flow and add no destination, modal, or new mutation. The
+regression surface is Plan submenu pointer, keyboard, and touch navigation;
+single- and multi-task placement; menu dismissal and focus return; the existing
+task-card date picker; read-only and pending disabling; placement rollback;
+narrow calendar collision handling; and reduced motion.
+
+The authenticated product is not available in this worktree without a user
+session. Current Planner and Tasks code, the shared TaskDayPicker and Calendar
+stories, mock-mode browser journeys, and the accepted Uredan interaction
+contract are the available evidence. The existing research above and product
+UI guidelines already cover this exact anchored-menu and calendar pattern, so
+another external product comparison would not change the insertion point.
+
+### Current pattern evidence
+
+- The task card's TaskDayPicker already combines short destinations with the
+  shared shadcn/Base UI Calendar, immediate date-only commit, inline saving and
+  error states, Escape dismissal, and focus return.
+- The accepted product UI guidelines require the placement control to offer
+  any valid calendar date through the shared Calendar instead of a native date
+  input.
+- The accepted context-menu research and ADR 0029 keep Plan as a nested
+  property submenu for both single and multi-selection, reusing the same
+  owner-scoped placement mutation.
+- Base UI's controlled Popover supports a detached trigger and explicit anchor,
+  allowing the menu row to close before the calendar opens without nesting an
+  interactive calendar grid inside a menu role.
+
+### Options and rejected alternatives
+
+1. Add more fixed date rows to Plan. Rejected because no bounded shortcut list
+   can represent an arbitrary date.
+2. Put the Calendar grid directly inside the menu popup. Rejected because a
+   grid of buttons is not a menu-item collection and would weaken roving menu
+   keyboard semantics.
+3. Open task details or a modal date dialog. Rejected because routine planning
+   is direct, reversible, and already owned by an anchored picker.
+4. Add **Choose a date...** to Plan and open the shared TaskDayPicker as a
+   detached anchored popover after the menu closes. Chosen because it preserves
+   menu semantics and reuses the existing calendar, validation, mutation, and
+   recovery behavior.
+
+### Recommended integration and before/after steps
+
+Keep every current Plan choice in place, then add a separator and **Choose a
+date...**. Pointer click, touch, or keyboard activation closes the invoking menu
+and opens the calendar beside that row. Selecting a day commits immediately
+through the existing Plan callback, closes the calendar, keeps the user in the
+current view, and announces the changed destination through the existing
+placement status. Escape closes the calendar and restores focus to the task
+card or mobile ellipsis that opened the menu.
+
+The ordinary Today/Tomorrow/Backlog flow remains right-click -> Plan -> choice.
+The previously unavailable custom flow becomes right-click -> Plan -> Choose a
+date... -> date. On mobile, the custom flow is ellipsis -> Plan -> Choose a
+date... -> date. The task-card flow remains card planning control -> date.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop pointer, keyboard, and focus use the existing Context Menu and
+  TaskDayPicker contracts. The popover focuses its calendar, stays
+  viewport-bounded, and returns focus to the invoking task projection.
+- Mobile and coarse-pointer behavior uses the visible ellipsis instead of
+  adding long-press. Its Plan submenu exposes the same detached calendar and
+  keeps the existing 44 px touch targets.
+- Read-only or pending placement disables Plan and therefore the custom-date
+  entry. Loading and empty task states have no trigger. Reduced motion keeps
+  the shared popup transition disabled.
+- The picker keeps an in-flight selection open, shows its existing inline
+  saving/error state, closes only after success, and uses the existing
+  optimistic/server-authoritative rollback path. No destructive action is
+  added.
+- Dates remain local date-only `YYYY-MM-DD` values. Single and batch actions
+  reuse the current owner-scoped placement callback; there is no schema,
+  capability, browser-route, MCP, ownership, or entitlement change.
+
+### Verification plan
+
+- Add shared Storybook interaction coverage for the desktop context menu and
+  mobile task-actions menu that opens Plan, activates **Choose a date...**,
+  selects a calendar day, and observes the exact date-only callback; retain
+  disabled/read-only coverage.
+- Add Planner browser coverage for the keyboard context-menu path, arbitrary
+  date selection, existing status announcement, source removal, Escape focus
+  return, and unchanged direct Plan choices.
+- Re-run focused shared UI tests, Planner context-menu and task-card planning
+  journeys, the 375 px mobile planning path, formatting, architecture, MCP,
+  lint, typecheck, Storybook accessibility/interactions, and the app build.
+
 ## User outcome and frequency
 
 Desktop users can act on a task without first opening details and can collect a
