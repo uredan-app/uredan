@@ -47,7 +47,8 @@ import {
 } from "@/lib/task-keyboard-shortcuts";
 import {
   taskInspectorHistoryTaskId,
-  withoutTaskInspectorHistory
+  taskInspectorUrlHasTask,
+  taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import {
@@ -208,9 +209,12 @@ import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { useTaskClientSelection } from "./task-client/use-task-client-selection";
 import {
   blurTaskInspectorFocus,
+  clearTaskInspectorHistory,
   consumeTaskInspectorHistory,
+  establishTaskInspectorHistory,
   focusTaskInspectorClose,
-  openTaskInspectorHistory
+  openTaskInspectorHistory,
+  replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
   duplicateCanonicalTask,
@@ -1895,15 +1899,19 @@ export function TasksClient({
       return true;
     }
 
-    function handlePopState(event: PopStateEvent) {
-      const historyTaskId = taskInspectorHistoryTaskId(event.state);
-      if (historyTaskId) {
-        if (restoreInspectorFromHistory(historyTaskId)) return;
-        window.history.replaceState(
-          withoutTaskInspectorHistory(event.state),
-          "",
-          window.location.href
-        );
+    function handlePopState() {
+      const urlHasTask = taskInspectorUrlHasTask(window.location.href);
+      const urlTaskId = taskInspectorUrlTaskId(window.location.href);
+      if (urlTaskId) {
+        if (restoreInspectorFromHistory(urlTaskId)) {
+          if (taskInspectorHistoryTaskId(window.history.state) !== urlTaskId) {
+            replaceTaskInspectorHistory(urlTaskId);
+          }
+          return;
+        }
+        clearTaskInspectorHistory();
+      } else if (urlHasTask || taskInspectorHistoryTaskId(window.history.state)) {
+        clearTaskInspectorHistory();
       }
 
       const closingTask = inspectedTaskRef.current;
@@ -1924,13 +1932,16 @@ export function TasksClient({
     }
 
     window.addEventListener("popstate", handlePopState);
-    const initialTaskId = taskInspectorHistoryTaskId(window.history.state);
-    if (initialTaskId && !restoreInspectorFromHistory(initialTaskId)) {
-      window.history.replaceState(
-        withoutTaskInspectorHistory(window.history.state),
-        "",
-        window.location.href
-      );
+    const initialUrlHasTask = taskInspectorUrlHasTask(window.location.href);
+    const initialTaskId = taskInspectorUrlTaskId(window.location.href);
+    if (initialTaskId) {
+      if (!restoreInspectorFromHistory(initialTaskId)) {
+        clearTaskInspectorHistory();
+      } else if (taskInspectorHistoryTaskId(window.history.state) !== initialTaskId) {
+        establishTaskInspectorHistory(initialTaskId);
+      }
+    } else if (initialUrlHasTask || taskInspectorHistoryTaskId(window.history.state)) {
+      clearTaskInspectorHistory();
     }
     return () => window.removeEventListener("popstate", handlePopState);
   }, [setInspectedTask]);
@@ -2024,7 +2035,7 @@ export function TasksClient({
       setRetainArchivedLabelsHeading(false);
       clearTaskSelection();
       setCompletedGroupExpanded(true);
-      if (!taskInspectorHistoryTaskId(window.history.state)) setInspectedTask(null);
+      if (!taskInspectorUrlTaskId(window.location.href)) setInspectedTask(null);
       setSelectedView(nextView);
       setQueryDraft(parameters.get("query") ?? "");
       setQuery(parameters.get("query") ?? "");

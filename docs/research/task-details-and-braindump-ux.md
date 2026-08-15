@@ -163,6 +163,90 @@ active Braindump sequence immediately.
   parity, lint, typecheck, unit tests, Storybook tests/build, application build,
   and cross-browser planner/task-library E2E.
 
+## 2026-08-15 URL-backed task-details navigation
+
+### User outcome and frequency
+
+Opening any Planner or Tasks card exposes the selected task in the current URL.
+The browser or system Back action then closes details before returning to an
+earlier page. Task inspection is frequent; the standard flow remains activate
+task -> review or edit -> dismiss, with no added step or destination.
+
+### Existing journey and regression surface
+
+The current shared history helper pushes an opaque task marker while leaving
+the URL unchanged. Planner and Tasks restore the dialog from that marker, but
+the visible navigation entry is indistinguishable from its background page.
+The existing dialog, card activation, focus restoration, Back/Forward tests,
+Tasks filters and pagination URL, Planner start/view URL, optimistic task-ID
+resolution, stale-task cleanup, and deletion paths were revalidated.
+
+The regression surface is opening, switching, closing, direct URL entry,
+Back/Forward, stale or deleted tasks, exact focus return, horizontal Planner
+scroll, Tasks filters and page count, mobile system Back, read-only details,
+and Next.js history-state interoperability.
+
+### Current pattern evidence
+
+ADR 0018 and this brief already accept a contextual centered/full-screen dialog
+with one same-document navigation entry. The task-library brief already makes
+view, filter, sort, and page restoration URL-authoritative. Encoding the open
+task in that same URL is a narrow navigation correction to the exact accepted
+interaction, so the revalidated Uredan evidence is sufficient and another
+competitor comparison would not change the surface choice.
+
+### Options and rejected alternatives
+
+1. Keep the same-URL history marker. Rejected because the open state is not
+   represented in the navigated URL.
+2. Add a dedicated task page. Rejected because it would replace the accepted
+   contextual dialog, add route loading, and lose the visible Planner or Tasks
+   background.
+3. Add `task=<id>` to the current Planner or Tasks query while retaining a
+   namespaced history marker only to identify locally owned entries. Chosen
+   because it makes navigation explicit without adding a screen or task API.
+
+### Recommended integration and before/after steps
+
+- Opening a card changes the current URL to the same path and query plus
+  `task=<id>`, using one pushed entry; the dialog opens as it does today.
+- Opening another task while details is already active replaces only `task` in
+  that entry instead of stacking dialogs.
+- Back restores the exact prior Planner/Tasks URL and closes details. Forward
+  restores a still-loaded task. Close, Escape, and desktop outside press consume
+  the same entry.
+- A direct URL with a valid loaded task first establishes the same URL without
+  `task` as a local base entry, then restores the task entry. Its first Back
+  therefore closes details. Invalid or stale task values are removed in place.
+
+The standard-flow step delta is zero.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop, 375 px mobile, pointer, touch, keyboard, focus trapping, focus
+  return, safe areas, and reduced motion retain the accepted dialog behavior.
+- Loading, empty, field error, disabled, read-only, optimistic rollback, and
+  destructive task behavior do not change. Details remain dismissible in every
+  state; deletion cannot leave a stale task query behind.
+- Existing Planner `start`/`view` and Tasks view/filter/sort/saved/pages
+  parameters are preserved byte-for-byte except for normal URLSearchParams
+  serialization. The hash is preserved.
+- The URL exposes the existing opaque task ID, not task content. Server session,
+  owner predicates, entitlements, mutations, application capabilities, and MCP
+  parity remain authoritative and unchanged.
+
+### Verification plan
+
+- Unit-test task-query parsing, addition, replacement, removal, malformed
+  values, preservation of unrelated query/hash state, and private Next.js state
+  stripping.
+- End-to-end test Planner and Tasks opening to a changed URL, Back closing to
+  the exact prior URL before the previously visited page, Forward restoration,
+  direct URL seeding, stale cleanup, and explicit Close.
+- Re-run exact focus return, desktop horizontal scroll, 375 px system/visible
+  Back equivalence, Tasks filter/page history, deletion, read-only details,
+  formatting, architecture, MCP, lint, typecheck, focused tests, and app build.
+
 ## 2026-08-06 advanced-property progressive disclosure
 
 ### User outcome and frequency

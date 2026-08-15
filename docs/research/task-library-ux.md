@@ -570,10 +570,10 @@ through both transitions.
 
 ### Existing journey and regression surface
 
-The accepted task-detail Back behavior already gives Planner one same-document
-history entry while its non-modal inspector is open. Tasks uses the same
-inspector and full-screen mobile detail treatment, but previously kept that
-state only in React. Tasks also retained a loaded cursor window during
+The accepted task-detail Back behavior gives Planner one same-document,
+query-addressable history entry while its modal inspector is open. Tasks uses
+the same inspector and full-screen mobile detail treatment, but previously kept
+that state only in React. Tasks also retained a loaded cursor window during
 background revalidation but omitted its page count from the URL. These are
 narrow restoration defects, not new workflows: the ordinary open, close, and
 Load more step counts remain unchanged.
@@ -597,15 +597,17 @@ research would not change a same-component parity and token-compliance repair.
 2. **Add a task-details route or expose opaque database cursors.** Rejected
    because either changes the accepted contextual inspector or leaks an
    unstable checkpoint into durable navigation.
-3. **Reuse the namespaced inspector history marker and encode a bounded loaded
-   page count.** Chosen. It restores context without a new route, request
-   policy, modal, or task capability.
+3. **Encode the selected task in the current URL, retain the namespaced history
+   marker for local entry ownership, and encode a bounded loaded page count.**
+   Chosen. It restores context without a dedicated route, request policy, new
+   modal, or task capability.
 
 ### Recommended integration and before/after steps
 
-- Opening details adds one namespaced same-document history entry. Explicit
-  Close consumes it; browser Back closes details; Forward restores a still
-  available task.
+- Opening details adds `task=<id>` to one namespaced same-document history
+  entry while preserving the selected view and every active query criterion.
+  Explicit Close consumes it; browser Back restores the prior URL and closes
+  details; Forward restores a still-available task.
 - Focus returns to the exact originating task instance, then its next row,
   previous row, or the Tasks add control.
 - Successful Load more appends rows first, then records the loaded page count
@@ -625,9 +627,10 @@ research would not change a same-component parity and token-compliance repair.
 - Empty, error, disabled, read-only, rollback, and destructive behavior is
   unchanged. A stale Forward marker is removed rather than reviving a missing
   task.
-- History contains only the existing task ID marker and a bounded page-count
-  query value. Server-owned cursors, task content, ownership, and entitlement
-  authority do not move into browser state.
+- The URL contains only the selected task ID and a bounded page-count query
+  value; the history state retains a namespaced local marker. Server-owned
+  cursors, task content, ownership, and entitlement authority do not move into
+  browser state.
 
 ### Verification plan
 
