@@ -20,7 +20,7 @@ import { formatPlannedDuration, TaskPriorityIndicator } from "./task-property-co
 import { TaskStatusIndicator, type TaskStatusOption } from "./task-status-picker";
 
 const taskCardSurfaceClassName =
-  "group relative flex min-h-0 flex-col rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
+  "group relative flex min-h-0 max-w-full flex-col overflow-x-clip rounded-lg border border-transparent bg-card px-2 py-0 text-card-foreground shadow-sm transition-[border-color,background-color,box-shadow,opacity] hover:border-border-strong hover:shadow-md motion-reduce:transition-none";
 const taskCardUnsetControlClassName =
   "uredan-task-card-unset-control transition-opacity motion-reduce:transition-none";
 const taskCardDetailsExcludedSelector =

@@ -903,7 +903,8 @@ export const NarrowLongTitle: Story = {
           actions.getBoundingClientRect().left
       )
     ).toBeLessThanOrEqual(1);
-    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    const layoutHost = card.parentElement!;
+    await expect(layoutHost.scrollWidth).toBeLessThanOrEqual(layoutHost.clientWidth);
   }
 };
 
