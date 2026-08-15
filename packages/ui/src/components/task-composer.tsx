@@ -36,7 +36,7 @@ import {
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
-import { Textarea } from "./textarea";
+import { TaskSmartTitleInput } from "./task-smart-title-input";
 
 export type TaskComposerListOption = {
   id: string;
@@ -436,7 +436,7 @@ function TaskComposer({
         <label htmlFor={inputId} className="sr-only">
           Add task to {destinationLabel}
         </label>
-        <Textarea
+        <TaskSmartTitleInput
           ref={inputRef}
           id={inputId}
           data-task-composer-title
@@ -445,11 +445,42 @@ function TaskComposer({
           maxLength={TASK_TITLE_MAX_LENGTH}
           placeholder={placeholder}
           disabled={readOnly}
+          directivesDisabled={readOnly}
+          listOptions={metadataOffline ? [] : listOptions}
+          labelOptions={
+            metadataOffline || labelsLoading
+              ? []
+              : listLabelsOffline
+                ? labelOptions.filter((label) => !label.listId)
+                : labelOptions
+          }
+          selectedListId={listId}
           aria-describedby={error || draftStorageError ? errorId : undefined}
           aria-keyshortcuts="Enter Control+Enter Meta+Enter Escape"
           autoComplete="off"
-          onChange={(event) => {
-            updateDraft((current) => ({ ...current, title: event.currentTarget.value }));
+          onValueChange={(title) => {
+            updateDraft((current) => ({ ...current, title }));
+            setError(null);
+          }}
+          onDirectiveApply={(selection, title) => {
+            updateDraft((current) => {
+              if (selection.kind === "priority") {
+                return { ...current, title, priority: selection.priority };
+              }
+              if (selection.kind === "list") {
+                return {
+                  ...current,
+                  title,
+                  listId: selection.list.id,
+                  labelIds: taskLabelIdsForList(labelOptions, current.labelIds, selection.list.id)
+                };
+              }
+              return {
+                ...current,
+                title,
+                labelIds: [...new Set([...current.labelIds, selection.label.id])]
+              };
+            });
             setError(null);
           }}
           onKeyDown={handleKeyDown}

@@ -12,6 +12,7 @@ import * as React from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { MarkdownContent } from "./markdown-content";
 import { LabelColorIcon, type TaskLabelColorToken } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskOriginLink, type TaskOrigin } from "./task-origin-link";
@@ -326,11 +327,11 @@ function TaskCard({
         data-slot="task-card-title"
         className="block w-full whitespace-normal break-words text-[0.9375rem] font-semibold leading-5"
       >
-        {task.title}
+        <MarkdownContent variant="title">{task.title}</MarkdownContent>
       </span>
       {task.notes ? (
         <span className="mt-0.5 block w-full truncate text-xs leading-4 text-muted-foreground">
-          {task.notes}
+          <MarkdownContent variant="excerpt">{task.notes}</MarkdownContent>
         </span>
       ) : null}
     </>
@@ -375,7 +376,13 @@ function TaskCard({
           ) : undefined
         }
         titleRow={
-          <div className="flex w-full min-w-0 items-start gap-0.5">
+          <div
+            className={cn(
+              "relative flex w-full min-w-0 items-start gap-0.5 rounded-md px-1 pb-0 text-left",
+              hasTimingMetadata ? "pt-0" : "min-h-11 pt-3 sm:min-h-8 sm:pt-2",
+              task.attachmentPreview ? "items-center gap-2" : "flex-col"
+            )}
+          >
             <button
               type="button"
               data-task-card-details
@@ -389,26 +396,21 @@ function TaskCard({
               }
               aria-pressed={onEdit ? selected : undefined}
               onClick={(event) => onEdit?.(task, event)}
-              className={cn(
-                "flex min-w-0 flex-1 rounded-md px-1 pb-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
-                hasTimingMetadata ? "pt-0" : "min-h-11 pt-3 sm:min-h-8 sm:pt-2",
-                task.attachmentPreview ? "items-center gap-2" : "flex-col"
-              )}
+              className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
             >
-              {task.attachmentPreview ? (
-                <img
-                  data-slot="task-card-attachment-preview"
-                  src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
-                  alt=""
-                  className="size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
-                />
-              ) : null}
-              {task.attachmentPreview ? (
-                <span className="flex min-w-0 flex-1 flex-col">{taskText}</span>
-              ) : (
-                taskText
-              )}
+              <span className="sr-only">View details for {task.title}</span>
             </button>
+            {task.attachmentPreview ? (
+              <img
+                data-slot="task-card-attachment-preview"
+                src={`/api/task-attachments/${encodeURIComponent(task.attachmentPreview.id)}/content`}
+                alt=""
+                className="pointer-events-none relative z-10 size-11 shrink-0 rounded-md border border-border object-cover sm:size-9"
+              />
+            ) : null}
+            <span className="pointer-events-none relative z-10 flex min-w-0 flex-1 flex-col">
+              {taskText}
+            </span>
           </div>
         }
         actions={

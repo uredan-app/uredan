@@ -74,6 +74,26 @@ export const Default: Story = {
   }
 };
 
+export const MarkdownTitleAndLinks: Story = {
+  args: {
+    task: {
+      ...task,
+      title: "Review **launch** at https://example.com/a/very/long/path",
+      notes: "Open the [brief](https://example.com/brief) before Friday"
+    }
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("launch").tagName).toBe("STRONG");
+    const bareLink = canvas.getByRole("link", { name: /example\.com\/a…/ });
+    await expect(bareLink).toHaveTextContent("example.com/a…");
+    await expect(bareLink).toHaveAttribute("target", "_blank");
+    await expect(canvas.getByRole("link", { name: "brief" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /View details for Review/ }));
+    await expect(args.onEdit).toHaveBeenCalledTimes(1);
+  }
+};
+
 export const FixedStart: Story = {
   decorators: [
     (Story) => (
@@ -244,13 +264,13 @@ export const WholeCardDetails: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const card = canvas.getByRole("article");
-    const notes = canvas.getByText(task.notes);
+    const details = canvas.getByRole("button", { name: `View details for ${task.title}` });
     const completion = canvas.getByRole("button", { name: `Complete: ${task.title}` });
 
     fireEvent.click(card);
     await expect(args.onEdit).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(notes);
+    await userEvent.click(details);
     await expect(args.onEdit).toHaveBeenCalledTimes(2);
 
     await userEvent.click(completion);

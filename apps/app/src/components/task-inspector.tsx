@@ -24,6 +24,7 @@ import {
   draftsFromDataTransfer,
   InlineError,
   Input,
+  MarkdownEditor,
   Select,
   SelectContent,
   SelectGroup,
@@ -936,15 +937,14 @@ function TaskInspector({
           <label htmlFor={notesId} className="text-sm font-medium">
             Notes <span className="font-normal text-muted-foreground">optional</span>
           </label>
-          <Textarea
+          <MarkdownEditor
             id={notesId}
             value={draft.notes}
             maxLength={TASK_NOTES_MAX_LENGTH}
             disabled={readOnly}
             placeholder="A useful next step, link, or reminder"
             className="min-h-28"
-            onChange={(event) => {
-              const notes = event.currentTarget.value;
+            onValueChange={(notes) => {
               setDraft((current) => ({ ...current, notes }));
               clearFieldError("notes");
               setHasSaved(false);

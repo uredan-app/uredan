@@ -173,6 +173,52 @@ export const DraftProperties: Story = {
   }
 };
 
+export const SmartDirectives: Story = {
+  args: {
+    onSubmit: fn(),
+    listOptions: [{ id: "list-work", name: "Work", icon: "briefcase" }],
+    labelOptions: [
+      { id: "label-focus", name: "Deep focus", version: 1, colorToken: "blue" },
+      {
+        id: "label-review",
+        name: "Review",
+        version: 1,
+        colorToken: "teal",
+        listId: "list-work"
+      }
+    ]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+
+    await userEvent.type(input, "Prepare launch #wor");
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("Prepare launch ");
+    await userEvent.type(input, "@rev");
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("Prepare launch ");
+    await userEvent.type(input, "!h");
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("Prepare launch ");
+    await expect(canvas.getByRole("combobox", { name: "List for new task: Work" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Labels for new task: Review" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Priority: High priority" })).toBeVisible();
+
+    await userEvent.type(input, "!help");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task to Tuesday" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "Prepare launch !help",
+      expect.objectContaining({
+        listId: "list-work",
+        priority: "high",
+        labelIds: ["label-review"]
+      }),
+      expect.any(Object)
+    );
+  }
+};
+
 export const OfflineLocalTaskFieldsRemainEditable: Story = {
   args: {
     attachmentsOffline: true,
