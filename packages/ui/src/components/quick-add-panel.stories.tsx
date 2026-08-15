@@ -168,6 +168,43 @@ export const ProgressiveDetails: Story = {
   }
 };
 
+export const SmartDirectives: Story = {
+  args: {
+    onSubmit: fn(),
+    labelOptions: [
+      ...labelOptions,
+      { id: "label-review", name: "Review", version: 1, listId: "work" }
+    ]
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+
+    await userEvent.type(title, "Prepare launch #wor");
+    await userEvent.keyboard("{Enter}");
+    await expect(title).toHaveValue("Prepare launch ");
+    await userEvent.type(title, "@rev");
+    await userEvent.keyboard("{Enter}");
+    await expect(title).toHaveValue("Prepare launch ");
+    await userEvent.type(title, "!h");
+    await userEvent.keyboard("{Enter}");
+    await expect(title).toHaveValue("Prepare launch ");
+    await userEvent.type(title, "!help");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Prepare launch !help",
+        listId: "work",
+        priority: "high",
+        labelIds: ["label-review"]
+      }),
+      expect.any(Object),
+      []
+    );
+  }
+};
+
 export const RejectedSubmit: Story = {
   args: {
     onSubmit: fn(() => Promise.reject(new Error("Network unavailable")))

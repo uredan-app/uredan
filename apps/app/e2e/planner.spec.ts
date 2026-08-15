@@ -2620,6 +2620,80 @@ test("focuses contextual capture and opens created task details in a responsive 
   await expect(createdTaskCard.locator(":focus")).toHaveCount(1);
 });
 
+test("renders Markdown task text and applies selected smart capture directives", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the shared Markdown and directive flow."
+  );
+  await gotoPlanner(page);
+
+  const existingTitle = "Shape the day before it shapes you";
+  await plannerTaskDetails(page, "demo-focus", existingTitle, "2026-07-27").click();
+  const existingInspector = plannerTaskInspector(page);
+  await existingInspector
+    .getByRole("button", { name: `Labels for ${existingTitle}: No labels` })
+    .click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("textbox", { name: "Label name" }).fill("Deep work");
+  await page.getByRole("button", { name: "Create and apply" }).click();
+  await page.keyboard.press("Escape");
+  await existingInspector.locator("[data-task-inspector-close]").click();
+
+  const composer = plannerComposer(page, "2026-07-27");
+  const title = composer.getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await title.click();
+  await title.pressSequentially("Publish **launch** at https://example.com/really/long/path #pla");
+  await expect(page.getByRole("option", { name: "Planning, List" })).toBeVisible();
+  await title.press("Enter");
+  await expect(title).toHaveValue("Publish **launch** at https://example.com/really/long/path ");
+
+  await title.pressSequentially("@deep");
+  await expect(page.getByRole("option", { name: "Deep work, Label" })).toBeVisible();
+  await title.press("Enter");
+  await expect(
+    composer.getByRole("button", { name: "Labels for new task: Deep work" })
+  ).toBeVisible();
+
+  await title.pressSequentially("!h");
+  await expect(page.getByRole("option", { name: "High, Priority" })).toBeVisible();
+  await title.press("Enter");
+  await expect(composer.getByRole("button", { name: "Priority: High priority" })).toBeVisible();
+
+  await title.pressSequentially("!help");
+  await expect(page.getByRole("listbox", { name: "Task property suggestions" })).toHaveCount(0);
+  const rawTitle = "Publish **launch** at https://example.com/really/long/path !help";
+  await expect(title).toHaveValue(rawTitle);
+  await composer.getByRole("button", { name: "Add task to Monday, July 27, 2026" }).click();
+
+  const details = page.getByRole("button", { name: `View details for ${rawTitle}` });
+  const card = details.locator("xpath=ancestor::*[@data-task-id][1]");
+  await expect(card.getByText("launch", { exact: true })).toHaveJSProperty("tagName", "STRONG");
+  const taskLink = card.getByRole("link", { name: /example\.com\/really/ });
+  await expect(taskLink).toHaveText("example.com/really…");
+  await expect(taskLink).toHaveAttribute("href", "https://example.com/really/long/path");
+  await expect(taskLink).toHaveAttribute("target", "_blank");
+
+  await details.focus();
+  await details.press("Enter");
+  const inspector = plannerTaskInspector(page);
+  const notes = inspector.getByRole("textbox", { name: /^Notes/ });
+  await notes.fill(
+    "## Ready\n\n- [x] Verify links\n\nRead [the launch brief](https://example.com/brief)."
+  );
+  await notes.blur();
+  await inspector.getByRole("button", { name: "Preview" }).click();
+  await expect(inspector.getByRole("heading", { name: "Ready" })).toBeVisible();
+  await expect(inspector.getByRole("checkbox", { name: "Completed checklist item" })).toBeChecked();
+  await expect(inspector.getByRole("link", { name: "the launch brief" })).toHaveAttribute(
+    "href",
+    "https://example.com/brief"
+  );
+});
+
 test("inserts contextual day and Braindump captures directly below their composers", async ({
   page
 }, testInfo) => {

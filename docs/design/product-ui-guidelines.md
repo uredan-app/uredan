@@ -22,6 +22,25 @@ Use the shared tokens in `@uredan/brand` for color, spacing, type, radius, motio
 and elevation. Product code must not introduce a second neutral palette or
 recreate brand gradients.
 
+## Task Markdown and smart capture directives
+
+Task titles keep card density and support only inline Markdown emphasis, code,
+strikethrough, links, and bare autolinks. Task notes use portable
+GitHub-flavored Markdown source with a shared Write/Preview editor. Raw HTML is
+escaped. Rendered links are visibly interactive, expose their full destination
+accessibly, and do not trigger the surrounding task-details action.
+
+Existing title composers may offer anchored property matches while the user
+types `@` for Labels, `#` for Lists, or `!` for priority. A directive changes a
+draft only after explicit keyboard, pointer, or touch selection; otherwise the
+source remains ordinary task text. Manual property controls remain complete,
+and canonical server validation remains authoritative. Keep title-only capture
+at its current step count, let Escape close the suggestion list before the
+composer, and suppress metadata suggestions when their online/catalog state is
+unavailable. The complete responsive, state, accessibility, security, and
+regression contract is recorded in
+[`task-markdown-smart-directives-ux.md`](../research/task-markdown-smart-directives-ux.md).
+
 ## Authenticated control and navigation consistency UX impact
 
 ### User outcome and frequency

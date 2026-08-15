@@ -32,7 +32,7 @@ import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
 import { taskLabelIdsForList, TaskLabelPicker, type TaskLabelOption } from "./task-label-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TaskDurationPicker } from "./task-property-controls";
-import { Textarea } from "./textarea";
+import { TaskSmartTitleInput } from "./task-smart-title-input";
 
 export type QuickAddListOption = {
   id: string;
@@ -403,7 +403,7 @@ function QuickAddPanel({
           <label htmlFor={titleId} className="sr-only">
             Task title
           </label>
-          <Textarea
+          <TaskSmartTitleInput
             ref={titleRef}
             id={titleId}
             data-quick-add-title
@@ -414,10 +414,40 @@ function QuickAddPanel({
             placeholder="What do you want to remember?"
             value={value.title}
             disabled={readOnly}
+            directivesDisabled={readOnly || offline}
+            listOptions={offline ? [] : listOptions}
+            labelOptions={
+              offline || labelsLoading
+                ? []
+                : listLabelsOffline
+                  ? labelOptions.filter((label) => !label.listId)
+                  : labelOptions
+            }
+            selectedListId={value.listId}
             aria-describedby={error ? errorId : undefined}
-            onChange={(event) => {
-              const title = event.currentTarget.value;
+            onValueChange={(title) => {
               setValue((current) => ({ ...current, title }));
+              setError(null);
+            }}
+            onDirectiveApply={(selection, title) => {
+              setValue((current) => {
+                if (selection.kind === "priority") {
+                  return { ...current, title, priority: selection.priority };
+                }
+                if (selection.kind === "list") {
+                  return {
+                    ...current,
+                    title,
+                    listId: selection.list.id,
+                    labelIds: taskLabelIdsForList(labelOptions, current.labelIds, selection.list.id)
+                  };
+                }
+                return {
+                  ...current,
+                  title,
+                  labelIds: [...new Set([...current.labelIds, selection.label.id])]
+                };
+              });
               setError(null);
             }}
             onPaste={handlePaste}
