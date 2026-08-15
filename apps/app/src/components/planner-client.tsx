@@ -837,8 +837,9 @@ export function PlannerClient({
     return () => media.removeEventListener("change", update);
   }, []);
 
+  const mountedRangeStart = dates[0];
   useLayoutEffect(() => {
-    if (!replicaStartupReady) return;
+    if (!replicaStartupReady || !mountedRangeStart) return;
     if (window.matchMedia("(max-width: 767px)").matches) return;
     const container = plannerScrollRef.current;
     if (!container) return;
@@ -864,7 +865,7 @@ export function PlannerClient({
     requestAnimationFrame(() => {
       scrollRecycleLockedRef.current = false;
     });
-  }, [alignPlannerDate, replicaStartupReady]);
+  }, [alignPlannerDate, mountedRangeStart, replicaStartupReady]);
 
   useLayoutEffect(() => {
     if (
@@ -4148,7 +4149,6 @@ export function PlannerClient({
     }
   }
 
-  const weekLabel = getPlannerWeekLabel(startDate, today);
   useProductShellQuickAdd({
     disabled: quickAddReadOnly,
     expanded: quickAddOpen,
@@ -4934,7 +4934,6 @@ export function PlannerClient({
           plannerMode={plannerMode}
           timelinePanelOpen={timelinePanelOpen}
           timelinePanelToggleRef={timelinePanelToggleRef}
-          weekLabel={weekLabel}
         />
 
         <DismissibleAlphaBanner

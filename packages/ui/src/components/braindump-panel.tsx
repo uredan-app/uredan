@@ -44,10 +44,6 @@ export type BraindumpPanelProps = {
   className?: string;
 };
 
-function getBraindumpCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "task" : "tasks"}`;
-}
-
 function BraindumpPanel({
   id,
   tasks,
@@ -105,7 +101,6 @@ function BraindumpPanel({
       ariaLabel="Braindump"
       side="left"
       heading="Braindump"
-      description={`${getBraindumpCountLabel(tasks.length)} · plan them when ready`}
       icon={<InboxIcon data-braindump-panel-icon />}
       closeLabel="Collapse Braindump"
       onClose={onClose}
@@ -208,4 +203,4 @@ function BraindumpPanel({
   );
 }
 
-export { BraindumpPanel, getBraindumpCountLabel };
+export { BraindumpPanel };

@@ -68,7 +68,29 @@ export const Compact: Story = {
 };
 
 export const Field: Story = { args: { trigger: "field" } };
-export const Unassigned: Story = { args: { value: null, trigger: "field" } };
+export const Unassigned: Story = {
+  args: { value: null },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Status for Prepare weekly review: Add status"
+    });
+    await expect(trigger).not.toHaveTextContent("Add status");
+    await userEvent.click(trigger);
+    await waitFor(() => expect(body.getByRole("button", { name: "Doing" })).toBeVisible());
+  }
+};
+export const UnassignedField: Story = {
+  args: { value: null, trigger: "field" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Status for Prepare weekly review: Add status"
+      })
+    ).toHaveTextContent("Add status");
+  }
+};
 export const FailureReopens: Story = {
   args: {
     value: null,

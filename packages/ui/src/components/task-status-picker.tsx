@@ -148,6 +148,7 @@ function TaskStatusPicker({
   const [actionError, setActionError] = useState<string | null>(null);
   const disabled = loading || pending || actionPending || readOnly || offline;
   const label = loading ? "Loading status…" : (value?.name ?? "Add status");
+  const showLabel = trigger === "field" || value !== null || loading;
 
   async function selectStatus(status: TaskStatusOption) {
     if (disabled || status.id === value?.id) {
@@ -181,10 +182,15 @@ function TaskStatusPicker({
         aria-label={`Status for ${taskTitle}: ${label}`}
         data-task-status-trigger
         className={cn(
-          buttonVariants({ variant: trigger === "field" ? "outline" : "ghost", size: "sm" }),
+          buttonVariants({
+            variant: trigger === "field" ? "outline" : "ghost",
+            size: trigger === "compact" && !showLabel ? "icon-sm" : "sm"
+          }),
           trigger === "field"
             ? "w-full min-w-0 justify-between px-3 font-normal"
-            : "min-w-0 gap-1.5 px-2 text-muted-foreground",
+            : showLabel
+              ? "min-w-0 gap-1.5 px-2 text-muted-foreground"
+              : "min-w-11 px-0 text-muted-foreground sm:min-w-8",
           className
         )}
       >
@@ -194,7 +200,7 @@ function TaskStatusPicker({
           ) : (
             <CircleDotIcon aria-hidden="true" className="size-3.5 shrink-0" />
           )}
-          <span className="truncate text-[0.6875rem]">{label}</span>
+          {showLabel ? <span className="truncate text-[0.6875rem]">{label}</span> : null}
         </span>
         {trigger === "field" ? (
           <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />
