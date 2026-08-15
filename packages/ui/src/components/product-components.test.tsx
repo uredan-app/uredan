@@ -8,7 +8,7 @@ import {
   AlphaIdentity,
   AlphaNoticeBootScript
 } from "./alpha-banner";
-import { BraindumpPanel, getBraindumpCountLabel } from "./braindump-panel";
+import { BraindumpPanel } from "./braindump-panel";
 import { Button } from "./button";
 import { calculatePlannedRepeatMinutes, calculateRemainingMinutes, DayColumn } from "./day-column";
 import { calculateDayTimeBreakdown } from "./day-time-breakdown";
@@ -348,15 +348,10 @@ describe("shared product components", () => {
     expect(html).toContain("md:min-h-0 md:scroll-fade md:overflow-y-auto");
   });
 
-  it("uses grammatical Braindump task counts", () => {
-    expect(getBraindumpCountLabel(0)).toBe("0 tasks");
-    expect(getBraindumpCountLabel(1)).toBe("1 task");
-    expect(getBraindumpCountLabel(2)).toBe("2 tasks");
-  });
-
   it("keeps the desktop Braindump translucent while its mobile surface stays flat", () => {
     const html = renderToStaticMarkup(<BraindumpPanel tasks={[]} />);
 
+    expect(html).not.toContain("plan them when ready");
     expect(html).toContain("bg-transparent");
     expect(html).toContain("md:bg-background/80");
     expect(html).toContain("md:backdrop-blur-xl");

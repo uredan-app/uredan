@@ -1647,7 +1647,7 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
   test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
   await gotoPlanner(page);
 
-  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
   if (isCompactLayout(page)) {
     await expect(page.getByRole("heading", { name: "Today" })).toBeHidden();
     await expect(
@@ -1691,7 +1691,7 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await scroller.evaluate((element) => {
       element.scrollLeft += 480;
     });
-    await page.getByRole("button", { name: "This week" }).click();
+    await page.getByRole("button", { name: "Return to Today" }).click();
     await expectTodayAligned();
 
     await scroller.evaluate((element) => {
@@ -1699,12 +1699,13 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     });
     await expect(page.locator('[data-task-group="2026-08-30"]')).toBeAttached();
     await expect(page.locator('[data-task-group="2026-07-27"]')).toHaveCount(0);
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
+    await page.getByRole("button", { name: "Return to Today", exact: true }).click();
     await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
+    await expectTodayAligned();
   }
 
   await page.getByRole("button", { name: "Go to previous week" }).click();
-  await expect(page.getByRole("button", { name: "Last week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-20"]')).toBeAttached();
   await expect(page.locator('[data-task-group="2026-07-26"]')).toBeAttached();
 
@@ -1715,8 +1716,8 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await expect(page.locator('[data-task-group="2026-07-20"]')).toBeVisible();
   }
 
-  await page.getByRole("button", { name: "Last week" }).click();
-  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
+  await page.getByRole("button", { name: "Return to Today" }).click();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
   await expect(page.locator('[data-task-group="2026-07-27"]')).toBeVisible();
 
   if (!isCompactLayout(page)) {
@@ -1730,7 +1731,7 @@ test("keeps Today inset in a continuous dated rail and supports earlier days", a
     await scroller.evaluate((element) => {
       element.scrollLeft += 480;
     });
-    await page.getByRole("button", { name: "This week" }).click();
+    await page.getByRole("button", { name: "Return to Today" }).click();
     await expect.poll(currentInset).toBeGreaterThanOrEqual(10);
     await expect.poll(currentInset).toBeLessThanOrEqual(14);
   }
@@ -1899,14 +1900,14 @@ test("keeps earlier desktop days outside the Today recovery inset", async ({
   await scroller.evaluate((element) => {
     element.scrollLeft += 480;
   });
-  await page.getByRole("button", { name: "This week" }).click();
+  await page.getByRole("button", { name: "Return to Today" }).click();
   await assertRecoveredToday();
 
   await page.getByRole("button", { name: "Hide Braindump" }).click();
   await scroller.evaluate((element) => {
     element.scrollLeft += 480;
   });
-  await page.getByRole("button", { name: "This week" }).click();
+  await page.getByRole("button", { name: "Return to Today" }).click();
   await assertRecoveredToday();
 });
 
@@ -2006,14 +2007,14 @@ test("swipes empty mobile day space across days and week boundaries", async ({
     exact: true
   });
   await expect(nextMondayButton).toHaveAttribute("aria-current", "date");
-  await expect(page.getByRole("button", { name: "Next week", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to Today", exact: true })).toBeVisible();
 
   const nextMonday = page.locator('[data-task-group="2026-08-03"] [data-slot="day-column"]');
   await swipe(nextMonday, 80);
   await expect(
     page.getByRole("button", { name: "Sunday, August 2, 2026", exact: true })
   ).toHaveAttribute("aria-current", "date");
-  await expect(page.getByRole("button", { name: "This week", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to Today", exact: true })).toBeVisible();
 });
 
 test("keeps mobile Today visible while Backlog stays outside weekday scrolling", async ({
@@ -2065,7 +2066,7 @@ test("keeps mobile Today visible while Backlog stays outside weekday scrolling",
   });
   await expect(backlog).toBeInViewport();
 
-  await page.getByRole("button", { name: "This week" }).click();
+  await page.getByRole("button", { name: "Return to Today" }).click();
   await expect(today).toHaveAttribute("aria-current", "date");
   await expect(today).toBeInViewport();
   await expect(backlog).toBeInViewport();
@@ -3680,7 +3681,7 @@ test("keeps an arbitrary date-only task across navigation and reload", async ({
   if (await plannerTaskInspector(page).isVisible()) {
     await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
   }
-  await expect(page.getByRole("button", { name: "This week" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Return to Today" })).toBeVisible();
 
   async function openDestinationRange() {
     for (let offset = 0; offset < 3; offset += 1) {

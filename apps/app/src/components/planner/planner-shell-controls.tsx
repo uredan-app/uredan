@@ -2,7 +2,7 @@
 
 import { ProductShellActions, ProductShellCenter } from "@/components/authenticated-product-shell";
 import { Button, OfflineCaptureStatus } from "@uredan/ui";
-import { CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
 
 import type { PlannerMode } from "./planner-core";
@@ -21,7 +21,6 @@ type PlannerShellControlsProps = {
   plannerMode: PlannerMode;
   timelinePanelOpen: boolean;
   timelinePanelToggleRef: RefObject<HTMLButtonElement | null>;
-  weekLabel: string;
 };
 
 export function PlannerShellControls({
@@ -37,8 +36,7 @@ export function PlannerShellControls({
   onToggleTimeline,
   plannerMode,
   timelinePanelOpen,
-  timelinePanelToggleRef,
-  weekLabel
+  timelinePanelToggleRef
 }: PlannerShellControlsProps) {
   return (
     <>
@@ -53,15 +51,17 @@ export function PlannerShellControls({
           >
             <ChevronLeftIcon />
           </Button>
-          <button
+          <Button
             data-planner-range-control
             type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Return to Today"
             onClick={onReturnToToday}
-            title="Return to this week and Today"
-            className="min-w-0 rounded-md px-3 py-2 text-center outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:min-w-36"
+            className="rounded-full"
           >
-            <span className="block truncate text-sm font-semibold">{weekLabel}</span>
-          </button>
+            <CircleIcon aria-hidden="true" />
+          </Button>
           <Button
             type="button"
             variant="ghost"

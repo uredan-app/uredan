@@ -22,7 +22,6 @@ const meta = {
     ariaLabel: "Braindump",
     side: "left",
     heading: "Braindump",
-    description: "2 tasks · plan them when ready",
     icon: <InboxIcon />,
     closeLabel: "Collapse Braindump",
     onClose,

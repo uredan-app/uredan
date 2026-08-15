@@ -130,6 +130,105 @@ notice and its dismissal behavior remain unchanged.
   tests and stories, accessibility checks, and the repository's required
   formatting, architecture, MCP, lint, type, and relevant build gates.
 
+## Planner label and control simplification UX impact
+
+### User outcome and frequency
+
+People can scan and navigate the Planner with less repeated instructional text
+and less horizontal pressure in its most frequent controls. Success means an
+unassigned task's compact Status action is icon-only, the Braindump header says
+only **Braindump**, and the centered week control is a small circle that always
+returns the Planner to Today. Assigned Status names remain visible.
+
+### Existing journey and regression surface
+
+The current task-card Status action opens one anchored picker, the Braindump
+header precedes the same composer and task list, and the centered range label
+returns to Today between the existing previous- and next-week actions. All
+three journeys retain the same activation and completion steps, so the
+standard-flow step delta is zero. The regression surface is compact task-card
+wrapping, Status accessible names and focus return, assigned and unassigned
+Status recognition, Braindump header height and panel states, centered week
+navigation, desktop Today alignment, mobile date selection, keyboard focus,
+touch targets, and narrow authenticated-header layout.
+
+### Current pattern evidence
+
+The shared task-property row already permits truly unset actions to remain
+icon-only while keeping complete accessible names, and assigned values remain
+visible rather than hover-only. The accepted compact authenticated-control
+guidance uses 32 px desktop controls with 44 px coarse-pointer targets. The
+Braindump panel already has a dedicated Inbox glyph and heading, while its
+composer, empty state, and completed disclosure communicate the useful local
+context. The centered range control already performs the Today reset; changing
+its visible label does not change date ownership or week navigation. These are
+narrow refinements of accepted Uredan patterns, so external workflow research
+would not change their insertion points or behavior.
+
+### Options and rejected alternatives
+
+1. Keep **Add status** visible on every unassigned compact card. Rejected
+   because it repeats the property name on dense cards; task details may retain
+   the visible field value where the label supplies form context.
+2. Keep the Braindump count and planning instruction in the header. Rejected
+   because the task stack, empty state, and completed disclosure already expose
+   the changing state without repeating guidance on every visit.
+3. Keep a dynamic relative-week label or replace it with visible **Today**.
+   Rejected because either retains avoidable horizontal width in the centered
+   week picker.
+4. Use an icon-only circle with a stable **Return to Today** name while keeping
+   the surrounding week arrows. Selected because it preserves the direct reset
+   action and centered control tier with the smallest visual footprint.
+
+### Recommended integration and before/after steps
+
+An unassigned compact Status trigger renders only its existing Status icon;
+its accessible name still includes the task and unassigned state, and opening
+and choosing a status remains two actions. Assigned compact triggers continue
+to show their color dot and status name. The labelled task-details field keeps
+**Add status** when unassigned.
+
+The Braindump panel header keeps its Inbox glyph, **Braindump** heading, and
+Collapse action but removes the active-task count and **plan them when ready**
+description. The composer, tasks, empty state, completed disclosure, loading,
+retry, and footer behavior are unchanged.
+
+The week picker remains previous week -> Today reset -> next week. Its middle
+control renders one circle, is named and titled **Return to Today**, and returns
+to the saved-timezone Today from every loaded week or horizontal rail position.
+The visible day and date labels continue to provide range context.
+
+### State, responsive, accessibility, and data contract
+
+- Desktop controls retain the shared 32 px tier; coarse-pointer and mobile
+  controls retain at least 44 x 44 px effective targets. The circle does not
+  reserve the former range-label width, and the authenticated header remains
+  centered without horizontal overflow.
+- Pointer, touch, keyboard, focus ring, popover dismissal, and focus-return
+  behavior remain unchanged. Icon-only actions retain concise accessible names
+  and matching hover titles; assigned Status meaning remains visible in text
+  and never depends on color alone.
+- Loading, empty, error, disabled, read-only, offline, rollback, destructive,
+  and reduced-motion behavior is unchanged. The Status loading state may retain
+  its explicit text, while only the ordinary unassigned compact state loses
+  visible copy.
+- No task, Status, placement, timezone, ownership, entitlement, persistence,
+  browser route, application capability, or MCP contract changes.
+
+### Verification plan
+
+- In the shared Status picker story, assert the unassigned compact trigger has
+  no visible **Add status** text but retains its accessible name, opens the
+  grouped picker, and keeps the field variant visibly labelled.
+- In the Braindump story and component test, assert the panel header omits the
+  count and planning instruction while the heading, composer, empty/completed,
+  and Collapse journeys remain intact.
+- At 1280 px and 375 px, verify the circle is centered between the week arrows,
+  retains the shared control size, exposes **Return to Today**, and restores
+  Today from another week and from a horizontally scrolled rail.
+- Re-run focused Planner, layout, shared UI, Storybook accessibility, format,
+  architecture, MCP, lint, typecheck, and app build gates.
+
 ## Settings route hierarchy and shared shell
 
 Settings uses the same authenticated navigation shell as Planner and Tasks;
@@ -554,11 +653,11 @@ Desktop planner:
   reordering remains available after sorting.
 - The header remains visually light and shows the mark-only app identity,
   icon-labelled Planner and Tasks links, seven-day previous/next navigation
-  centered in the viewport, a relative range label, and account controls. Do
-  not repeat the Uredan wordmark beside the mark in authenticated navigation.
+  centered around an icon-only **Return to Today** circle, and account controls.
+  Do not repeat the Uredan wordmark beside the mark in authenticated navigation.
   Its translucent semantic surface and restrained backdrop blur let the
   ambient canvas remain visible without weakening foreground contrast.
-  Selecting the range label returns to Today and left-aligns its day column.
+  Activating the circle returns to Today and left-aligns its day column.
 
 Mobile planner:
 
@@ -775,8 +874,8 @@ Week and day labels:
 - Previous- and next-week controls select the destination week's Monday. Day
   navigation may preserve a selected weekday, but a week jump never lands in
   the middle of the destination week.
-- Use `This week`, `Last week`, and `Next week` for seven-day range anchors,
-  then relative labels such as `2 weeks ago` or `In 2 weeks`.
+- Use `This week`, `Last week`, and `Next week` for visible relative-week
+  context such as Backlog disclosures, then `2 weeks ago` or `In 2 weeks`.
 - Whenever visible, label the current local day `Today` and the following local
   day `Tomorrow`. Use weekday labels for every other column.
 - Keep the full weekday, month, day, and year in accessible names even when

@@ -257,12 +257,16 @@ test("centers desktop week navigation and keeps planner controls compact", async
   );
   await gotoPlanner(page);
 
-  const weekControl = page.getByRole("button", { name: "This week", exact: true });
+  const weekControl = page.getByRole("button", { name: "Return to Today", exact: true });
   const weekControlBox = await weekControl.boundingBox();
   const viewport = page.viewportSize();
   expect(weekControlBox).not.toBeNull();
   expect(viewport).not.toBeNull();
   expect(weekControlBox!.x + weekControlBox!.width / 2).toBeCloseTo(viewport!.width / 2, 0);
+  expect(weekControlBox!.width).toBeCloseTo(32, 0);
+  expect(weekControlBox!.height).toBeCloseTo(32, 0);
+  await expect(weekControl.locator("svg")).toHaveCount(1);
+  await expect(weekControl).toHaveText("");
 
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
   const header = page.getByRole("banner");
@@ -317,7 +321,10 @@ test("centers desktop week navigation and keeps planner controls compact", async
   );
   expect(new Set(navigationColors).size).toBe(1);
 
-  const composer = page.locator('[data-task-composer="braindump"]');
+  const braindumpPanel = page.getByRole("complementary", { name: "Braindump" });
+  await expect(braindumpPanel.getByRole("heading", { name: "Braindump" })).toBeVisible();
+  await expect(braindumpPanel).not.toContainText("plan them when ready");
+  const composer = braindumpPanel.locator('[data-task-composer="braindump"]');
   const composerInput = composer.getByRole("textbox", { name: "Add task to Braindump" });
   await expect(composer.locator('[data-slot="task-composer-actions"]')).toHaveCount(0);
   await expect(composerInput).toHaveCSS("border-top-width", "0px");
@@ -1008,7 +1015,7 @@ test("keeps long titles, dense days, and empty days usable within the planner la
           )
       )
       .toEqual(visibleRange);
-    await expect(page.getByRole("button", { name: "This week", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Return to Today", exact: true })).toBeVisible();
   }
 
   if (isCompactLayout(page)) {
