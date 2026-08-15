@@ -10,9 +10,10 @@ import {
 import { en } from "@blocknote/core/locales";
 import {
   BasicTextStyleButton,
+  BlockNoteViewEditor,
+  BlockTypeSelect,
   CreateLinkButton,
   FormattingToolbar,
-  FormattingToolbarController,
   useCreateBlockNote
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
@@ -87,6 +88,19 @@ function labelChecklistControls(container: HTMLElement) {
   }
 }
 
+function labelFormattingControls(container: HTMLElement) {
+  for (const blockTypeSelect of container.querySelectorAll<HTMLElement>(
+    '[data-slot="markdown-editor-toolbar"] [role="combobox"]'
+  )) {
+    blockTypeSelect.setAttribute("aria-label", "Block type");
+  }
+}
+
+function labelEditorControls(container: HTMLElement) {
+  labelChecklistControls(container);
+  labelFormattingControls(container);
+}
+
 function SourceFallback({
   id,
   value,
@@ -120,6 +134,7 @@ function SourceFallback({
 function MarkdownFormattingToolbar() {
   return (
     <FormattingToolbar>
+      <BlockTypeSelect />
       <BasicTextStyleButton basicTextStyle="bold" />
       <BasicTextStyleButton basicTextStyle="italic" />
       <BasicTextStyleButton basicTextStyle="strike" />
@@ -202,8 +217,8 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
   useEffect(() => {
     const container = containerRef.current;
     if (!ready || !container) return;
-    labelChecklistControls(container);
-    const observer = new MutationObserver(() => labelChecklistControls(container));
+    labelEditorControls(container);
+    const observer = new MutationObserver(() => labelEditorControls(container));
     observer.observe(container, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, [ready]);
@@ -222,7 +237,7 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
 
   function handleChange() {
     if (suppressChangeRef.current) return;
-    if (containerRef.current) labelChecklistControls(containerRef.current);
+    if (containerRef.current) labelEditorControls(containerRef.current);
     const markdown = normalizeMarkdownValue(editor.blocksToMarkdownLossy(editor.document));
     if (maxLength !== undefined && markdown.length > maxLength) {
       setLimitExceeded(true);
@@ -277,11 +292,20 @@ function RichMarkdownEditor(props: MarkdownEditorProps) {
           editor={editor}
           editable
           onChange={handleChange}
+          renderEditor={false}
           formattingToolbar={false}
           sideMenu={false}
           className="uredan-markdown-editor min-h-36 bg-transparent text-foreground"
         >
-          <FormattingToolbarController formattingToolbar={MarkdownFormattingToolbar} />
+          <div
+            data-slot="markdown-editor-toolbar"
+            role="toolbar"
+            aria-label={`${label} formatting`}
+            className="uredan-markdown-editor-toolbar border-b border-border bg-muted/30"
+          >
+            <MarkdownFormattingToolbar />
+          </div>
+          <BlockNoteViewEditor />
         </BlockNoteView>
       </div>
       {limitExceeded ? (

@@ -27,11 +27,14 @@ recreate brand gradients.
 Task titles keep card density and support only inline Markdown emphasis, code,
 strikethrough, links, and bare autolinks. Task notes use portable
 GitHub-flavored Markdown source with a shared, direct-formatting BlockNote
-editor. Constrain its block menu and formatting controls to Markdown-
-representable headings, paragraphs, emphasis, strike, code, links, images,
-quotes, ordered, unordered, and task lists, tables, and horizontal rules. Do
-not expose editor-only colors, alignment, underline, toggles, files, audio, or
-video that would be lost when the canonical value is serialized to Markdown.
+editor. Keep its Markdown-safe formatting toolbar visible above the editable
+surface so controls remain discoverable before text selection, and let it wrap
+without horizontal overflow on narrow screens. Constrain its block menu and
+formatting controls to Markdown-representable headings, paragraphs, emphasis,
+strike, code, links, images, quotes, ordered, unordered, and task lists, tables,
+and horizontal rules. Do not expose editor-only colors, alignment, underline,
+toggles, files, audio, or video that would be lost when the canonical value is
+serialized to Markdown.
 Raw HTML is escaped. Rendered links are visibly interactive, expose their full
 destination accessibly, and do not trigger the surrounding task-details action.
 

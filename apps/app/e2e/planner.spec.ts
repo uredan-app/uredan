@@ -2790,6 +2790,7 @@ test("renders Markdown task text and applies selected smart capture directives",
   await details.focus();
   await details.press("Enter");
   const inspector = plannerTaskInspector(page);
+  await expect(inspector.getByRole("toolbar", { name: "Notes formatting" })).toBeVisible();
   const notes = inspector.getByRole("textbox", { name: /^Notes/ });
   await notes.pressSequentially("## Ready");
   await notes.press("Enter");

@@ -205,6 +205,17 @@ body {
   color: var(--foreground);
 }
 
+.uredan-markdown-editor-toolbar .bn-toolbar {
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0.5rem;
+  box-shadow: none;
+}
+
 .uredan-markdown-editor .bn-side-menu button,
 .uredan-markdown-editor .bn-toolbar button,
 .uredan-markdown-editor .bn-suggestion-menu button {

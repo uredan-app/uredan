@@ -41,10 +41,14 @@ type Story = StoryObj<typeof meta>;
 export const DirectFormatting: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const toolbar = canvas.getByRole("toolbar", { name: "Notes formatting" });
+    await expect(toolbar).toBeVisible();
+    const bold = within(toolbar).getByRole("button", { name: /bold/i });
+    await expect(bold).toBeVisible();
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
     await userEvent.click(editor);
     await userEvent.keyboard("{Control>}a{/Control}");
-    await userEvent.click(await canvas.findByRole("button", { name: /bold/i }));
+    await userEvent.click(bold);
     await waitFor(() =>
       expect(canvas.getByTestId("markdown-value")).toHaveTextContent(
         "**Remember the launch brief.**"
@@ -63,9 +67,12 @@ export const NarrowViewport: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
-    await expect(editor.closest("[data-slot='markdown-editor']")?.scrollWidth).toBeLessThanOrEqual(
-      (editor.closest("[data-slot='markdown-editor']")?.clientWidth ?? 0) + 1
+    const editorContainer = editor.closest("[data-slot='markdown-editor']");
+    const toolbar = canvas.getByRole("toolbar", { name: "Notes formatting" });
+    await expect(editorContainer?.scrollWidth).toBeLessThanOrEqual(
+      (editorContainer?.clientWidth ?? 0) + 1
     );
+    await expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth + 1);
   }
 };
 
@@ -93,5 +100,8 @@ export const ReadOnly: Story = {
     await expect(canvas.queryByRole("textbox")).not.toBeInTheDocument();
     await expect(canvas.getByRole("link", { name: "brief" })).toBeVisible();
     await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("toolbar", { name: "Notes formatting" })
+    ).not.toBeInTheDocument();
   }
 };
