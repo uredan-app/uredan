@@ -302,3 +302,71 @@ collapse persistence, browser capabilities, or MCP parity.
   recovery, collapse persistence, rail geometry, and mobile navigation.
 - Re-run layout, accessibility, format, architecture, MCP parity, lint,
   typecheck, Storybook, app build, and focused browser coverage.
+
+## Narrow follow-up: conditional Remove from plan action
+
+Reviewed: 2026-08-15
+
+### User outcome and frequency
+
+A user opening task details can tell whether a task is already planned before
+choosing a placement action. Planning and replanning are frequent; success means
+an unplanned task offers valid day and Backlog destinations without presenting
+**Remove from plan** as its current state or as an action that cannot change it.
+
+### Existing journey and regression surface
+
+The accepted task-details placement field, shared anchored day picker, exclusive
+Braindump projection, and Planner and Tasks detail entry points were rechecked.
+The shared option list always contains the nullable **Remove from plan** choice,
+so the picker resolves an unplanned task's null value to that action label even
+though the task has no placement to remove. The standard journey remains open
+details -> open **Plan for** -> choose a day or Backlog. The regression surface
+is planned-day and Backlog reversal, unplanned field copy, immediate picker
+refresh after a move, read-only and disabled states, focus return, desktop and
+375 px details, and the existing owner-scoped placement mutation.
+
+### Current pattern evidence
+
+The accepted exclusive-placement research already defines **Remove from plan**
+as the reversible action that clears an existing day or Backlog placement. The
+shared picker already omits the current value from its action list. This is an
+exact correction of that accepted pattern, so external product research would
+not change the interaction choice.
+
+### Options and rejected alternatives
+
+1. Keep **Remove from plan** for an unplanned task. Rejected because it describes
+   the null state as an available action and selecting it cannot change the task.
+2. Rename the null option globally. Rejected because planned tasks still need
+   the explicit accepted reversal action on task cards and in details.
+3. In task details, include the null option only while the task has a planned
+   day or Backlog. Chosen because it preserves the shared picker and mutation
+   while making every offered action effective.
+
+### Recommended integration and before/after steps
+
+An unplanned task's **Plan for** field shows its neutral planning prompt and
+offers Today, Tomorrow, Backlog, and a calendar date. A planned day or Backlog
+shows the current destination and offers **Remove from plan** alongside the
+other destinations. Selecting it still clears placement and returns the task to
+Braindump. The standard flow and reversal remain one picker selection; step
+delta: zero.
+
+### State, responsive, accessibility, and data contract
+
+The conditional option applies in the existing centered desktop and full-screen
+mobile details dialog. Pointer, touch, keyboard, Escape, focus return, loading,
+disabled, read-only, optimistic rollback, failure, offline, and reduced-motion
+behavior stays owned by the shared picker. An in-dialog placement change updates
+the available options immediately. No destructive state, persistence, schema,
+ownership, entitlement, browser capability, or MCP contract changes.
+
+### Verification plan
+
+- Unit-test task-details composition with unplanned, planned-day, and Backlog
+  values: only the latter two receive **Remove from plan**.
+- Re-run the existing task-details scheduled-time and placement regression
+  coverage, plus focused Planner details behavior at desktop and 375 px.
+- Run format, architecture, MCP parity, lint, typecheck, and the relevant app
+  unit and build gates.

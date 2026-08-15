@@ -10,6 +10,11 @@ vi.mock("@uredan/ui", async (importOriginal) => {
     TaskDurationPicker: ({ onSuggest }: { onSuggest?: () => Promise<number> }) => (
       <div data-test-duration-suggestion={onSuggest ? "available" : "unavailable"} />
     ),
+    TaskDayPicker: ({
+      options
+    }: {
+      options: ReadonlyArray<{ label: string; value: string | null }>;
+    }) => <div data-test-planning-options={options.map((option) => option.label).join("|")} />,
     TaskLabelPickerPopover: ({ onSuggest }: { onSuggest?: () => Promise<readonly string[]> }) => (
       <div data-test-label-suggestion={onSuggest ? "available" : "unavailable"} />
     )
@@ -46,7 +51,12 @@ function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = 
       timeZone="Europe/Zagreb"
       mode="mock"
       online
-      dayOptions={[]}
+      dayOptions={[
+        { label: "Today", value: "2026-08-08" },
+        { label: "Tomorrow", value: "2026-08-09" },
+        { label: "This week’s backlog", value: "backlog:2026-08-03" },
+        { label: "Remove from plan", value: null }
+      ]}
       dueDayOptions={[]}
       listOptions={[]}
       readOnly={readOnly}
@@ -144,6 +154,32 @@ describe("TaskInspector AI suggestions", () => {
     expect(unplanned).toContain("Plan this task for a day to set its scheduled time.");
     expect(unplanned).toContain('type="time"');
     expect(unplanned).toContain("disabled");
+  });
+
+  it("offers Remove from plan only when task details has an existing placement", () => {
+    const planned = renderInspector(false);
+    expect(planned).toContain(
+      'data-test-planning-options="Today|Tomorrow|This week’s backlog|Remove from plan"'
+    );
+
+    const backlog = renderInspector(false, {
+      ...task,
+      plannedDate: null,
+      backlogWeekStart: "2026-08-03",
+      plannedStartMinutes: null
+    });
+    expect(backlog).toContain(
+      'data-test-planning-options="Today|Tomorrow|This week’s backlog|Remove from plan"'
+    );
+
+    const unplanned = renderInspector(false, {
+      ...task,
+      plannedDate: null,
+      backlogWeekStart: null,
+      plannedStartMinutes: null
+    });
+    expect(unplanned).toContain('data-test-planning-options="Today|Tomorrow|This week’s backlog"');
+    expect(unplanned).not.toContain("Remove from plan");
   });
 
   it("places the task completion action before Trash and adapts it to task state", () => {
