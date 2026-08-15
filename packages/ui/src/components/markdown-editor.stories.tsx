@@ -58,6 +58,40 @@ export const DirectFormatting: Story = {
   }
 };
 
+export const BlockToolbarControls: Story = {
+  args: { value: "Prepare the launch notes." },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const documentBody = within(canvasElement.ownerDocument.body);
+    const toolbar = canvas.getByRole("toolbar", { name: "Notes formatting" });
+    const blockType = within(toolbar).getByRole("combobox", { name: "Block type" });
+    const bulletedList = within(toolbar).getByRole("button", { name: "Bulleted list" });
+    const insertBlock = within(toolbar).getByRole("button", { name: "Insert block" });
+
+    await expect(blockType).toBeVisible();
+    await expect(getComputedStyle(blockType).boxShadow).toBe("none");
+    blockType.focus();
+    await expect(blockType).toHaveFocus();
+    await expect(getComputedStyle(blockType).outlineWidth).toBe("2px");
+    await expect(bulletedList).toBeVisible();
+    await expect(insertBlock).toBeVisible();
+
+    const editor = await canvas.findByRole("textbox", { name: "Notes" });
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await userEvent.click(bulletedList);
+    await waitFor(() =>
+      expect(canvas.getByTestId("markdown-value")).toHaveTextContent("* Prepare the launch notes.")
+    );
+    await expect(bulletedList).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(insertBlock);
+    const divider = await documentBody.findByRole("menuitem", { name: "Divider" });
+    await userEvent.click(divider);
+    await waitFor(() => expect(canvas.getByTestId("markdown-value")).toHaveTextContent("***"));
+  }
+};
+
 export const NarrowViewport: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   args: {
