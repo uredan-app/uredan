@@ -216,10 +216,9 @@ input an MCP client already supplies directly.
 
 People editing Notes can recognize the current block type without a form-field
 visual competing with the editor, apply the common Markdown block formats in
-one action, indent or outdent list content, and insert the remaining portable
-block structures without remembering slash commands. Notes editing retains the
-same open, focus, type, and blur-to-save journey, so the standard-flow step
-delta remains zero.
+one action, and insert the remaining portable block structures without
+remembering slash commands. Notes editing retains the same open, focus, type,
+and blur-to-save journey, so the standard-flow step delta remains zero.
 
 ### Existing journey and regression surface
 
@@ -247,30 +246,32 @@ read-only suppression, fallback editing, and Markdown serialization.
    the current block type become harder to scan and the toolbar grows without
    a stable text anchor.
 3. Keep a compact block selector, add one-click buttons for the common list,
-   quote, and code-block transformations, retain BlockNote's native indent and
-   outdent commands, and group table, divider, and image under one labelled
-   Insert menu. Selected because it preserves the complete portable Markdown
-   contract while keeping less frequent insertion actions progressively
-   disclosed.
+   quote, and code-block transformations, and group table, divider, and image
+   under one labelled Insert menu. Selected because it preserves the complete
+   portable Markdown contract while keeping less frequent insertion actions
+   progressively disclosed and avoiding redundant indentation controls.
 
 ### Recommended integration and before/after steps
 
 Restyle only the Notes toolbar's block trigger as a 32 px desktop ghost control
 with no field border or shadow; coarse pointers retain a 44 px target. Keep the
 current block label and chevron, BlockNote option list, keyboard navigation,
-and focus treatment. Place inline styles, common block transformations, and
-indentation in compact visual groups. A labelled **Insert** menu contains
+and focus treatment. Place inline styles and common block transformations in
+compact visual groups. Every control is borderless and shadowless at rest;
+hover and selected state use the shared accent surface, while keyboard focus
+retains the shared temporary focus ring. A labelled **Insert** menu contains
 **Table**, **Divider**, and **Image** and uses BlockNote's own insertion
 commands and editor portal so selection, Escape, and theme inheritance remain
-inside the editing surface. Do not expose underline, colors, alignment,
-toggles, arbitrary files, audio, or video.
+inside the editing surface. Do not expose indentation controls, underline,
+colors, alignment, toggles, arbitrary files, audio, or video.
 
 ### State, responsive, accessibility, and data contract
 
 - The toolbar wraps by control group without horizontal overflow at 375 px;
   desktop controls stay 32 px and coarse-pointer controls stay at least 44 px.
 - Every icon action has a BlockNote tooltip and accessible name. Toggle buttons
-  expose their selected state; disabled indentation remains visible and named.
+  expose their selected state through semantics and the shared accent surface,
+  never a persistent outline.
 - The block selector and Insert menu keep arrow-key navigation, Enter, Escape,
   portal theme inheritance, editor selection, and focus return. Leaving the
   complete editor still invokes the existing blur save once.

@@ -16,8 +16,6 @@ import {
   blockTypeSelectItems,
   CreateLinkButton,
   FormattingToolbar,
-  NestBlockButton,
-  UnnestBlockButton,
   useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
@@ -287,9 +285,7 @@ function MarkdownFormattingToolbar() {
           icon={<SquareCodeIcon aria-hidden="true" />}
         />
       </div>
-      <div role="group" aria-label="Block actions" className="uredan-markdown-toolbar-group">
-        <UnnestBlockButton />
-        <NestBlockButton />
+      <div role="group" aria-label="Insert blocks" className="uredan-markdown-toolbar-group">
         <MarkdownInsertBlockMenu />
       </div>
     </FormattingToolbar>

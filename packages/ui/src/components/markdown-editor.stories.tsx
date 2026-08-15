@@ -75,6 +75,13 @@ export const BlockToolbarControls: Story = {
     await expect(getComputedStyle(blockType).outlineWidth).toBe("2px");
     await expect(bulletedList).toBeVisible();
     await expect(insertBlock).toBeVisible();
+    await expect(
+      within(toolbar).queryByRole("button", { name: /indent/i })
+    ).not.toBeInTheDocument();
+    for (const button of within(toolbar).getAllByRole("button")) {
+      await expect(getComputedStyle(button).borderWidth).toBe("0px");
+      await expect(getComputedStyle(button).boxShadow).toBe("none");
+    }
 
     const editor = await canvas.findByRole("textbox", { name: "Notes" });
     await userEvent.click(editor);
