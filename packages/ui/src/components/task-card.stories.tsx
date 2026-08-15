@@ -202,7 +202,8 @@ export const PassivePlannedRepeat: Story = {
       preview={{
         key: "weekly-review:2026-08-17",
         title: "Prepare the weekly review with a deliberately long title that wraps",
-        notes: "Bring the metrics and decisions",
+        notes:
+          "Bring the metrics, open questions, and decisions so the complete note wraps inside this narrow preview.",
         plannedMinutes: 45,
         priority: "high",
         listName: "Work",
@@ -226,7 +227,7 @@ export const PassivePlannedRepeat: Story = {
     const title = canvas.getByText(
       "Prepare the weekly review with a deliberately long title that wraps"
     );
-    const notes = canvas.getByText("Bring the metrics and decisions");
+    const notes = preview.querySelector<HTMLElement>('[data-slot="task-card-notes"]')!;
     const repeat = canvas.getByTitle("Planned repeat");
 
     await expect(preview.querySelector("button, a, input, [data-task-id]")).toBeNull();
@@ -237,9 +238,12 @@ export const PassivePlannedRepeat: Story = {
     await expect(
       title.getBoundingClientRect().top - duration.getBoundingClientRect().bottom
     ).toBeLessThanOrEqual(6);
+    await expect(getComputedStyle(notes).whiteSpace).toBe("normal");
+    await expect(notes.scrollHeight).toBeGreaterThan(16);
     await expect(
       repeat.getBoundingClientRect().top - notes.getBoundingClientRect().bottom
     ).toBeLessThanOrEqual(10);
+    await expect(preview.scrollWidth).toBeLessThanOrEqual(preview.clientWidth);
   }
 };
 
@@ -856,7 +860,8 @@ export const NarrowLongTitle: Story = {
     task: {
       ...task,
       title: "Prepare the unusually detailed weekly review with every open question and decision",
-      notes: "This verifies wrapping without page-level overflow.",
+      notes:
+        "This should keep every visible part of the task readable by wrapping the note inside the card without page-level overflow.",
       listName: "Work",
       dueLabel: "Tomorrow",
       checklistProgress: { completed: 2, total: 5 },
@@ -890,7 +895,9 @@ export const NarrowLongTitle: Story = {
     });
     const actionRow = card.querySelector<HTMLElement>('[data-slot="task-card-action-row"]')!;
     const actions = card.querySelector<HTMLElement>('[data-slot="task-card-actions"]')!;
+    const notes = card.querySelector<HTMLElement>('[data-slot="task-card-notes"]')!;
     const titleStyle = getComputedStyle(title);
+    const notesStyle = getComputedStyle(notes);
     const detailsStyle = getComputedStyle(details);
     const [durationBox, completionBox, actionRowBox] = [duration, completion, actionRow].map(
       (element) => element.getBoundingClientRect()
@@ -898,6 +905,8 @@ export const NarrowLongTitle: Story = {
 
     await expect(titleStyle.whiteSpace).not.toBe("nowrap");
     await expect(title.scrollHeight).toBeGreaterThan(20);
+    await expect(notesStyle.whiteSpace).toBe("normal");
+    await expect(notes.scrollHeight).toBeGreaterThan(16);
     await expect(detailsStyle.paddingTop).toBe("0px");
     await expect(detailsStyle.paddingBottom).toBe("0px");
     await expect(

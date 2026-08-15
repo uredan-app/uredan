@@ -593,17 +593,22 @@ describe("shared product components", () => {
     expect(html).not.toContain("lucide-clock-3");
   });
 
-  it("lets long task titles wrap without clipping", () => {
+  it("lets long task titles and notes wrap without clipping", () => {
     const longTitle =
       "Prepare the unusually detailed weekly review with every open question and decision";
+    const longNotes =
+      "Keep every visible part of the task readable by wrapping the note inside the card.";
     const html = renderToStaticMarkup(
-      <TaskCard task={{ ...task, title: longTitle }} onToggle={() => undefined} />
+      <TaskCard task={{ ...task, title: longTitle, notes: longNotes }} onToggle={() => undefined} />
     );
 
     expect(html).toContain(longTitle);
+    expect(html).toContain(longNotes);
     expect(html).toContain('data-slot="task-card-title"');
+    expect(html).toContain('data-slot="task-card-notes"');
     expect(html).toContain("whitespace-normal break-words");
     expect(html).not.toContain("block truncate text-[0.9375rem]");
+    expect(html).not.toContain("block w-full truncate text-xs");
   });
 
   it("uses an assigned priority flag and plain accessible due date instead of badges", () => {
