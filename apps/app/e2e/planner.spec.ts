@@ -841,14 +841,17 @@ test("exposes next week's Backlog in the menu and moves a focused task with B", 
 
   const menu = page.getByRole("menu", { name: `Actions for ${title}` });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /In one week/ })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: /This week’s backlog/ })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /Next week’s backlog/ })).toContainText("B");
+  await menu.getByRole("menuitem", { name: "Plan", exact: true }).hover();
+  const planMenu = page.getByRole("menu", { name: "Plan" });
+  await expect(planMenu.getByRole("menuitem", { name: /In one week/ })).toHaveCount(0);
+  await expect(planMenu.getByRole("menuitem", { name: /This week’s backlog/ })).toBeVisible();
+  await expect(planMenu.getByRole("menuitem", { name: /Next week’s backlog/ })).toContainText("B");
   await expect(
-    menu
+    planMenu
       .getByRole("menuitem", { name: /Remove from plan/ })
       .locator('[data-slot="context-menu-item-icon"] svg')
   ).toHaveClass(/lucide-calendar-minus/);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(details).toBeFocused();
 
@@ -863,16 +866,51 @@ test("exposes next week's Backlog in the menu and moves a focused task with B", 
   await expect(movedTask).toBeVisible();
   await plannerTaskDetails(page, "demo-focus", title, "backlog:2026-08-03").focus();
   await page.keyboard.press("Shift+F10");
-  await expect(
-    page
-      .getByRole("menu", { name: `Actions for ${title}` })
-      .getByRole("menuitem", { name: /This week’s backlog/ })
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("menu", { name: `Actions for ${title}` })
-      .getByRole("menuitem", { name: /Next week’s backlog/ })
-  ).toHaveCount(1);
+  const movedTaskMenu = page.getByRole("menu", { name: `Actions for ${title}` });
+  await movedTaskMenu.getByRole("menuitem", { name: "Plan", exact: true }).hover();
+  const movedPlanMenu = page.getByRole("menu", { name: "Plan" });
+  await expect(movedPlanMenu.getByRole("menuitem", { name: /This week’s backlog/ })).toBeVisible();
+  await expect(movedPlanMenu.getByRole("menuitem", { name: /Next week’s backlog/ })).toHaveCount(1);
+});
+
+test("chooses a custom planned date from the task context menu calendar", async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop reference covers the context-menu calendar path."
+  );
+  await gotoPlanner(page);
+
+  const taskId = "demo-focus";
+  const title = "Shape the day before it shapes you";
+  const sourceDate = "2026-07-27";
+  const details = plannerTaskDetails(page, taskId, title, sourceDate);
+
+  async function openContextMenuCalendar() {
+    await details.focus();
+    await page.keyboard.press("Shift+F10");
+    const taskMenu = page.getByRole("menu", { name: `Actions for ${title}` });
+    await taskMenu.getByRole("menuitem", { name: "Plan", exact: true }).hover();
+    const planMenu = page.getByRole("menu", { name: "Plan" });
+    await planMenu.getByRole("menuitem", { name: "Choose a date…" }).click();
+    return page.getByRole("dialog", { name: "Choose a planned date" });
+  }
+
+  const cancellablePicker = await openContextMenuCalendar();
+  await expect(cancellablePicker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cancellablePicker).toBeHidden();
+  await expect(details).toBeFocused();
+
+  const datePicker = await openContextMenuCalendar();
+  const calendar = datePicker.getByRole("group", { name: "Choose a date" });
+  await calendar.getByRole("button", { name: /next month/i }).click();
+  await calendar.getByRole("button", { name: /Thursday, August 20/ }).click();
+
+  await expect(datePicker).toBeHidden();
+  await expect(plannerTask(page, taskId, sourceDate)).toHaveCount(0);
+  await expect(plannerActionStatus(page)).toHaveText("Moved 1 task to Thursday, August 20, 2026.");
 });
 
 test("uses Apple shortcut notation and icons throughout the Planner task menu", async ({

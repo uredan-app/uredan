@@ -15,7 +15,7 @@ import {
   ListChecksIcon,
   TagIcon
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 
 import { buttonVariants } from "./button";
 import {
@@ -39,6 +39,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from "./dropdown-menu";
+import type { PopoverContentProps } from "./popover";
+import { TaskDayPicker } from "./task-day-picker";
 import type { TaskDayOption } from "./task-day-picker";
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import { TASK_PRIORITY_OPTIONS, TaskPriorityIndicator } from "./task-property-controls";
@@ -54,6 +56,52 @@ function runTaskMenuAction(action: () => void | Promise<void>) {
   void Promise.resolve()
     .then(action)
     .catch(() => undefined);
+}
+
+type TaskPlanCalendarRequest = {
+  anchor: PopoverContentProps["anchor"];
+  disabled?: boolean;
+  onSelect: (destination: string | null) => void | Promise<void>;
+  options: readonly TaskDayOption[];
+  returnFocus: HTMLElement | null;
+};
+
+const TaskPlanCalendarContext = createContext<((request: TaskPlanCalendarRequest) => void) | null>(
+  null
+);
+
+function TaskPlanCalendarProvider({ children }: { children: ReactNode }) {
+  const [request, setRequest] = useState<TaskPlanCalendarRequest | null>(null);
+  const [open, setOpen] = useState(false);
+
+  return (
+    <TaskPlanCalendarContext.Provider
+      value={(nextRequest) => {
+        setRequest(nextRequest);
+        requestAnimationFrame(() => setOpen(true));
+      }}
+    >
+      {children}
+      {request ? (
+        <TaskDayPicker
+          options={request.options}
+          onSelect={request.onSelect}
+          open={open}
+          onOpenChange={setOpen}
+          anchor={request.anchor}
+          finalFocus={() => {
+            const returnFocus = request.returnFocus;
+            return returnFocus?.isConnected ? returnFocus : false;
+          }}
+          showTrigger={false}
+          showActionOptions={false}
+          title="Choose a planned date"
+          selectionErrorMessage="Task could not be planned. Try again."
+          disabled={request.disabled}
+        />
+      ) : null}
+    </TaskPlanCalendarContext.Provider>
+  );
 }
 
 export type TaskActionsContextMenuContentProps = {
@@ -88,53 +136,55 @@ export function TaskActionsContextMenuContent({
   const label = multiple ? `${count} tasks selected` : taskTitle;
 
   return (
-    <ContextMenuContent aria-label={`Actions for ${label}`}>
-      <ContextMenuLabel className="max-w-72 truncate">{label}</ContextMenuLabel>
-      {!multiple ? (
-        <>
-          <ContextMenuItem icon={<FileTextIcon />} onClick={onOpenDetails}>
-            Open details
-          </ContextMenuItem>
+    <TaskPlanCalendarProvider>
+      <ContextMenuContent aria-label={`Actions for ${label}`}>
+        <ContextMenuLabel className="max-w-72 truncate">{label}</ContextMenuLabel>
+        {!multiple ? (
+          <>
+            <ContextMenuItem icon={<FileTextIcon />} onClick={onOpenDetails}>
+              Open details
+            </ContextMenuItem>
+            <ContextMenuItem
+              icon={<CopyPlusIcon />}
+              disabled={duplicate.disabled}
+              onClick={() => void duplicate.onSelect()}
+            >
+              Duplicate task
+              <ContextMenuShortcut keys={["shift", "D"]} />
+            </ContextMenuItem>
+            <ContextMenuItem icon={<ExternalLinkIcon />} onClick={() => void onOpenInCodex()}>
+              Open in Codex
+            </ContextMenuItem>
+          </>
+        ) : (
           <ContextMenuItem
-            icon={<CopyPlusIcon />}
-            disabled={duplicate.disabled}
-            onClick={() => void duplicate.onSelect()}
+            icon={<ListChecksIcon />}
+            disabled={group.disabled}
+            onClick={() => void group.onSelect()}
           >
-            Duplicate task
-            <ContextMenuShortcut keys={["shift", "D"]} />
+            Group as checklist
           </ContextMenuItem>
-          <ContextMenuItem icon={<ExternalLinkIcon />} onClick={() => void onOpenInCodex()}>
-            Open in Codex
-          </ContextMenuItem>
-        </>
-      ) : (
+        )}
         <ContextMenuItem
-          icon={<ListChecksIcon />}
-          disabled={group.disabled}
-          onClick={() => void group.onSelect()}
+          icon={<CheckIcon />}
+          disabled={mutationDisabled}
+          onClick={() => void onToggleCompletion()}
         >
-          Group as checklist
+          {allCompleted ? "Reopen" : "Mark complete"}
+          <ContextMenuShortcut keys={["E"]} />
         </ContextMenuItem>
-      )}
-      <ContextMenuItem
-        icon={<CheckIcon />}
-        disabled={mutationDisabled}
-        onClick={() => void onToggleCompletion()}
-      >
-        {allCompleted ? "Reopen" : "Mark complete"}
-        <ContextMenuShortcut keys={["E"]} />
-      </ContextMenuItem>
-      <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopy("markdown")}>
-        Copy as Markdown
-        <ContextMenuShortcut keys={["mod", "C"]} />
-      </ContextMenuItem>
-      <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopy("plain")}>
-        Copy as plain text
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuLabel>Properties</ContextMenuLabel>
-      {children}
-    </ContextMenuContent>
+        <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopy("markdown")}>
+          Copy as Markdown
+          <ContextMenuShortcut keys={["mod", "C"]} />
+        </ContextMenuItem>
+        <ContextMenuItem icon={<CopyIcon />} onClick={() => void onCopy("plain")}>
+          Copy as plain text
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuLabel>Properties</ContextMenuLabel>
+        {children}
+      </ContextMenuContent>
+    </TaskPlanCalendarProvider>
   );
 }
 
@@ -166,60 +216,62 @@ export function TaskActionsDropdownMenu({
   children
 }: TaskActionsDropdownMenuProps) {
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger
-        aria-label={`More actions for ${taskTitle}`}
-        className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), className)}
-      >
-        <EllipsisIcon aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        aria-label={`Actions for ${taskTitle}`}
-        tabIndex={0}
-        className="max-h-[var(--available-height)] w-[min(18rem,calc(100vw-1rem))] overscroll-contain overflow-y-auto"
-      >
-        <DropdownMenuLabel className="max-w-72 truncate">{taskTitle}</DropdownMenuLabel>
-        <DropdownMenuItem icon={<FileTextIcon />} onClick={onOpenDetails}>
-          Open details
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={<CopyPlusIcon />}
-          disabled={duplicate.disabled}
-          onClick={() => runTaskMenuAction(duplicate.onSelect)}
+    <TaskPlanCalendarProvider>
+      <DropdownMenu onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger
+          aria-label={`More actions for ${taskTitle}`}
+          className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), className)}
         >
-          Duplicate task
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={<ExternalLinkIcon />}
-          onClick={() => runTaskMenuAction(onOpenInCodex)}
+          <EllipsisIcon aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          aria-label={`Actions for ${taskTitle}`}
+          tabIndex={0}
+          className="max-h-[var(--available-height)] w-[min(18rem,calc(100vw-1rem))] overscroll-contain overflow-y-auto"
         >
-          Open in Codex
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={<CheckIcon />}
-          disabled={mutationDisabled}
-          onClick={() => runTaskMenuAction(onToggleCompletion)}
-        >
-          {completed ? "Reopen" : "Mark complete"}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={<CopyIcon />}
-          onClick={() => runTaskMenuAction(() => onCopy("markdown"))}
-        >
-          Copy as Markdown
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          icon={<CopyIcon />}
-          onClick={() => runTaskMenuAction(() => onCopy("plain"))}
-        >
-          Copy as plain text
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Properties</DropdownMenuLabel>
-        {children}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <DropdownMenuLabel className="max-w-72 truncate">{taskTitle}</DropdownMenuLabel>
+          <DropdownMenuItem icon={<FileTextIcon />} onClick={onOpenDetails}>
+            Open details
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<CopyPlusIcon />}
+            disabled={duplicate.disabled}
+            onClick={() => runTaskMenuAction(duplicate.onSelect)}
+          >
+            Duplicate task
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<ExternalLinkIcon />}
+            onClick={() => runTaskMenuAction(onOpenInCodex)}
+          >
+            Open in Codex
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<CheckIcon />}
+            disabled={mutationDisabled}
+            onClick={() => runTaskMenuAction(onToggleCompletion)}
+          >
+            {completed ? "Reopen" : "Mark complete"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<CopyIcon />}
+            onClick={() => runTaskMenuAction(() => onCopy("markdown"))}
+          >
+            Copy as Markdown
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<CopyIcon />}
+            onClick={() => runTaskMenuAction(() => onCopy("plain"))}
+          >
+            Copy as plain text
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Properties</DropdownMenuLabel>
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </TaskPlanCalendarProvider>
   );
 }
 
@@ -321,26 +373,54 @@ export function TaskPlanContextMenuSubmenu({
   disabled?: boolean;
   onSelect: (destination: string | null) => void | Promise<void>;
 }) {
+  const requestPlanCalendar = useContext(TaskPlanCalendarContext);
+
   return (
-    <ContextMenuSub>
-      <ContextMenuSubTrigger icon={<CalendarDaysIcon />} disabled={disabled}>
-        Plan
-      </ContextMenuSubTrigger>
-      <ContextMenuSubContent aria-label="Set planned date">
-        {options.map((option) => (
-          <ContextMenuItem
-            key={option.value ?? "none"}
-            icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
-            disabled={disabled}
-            onClick={() => void onSelect(option.value)}
-          >
-            {option.label}
-            {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
-            {option.label === "Next week’s backlog" ? <ContextMenuShortcut keys={["B"]} /> : null}
-          </ContextMenuItem>
-        ))}
-      </ContextMenuSubContent>
-    </ContextMenuSub>
+    <>
+      <ContextMenuSub>
+        <ContextMenuSubTrigger icon={<CalendarDaysIcon />} disabled={disabled}>
+          Plan
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent aria-label="Set planned date">
+          {options.map((option) => (
+            <ContextMenuItem
+              key={option.value ?? "none"}
+              icon={option.value === null ? <CalendarMinusIcon /> : <CalendarDaysIcon />}
+              disabled={disabled}
+              onClick={() => void onSelect(option.value)}
+            >
+              {option.label}
+              {option.label === "Tomorrow" ? <ContextMenuShortcut keys={["T"]} /> : null}
+              {option.label === "Next week’s backlog" ? <ContextMenuShortcut keys={["B"]} /> : null}
+            </ContextMenuItem>
+          ))}
+          {requestPlanCalendar ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                icon={<CalendarDaysIcon />}
+                disabled={disabled}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const contextTrigger = document.querySelector<HTMLElement>(
+                    '[data-slot="context-menu-trigger"][data-popup-open]'
+                  );
+                  requestPlanCalendar({
+                    anchor: { getBoundingClientRect: () => rect },
+                    disabled,
+                    onSelect,
+                    options,
+                    returnFocus: contextTrigger
+                  });
+                }}
+              >
+                Choose a date…
+              </ContextMenuItem>
+            </>
+          ) : null}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    </>
   );
 }
 
@@ -465,6 +545,8 @@ export function TaskPlanDropdownMenuSubmenu({
   disabled?: boolean;
   onSelect: (destination: string | null) => void | Promise<void>;
 }) {
+  const requestPlanCalendar = useContext(TaskPlanCalendarContext);
+
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger icon={<CalendarDaysIcon />} disabled={disabled}>
@@ -481,6 +563,30 @@ export function TaskPlanDropdownMenuSubmenu({
             {option.label}
           </DropdownMenuItem>
         ))}
+        {requestPlanCalendar ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<CalendarDaysIcon />}
+              disabled={disabled}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const dropdownTrigger = document.querySelector<HTMLElement>(
+                  '[data-slot="dropdown-menu-trigger"][data-popup-open]'
+                );
+                requestPlanCalendar({
+                  anchor: { getBoundingClientRect: () => rect },
+                  disabled,
+                  onSelect,
+                  options,
+                  returnFocus: dropdownTrigger
+                });
+              }}
+            >
+              Choose a date…
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
